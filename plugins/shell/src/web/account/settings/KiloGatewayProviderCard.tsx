@@ -8,7 +8,7 @@ import { SkeletonText } from "@kilo-desktop/ui/components/skeleton";
 import { SummaryCard } from "@kilo-desktop/ui/components/summary-card";
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
-import { KILO_PROFILE_URL } from "../kilo-account";
+import { KILO_PROFILE_URL, resolveOrganizationAccess } from "../kilo-account";
 import { useKiloAccount } from "../use-kilo-account";
 import { KiloGatewayAccountLoadingState, KiloGatewayAccountPanel } from "./KiloGatewayAccountPanel";
 
@@ -29,6 +29,7 @@ export function KiloGatewayProviderDisclosure() {
 	const showAccountDetails = signedIn || showRecovery;
 	const initialLoading = auth.isLoading && !showDeviceAuth && !auth.profile;
 	const email = auth.profile?.profile.email;
+	const orgAccess = resolveOrganizationAccess(auth.profile);
 	return (
 		<div
 			className="min-w-0"
@@ -59,6 +60,7 @@ export function KiloGatewayProviderDisclosure() {
 								profileFailed,
 								expired: auth.signInExpired,
 								email,
+								orgAccessStatus: orgAccess.status,
 							})}
 						</SummaryCard.Description>
 					)}
@@ -172,11 +174,21 @@ function gatewayDescription(input: {
 	profileFailed: boolean;
 	expired: boolean;
 	email: string | undefined;
+	orgAccessStatus: "ready" | "needs_authorization" | "blocked" | "context_unavailable";
 }): string {
 	if (input.unavailableMessage) return input.unavailableMessage;
 	if (input.showDeviceAuth) return "Finish connecting your Kilo account.";
 	if (input.profileFailed) return "Your account is connected, but its profile could not be loaded.";
-	if (input.signedIn) return input.email ?? "Your Kilo account is connected.";
+	if (input.signedIn) {
+		const base = input.email ?? "Your Kilo account is connected.";
+		if (input.orgAccessStatus === "needs_authorization") {
+			return `${base} · Organization authorization required`;
+		}
+		if (input.orgAccessStatus === "blocked") {
+			return `${base} · Organization access blocked`;
+		}
+		return base;
+	}
 	if (input.expired)
 		return "Your sign-in has expired or was revoked. Sign out, then sign in again.";
 	return "One gateway to every model and provider";

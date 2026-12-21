@@ -21,7 +21,13 @@ import {
 import { Skeleton } from "@kilo-desktop/ui/components/skeleton";
 
 import { Navigation } from "../../contracts";
-import { ACCOUNT_SETTINGS_SECTION, initialsFor, type DeviceSignInStatus } from "./kilo-account";
+import {
+	ACCOUNT_SETTINGS_SECTION,
+	activeOrganizationName,
+	initialsFor,
+	resolveOrganizationAccess,
+	type DeviceSignInStatus,
+} from "./kilo-account";
 import { useKiloAccount } from "./use-kilo-account";
 
 /** Device sign-in statuses where the panel on the Account settings page owns the UI. */
@@ -139,7 +145,44 @@ export function SidebarAccount() {
 		);
 	}
 
+	const orgSwitchStatus = auth.organizationSwitch.status;
+	if (
+		orgSwitchStatus === "starting" ||
+		orgSwitchStatus === "waiting" ||
+		orgSwitchStatus === "finishing"
+	) {
+		return (
+			<Button
+				type="button"
+				variant="outline"
+				className="min-w-0 flex-1"
+				onClick={openAccountSettings}
+				data-qa-id="sidebar-kilo-authorizing-org"
+			>
+				<Spinner data-icon="inline-start" aria-hidden="true" />
+				Authorizing org…
+			</Button>
+		);
+	}
+
+	const orgAccess = resolveOrganizationAccess(auth.profile);
+	if (orgAccess.status === "needs_authorization" || orgAccess.status === "blocked") {
+		return (
+			<Button
+				type="button"
+				variant="outline"
+				className="min-w-0 flex-1"
+				onClick={openAccountSettings}
+				data-qa-id="sidebar-kilo-org-required"
+			>
+				<CircleAlertIcon data-icon="inline-start" />
+				{orgAccess.status === "blocked" ? "Org access blocked" : "Authorize org"}
+			</Button>
+		);
+	}
+
 	const accountName = profile.name?.trim() || profile.email;
+	const orgName = activeOrganizationName(auth.profile);
 	const initials = initialsFor(profile.name, profile.email);
 
 	return (
@@ -172,6 +215,14 @@ export function SidebarAccount() {
 									<div className="grid min-w-0 flex-1 text-left text-sm leading-tight">
 										<span className="truncate font-medium">{accountName}</span>
 										<span className="text-muted-foreground truncate text-xs">{profile.email}</span>
+										{orgName ? (
+											<span
+												className="text-muted-foreground truncate text-xs"
+												data-qa-id="sidebar-kilo-org-name"
+											>
+												{orgName}
+											</span>
+										) : null}
 									</div>
 								</div>
 							</DropdownMenuLabel>

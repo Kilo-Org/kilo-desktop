@@ -59,6 +59,7 @@ export const SIGNED_OUT: AccountState = {
 	profileError: null,
 	signInExpired: false,
 	deviceSignIn: { status: "idle" },
+	organizationSwitch: { status: "idle" },
 	refreshing: false,
 	signOutError: null,
 	legacyAccount: false,
@@ -73,6 +74,9 @@ function fakeCore(initial: AccountState, termsAccepted: boolean, acceptFails: bo
 		reconnect: vi.fn(async () => ({ signedIn: false })),
 		confirmSignIn: vi.fn(),
 		cancelSignIn: vi.fn(),
+		selectOrganization: vi.fn(async () => ({ switched: true })),
+		cancelOrganizationSwitch: vi.fn(),
+		dismissOrganizationError: vi.fn(),
 		signOut: vi.fn(),
 		refresh: vi.fn(),
 	};

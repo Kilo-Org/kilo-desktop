@@ -20,6 +20,9 @@ export type UtsAuthRoute =
 	| "callback"
 	| "confirm"
 	| "cancel"
+	| "orgStart"
+	| "orgComplete"
+	| "orgCancel"
 	| "signOut"
 	| "dispose";
 
@@ -111,6 +114,9 @@ interface UtsBridgeScope {
 const MANAGED_AUTH_PATHS = [
 	"/kilo/auth-status",
 	"/kilo/profile",
+	"/kilo/organization/start",
+	"/kilo/organization/complete",
+	"/kilo/organization",
 	"/provider/kilo/oauth/authorize",
 	"/provider/kilo/oauth/callback",
 	"/provider/kilo/oauth/confirm",
@@ -123,6 +129,9 @@ const MANAGED_AUTH_PATHS = [
 function routeOf(method: string, pathname: string): UtsAuthRoute | undefined {
 	if (method === "GET" && pathname === "/kilo/auth-status") return "authStatus";
 	if (method === "GET" && pathname === "/kilo/profile") return "profile";
+	if (method === "POST" && pathname === "/kilo/organization/start") return "orgStart";
+	if (method === "POST" && pathname === "/kilo/organization/complete") return "orgComplete";
+	if (method === "DELETE" && pathname === "/kilo/organization") return "orgCancel";
 	if (method === "POST" && pathname === "/provider/kilo/oauth/authorize") return "authorize";
 	if (method === "POST" && pathname === "/provider/kilo/oauth/callback") return "callback";
 	if (method === "POST" && pathname === "/provider/kilo/oauth/confirm") return "confirm";
@@ -155,6 +164,9 @@ function defaultReplies(): Record<UtsAuthRoute, UtsAuthReply> {
 		callback: { body: true },
 		confirm: { body: confirmedProjection },
 		cancel: { body: true },
+		orgStart: { body: { status: "completed" } },
+		orgComplete: { body: true },
+		orgCancel: { body: true },
 		signOut: { body: true },
 		dispose: { body: true },
 	};
@@ -410,6 +422,14 @@ export class UtsAuthStub {
 		await callDomainObject({ domainId: "kilo.core/account", method: "cancelSignIn" }).catch(
 			() => undefined,
 		);
+	}
+
+	/** Ends any organization switch the app still holds, so the next test starts clean. */
+	async cancelOrganizationSwitch(): Promise<void> {
+		await callDomainObject({
+			domainId: "kilo.core/account",
+			method: "cancelOrganizationSwitch",
+		}).catch(() => undefined);
 	}
 
 	// — Recorded requests ——————————————————————————————————————————————

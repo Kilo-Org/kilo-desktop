@@ -1,13 +1,16 @@
 import { createKiloClient } from "@kilocode/sdk/v2/client";
 
 import { profileSchema, type ServerConnection } from "../../contracts";
-import { errorMessage, KiloUnauthorizedError, type KiloAccountClient } from "./account-service";
+import { KiloUnauthorizedError, type KiloAccountClient } from "./account-service";
 import {
 	DEFAULT_RETRY_AFTER_SECONDS,
 	ManagedAccountMismatch,
 	ManagedAccountState,
 	ManagedAttemptEnded,
 	ManagedInvalidAuthorizeResponse,
+	ManagedInvalidOrganizationStartResponse,
+	ManagedOrganizationError,
+	ManagedOrganizationStartResponse,
 	ManagedRateLimited,
 	ManagedReconnectProjection,
 	ManagedReconnectRequired,
@@ -25,16 +28,6 @@ function isWebUrl(value: string): boolean {
 	}
 }
 
-/** The HTTP status the SDK attaches to a failed request (`cause.status`). */
-function statusOf(error: unknown): number | undefined {
-	const cause = error instanceof Error ? error.cause : undefined;
-	const status =
-		typeof cause === "object" && cause !== null
-			? (cause as { status?: unknown }).status
-			: undefined;
-	return typeof status === "number" ? status : undefined;
-}
-
 const KILO_PROVIDER = "kilo";
 /** Kilo's device sign-in method for its own provider. */
 const DEVICE_METHOD = 0;
@@ -44,7 +37,16 @@ function wireField(body: unknown, key: string): unknown {
 	return Reflect.has(body, key) ? Reflect.get(body, key) : undefined;
 }
 
+function wireMessage(body: unknown): string | undefined {
+	const root = wireField(body, "message");
+	if (typeof root === "string" && root.trim() !== "") return root.trim();
+	const nested = wireField(wireField(body, "data"), "message");
+	return typeof nested === "string" && nested.trim() !== "" ? nested.trim() : undefined;
+}
+
 function managedReason(body: unknown): string | undefined {
+	const rootReason = wireField(body, "reason");
+	if (typeof rootReason === "string") return rootReason;
 	const root = wireField(body, "error");
 	if (typeof root === "string") return root;
 	const data = wireField(body, "data");
@@ -52,6 +54,52 @@ function managedReason(body: unknown): string | undefined {
 	if (typeof nested === "string") return nested;
 	const nestedError = wireField(data, "error");
 	return typeof nestedError === "string" ? nestedError : undefined;
+}
+
+const ORG_ERROR_MESSAGES: Readonly<Record<string, string>> = {
+	account_busy: "Another Kilo account operation is in progress. Try again in a moment.",
+	browser_unavailable: "Could not open a browser to approve the organization change. Try again.",
+	not_available_in_this_mode: "Organization switching is not available in this session mode.",
+	organization_access_blocked: "Access to the selected Kilo organization is blocked.",
+	organization_locked: "This account is restricted to its required organization.",
+	locked_elsewhere: "This account is restricted to an organization not available here.",
+	lock_conflict: "Multiple organizations restrict this account. Contact an administrator.",
+	locked_organization_access_blocked: "Access to the required Kilo organization is blocked.",
+	personal_account_disabled: "Personal account access is disabled for this account.",
+	organization_unknown: "The selected organization is no longer available.",
+	policy_update_required: "Update Kilo Desktop to use this organization’s permission policy.",
+	policy_unavailable: "Could not verify the selected organization’s policy. Try again.",
+	policy_invalid: "The organization permission policy could not be validated.",
+	store_unavailable: "Could not update the local Kilo account store. Try again.",
+	unavailable: "Kilo account service is temporarily unavailable. Try again shortly.",
+};
+
+function organizationFailureError(response: Response, body: unknown, fallback: string): Error {
+	if (response.status === 401) {
+		return new KiloUnauthorizedError(wireMessage(body) ?? "Your Kilo sign-in is inactive.");
+	}
+	const reason = managedReason(body);
+	if (reason === "rate_limited") {
+		return new ManagedRateLimited(retryAfterSeconds(body, response));
+	}
+	if (reason === "account_mismatch") {
+		return new ManagedAccountMismatch();
+	}
+	if (
+		reason === "expired" ||
+		reason === "cancelled" ||
+		reason === "invalid_request" ||
+		reason === "denied"
+	) {
+		return new ManagedAttemptEnded(reason);
+	}
+	const message =
+		wireMessage(body) ??
+		(reason !== undefined && Object.hasOwn(ORG_ERROR_MESSAGES, reason)
+			? ORG_ERROR_MESSAGES[reason]
+			: undefined) ??
+		`${fallback} (HTTP ${response.status}).`;
+	return new ManagedOrganizationError(reason, message);
 }
 
 function headerSeconds(value: string | null): number | undefined {
@@ -99,16 +147,26 @@ export function createKiloAccountClient(connection: ServerConnection): KiloAccou
 			};
 		},
 		async profile() {
-			try {
-				const { data } = await client.kilo.profile({ directory }, options);
-				const parsed = profileSchema.safeParse(data);
-				if (!parsed.success) throw new Error("Could not load your Kilo account");
-				return parsed.data;
-			} catch (error) {
-				if (statusOf(error) === 401)
-					throw new KiloUnauthorizedError(errorMessage(error, "Unauthorized"));
-				throw error;
+			const response = await fetch(
+				endpoint(`/kilo/profile?directory=${encodeURIComponent(directory)}&scope=policy`),
+				{
+					method: "GET",
+					headers: { Authorization: authorization },
+					signal: AbortSignal.timeout(30_000),
+				},
+			);
+			const body: unknown = await response.json().catch(() => undefined);
+			if (response.status === 401) {
+				throw new KiloUnauthorizedError(wireMessage(body) ?? "Unauthorized");
 			}
+			if (!response.ok) {
+				throw new Error(
+					wireMessage(body) ?? `Could not load your Kilo account (HTTP ${response.status}).`,
+				);
+			}
+			const parsed = profileSchema.safeParse(body);
+			if (!parsed.success) throw new Error("Could not load your Kilo account");
+			return parsed.data;
 		},
 		async authorize(options) {
 			// The generated SDK predates the managed fields the CLI accepts and returns
@@ -236,6 +294,96 @@ export function createKiloAccountClient(connection: ServerConnection): KiloAccou
 				if (wireField(body, "error") === "invalid_request") return;
 			}
 			throw new Error(`Kilo did not cancel the sign-in (HTTP ${response.status}).`);
+		},
+		async startOrganization(organizationId, signal) {
+			const response = await fetch(
+				endpoint(
+					`/kilo/organization/start?directory=${encodeURIComponent(directory)}&scope=policy`,
+				),
+				{
+					method: "POST",
+					headers: { Authorization: authorization, "Content-Type": "application/json" },
+					body: JSON.stringify({ organizationId, flow: "device" }),
+					signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)]),
+				},
+			);
+			const body: unknown = await response.json().catch(() => undefined);
+			if (!response.ok) {
+				throw organizationFailureError(response, body, "Could not switch Kilo organization");
+			}
+			const parsed = ManagedOrganizationStartResponse.safeParse(body);
+			if (!parsed.success) {
+				const rawAttemptID = wireField(body, "attemptID");
+				const attemptID =
+					typeof rawAttemptID === "string" && rawAttemptID.length > 0 ? rawAttemptID : undefined;
+				throw new ManagedInvalidOrganizationStartResponse(attemptID);
+			}
+			const data = parsed.data;
+			if (data.status === "completed") return data;
+			if (data.kind === "device") {
+				const openTarget = data.completeUrl ?? data.url;
+				if (!isWebUrl(openTarget)) {
+					throw new ManagedInvalidOrganizationStartResponse(data.attemptID);
+				}
+				return {
+					status: "pending",
+					kind: "device",
+					attemptID: data.attemptID,
+					url: openTarget,
+					code: data.code,
+					expiresAt: data.expiresAt,
+				};
+			}
+			if (!isWebUrl(data.url)) {
+				throw new ManagedInvalidOrganizationStartResponse(data.attemptID);
+			}
+			return data;
+		},
+		async completeOrganization(attemptID, signal) {
+			const response = await fetch(
+				endpoint(
+					`/kilo/organization/complete?directory=${encodeURIComponent(directory)}&scope=policy`,
+				),
+				{
+					method: "POST",
+					headers: { Authorization: authorization, "Content-Type": "application/json" },
+					body: JSON.stringify({ attemptID }),
+					signal,
+				},
+			);
+			const body: unknown = await response.json().catch(() => undefined);
+			if (!response.ok) {
+				throw organizationFailureError(
+					response,
+					body,
+					"Could not complete organization authorization",
+				);
+			}
+			if (body !== true) {
+				throw new ManagedOrganizationError(
+					undefined,
+					"Could not confirm the organization switch.",
+					true,
+				);
+			}
+		},
+		async cancelOrganization(attemptID) {
+			const url = new URL(endpoint("/kilo/organization"));
+			url.searchParams.set("directory", directory);
+			url.searchParams.set("scope", "policy");
+			if (attemptID !== undefined) url.searchParams.set("attemptID", attemptID);
+			const response = await fetch(url, {
+				method: "DELETE",
+				headers: { Authorization: authorization },
+				signal: AbortSignal.timeout(10_000),
+			});
+			if (response.ok) return;
+			if (response.status === 404) return;
+			if (response.status === 409) {
+				const body: unknown = await response.json().catch(() => undefined);
+				if (managedReason(body) === "invalid_request") return;
+			}
+			throw new Error(`Could not cancel organization authorization (HTTP ${response.status}).`);
 		},
 		async signOut() {
 			const result = await client.auth.remove(

@@ -5,9 +5,13 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import type { ServerConnection } from "../../contracts";
 import { createKiloAccountClient } from "./kilo-client";
+import { KiloUnauthorizedError } from "./account-service";
 import {
+	ManagedAccountMismatch,
 	ManagedAttemptEnded,
 	ManagedInvalidAuthorizeResponse,
+	ManagedInvalidOrganizationStartResponse,
+	ManagedOrganizationError,
 	ManagedRateLimited,
 	ManagedSignOutFailed,
 } from "./managed-errors";
@@ -23,6 +27,9 @@ interface Failures {
 	readonly signOut?: Failure;
 	readonly confirm?: Failure;
 	readonly cancel?: Failure;
+	readonly orgStart?: Failure;
+	readonly orgComplete?: Failure;
+	readonly orgCancel?: Failure;
 }
 
 interface Seen {
@@ -48,6 +55,8 @@ async function listen(
 	callbackBody: unknown = true,
 	confirmBody: unknown = {},
 	profileBody: unknown = undefined,
+	orgStartBody: unknown = { status: "completed" },
+	orgCompleteBody: unknown = true,
 ): Promise<ServerConnection> {
 	const server = createServer(async (request: IncomingMessage, response) => {
 		const chunks: Buffer[] = [];
@@ -68,9 +77,15 @@ async function listen(
 					? failures.confirm
 					: path === "/provider/kilo/oauth" && request.method === "DELETE"
 						? failures.cancel
-						: path.startsWith("/auth/")
-							? failures.signOut
-							: undefined;
+						: path === "/kilo/organization/start"
+							? failures.orgStart
+							: path === "/kilo/organization/complete"
+								? failures.orgComplete
+								: path === "/kilo/organization" && request.method === "DELETE"
+									? failures.orgCancel
+									: path.startsWith("/auth/")
+										? failures.signOut
+										: undefined;
 		if (failure) {
 			response.statusCode = failure.status;
 			for (const [key, value] of Object.entries(failure.headers ?? {}))
@@ -81,6 +96,9 @@ async function listen(
 		else if (path === "/kilo/auth-status") response.end(JSON.stringify(authStatusBody));
 		else if (path === "/kilo/profile" && profileBody !== undefined)
 			response.end(JSON.stringify(profileBody));
+		else if (path === "/kilo/organization/start") response.end(JSON.stringify(orgStartBody));
+		else if (path === "/kilo/organization/complete") response.end(JSON.stringify(orgCompleteBody));
+		else if (path === "/kilo/organization" && request.method === "DELETE") response.end("true");
 		else if (path === "/provider/kilo/oauth/callback") response.end(JSON.stringify(callbackBody));
 		else if (path === "/provider/kilo/oauth/confirm") response.end(JSON.stringify(confirmBody));
 		else if (path === "/provider/kilo/oauth" && request.method === "DELETE") response.end("true");
@@ -463,5 +481,198 @@ describe("the Kilo account client's managed status", () => {
 		);
 
 		await expect(client.authStatus()).rejects.toThrow();
+	});
+
+	it("accepts organization_access_blocked and browser_unavailable failure reasons", async () => {
+		for (const reason of ["organization_access_blocked", "browser_unavailable"] as const) {
+			const client = createKiloAccountClient(
+				await listen([], {}, {}, { authenticated: false, uts: { state: "failed", reason } }),
+			);
+			await expect(client.authStatus()).resolves.toEqual({
+				managed: { state: "failed", reason },
+				legacyAccount: false,
+			});
+		}
+	});
+});
+
+describe("the Kilo account client's policy-scoped profile and organization wire", () => {
+	it("requests /kilo/profile with scope=policy and parses clientContext", async () => {
+		const seen: Seen[] = [];
+		const policyProfile = {
+			profile: {
+				email: "ada@kilocode.ai",
+				name: "Ada Lovelace",
+				organizations: [{ id: "org-kilo", name: "Kilo", role: "member" }],
+				hasPersonalAccount: false,
+			},
+			balance: null,
+			kiloPass: null,
+			currentOrgId: null,
+			policyOrganization: true,
+			accountVersion: "v-1",
+			clientContext: {
+				status: "available",
+				organizations: [{ id: "org-kilo", managed: true }],
+				hasPersonalAccount: false,
+				lockedOrganizationId: null,
+			},
+		};
+		const client = createKiloAccountClient(await listen(seen, {}, {}, {}, true, {}, policyProfile));
+
+		const result = await client.profile();
+		expect(result.policyOrganization).toBe(true);
+		expect(result.clientContext?.status).toBe("available");
+		expect(seen[0]?.url).toBe("/kilo/profile?directory=%2Fhome&scope=policy");
+	});
+
+	it("starts, completes, and cancels policy-scoped organization switches", async () => {
+		const seen: Seen[] = [];
+		const client = createKiloAccountClient(
+			await listen(
+				seen,
+				{},
+				{},
+				{},
+				true,
+				{},
+				undefined,
+				{
+					status: "pending",
+					attemptID: "org-att-1",
+					kind: "device",
+					url: "https://uts.kiloapps.io/device",
+					completeUrl: "https://uts.kiloapps.io/device#user_code=BCDF-GHJK",
+					code: "BCDF-GHJK",
+					expiresAt: 1_900_000_000_000,
+				},
+				true,
+			),
+		);
+
+		const started = await client.startOrganization("org-kilo", new AbortController().signal);
+		expect(started).toEqual({
+			status: "pending",
+			kind: "device",
+			attemptID: "org-att-1",
+			url: "https://uts.kiloapps.io/device#user_code=BCDF-GHJK",
+			code: "BCDF-GHJK",
+			expiresAt: 1_900_000_000_000,
+		});
+		expect(seen[0]).toMatchObject({
+			method: "POST",
+			url: "/kilo/organization/start?directory=%2Fhome&scope=policy",
+			body: { organizationId: "org-kilo", flow: "device" },
+		});
+
+		await client.completeOrganization("org-att-1", new AbortController().signal);
+		expect(seen[1]).toMatchObject({
+			method: "POST",
+			url: "/kilo/organization/complete?directory=%2Fhome&scope=policy",
+			body: { attemptID: "org-att-1" },
+		});
+
+		await client.cancelOrganization("org-att-1");
+		expect(seen[2]).toMatchObject({
+			method: "DELETE",
+			url: "/kilo/organization?directory=%2Fhome&scope=policy&attemptID=org-att-1",
+		});
+	});
+
+	it("rejects non-web organization approval URLs while retaining attemptID", async () => {
+		const client = createKiloAccountClient(
+			await listen([], {}, {}, {}, true, {}, undefined, {
+				status: "pending",
+				attemptID: "org-bad-url",
+				kind: "device",
+				url: "javascript:alert(1)",
+				code: "BCDF-GHJK",
+				expiresAt: 1_900_000_000_000,
+			}),
+		);
+
+		const err = await client
+			.startOrganization("org-kilo", new AbortController().signal)
+			.catch((error: unknown) => error);
+		expect(err).toBeInstanceOf(ManagedInvalidOrganizationStartResponse);
+		expect((err as ManagedInvalidOrganizationStartResponse).attemptID).toBe("org-bad-url");
+	});
+
+	it("maps organization switch failures into typed retryable and non-retryable errors", async () => {
+		const unauthorized = createKiloAccountClient(
+			await listen([], {}, { orgStart: { status: 401, body: { message: "inactive" } } }),
+		);
+		await expect(
+			unauthorized.startOrganization("org-kilo", new AbortController().signal),
+		).rejects.toBeInstanceOf(KiloUnauthorizedError);
+
+		const locked = createKiloAccountClient(
+			await listen(
+				[],
+				{},
+				{
+					orgStart: {
+						status: 409,
+						body: { reason: "organization_locked", message: "Account is locked to Kilo." },
+					},
+				},
+			),
+		);
+		const lockedErr = await locked
+			.startOrganization(null, new AbortController().signal)
+			.catch((error: unknown) => error);
+		expect(lockedErr).toBeInstanceOf(ManagedOrganizationError);
+		expect((lockedErr as ManagedOrganizationError).retryable).toBe(false);
+
+		const mismatch = createKiloAccountClient(
+			await listen([], {}, { orgComplete: { status: 409, body: { error: "account_mismatch" } } }),
+		);
+		await expect(
+			mismatch.completeOrganization("org-att-1", new AbortController().signal),
+		).rejects.toBeInstanceOf(ManagedAccountMismatch);
+
+		const goneCancel = createKiloAccountClient(
+			await listen([], {}, { orgCancel: { status: 409, body: { error: "invalid_request" } } }),
+		);
+		await expect(goneCancel.cancelOrganization("org-att-1")).resolves.toBeUndefined();
+
+		const blocked = createKiloAccountClient(
+			await listen(
+				[],
+				{},
+				{ orgStart: { status: 403, body: { reason: "organization_access_blocked" } } },
+			),
+		);
+		const blockedErr = await blocked
+			.startOrganization("org-kilo", new AbortController().signal)
+			.catch((error: unknown) => error);
+		expect(blockedErr).toBeInstanceOf(ManagedOrganizationError);
+		expect((blockedErr as ManagedOrganizationError).retryable).toBe(false);
+
+		const protoKey = createKiloAccountClient(
+			await listen([], {}, { orgStart: { status: 409, body: { reason: "constructor" } } }),
+		);
+		const protoErr = await protoKey
+			.startOrganization("org-kilo", new AbortController().signal)
+			.catch((error: unknown) => error);
+		expect(protoErr).toBeInstanceOf(ManagedOrganizationError);
+		expect((protoErr as ManagedOrganizationError).message).toBe(
+			"Could not switch Kilo organization (HTTP 409).",
+		);
+
+		const badShape = createKiloAccountClient(
+			await listen([], {}, {}, {}, true, {}, undefined, {
+				status: "pending",
+				attemptID: "org-malformed-1",
+				kind: "device",
+			}),
+		);
+		const badShapeErr = await badShape
+			.startOrganization("org-kilo", new AbortController().signal)
+			.catch((error: unknown) => error);
+		expect(badShapeErr).toBeInstanceOf(ManagedInvalidOrganizationStartResponse);
+		expect((badShapeErr as ManagedInvalidOrganizationStartResponse).attemptID).toBe(
+			"org-malformed-1",
+		);
 	});
 });

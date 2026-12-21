@@ -1,14 +1,39 @@
-import type { AccountState, DeviceSignInState, KiloProfile } from "../../contracts";
+import type {
+	AccountState,
+	DeviceSignInState,
+	KiloProfile,
+	OrganizationSwitchState,
+} from "../../contracts";
 import type { ManagedAccountStatus, ManagedReconnectProjection } from "./managed-errors";
 import {
 	ManagedAccountMismatch,
 	ManagedAttemptEnded,
 	ManagedInvalidAuthorizeResponse,
+	ManagedInvalidOrganizationStartResponse,
+	ManagedOrganizationError,
 	ManagedRateLimited,
 	ManagedReconnectRequired,
 	ManagedSignOutFailed,
 	SIGN_OUT_RETRY_MESSAGE,
 } from "./managed-errors";
+
+/** Result of starting a managed organization switch on the CLI. */
+export type OrganizationStartResult =
+	| { readonly status: "completed" }
+	| {
+			readonly status: "pending";
+			readonly kind: "device";
+			readonly attemptID: string;
+			readonly url: string;
+			readonly code: string;
+			readonly expiresAt: number;
+	  }
+	| {
+			readonly status: "pending";
+			readonly kind: "browser";
+			readonly attemptID: string;
+			readonly url: string;
+	  };
 
 /** The Kilo server answered a request with 401. */
 export class KiloUnauthorizedError extends Error {}
@@ -44,12 +69,76 @@ export interface KiloAccountClient {
 	confirm(attemptID: string): Promise<ManagedReconnectProjection>;
 	/** Cancels the managed attempt on the server. */
 	cancel(attemptID: string): Promise<void>;
+	/** Starts switching to an organization (or `null` for Personal) under policy scope. */
+	startOrganization(
+		organizationId: string | null,
+		signal: AbortSignal,
+	): Promise<OrganizationStartResult>;
+	/** Waits for the pending organization consent attempt to finish. */
+	completeOrganization(attemptID: string, signal: AbortSignal): Promise<void>;
+	/** Cancels a pending organization switch attempt on the server. */
+	cancelOrganization(attemptID?: string): Promise<void>;
 	signOut(): Promise<void>;
 	/** Reloads the CLI's instance so it picks up new credentials. */
 	dispose(): Promise<void>;
 }
 
 const IDLE: DeviceSignInState = { status: "idle" };
+const ORG_IDLE: OrganizationSwitchState = { status: "idle" };
+
+/**
+ * The single required organization that should be authorized automatically right
+ * after sign-in when Personal access is unavailable or locked, or `undefined`
+ * when no single automatic target applies (personal allowed, already selected,
+ * multiple organizations to choose from, or blocked).
+ */
+function singleRequiredOrganization(
+	profile: KiloProfile | null,
+): { readonly id: string; readonly name?: string } | undefined {
+	if (!profile || profile.currentOrgId !== null) return undefined;
+	const context = profile.clientContext;
+	if (context) {
+		if (context.status !== "available") return undefined;
+		if (context.lockedOrganizationId !== null) {
+			if (context.lockedOrganization?.status !== "available") return undefined;
+			return { id: context.lockedOrganizationId, name: context.lockedOrganization.name };
+		}
+		if (context.hasPersonalAccount) return undefined;
+	} else if (profile.profile.hasPersonalAccount !== false) {
+		return undefined;
+	}
+	const orgs = profile.profile.organizations ?? [];
+	if (orgs.length !== 1) return undefined;
+	const only = orgs[0]!;
+	return { id: only.id, name: only.name };
+}
+
+function organizationDisplayName(
+	profile: KiloProfile | null,
+	organizationId: string | null,
+): string | undefined {
+	if (organizationId === null) return "Personal";
+	const lower = organizationId.toLowerCase();
+	const listed = profile?.profile.organizations?.find((org) => org.id.toLowerCase() === lower);
+	if (listed) return listed.name;
+	const context = profile?.clientContext;
+	if (
+		context?.status === "available" &&
+		context.lockedOrganizationId?.toLowerCase() === lower &&
+		context.lockedOrganization?.name
+	) {
+		return context.lockedOrganization.name;
+	}
+	return undefined;
+}
+
+function organizationMatches(profile: KiloProfile | null, organizationId: string | null): boolean {
+	if (!profile) return false;
+	if (organizationId === null) {
+		return profile.currentOrgId === null && profile.profile.hasPersonalAccount !== false;
+	}
+	return profile.currentOrgId?.toLowerCase() === organizationId.toLowerCase();
+}
 type ConfirmationOutcome = "confirmed" | "cancelled";
 /**
  * What one account read proved: a still signed-out CLI, a signed-in one, or a
@@ -73,6 +162,7 @@ export const INITIAL_ACCOUNT: AccountState = {
 	profileError: null,
 	signInExpired: false,
 	deviceSignIn: IDLE,
+	organizationSwitch: ORG_IDLE,
 	refreshing: false,
 	signOutError: null,
 	legacyAccount: false,
@@ -106,6 +196,28 @@ export function errorMessage(error: unknown, fallback: string): string {
 	if (error instanceof Error && error.message) return error.message;
 	if (typeof error === "string" && error) return error;
 	return fallback;
+}
+
+function organizationSwitchErrorMessage(error: unknown): string {
+	if (error instanceof ManagedRateLimited) {
+		return `Too many organization authorization attempts. Try again in ${error.retryAfterSeconds} seconds.`;
+	}
+	if (error instanceof ManagedAccountMismatch) {
+		return "The browser approved organization authorization for a different Kilo account. Sign in to the matching account and try again.";
+	}
+	if (error instanceof ManagedAttemptEnded) {
+		if (error.reason === "expired") {
+			return "This organization authorization attempt expired. Try again.";
+		}
+		if (error.reason === "cancelled") {
+			return "This organization authorization attempt was cancelled.";
+		}
+		if (error.reason === "denied") {
+			return "Organization authorization was denied in your browser.";
+		}
+		return "This organization authorization attempt is no longer available. Try again.";
+	}
+	return errorMessage(error, "Could not switch Kilo organization.");
 }
 
 export interface AccountServiceOptions {
@@ -169,6 +281,15 @@ export class AccountService {
 	#signOutOp = 0;
 	/** Active single-flight sign-out; coalesces overlapping calls and blocks enrollment until settled. */
 	#signingOut: Promise<void> | undefined;
+	/** Monotonic counter for managed organization switches. */
+	#orgSwitch = 0;
+	#orgAbort: AbortController | undefined;
+	#orgAttemptID: string | undefined;
+	#orgSwitching:
+		| { readonly organizationId: string | null; readonly promise: Promise<{ switched: boolean }> }
+		| undefined;
+	/** Deferred single required-org auto-start when sign-in finished before the profile could load. */
+	#pendingAutoOrgStart = false;
 	constructor(options: AccountServiceOptions) {
 		this.#options = options;
 	}
@@ -181,7 +302,9 @@ export class AccountService {
 	setConnection(connection: AccountState["connection"]): void {
 		if (this.#disposed || connection === this.#state.connection) return;
 		if (connection !== "connected") {
+			this.#pendingAutoOrgStart = false;
 			this.#abandonSignIn();
+			this.#abandonOrganizationSwitch();
 			// A read already in flight must not publish an account after the server went away.
 			this.#reads += 1;
 			this.#lastRead = undefined;
@@ -487,12 +610,91 @@ export class AccountService {
 		);
 	}
 
-	/** Ends any sign-in and stops publishing state. */
+	/**
+	 * Switches to `organizationId` (or `null` for Personal) over the CLI's managed
+	 * policy-scoped endpoints. Single-flight per target: calling again for the
+	 * same in-flight target shares that flow; selecting a different target cancels
+	 * the previous server attempt first.
+	 */
+	selectOrganization(organizationId: string | null): Promise<{ switched: boolean }> {
+		const client = this.#options.client();
+		if (
+			this.#disposed ||
+			!client ||
+			this.#state.connection !== "connected" ||
+			this.#state.signedIn !== true ||
+			this.#enrollmentBlocked() ||
+			this.#signInInProgress()
+		) {
+			return Promise.resolve({ switched: false });
+		}
+		if (
+			this.#orgSwitching &&
+			this.#orgSwitching.organizationId === organizationId &&
+			this.#state.organizationSwitch.status !== "error"
+		) {
+			return this.#orgSwitching.promise;
+		}
+		if (
+			this.#orgSwitching === undefined &&
+			this.#orgAttemptID === undefined &&
+			organizationMatches(this.#state.profile, organizationId)
+		) {
+			if (this.#state.organizationSwitch.status !== "idle") {
+				this.#set({ organizationSwitch: ORG_IDLE });
+			}
+			return Promise.resolve({ switched: true });
+		}
+		this.#pendingAutoOrgStart = false;
+		const op = this.#runOrganizationSwitch(client, organizationId).finally(() => {
+			if (this.#orgSwitching?.promise === op) this.#orgSwitching = undefined;
+		});
+		this.#orgSwitching = { organizationId, promise: op };
+		return op;
+	}
+
+	/** Cancels any active organization switch and notifies the CLI to drop its attempt. */
+	cancelOrganizationSwitch(): void {
+		const client = this.#options.client();
+		const attemptID = this.#orgAttemptID;
+		const wasActive =
+			attemptID !== undefined ||
+			this.#orgSwitching !== undefined ||
+			this.#state.organizationSwitch.status !== "idle";
+		this.#pendingAutoOrgStart = false;
+		if (!wasActive) return;
+		this.#abandonOrganizationSwitch();
+		const generation = this.#orgSwitch;
+		if (!client) return;
+		if (attemptID !== undefined) {
+			void client
+				.cancelOrganization(attemptID)
+				.catch(() => undefined)
+				.finally(() => {
+					if (this.#disposed || generation !== this.#orgSwitch) return;
+					if (this.#options.client() === client) void this.#read(client);
+				});
+			return;
+		}
+		if (!this.#disposed) {
+			void this.#read(client);
+		}
+	}
+
+	/** Clears a failed organization switch error banner without affecting active flows. */
+	dismissOrganizationError(): void {
+		if (this.#state.organizationSwitch.status === "error") {
+			this.#set({ organizationSwitch: ORG_IDLE });
+		}
+	}
+
+	/** Ends any sign-in or organization switch and stops publishing state. */
 	dispose(): void {
 		this.#disposed = true;
 		this.#signOutOp += 1;
 		this.#signingOut = undefined;
 		this.cancelSignIn();
+		this.cancelOrganizationSwitch();
 		// A disposed service can never retry a busy or failed confirmation cancel;
 		// settle any held confirmation so `#runSignIn` and its references exit.
 		this.#abandonSignIn();
@@ -525,7 +727,13 @@ export class AccountService {
 		const client = this.#options.client();
 		if (!client) return;
 		const signOutOp = ++this.#signOutOp;
+		this.#pendingAutoOrgStart = false;
 		this.#abandonSignIn();
+		const pendingOrgAttempt = this.#orgAttemptID;
+		this.#abandonOrganizationSwitch();
+		if (pendingOrgAttempt !== undefined) {
+			void client.cancelOrganization(pendingOrgAttempt).catch(() => undefined);
+		}
 		if (this.#disposed || this.#signOutOp !== signOutOp) return;
 		this.#needsReconcile = false;
 		// Invalidate any read that started before this sign-out.
@@ -596,6 +804,11 @@ export class AccountService {
 	async #runSignIn(reconnect: boolean): Promise<{ signedIn: boolean }> {
 		const client = this.#options.client();
 		if (!client || this.#state.connection !== "connected") return { signedIn: false };
+		const pendingOrgAttempt = this.#orgAttemptID;
+		this.#abandonOrganizationSwitch();
+		if (pendingOrgAttempt !== undefined) {
+			void client.cancelOrganization(pendingOrgAttempt).catch(() => undefined);
+		}
 		const attempt = ++this.#attempt;
 		const abort = new AbortController();
 		this.#abort = abort;
@@ -669,6 +882,16 @@ export class AccountService {
 					(this.#state.profile !== null &&
 						this.#state.profile.profile.email.toLowerCase() === verifiedEmail.toLowerCase()));
 			if (attributed) this.#options.onSignedIn();
+			const canAutoStart = this.#state.signedIn === true && this.#state.signOutError === null;
+			const requiredOrg = canAutoStart
+				? singleRequiredOrganization(this.#state.profile)
+				: undefined;
+			this.#pendingAutoOrgStart = canAutoStart && this.#state.profile === null;
+			if (requiredOrg) {
+				// Start single required-org authorization immediately so SSO/personal-disabled
+				// accounts flow straight into approval without leaving the app model-less.
+				void this.selectOrganization(requiredOrg.id);
+			}
 			return { signedIn: attributed };
 		} catch (error) {
 			if (!current()) {
@@ -754,6 +977,186 @@ export class AccountService {
 		this.#confirmation?.resolve("cancelled");
 		this.#confirmation = undefined;
 		if (this.#state.deviceSignIn.status !== "idle") this.#set({ deviceSignIn: IDLE });
+	}
+
+	#abandonOrganizationSwitch(): void {
+		this.#orgSwitch += 1;
+		this.#orgAbort?.abort();
+		this.#orgAbort = undefined;
+		this.#orgAttemptID = undefined;
+		this.#orgSwitching = undefined;
+		if (this.#state.organizationSwitch.status !== "idle") {
+			this.#set({ organizationSwitch: ORG_IDLE });
+		}
+	}
+
+	async #runOrganizationSwitch(
+		client: KiloAccountClient,
+		organizationId: string | null,
+	): Promise<{ switched: boolean }> {
+		const staleAttempt = this.#orgAttemptID;
+		this.#orgAbort?.abort();
+		const generation = ++this.#orgSwitch;
+		const abort = new AbortController();
+		this.#orgAbort = abort;
+		this.#orgAttemptID = undefined;
+		const current = () => generation === this.#orgSwitch && !this.#disposed;
+		const organizationName = organizationDisplayName(this.#state.profile, organizationId);
+		const targetMeta = {
+			organizationId,
+			...(organizationName === undefined ? {} : { organizationName }),
+		};
+		this.#set({ organizationSwitch: { status: "starting", ...targetMeta } });
+
+		if (staleAttempt !== undefined) {
+			try {
+				await client.cancelOrganization(staleAttempt);
+			} catch (error) {
+				if (current()) {
+					this.#orgAttemptID = staleAttempt;
+					this.#set({
+						organizationSwitch: {
+							status: "error",
+							...targetMeta,
+							error: errorMessage(error, "Could not cancel the previous organization switch."),
+							retryable: true,
+						},
+					});
+				}
+				return { switched: false };
+			}
+			if (!current()) return { switched: false };
+		}
+
+		let neededInteraction = false;
+		try {
+			const started = await client.startOrganization(organizationId, abort.signal);
+			if (!current()) {
+				if (started.status === "pending") {
+					void client.cancelOrganization(started.attemptID).catch(() => undefined);
+				}
+				return { switched: false };
+			}
+			if (started.status === "pending") {
+				neededInteraction = true;
+				this.#orgAttemptID = started.attemptID;
+				if (started.kind === "device") {
+					this.#options.openUrl(started.url);
+					this.#set({
+						organizationSwitch: {
+							status: "waiting",
+							kind: "device",
+							...targetMeta,
+							attemptID: started.attemptID,
+							verificationUrl: started.url,
+							code: started.code,
+							expiresAt: started.expiresAt,
+						},
+					});
+				} else {
+					this.#set({
+						organizationSwitch: {
+							status: "waiting",
+							kind: "browser",
+							...targetMeta,
+							attemptID: started.attemptID,
+							verificationUrl: started.url,
+						},
+					});
+				}
+				await client.completeOrganization(started.attemptID, abort.signal);
+				if (!current()) return { switched: false };
+				this.#orgAttemptID = undefined;
+			}
+			if (neededInteraction) this.#options.focusApp();
+			this.#set({ organizationSwitch: { status: "finishing", ...targetMeta } });
+			await client.dispose().catch(() => undefined);
+			if (!current()) return { switched: false };
+			const readOutcome = await this.#readAuthoritative(client, current);
+			if (!current()) return { switched: false };
+			const confirmed =
+				readOutcome.kind !== "stale" &&
+				this.#state.signedIn === true &&
+				organizationMatches(this.#state.profile, organizationId);
+			if (confirmed) {
+				this.#set({ organizationSwitch: ORG_IDLE });
+				return { switched: true };
+			}
+			this.#set({
+				organizationSwitch: {
+					status: "error",
+					...targetMeta,
+					error: "Organization switch did not take effect. Try again.",
+					retryable: true,
+				},
+			});
+			return { switched: false };
+		} catch (error) {
+			if (!current()) {
+				if (
+					error instanceof ManagedInvalidOrganizationStartResponse &&
+					error.attemptID !== undefined
+				) {
+					void client.cancelOrganization(error.attemptID).catch(() => undefined);
+				}
+				return { switched: false };
+			}
+			if (error instanceof ManagedInvalidOrganizationStartResponse) {
+				void client.cancelOrganization(error.attemptID).catch(() => undefined);
+				this.#set({
+					organizationSwitch: {
+						status: "error",
+						...targetMeta,
+						error: error.message,
+						retryable: true,
+					},
+				});
+				return { switched: false };
+			}
+			if (error instanceof KiloUnauthorizedError) {
+				this.#markExpired();
+				return { switched: false };
+			}
+			// A dropped or 500 reply during completion may hide a committed switch; reconcile once.
+			const terminal =
+				error instanceof ManagedAttemptEnded ||
+				error instanceof ManagedAccountMismatch ||
+				error instanceof ManagedRateLimited ||
+				(error instanceof ManagedOrganizationError && !error.retryable);
+			if (!terminal) {
+				// Keep #orgAttemptID intact while reconciling so Cancel / Sign-out still cancels it on the CLI.
+				const reconciled = await this.#readAuthoritative(client, current);
+				if (!current()) return { switched: false };
+				if (
+					reconciled.kind !== "stale" &&
+					this.#state.signedIn === true &&
+					organizationMatches(this.#state.profile, organizationId)
+				) {
+					this.#orgAttemptID = undefined;
+					await client.dispose().catch(() => undefined);
+					if (!current()) return { switched: false };
+					await this.#readAuthoritative(client, current);
+					if (!current()) return { switched: false };
+					this.#set({ organizationSwitch: ORG_IDLE });
+					return { switched: true };
+				}
+			} else {
+				this.#orgAttemptID = undefined;
+			}
+			const message = organizationSwitchErrorMessage(error);
+			const retryable = error instanceof ManagedOrganizationError ? error.retryable : true;
+			this.#set({
+				organizationSwitch: {
+					status: "error",
+					...targetMeta,
+					error: message,
+					retryable,
+				},
+			});
+			return { switched: false };
+		} finally {
+			if (this.#orgAbort === abort) this.#orgAbort = undefined;
+		}
 	}
 
 	async #readAuthoritative(
@@ -865,6 +1268,13 @@ export class AccountService {
 			signInExpired: false,
 		});
 		this.#needsReconcile = false;
+		if (this.#pendingAutoOrgStart && accountStatus.signOutError === null) {
+			this.#pendingAutoOrgStart = false;
+			const requiredOrg = singleRequiredOrganization(profile);
+			if (requiredOrg) {
+				void this.selectOrganization(requiredOrg.id);
+			}
+		}
 		return record({ kind: "signed_in" });
 	}
 
@@ -878,11 +1288,19 @@ export class AccountService {
 	 * Kilo CLI and VS Code keep them too. Signing in again replaces them.
 	 */
 	#markExpired(patch: Partial<Pick<AccountState, "signOutError" | "legacyAccount">> = {}): void {
+		this.#pendingAutoOrgStart = false;
+		const client = this.#options.client();
+		const attemptID = this.#orgAttemptID;
+		this.#abandonOrganizationSwitch();
+		if (client && attemptID !== undefined) {
+			void client.cancelOrganization(attemptID).catch(() => undefined);
+		}
 		this.#set({
 			signedIn: false,
 			profile: null,
 			profileError: null,
 			signInExpired: true,
+			organizationSwitch: ORG_IDLE,
 			...patch,
 		});
 	}

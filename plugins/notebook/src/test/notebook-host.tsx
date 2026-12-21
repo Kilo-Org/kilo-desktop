@@ -87,6 +87,7 @@ export const SIGNED_IN: AccountState = {
 	profileError: null,
 	signInExpired: false,
 	deviceSignIn: { status: "idle" },
+	organizationSwitch: { status: "idle" },
 	refreshing: false,
 	signOutError: null,
 	legacyAccount: false,
@@ -141,6 +142,9 @@ export async function bootNotebookHost(options: NotebookHostOptions = {}) {
 					reconnect: () => ({ signedIn: false }),
 					confirmSignIn: unused,
 					cancelSignIn: unused,
+					selectOrganization: () => ({ switched: false }),
+					cancelOrganizationSwitch: unused,
+					dismissOrganizationError: unused,
 					signOut: () => {
 						signOuts.push(true);
 					},

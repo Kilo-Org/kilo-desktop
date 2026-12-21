@@ -529,3 +529,156 @@ describe("Kilo Gateway AI provider panel", () => {
 		await vi.waitFor(() => expect(methods.reconnect).toHaveBeenCalled());
 	});
 });
+
+describe("organization selection and required authorization", () => {
+	const personalDisabledProfile = {
+		profile: {
+			email: "gjennings@kilocode.ai",
+			name: "Greg Jennings",
+			organizations: [{ id: "org-kilo", name: "Kilo", role: "member" }],
+			hasPersonalAccount: false,
+		},
+		balance: null,
+		kiloPass: null,
+		currentOrgId: null,
+		policyOrganization: true as const,
+		clientContext: {
+			status: "available" as const,
+			organizations: [{ id: "org-kilo", managed: true }],
+			hasPersonalAccount: false,
+			lockedOrganizationId: null,
+		},
+	};
+
+	it("prompts to authorize a required organization and triggers selectOrganization", async () => {
+		const { methods } = await openAccountPanel({
+			account: { ...SIGNED_IN, profile: personalDisabledProfile },
+		});
+
+		await expect.element(page.getByTestId("kilo-account-org-required")).toBeVisible();
+		await expect
+			.element(page.getByTestId("account-kilo-email"))
+			.toHaveTextContent(
+				"Signed in as gjennings@kilocode.ai · Organization authorization required",
+			);
+		await page.getByTestId("kilo-account-org-authorize").click();
+		await vi.waitFor(() =>
+			expect(methods.selectOrganization).toHaveBeenCalledWith(
+				{ organizationId: "org-kilo" },
+				expect.anything(),
+			),
+		);
+	});
+
+	it("shows organization device approval controls and cancels on click", async () => {
+		const { methods, openExternal, writeText } = await openAccountPanel({
+			account: {
+				...SIGNED_IN,
+				profile: personalDisabledProfile,
+				organizationSwitch: {
+					status: "waiting",
+					kind: "device",
+					organizationId: "org-kilo",
+					organizationName: "Kilo",
+					attemptID: "org-att-1",
+					verificationUrl: "https://uts.kiloapps.io/device#user_code=KILO-9876",
+					code: "KILO-9876",
+					expiresAt: Date.now() + 300_000,
+				},
+			},
+		});
+
+		await expect
+			.element(page.getByTestId("kilo-account-org-device-code"))
+			.toHaveTextContent("KILO-9876");
+		await page.getByTestId("kilo-account-org-copy-code").click();
+		await vi.waitFor(() =>
+			expect(writeText).toHaveBeenCalledWith({ text: "KILO-9876" }, expect.anything()),
+		);
+		await page.getByTestId("kilo-account-org-open-browser").click();
+		await vi.waitFor(() =>
+			expect(openExternal).toHaveBeenCalledWith(
+				{ url: "https://uts.kiloapps.io/device#user_code=KILO-9876" },
+				expect.anything(),
+			),
+		);
+		await page.getByTestId("kilo-account-org-cancel").click();
+		await vi.waitFor(() => expect(methods.cancelOrganizationSwitch).toHaveBeenCalled());
+	});
+
+	it("renders retryable and non-retryable organization switch errors", async () => {
+		const { methods, setAccount } = await openAccountPanel({
+			account: {
+				...SIGNED_IN,
+				profile: PROFILE,
+				organizationSwitch: {
+					status: "error",
+					organizationId: "org-1",
+					organizationName: "Analytical Engines",
+					error: "Temporary failure.",
+					retryable: true,
+				},
+			},
+		});
+
+		await expect
+			.element(page.getByTestId("kilo-account-org-error-message"))
+			.toHaveTextContent("Temporary failure.");
+		await page.getByTestId("kilo-account-org-retry").click();
+		await vi.waitFor(() =>
+			expect(methods.selectOrganization).toHaveBeenCalledWith(
+				{ organizationId: "org-1" },
+				expect.anything(),
+			),
+		);
+
+		setAccount({
+			...SIGNED_IN,
+			profile: PROFILE,
+			organizationSwitch: {
+				status: "error",
+				organizationId: "org-1",
+				error: "Account is locked.",
+				retryable: false,
+			},
+		});
+		await expect.element(page.getByTestId("kilo-account-org-retry")).not.toBeInTheDocument();
+		await page.getByTestId("kilo-account-org-dismiss").click();
+		await vi.waitFor(() => expect(methods.dismissOrganizationError).toHaveBeenCalled());
+	});
+
+	it("restricts locked multi-org accounts to the locked org and matches currentOrgId case-insensitively", async () => {
+		await openAccountPanel({
+			account: {
+				...SIGNED_IN,
+				profile: {
+					...PROFILE,
+					currentOrgId: "ORG-1",
+					profile: {
+						...PROFILE.profile,
+						organizations: [
+							{ id: "org-1", name: "Analytical Engines", role: "owner" },
+							{ id: "org-2", name: "Other Org", role: "member" },
+						],
+						hasPersonalAccount: false,
+					},
+					clientContext: {
+						status: "available",
+						organizations: [
+							{ id: "org-1", managed: true },
+							{ id: "org-2", managed: false },
+						],
+						hasPersonalAccount: false,
+						lockedOrganizationId: "org-1",
+						lockedOrganization: { name: "Analytical Engines", status: "available" },
+					},
+				},
+			},
+		});
+
+		const selector = page.getByTestId("kilo-account-org");
+		await expect.element(selector).toBeVisible();
+		await expect.element(selector.getByText("Analytical Engines")).toBeVisible();
+		await expect.element(selector).toBeDisabled();
+	});
+});

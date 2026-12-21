@@ -23,6 +23,12 @@ export const UTS_FALLBACK_CODE = "FALL-9999";
 export const UTS_DISPLAY_NAME = "Ada Lovelace";
 export const UTS_EMAIL = "ada@example.com";
 
+export const UTS_ORG_ID = "9d278969-5453-4ae3-a51f-a8d2274a7b56";
+export const UTS_ORG_NAME = "Kilo";
+export const UTS_ORG_DEVICE_URL = "https://uts.kilo.test/device#user_code=ORGA-1234";
+export const UTS_ORG_DEVICE_CODE = "ORGA-1234";
+export const UTS_ORG_ATTEMPT_ID = "att-org-1";
+
 /**
  * Launch env for a signed-out app whose account is read through the stub: the
  * lowercase `kilo_cli_token_issuer` is a case variant the Kilo server manager
@@ -67,6 +73,58 @@ export function profileWithBalance(balance: number): unknown {
 		balance: { balance },
 	};
 }
+
+/** An SSO enterprise account whose personal access is disabled and org is not yet authorized. */
+export const personalDisabledPendingOrgProfile = {
+	profile: {
+		email: UTS_EMAIL,
+		name: UTS_DISPLAY_NAME,
+		organizations: [{ id: UTS_ORG_ID, name: UTS_ORG_NAME, role: "member" }],
+		hasPersonalAccount: false,
+	},
+	balance: null,
+	kiloPass: null,
+	currentOrgId: null,
+	policyOrganization: true,
+	accountVersion: "v-org-pending",
+	clientContext: {
+		status: "available",
+		organizations: [{ id: UTS_ORG_ID, managed: true }],
+		hasPersonalAccount: false,
+		lockedOrganizationId: null,
+	},
+} as const;
+
+/** The same account once the required organization has been authorized. */
+export const personalDisabledAuthorizedOrgProfile = {
+	...personalDisabledPendingOrgProfile,
+	balance: { balance: 450 },
+	balanceScope: "organization",
+	currentOrgId: UTS_ORG_ID,
+	accountVersion: "v-org-authorized",
+} as const;
+
+/** A personal-enabled account that also belongs to an SSO organization. */
+export const personalWithOrgProfile = {
+	profile: {
+		email: UTS_EMAIL,
+		name: UTS_DISPLAY_NAME,
+		organizations: [{ id: UTS_ORG_ID, name: UTS_ORG_NAME, role: "member" }],
+		hasPersonalAccount: true,
+	},
+	balance: { balance: 24.5 },
+	balanceScope: "personal",
+	kiloPass: null,
+	currentOrgId: null,
+	policyOrganization: true,
+	accountVersion: "v-personal-org",
+	clientContext: {
+		status: "available",
+		organizations: [{ id: UTS_ORG_ID, managed: true }],
+		hasPersonalAccount: true,
+		lockedOrganizationId: null,
+	},
+} as const;
 
 /** The account a managed reconnect returns once it is confirmed. */
 export const confirmedProjection = {

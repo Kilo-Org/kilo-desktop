@@ -20,6 +20,38 @@ export const KILO_TERMS_URL = "https://kilo.ai/terms";
 export const organizationSchema = z.object({ id: z.string(), name: z.string(), role: z.string() });
 export type KiloOrganization = z.output<typeof organizationSchema>;
 
+export const clientContextSchema = z.discriminatedUnion("status", [
+	z.object({
+		status: z.literal("available"),
+		organizations: z.array(z.object({ id: z.string(), managed: z.boolean() })),
+		hasPersonalAccount: z.boolean(),
+		lockedOrganizationId: z.string().nullable(),
+		lockedOrganization: z
+			.object({
+				name: z.string(),
+				status: z.enum(["available", "access_blocked"]),
+			})
+			.optional(),
+	}),
+	z.object({
+		status: z.literal("locked_elsewhere"),
+		reason: z.literal("locked_elsewhere"),
+		message: z.string(),
+	}),
+	z.object({
+		status: z.literal("conflict"),
+		reason: z.literal("lock_conflict"),
+		message: z.string(),
+		organizations: z.array(z.object({ id: z.string(), name: z.string() })).optional(),
+	}),
+	z.object({
+		status: z.literal("unavailable"),
+		reason: z.enum(["context_unavailable", "context_invalid", "credential_rejected"]),
+		message: z.string(),
+	}),
+]);
+export type KiloClientContext = z.output<typeof clientContextSchema>;
+
 export const profileSchema = z.object({
 	profile: z.object({
 		email: z.string(),
@@ -29,6 +61,7 @@ export const profileSchema = z.object({
 		hasPersonalAccount: z.boolean().optional(),
 	}),
 	balance: z.object({ balance: z.number() }).nullable(),
+	balanceScope: z.enum(["personal", "organization"]).optional(),
 	kiloPass: z
 		.object({
 			currentPeriodBaseCreditsUsd: z.number(),
@@ -38,8 +71,44 @@ export const profileSchema = z.object({
 		})
 		.nullable(),
 	currentOrgId: z.string().nullable(),
+	policyOrganization: z.literal(true).optional(),
+	accountVersion: z.string().nullish(),
+	clientContext: clientContextSchema.optional(),
 });
 export type KiloProfile = z.output<typeof profileSchema>;
+
+/** Where a managed organization switch / SSO authorization is. */
+export const organizationSwitchSchema = z.discriminatedUnion("status", [
+	z.object({ status: z.literal("idle") }),
+	z.object({
+		status: z.literal("starting"),
+		organizationId: z.string().nullable(),
+		organizationName: z.string().optional(),
+	}),
+	z.object({
+		status: z.literal("waiting"),
+		kind: z.enum(["device", "browser"]),
+		organizationId: z.string().nullable(),
+		organizationName: z.string().optional(),
+		attemptID: z.string(),
+		verificationUrl: z.string(),
+		code: z.string().optional(),
+		expiresAt: z.number().optional(),
+	}),
+	z.object({
+		status: z.literal("finishing"),
+		organizationId: z.string().nullable(),
+		organizationName: z.string().optional(),
+	}),
+	z.object({
+		status: z.literal("error"),
+		organizationId: z.string().nullable(),
+		organizationName: z.string().optional(),
+		error: z.string(),
+		retryable: z.boolean(),
+	}),
+]);
+export type OrganizationSwitchState = z.output<typeof organizationSwitchSchema>;
 
 /** Where the device sign-in flow is: the code to show and the page to open while `waiting`. */
 export const deviceSignInSchema = z.object({
@@ -71,6 +140,8 @@ export const accountStateSchema = z.object({
 	/** Kilo stopped accepting the sign-in, so it was signed out; cleared by the next sign-in. */
 	signInExpired: z.boolean(),
 	deviceSignIn: deviceSignInSchema,
+	/** In-flight or failed managed organization switch / SSO authorization. */
+	organizationSwitch: organizationSwitchSchema,
 	refreshing: z.boolean(),
 	/** A managed sign-out that did not finish; the account keeps its actual state until a retry. */
 	signOutError: z.string().nullable(),
@@ -97,6 +168,15 @@ export const KiloAccount = defineDomainObject({
 		/** Confirms the held managed reconnect for the named attempt. */
 		confirmSignIn: method(z.object({ attemptID: z.string() }), nothing),
 		cancelSignIn: method(nothing, nothing),
+		/** Switches to an organization (or `null` for Personal), driving SSO consent when required. */
+		selectOrganization: method(
+			z.object({ organizationId: z.string().nullable() }),
+			z.object({ switched: z.boolean() }),
+		),
+		/** Cancels an in-flight organization switch and its server-side consent attempt. */
+		cancelOrganizationSwitch: method(nothing, nothing),
+		/** Clears a failed organization switch error banner. */
+		dismissOrganizationError: method(nothing, nothing),
 		signOut: method(nothing, nothing),
 		refresh: method(nothing, nothing),
 	},

@@ -269,4 +269,95 @@ describe("sidebar account", () => {
 		expect(methods.signIn).not.toHaveBeenCalled();
 		expect(methods.reconnect).not.toHaveBeenCalled();
 	});
+
+	it("surfaces required organization authorization in the sidebar and routes to Account settings", async () => {
+		const { openSettings } = await renderSidebar({
+			account: {
+				...SIGNED_IN,
+				profile: {
+					profile: {
+						email: "gjennings@kilocode.ai",
+						organizations: [{ id: "org-kilo", name: "Kilo", role: "member" }],
+						hasPersonalAccount: false,
+					},
+					balance: null,
+					kiloPass: null,
+					currentOrgId: null,
+					policyOrganization: true,
+					clientContext: {
+						status: "available",
+						organizations: [{ id: "org-kilo", managed: true }],
+						hasPersonalAccount: false,
+						lockedOrganizationId: null,
+					},
+				},
+			},
+		});
+
+		await expect.element(page.getByTestId("sidebar-kilo-org-required")).toBeVisible();
+		await page.getByTestId("sidebar-kilo-org-required").click();
+		await vi.waitFor(() =>
+			expect(openSettings).toHaveBeenCalledWith({ section: "kilo.shell/account" }),
+		);
+	});
+});
+
+describe("onboarding required organization gating", () => {
+	it("holds Continue in onboarding until a required organization is authorized", async () => {
+		const personalDisabled = {
+			profile: {
+				email: "gjennings@kilocode.ai",
+				name: "Greg Jennings",
+				organizations: [{ id: "org-kilo", name: "Kilo", role: "member" }],
+				hasPersonalAccount: false,
+			},
+			balance: null,
+			kiloPass: null,
+			currentOrgId: null,
+			policyOrganization: true as const,
+			clientContext: {
+				status: "available" as const,
+				organizations: [{ id: "org-kilo", managed: true }],
+				hasPersonalAccount: false,
+				lockedOrganizationId: null,
+			},
+		};
+		const app = await bootAccount({ account: { ...SIGNED_IN, profile: personalDisabled } });
+		const next = vi.fn();
+		renderOnboardingStep(app.host, "sign-in", next);
+
+		await expect.element(page.getByTestId("onboarding-org-required")).toBeVisible();
+		await expect.element(page.getByTestId("onboarding-continue")).not.toBeInTheDocument();
+		await page.getByTestId("kilo-account-org-authorize").click();
+		await vi.waitFor(() =>
+			expect(app.methods.selectOrganization).toHaveBeenCalledWith(
+				{ organizationId: "org-kilo" },
+				expect.anything(),
+			),
+		);
+
+		app.setAccount({
+			...SIGNED_IN,
+			profile: { ...personalDisabled, currentOrgId: "org-kilo", balance: { balance: 100 } },
+		});
+		await expect.element(page.getByTestId("onboarding-continue")).toBeVisible();
+		await page.getByTestId("onboarding-continue").click();
+		expect(next).toHaveBeenCalled();
+	});
+
+	it("holds Continue in onboarding when signed in but profile failed to load", async () => {
+		const app = await bootAccount({
+			account: {
+				...SIGNED_IN,
+				profile: null,
+				profileError: "Could not load your Kilo account",
+			},
+		});
+		renderOnboardingStep(app.host, "sign-in", vi.fn());
+
+		await expect.element(page.getByTestId("onboarding-profile-error")).toBeVisible();
+		await expect.element(page.getByTestId("onboarding-continue")).not.toBeInTheDocument();
+		await page.getByTestId("kilo-account-profile-retry").click();
+		await vi.waitFor(() => expect(app.methods.refresh).toHaveBeenCalled());
+	});
 });

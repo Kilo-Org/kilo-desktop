@@ -1,7 +1,7 @@
 import { realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 
-import { KernelError, type DomainObjectHandle, type KernelLogger } from "@kilo-desktop/kernel";
+import { KernelError, type DomainObjectHandle } from "@kilo-desktop/kernel";
 import type { Workspaces } from "@kilo-desktop/plugin-work-sessions/contracts";
 
 import type { TerminalCwdFallback, TerminalCwdFallbackReason } from "../contracts/session.js";
@@ -9,6 +9,7 @@ import type { TerminalCwdFallback, TerminalCwdFallbackReason } from "../contract
 export interface TerminalCwdResolution {
 	readonly cwd: string;
 	readonly fallback?: TerminalCwdFallback;
+	readonly cause?: unknown;
 }
 
 /**
@@ -20,7 +21,6 @@ export interface TerminalCwdResolution {
 export function createTerminalCwdResolver(
 	workspaces: () => DomainObjectHandle<typeof Workspaces> | null,
 	homeDirectory = homedir(),
-	logger?: Pick<KernelLogger, "warn">,
 ): (cwd?: string, fallbackToHome?: boolean) => Promise<TerminalCwdResolution> {
 	const home = async () => {
 		try {
@@ -32,42 +32,45 @@ export function createTerminalCwdResolver(
 	const fallback = async (
 		requested: string,
 		reason: TerminalCwdFallbackReason,
-		error?: unknown,
+		err?: unknown,
+		canonical?: string,
 	): Promise<TerminalCwdResolution> => {
-		logger?.warn(
-			"Terminal started in the home directory because the session folder is unavailable.",
-			{
-				requested,
-				reason,
-				...(error === undefined ? {} : { error }),
-			},
-		);
-		return { cwd: await home(), fallback: { requested, reason } };
+		const homePath = await home();
+		if (canonical !== undefined && canonical === homePath) return { cwd: homePath };
+		return {
+			cwd: homePath,
+			fallback: { requested, reason },
+			...(err === undefined ? {} : { cause: err }),
+		};
 	};
 	return async (cwd, fallbackToHome) => {
 		if (cwd === undefined) return { cwd: await home() };
-		const handle = workspaces();
-		if (!handle) {
-			if (fallbackToHome) return fallback(cwd, "workspaces-unavailable");
-			throw new KernelError("UNAVAILABLE", "Workspaces aren't available.");
-		}
-		let canonical: string;
+		let canonical: string | undefined;
+		let canonicalError: unknown;
 		try {
 			canonical = await realpath(cwd);
 		} catch (error) {
+			canonicalError = error;
+		}
+		const handle = workspaces();
+		if (!handle) {
+			if (fallbackToHome) return fallback(cwd, "workspaces-unavailable", canonicalError, canonical);
+			throw new KernelError("UNAVAILABLE", "Workspaces aren't available.");
+		}
+		if (canonical === undefined) {
 			if (fallbackToHome) {
-				const code = pathErrorCode(error);
+				const code = pathErrorCode(canonicalError);
 				return fallback(
 					cwd,
 					code === "ENOENT" || code === "ENOTDIR" ? "missing" : "unreadable",
-					error,
+					canonicalError,
 				);
 			}
 			throw new KernelError("VALIDATION", "The terminal workspace does not exist.");
 		}
 		const authorization = await handle.methods.authorize({ path: canonical, rule: "primary" });
 		if (!authorization.allowed) {
-			if (fallbackToHome) return fallback(cwd, "unauthorized");
+			if (fallbackToHome) return fallback(cwd, "unauthorized", undefined, canonical);
 			throw new KernelError("VALIDATION", "Terminal cwd is not a registered primary workspace.");
 		}
 		return { cwd: authorization.path ?? canonical };

@@ -74,7 +74,7 @@ export interface TerminalSessionManagerOptions {
 	readonly onSessionExited?: (identity: TerminalIdentity, exit: TerminalExit) => void;
 	/** The label a terminal shows changed: its foreground process, or its default when idle. */
 	readonly onLabelChanged?: (identity: TerminalIdentity, label: string) => void;
-	readonly logger?: Pick<KernelLogger, "error">;
+	readonly logger?: Partial<Pick<KernelLogger, "warn" | "error">>;
 }
 
 export interface TerminalExit {
@@ -114,7 +114,7 @@ export class TerminalSessionManager {
 	readonly #processPollIntervalMs: number;
 	readonly #onSessionExited: (identity: TerminalIdentity, exit: TerminalExit) => void;
 	readonly #onLabelChanged: (identity: TerminalIdentity, label: string) => void;
-	readonly #logger: Pick<KernelLogger, "error">;
+	readonly #logger: Pick<KernelLogger, "warn" | "error">;
 	#processPollTimer: ReturnType<typeof setTimeout> | null = null;
 	#processPollRunning = false;
 	#disposed = false;
@@ -132,7 +132,7 @@ export class TerminalSessionManager {
 		this.#processPollIntervalMs = options.processPollIntervalMs ?? 1_000;
 		this.#onSessionExited = options.onSessionExited ?? (() => undefined);
 		this.#onLabelChanged = options.onLabelChanged ?? (() => undefined);
-		this.#logger = options.logger ?? { error: () => undefined };
+		this.#logger = { warn: () => undefined, error: () => undefined, ...options.logger };
 	}
 
 	async attach(port: KernelPort, args: TerminalConnectionArgs): Promise<void> {
@@ -141,17 +141,35 @@ export class TerminalSessionManager {
 		const resolution = await this.#resolveCwd(args.cwd, args.fallbackToHome);
 		this.#assertAttachable(key);
 		let session = this.#sessions.get(key);
-		if (!session) session = await this.#getOrCreateSession(key, args, resolution);
+		let appliedFallback: TerminalCwdFallback | null = null;
+		if (!session) {
+			session = await this.#getOrCreateSession(key, args, resolution);
+			appliedFallback = resolution.fallback ?? null;
+		} else {
+			const live = session.status === "running" && session.process !== null;
+			if (resolution.fallback) {
+				if (!live && session.cwd !== resolution.cwd) {
+					await this.#replaceForWorkspace(
+						session,
+						resolution.cwd,
+						args.cols,
+						args.rows,
+						resolution.fallback,
+					);
+					appliedFallback = resolution.fallback;
+				} else if (session.cwd === resolution.cwd) {
+					const changed = !sameFallback(session.cwdFallback, resolution.fallback);
+					session.cwdFallback = resolution.fallback;
+					if (changed) appliedFallback = resolution.fallback;
+				}
+			} else if (args.cwd !== undefined && session.cwd !== resolution.cwd) {
+				await this.#replaceForWorkspace(session, resolution.cwd, args.cols, args.rows, null);
+			}
+		}
+		if (appliedFallback) this.#logFallback(appliedFallback, resolution.cause);
 		this.#assertAttachable(key);
 		session.defaultLabel = truncateLabel(args.initialLabel);
 		this.#reportLabel(session);
-		if (
-			args.cwd !== undefined &&
-			session.cwd !== resolution.cwd &&
-			resolution.fallback === undefined
-		) {
-			await this.#replaceForWorkspace(session, resolution.cwd, args.cols, args.rows);
-		}
 		this.#assertAttachable(key);
 		const subscriber = this.#attachSubscriber(session, port);
 		port.postMessage(this.#snapshot(session));
@@ -404,10 +422,16 @@ export class TerminalSessionManager {
 		);
 	}
 
-	async #replaceForWorkspace(session: Session, cwd: string, cols: number, rows: number) {
+	async #replaceForWorkspace(
+		session: Session,
+		cwd: string,
+		cols: number,
+		rows: number,
+		cwdFallback: TerminalCwdFallback | null,
+	) {
 		await this.#terminate(session);
 		session.cwd = cwd;
-		session.cwdFallback = null;
+		session.cwdFallback = cwdFallback;
 		session.cols = cols;
 		session.rows = rows;
 		session.history = "";
@@ -508,6 +532,17 @@ export class TerminalSessionManager {
 		} finally {
 			this.#detachProcess(session);
 		}
+	}
+
+	#logFallback(fallback: TerminalCwdFallback, cause: unknown) {
+		this.#logger.warn(
+			"Terminal started in the home directory because the session folder is unavailable.",
+			{
+				requested: fallback.requested,
+				reason: fallback.reason,
+				...(cause === undefined ? {} : { error: cause }),
+			},
+		);
 	}
 
 	#snapshot(session: Session): TerminalServerMessage {
@@ -615,6 +650,10 @@ export class TerminalSessionManager {
 			mode: 0o600,
 		});
 	}
+}
+
+function sameFallback(left: TerminalCwdFallback | null, right: TerminalCwdFallback): boolean {
+	return left?.requested === right.requested && left.reason === right.reason;
 }
 
 export function sessionKey(sessionId: string, terminalId: string): string {

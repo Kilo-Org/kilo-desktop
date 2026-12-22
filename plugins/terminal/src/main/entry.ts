@@ -117,7 +117,6 @@ export function createTerminalMainEntry(options: TerminalMainOptions): PluginEnt
 					resolveCwd: createTerminalCwdResolver(
 						() => ctx.domainObjects.get(Workspaces),
 						options.homeDirectory,
-						ctx.logger,
 					),
 					logger: ctx.logger,
 					onSessionExited: (identity, exit) => {

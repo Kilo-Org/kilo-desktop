@@ -86,7 +86,10 @@ async function setup(
 		inspectForegroundProcess?: (terminalPid: number) => Promise<string | null>;
 		processPollIntervalMs?: number;
 		resolveCwd?: (cwd?: string, fallbackToHome?: boolean) => Promise<TerminalCwdResolution>;
-		logger?: { error(message: string, ...args: unknown[]): void };
+		logger?: {
+			warn?(message: string, ...args: unknown[]): void;
+			error?(message: string, ...args: unknown[]): void;
+		};
 		platform?: NodeJS.Platform;
 		onSessionExited?: (
 			identity: { sessionId: string; terminalId: string },
@@ -213,7 +216,8 @@ describe("TerminalSessionManager", () => {
 						}
 					: { cwd: cwd ?? "/home/test-user" },
 		);
-		const { args, manager, spawn } = await setup({ resolveCwd });
+		const warn = vi.fn();
+		const { args, manager, spawn } = await setup({ resolveCwd, logger: { warn } });
 		try {
 			const port = new FakePort();
 			await manager.attach(port, { ...args, fallbackToHome: true });
@@ -223,6 +227,10 @@ describe("TerminalSessionManager", () => {
 				type: "snapshot",
 				cwd: "/home/test-user",
 				cwdFallback: { requested: "/workspace", reason: "missing" },
+			});
+			expect(warn).toHaveBeenCalledWith(expect.stringContaining("home directory"), {
+				requested: "/workspace",
+				reason: "missing",
 			});
 		} finally {
 			await manager.dispose();
@@ -239,7 +247,8 @@ describe("TerminalSessionManager", () => {
 						}
 					: { cwd: cwd ?? "/home/test-user" },
 		);
-		const { args, manager, processes, spawn } = await setup({ resolveCwd });
+		const warn = vi.fn();
+		const { args, manager, processes, spawn } = await setup({ resolveCwd, logger: { warn } });
 		try {
 			const first = new FakePort();
 			await manager.attach(first, args);
@@ -250,10 +259,70 @@ describe("TerminalSessionManager", () => {
 			await manager.attach(reconnect, { ...args, fallbackToHome: true });
 			expect(spawn).toHaveBeenCalledOnce();
 			expect(processes[0]!.kills).toEqual([]);
+			expect(warn).not.toHaveBeenCalled();
 			expect(reconnect.messages[0]).toMatchObject({
 				type: "snapshot",
 				cwd: "/workspace",
 				history: "saved output\r\n",
+			});
+		} finally {
+			await manager.dispose();
+		}
+	});
+
+	it("replaces a non-live session with the home fallback", async () => {
+		const resolveCwd = vi.fn(
+			async (cwd?: string, fallbackToHome?: boolean): Promise<TerminalCwdResolution> =>
+				fallbackToHome
+					? {
+							cwd: "/home/test-user",
+							fallback: { requested: cwd ?? "/workspace", reason: "missing" },
+						}
+					: { cwd: cwd ?? "/home/test-user" },
+		);
+		const { args, manager, processes, spawn } = await setup({ resolveCwd });
+		try {
+			await manager.attach(new FakePort(), args);
+			processes[0]!.emitExit({ exitCode: 1, signal: null });
+
+			const reconnect = new FakePort();
+			await manager.attach(reconnect, { ...args, fallbackToHome: true });
+			expect(spawn).toHaveBeenCalledTimes(2);
+			expect(spawn).toHaveBeenLastCalledWith(expect.objectContaining({ cwd: "/home/test-user" }));
+			expect(reconnect.messages[0]).toMatchObject({
+				type: "snapshot",
+				cwd: "/home/test-user",
+				cwdFallback: { requested: "/workspace", reason: "missing" },
+				history: "",
+			});
+		} finally {
+			await manager.dispose();
+		}
+	});
+
+	it("records a fallback notice when reusing an existing session already at home", async () => {
+		const resolveCwd = vi.fn(
+			async (cwd?: string, fallbackToHome?: boolean): Promise<TerminalCwdResolution> =>
+				fallbackToHome
+					? {
+							cwd: "/home/test-user",
+							fallback: { requested: cwd ?? "/workspace", reason: "missing" },
+						}
+					: { cwd: cwd ?? "/home/test-user" },
+		);
+		const { args, manager, spawn } = await setup({ resolveCwd });
+		try {
+			const homeArgs = { ...args };
+			delete homeArgs.cwd;
+			await manager.attach(new FakePort(), homeArgs);
+
+			const attach = new FakePort();
+			await manager.attach(attach, { ...args, fallbackToHome: true });
+			expect(spawn).toHaveBeenCalledOnce();
+			expect(attach.messages[0]).toMatchObject({
+				type: "snapshot",
+				cwd: "/home/test-user",
+				cwdFallback: { requested: "/workspace", reason: "missing" },
 			});
 		} finally {
 			await manager.dispose();

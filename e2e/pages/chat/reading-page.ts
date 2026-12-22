@@ -20,7 +20,7 @@ export class ReadingPage {
 	private readonly replyParagraph = (text: string) =>
 		this.agentPane().locator('[data-reading-surface="reply"]').getByText(text).first();
 	private readonly focusRailButton = () => getLocatorByTestId("chat-focus-rail-button");
-	private readonly readReplyButton = () => getLocatorByTestId("chat-message-read");
+	private readonly readReplyButton = () => getLocatorByTestId("chat-message-action-read");
 	private readonly takeover = () => getLocatorByTestId("shell-takeover");
 	private readonly focusContent = () => getLocatorByTestId("chat-focus-content");
 	private readonly saveButton = () => getLocatorByTestId("chat-selection-menu-save");

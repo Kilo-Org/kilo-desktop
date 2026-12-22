@@ -22,7 +22,7 @@ export class ChatMessageActionsPage {
 		this.assistantMessages().getByRole("button", { name: "Copy", exact: true });
 	private readonly moreButton = () =>
 		this.assistantMessages().getByRole("button", { name: "More", exact: true });
-	private readonly bookmark = () => getLocatorByTestId("chat-message-bookmark");
+	private readonly bookmark = () => getLocatorByTestId("chat-message-action-bookmark");
 	private readonly composer = () => getLocatorByRole("textbox", { name: "Message input" });
 	private readonly menu = () => getPage().getByRole("menu");
 	private readonly menuItems = () => getPage().getByRole("menuitem");
@@ -94,10 +94,10 @@ export class ChatMessageActionsPage {
 		const replyLocator = this.assistantMessages().filter({ hasText: reply });
 		await expectElementToHaveCount(user, 1, { message: "The user message should appear once" });
 		await expectElementToHaveCount(replyLocator, 1, { message: "The reply should appear once" });
-		await expectElementToHaveCount(user.getByTestId("chat-message-bookmark"), 0, {
+		await expectElementToHaveCount(user.getByTestId("chat-message-action-bookmark"), 0, {
 			message: "The user message should not offer the bookmark action",
 		});
-		await expectElementToHaveCount(user.getByTestId("chat-message-read"), 0, {
+		await expectElementToHaveCount(user.getByTestId("chat-message-action-read"), 0, {
 			message: "The user message should not offer the read action",
 		});
 		const userBox = await boxOf(user, "The user message");

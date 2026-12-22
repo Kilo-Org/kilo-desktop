@@ -13,6 +13,7 @@ import { Takeover } from "@kilo-desktop/plugin-shell/contracts";
 import {
 	ChatWindow,
 	ComposerAction,
+	MessageAction,
 	paneChatId,
 	PermissionRenderer,
 	START_AGENT_PERMISSION_RENDERER_ID,
@@ -21,6 +22,7 @@ import {
 import { AgentIcon, createAgentPane } from "./AgentPane";
 import { createCompactCommand } from "./compaction/compact-command";
 import { BUILTIN_COMPOSER_ACTIONS } from "./composer/builtin-actions";
+import { BUILTIN_MESSAGE_ACTIONS } from "./thread/builtin-message-actions";
 import { activateComposerFocus, ComposerFocus } from "./composer-focus";
 import { startAgentPermissionRenderer } from "./interactions/peer-agent-permission";
 import { implementPermissionAutoAnswer } from "./interactions/visible-permissions";
@@ -104,6 +106,9 @@ export const chatWebEntry = definePlugin({
 
 		for (const [id, implementation] of Object.entries(BUILTIN_COMPOSER_ACTIONS)) {
 			sdk.extensions.implement(ComposerAction, id, implementation);
+		}
+		for (const [id, implementation] of Object.entries(BUILTIN_MESSAGE_ACTIONS)) {
+			sdk.extensions.implement(MessageAction, id, implementation);
 		}
 		sdk.extensions.implement(KernelCommand, "compact", createCompactCommand(chat));
 		for (const [id, implementation] of Object.entries(BUILTIN_TOOL_RENDERERS)) {

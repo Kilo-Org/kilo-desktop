@@ -17,7 +17,6 @@ import {
 	ChevronRightIcon,
 	CircleCheckIcon,
 	CopyIcon,
-	DownloadIcon,
 	EllipsisIcon,
 	TriangleAlertIcon,
 } from "lucide-react";
@@ -43,12 +42,7 @@ import {
 import { toast } from "@kilo-desktop/ui/components/sonner";
 import { Spinner } from "@kilo-desktop/ui/components/spinner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@kilo-desktop/ui/components/tooltip";
-import {
-	MENU_SIDE_OFFSET,
-	menuRow,
-	menuSurface,
-	menuWidth,
-} from "@kilo-desktop/ui/lib/menu-styles";
+import { MENU_SIDE_OFFSET, menuSurface, menuWidth } from "@kilo-desktop/ui/lib/menu-styles";
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
 import { useIsAfterPendingBoundary } from "../checkpoints/checkpoint-revert";
@@ -58,6 +52,11 @@ import { EditMessageButton } from "../checkpoints/edit-message-button";
 import { useRevertPending } from "../checkpoints/revert-pending";
 import { RevertToHereButton } from "../checkpoints/revert-to-here-button";
 import { ForkFromHereButton } from "../fork/fork-from-here-button";
+import {
+	MessageActionPinProvider,
+	MessageActionSlotView,
+	useMessageActionPins,
+} from "./message-actions";
 import {
 	AssistantImagePart,
 	FoldHoistedParts,
@@ -104,8 +103,6 @@ import {
 } from "./assistant-working-indicator-mode";
 import { UserMessageAttachments } from "./attachment";
 import { ReplyTextSurface } from "../reading/reading-ui";
-import { ReadReplyButton } from "../reading/reply-focus";
-import { BookmarkButton } from "../saved/BookmarkButton";
 import { UserEditComposer } from "./user-edit-composer";
 import {
 	chatErrorHint,
@@ -749,67 +746,76 @@ const AssistantMessage: FC = () => {
 	);
 };
 
-const AssistantActionBar: FC<{ hidden: boolean }> = ({ hidden }) => (
-	<ActionBarPrimitive.Root
-		hideWhenRunning
-		autohide="not-last"
-		aria-hidden={hidden || undefined}
-		className={cn(
-			"aui-assistant-action-bar-root text-muted-foreground -ms-1 flex gap-1 transition-opacity duration-200",
-			hidden ? "pointer-events-none opacity-0" : "opacity-100",
-		)}
-	>
-		<MessageCopyButton />
-		<BookmarkButton />
-		<ReadReplyButton />
-		<ActionBarMorePrimitive.Root>
-			<Tooltip disableHoverablePopup>
-				<TooltipTrigger
-					render={
-						<ActionBarMorePrimitive.Trigger
-							render={
-								<Button
-									variant="ghost"
-									size="icon"
-									className="aui-button-icon data-[state=open]:bg-muted size-6 p-1 active:scale-90"
-								/>
-							}
-						/>
-					}
-				>
-					<EllipsisIcon className="size-3.5" />
-					<span className="sr-only">More</span>
-				</TooltipTrigger>
-				<TooltipContent side="bottom" className="pointer-events-none">
-					More
-				</TooltipContent>
-			</Tooltip>
-			<ActionBarMorePrimitive.Content
-				side="bottom"
-				align="start"
-				sideOffset={MENU_SIDE_OFFSET}
-				className={cn(
-					"aui-action-bar-more-content data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 data-[state=open]:animate-in data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=closed]:animate-out data-[side=bottom]:slide-in-from-top-2 z-50 overflow-hidden p-1",
-					menuSurface,
-					menuWidth.default,
-				)}
+/**
+ * Shown on the last reply, or on hover, focus or an open menu; while the chat
+ * works, only the actions pinning it keep it showing. It stays mounted (faded
+ * out) rather than unmounting, so a contributed action keeps its state, such
+ * as a reply being read aloud, when the pointer leaves.
+ */
+const AssistantActionBar: FC<{ hidden: boolean }> = ({ hidden }) => {
+	const { pinned, pin } = useMessageActionPins();
+	const active = useAuiState(
+		(s) => !s.thread.isRunning && (s.message.isLast || s.message.isHovering),
+	);
+	const shown = !hidden && (active || pinned);
+	return (
+		<ActionBarPrimitive.Root
+			aria-hidden={hidden || undefined}
+			data-shown={shown}
+			className={cn(
+				"aui-assistant-action-bar-root text-muted-foreground -ms-1 flex gap-1 transition-opacity duration-200",
+				shown
+					? "opacity-100"
+					: "pointer-events-none opacity-0 focus-within:pointer-events-auto focus-within:opacity-100 has-[[aria-expanded=true]]:pointer-events-auto has-[[aria-expanded=true]]:opacity-100",
+				hidden && "hidden",
+			)}
+		>
+			{hidden ? null : (
+				<MessageActionPinProvider value={pin}>
+					<MessageActionSlotView slot="bar" />
+				</MessageActionPinProvider>
+			)}
+			<AssistantMoreMenu />
+		</ActionBarPrimitive.Root>
+	);
+};
+
+const AssistantMoreMenu: FC = () => (
+	<ActionBarMorePrimitive.Root>
+		<Tooltip disableHoverablePopup>
+			<TooltipTrigger
+				render={
+					<ActionBarMorePrimitive.Trigger
+						render={
+							<Button
+								variant="ghost"
+								size="icon"
+								className="aui-button-icon data-[state=open]:bg-muted size-6 p-1 active:scale-90"
+							/>
+						}
+					/>
+				}
 			>
-				<ActionBarPrimitive.ExportMarkdown
-					render={
-						<ActionBarMorePrimitive.Item
-							className={cn(
-								"aui-action-bar-more-item hover:bg-accent hover:text-accent-foreground focus:bg-accent focus:text-accent-foreground",
-								menuRow,
-							)}
-						/>
-					}
-				>
-					<DownloadIcon />
-					Export as Markdown
-				</ActionBarPrimitive.ExportMarkdown>
-			</ActionBarMorePrimitive.Content>
-		</ActionBarMorePrimitive.Root>
-	</ActionBarPrimitive.Root>
+				<EllipsisIcon className="size-3.5" />
+				<span className="sr-only">More</span>
+			</TooltipTrigger>
+			<TooltipContent side="bottom" className="pointer-events-none">
+				More
+			</TooltipContent>
+		</Tooltip>
+		<ActionBarMorePrimitive.Content
+			side="bottom"
+			align="start"
+			sideOffset={MENU_SIDE_OFFSET}
+			className={cn(
+				"aui-action-bar-more-content data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 data-[state=open]:animate-in data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=closed]:animate-out data-[side=bottom]:slide-in-from-top-2 z-50 overflow-hidden p-1",
+				menuSurface,
+				menuWidth.default,
+			)}
+		>
+			<MessageActionSlotView slot="more" />
+		</ActionBarMorePrimitive.Content>
+	</ActionBarMorePrimitive.Root>
 );
 
 const UserActionBar: FC = () => {

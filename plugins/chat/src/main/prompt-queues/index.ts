@@ -8,7 +8,7 @@ import { Chats, type ChatStatus } from "@kilo-desktop/plugin-core/contracts";
 import { WorkSessions } from "@kilo-desktop/plugin-work-sessions/contracts";
 
 import { CHAT_PLUGIN_ID, PromptQueues, type ChatQueue, type QueuedPrompt } from "../../contracts";
-import { ChatPromptQueue } from "./chat-prompt-queue";
+import { ChatPromptQueue, MissingFolderError } from "./chat-prompt-queue";
 
 type ChatsHandle = DomainObjectHandle<typeof Chats>;
 
@@ -75,7 +75,11 @@ export function activatePromptQueues(sdk: PluginSdk): void {
 			if (!chats) throw new Error("Kilo chats aren't available.");
 			const workSessionId = chats.getState().chats[chatId]?.workSessionId;
 			if (workSessionId) {
-				await ctx.domainObjects.get(WorkSessions)?.methods.restoreCopy({ id: workSessionId });
+				try {
+					await ctx.domainObjects.get(WorkSessions)?.methods.restoreCopy({ id: workSessionId });
+				} catch (error) {
+					throw new MissingFolderError(error instanceof Error ? error.message : String(error));
+				}
 			}
 			const { textParts, attachmentParts, agent, model, variant, system, command } = prompt;
 			await chats.methods.prompt({
@@ -123,6 +127,7 @@ export function activatePromptQueues(sdk: PluginSdk): void {
 				clear: on((queue) => queue.clear(), undefined),
 				pause: on((queue) => queue.pause(), undefined),
 				resume: on((queue) => queue.resume(), undefined),
+				folderRestored: on((queue) => queue.folderRestored(), undefined),
 				reorder: on((queue, { ids }) => queue.reorder(ids), undefined),
 				beginEdit: on((queue, { id }) => ({ draft: queue.beginEdit(id) }), { draft: null }),
 				setEditDraft: on((queue, { text }) => queue.setEditDraft(text), undefined),

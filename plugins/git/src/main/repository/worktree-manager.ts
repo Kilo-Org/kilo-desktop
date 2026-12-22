@@ -515,7 +515,12 @@ export class WorktreeManager {
 		const remoteHead = `refs/remotes/${remote}/HEAD`;
 		if (remote !== undefined && (await this.#hasCommit(cwd, remoteHead))) {
 			// The commit, so the new branch doesn't track the default one.
-			return { commitish: `${remoteHead}^{commit}`, isNewBranch: true, baseRef: remoteHead };
+			const baseRef = await this.#symbolicRefTarget(cwd, remoteHead);
+			return {
+				commitish: `${remoteHead}^{commit}`,
+				isNewBranch: true,
+				...(baseRef ? { baseRef } : {}),
+			};
 		}
 		if (await this.#hasCommit(cwd, "HEAD")) return { commitish: "HEAD", isNewBranch: true };
 		throw new KernelError("BUSINESS", "The repository has no commit to start the branch from.");
@@ -551,8 +556,22 @@ export class WorktreeManager {
 		return this.#succeeds(["merge-base", "--is-ancestor", ancestor, descendant], cwd);
 	}
 
-	#succeeds(args: string[], cwd: string): Promise<boolean> {
-		return pBool(this.#client.exec(args, "restoreWorktree", { cwd }));
+	/** The branch ref a symbolic ref points at: diff bases are looked up among branches, which leave it out. */
+	async #symbolicRefTarget(cwd: string, ref: string): Promise<string | null> {
+		const result = await this.#client.exec(["symbolic-ref", "--quiet", ref], "restoreWorktree", {
+			cwd,
+			successExitCodes: new Set([0, 1]),
+		});
+		return result.exitCode === 0 ? result.stdout.trim() || null : null;
+	}
+
+	/** For questions git answers "no" with exit code 1; any other failure rejects. */
+	async #succeeds(args: string[], cwd: string): Promise<boolean> {
+		const result = await this.#client.exec(args, "restoreWorktree", {
+			cwd,
+			successExitCodes: new Set([0, 1]),
+		});
+		return result.exitCode === 0;
 	}
 
 	/** Whether git lists a worktree at `worktreePath`; false when it can't be read. */

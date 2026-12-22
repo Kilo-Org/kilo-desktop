@@ -1,3 +1,5 @@
+import { stat } from "node:fs/promises";
+
 import { KernelError, type DomainObjectAccess, type PluginSdk } from "@kilo-desktop/kernel";
 import { KiloServer, type ChatSummary } from "@kilo-desktop/plugin-core/contracts";
 
@@ -125,6 +127,15 @@ async function releaseKiloInstance(sdk: IsolationSdk, directory: string): Promis
 	}
 }
 
+async function isMissing(directory: string): Promise<boolean> {
+	try {
+		await stat(directory);
+		return false;
+	} catch (error) {
+		return (error as NodeJS.ErrnoException).code === "ENOENT";
+	}
+}
+
 /**
  * Recreates a work session's copy when its folder is gone; false when there
  * was nothing to do. The directory's Kilo instance is released afterwards
@@ -135,7 +146,11 @@ export async function restoreWorkSessionCopy(
 	{ directory, branch }: Pick<WorkSession, "directory" | "branch">,
 ): Promise<boolean> {
 	const vcs = vcsOf(sdk);
-	if (!directory || !branch || !vcs) return false;
+	if (!directory || !branch) return false;
+	if (!vcs) {
+		if (await isMissing(directory)) throw new KernelError("UNAVAILABLE", NO_VCS);
+		return false;
+	}
 	const { restored } = await vcs.restoreCopy({ copy: directory, branch });
 	if (restored) await releaseKiloInstance(sdk, directory);
 	return restored;

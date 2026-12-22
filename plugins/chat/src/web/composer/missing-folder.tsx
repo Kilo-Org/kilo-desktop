@@ -1,10 +1,13 @@
+import { useAuiState } from "@assistant-ui/react";
 import { FolderXIcon } from "lucide-react";
 import { createContext, use, useState, type FC, type ReactNode } from "react";
 
-import { useDomainObject } from "@kilo-desktop/kernel/web";
+import { useDomainObject, useDomainObjectState } from "@kilo-desktop/kernel/web";
 import { WorkSessions } from "@kilo-desktop/plugin-work-sessions/contracts";
 import { Alert, AlertDescription, AlertTitle } from "@kilo-desktop/ui/components/alert";
 import { Button } from "@kilo-desktop/ui/components/button";
+
+import { PromptQueues } from "../../contracts";
 
 export interface WorkFolder {
 	/** Why the folder couldn't be recreated, until a later try succeeds. */
@@ -41,14 +44,24 @@ export const WorkFolderProvider: FC<{ value: WorkFolder; children: ReactNode }> 
 	children,
 }) => <WorkFolderContext value={value}>{children}</WorkFolderContext>;
 
-/** Above the composer once a send found the chat's folder gone and it couldn't be recreated. */
+/**
+ * Above the composer once a send found the chat's folder gone and it couldn't
+ * be recreated, whether this window sent it or main's queue did.
+ */
 export const MissingFolderNotice: FC = () => {
-	const { problem, prepare } = useWorkFolder();
+	const { problem: sendProblem, prepare } = useWorkFolder();
+	const chatId = useAuiState((state) => state.threadListItem.remoteId);
+	const queues = useDomainObject(PromptQueues);
+	const queueProblem = useDomainObjectState(PromptQueues, (state) =>
+		chatId ? state.queues[chatId]?.folderProblem : undefined,
+	);
 	const [checking, setChecking] = useState(false);
+	const problem = sendProblem ?? queueProblem ?? null;
 	if (problem === null) return null;
 	const check = () => {
 		setChecking(true);
 		void prepare()
+			.then(() => (chatId ? queues?.methods.folderRestored({ chatId }) : undefined))
 			.catch(() => undefined)
 			.finally(() => setChecking(false));
 	};

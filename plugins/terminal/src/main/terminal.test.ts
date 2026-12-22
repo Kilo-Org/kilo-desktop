@@ -239,7 +239,12 @@ describe("kilo.terminal in main", () => {
 		const { fake } = await boot({
 			primary: worktree,
 			workSession: { ...SESSION, directory: worktree, branch: "kilo/fix" },
-			restoreCopy: async () => {
+			otherWorkSessions: [
+				{ ...SESSION, id: "wses_root", directory: path.dirname(worktree), branch: null },
+				{ ...SESSION, id: "wses_outer", directory: path.dirname(worktree), branch: "outer" },
+			],
+			restoreCopy: async (id) => {
+				expect(id).toBe(SESSION.id);
 				if (failure) throw failure;
 				await mkdir(worktree);
 				return { restored: true };

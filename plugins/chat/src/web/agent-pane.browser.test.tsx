@@ -545,9 +545,13 @@ describe("a prompt queued while the agent works", () => {
 		return server;
 	}
 
-	async function queueWhileBusy(text: string) {
+	async function queueWhileBusy(
+		text: string,
+		options: Pick<NonNullable<Parameters<typeof renderChat>[0]>, "restoreCopy"> = {},
+	) {
 		const server = twoChats();
 		const host = await renderChat({
+			...options,
 			server,
 			pane: agentPane({ object: chatPaneObject("ses_a") }),
 			chats: [chatSummary("ses_a"), chatSummary("ses_b")],
@@ -582,6 +586,29 @@ describe("a prompt queued while the agent works", () => {
 		await expect
 			.element(page.getByTestId("kilo-composer-queue-item").getByText("Then add tests"))
 			.toBeVisible();
+	});
+
+	it("says why it wasn't sent when the chat's folder is gone, until the folder is back", async () => {
+		let missing = true;
+		const { server } = await queueWhileBusy("Then add tests", {
+			restoreCopy: () => {
+				if (missing) throw new KernelError("BUSINESS", "Could not recreate the worktree.");
+				return { restored: true };
+			},
+		});
+		const notice = page.getByTestId("kilo-missing-folder");
+
+		server.emit("session.status", { sessionID: "ses_a", status: { type: "idle" } });
+		server.emit("session.idle", { sessionID: "ses_a" });
+		await expect.element(notice.getByText("Could not recreate the worktree.")).toBeVisible();
+		expect(server.requestsTo("POST", "/session/ses_a/prompt_async")).toEqual([]);
+
+		missing = false;
+		await page.getByTestId("kilo-missing-folder-check").click();
+		await expect.element(notice).not.toBeInTheDocument();
+		await page.getByRole("button", { name: "Resume queue" }).click();
+		const [prompt] = await promptsTo(server, "ses_a");
+		expect(promptText(prompt!)).toBe("Then add tests");
 	});
 
 	it("is sent when the turn ends while another chat is shown, as it was queued", async () => {

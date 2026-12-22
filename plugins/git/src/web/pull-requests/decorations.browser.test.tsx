@@ -230,6 +230,31 @@ describe("a work session's branch on hover", () => {
 			.toBeVisible();
 	});
 
+	it.each([
+		["a detached HEAD", { defaultBranch: "origin/main" }, "Detached HEAD"],
+		["no known default branch", { currentBranch: "task" }, "task"],
+	])("is what is checked out for one seen on no branch of its own: %s", async (_, read, shown) => {
+		await renderSlot(
+			"hover-branch",
+			{
+				repository: {
+					repositoryType: () => ({
+						kind: "regular",
+						topLevelWorkingDirectory: ROOT,
+						gitDir: ".git",
+					}),
+					branches: () => ({ ...read, branches: [], recentBranches: [] }),
+				},
+				pullRequests: { sessionBranches: { wses_1: null } },
+			},
+			workSession("wses_1"),
+		);
+
+		await expect
+			.element(page.getByTestId("git-session-details-branch").getByText(shown, { exact: true }))
+			.toBeVisible();
+	});
+
 	it("is nothing without a known branch", async () => {
 		await renderSlot(
 			"hover-branch",

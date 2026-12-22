@@ -91,8 +91,8 @@ const unused = () => {
 function fakeWorkSessionsMain(
 	initial: Record<string, WorkSessionPanes>,
 	primary: () => string,
-	workSession: WorkSession,
-	restoreCopy: () => Promise<{ restored: boolean }>,
+	listed: WorkSession[],
+	restoreCopy: (id: string) => Promise<{ restored: boolean }>,
 ) {
 	let panes!: DomainObjectProvider<typeof Panes>;
 	let workSessions!: DomainObjectProvider<typeof WorkSessions>;
@@ -127,7 +127,7 @@ function fakeWorkSessionsMain(
 				},
 			}));
 			workSessions = sdk.domainObjects.provide(WorkSessions, () => ({
-				initialState: { workSessions: [workSession] },
+				initialState: { workSessions: listed },
 				methods: {
 					create: () => WORK_SESSION,
 					createChat: unused,
@@ -141,7 +141,7 @@ function fakeWorkSessionsMain(
 						workSessions.emit("deleted", { workSession: { ...WORK_SESSION, id } });
 						return { deleted: true };
 					},
-					restoreCopy: () => restoreCopy(),
+					restoreCopy: ({ id }) => restoreCopy(id),
 					isolationOptions: () => null,
 				},
 			}));
@@ -220,8 +220,10 @@ export interface BootOptions {
 	readonly originStorageDir?: string;
 	readonly primary?: string;
 	readonly workSession?: WorkSession;
+	/** Listed before `workSession`. */
+	readonly otherWorkSessions?: readonly WorkSession[];
 	/** `WorkSessions.restoreCopy`; unexpected without it. */
-	readonly restoreCopy?: () => Promise<{ restored: boolean }>;
+	readonly restoreCopy?: (id: string) => Promise<{ restored: boolean }>;
 	readonly embedded?: boolean;
 	/** Leaves kilo.work-sessions out entirely. */
 	readonly withoutWorkSessions?: boolean;
@@ -235,7 +237,7 @@ export async function bootTerminalMain(options: BootOptions = {}) {
 	const workSessions = fakeWorkSessionsMain(
 		options.panes ?? {},
 		() => options.primary ?? "/nowhere",
-		options.workSession ?? WORK_SESSION,
+		[...(options.otherWorkSessions ?? []), options.workSession ?? WORK_SESSION],
 		options.restoreCopy ?? unused,
 	);
 	const fake = fakeManager();

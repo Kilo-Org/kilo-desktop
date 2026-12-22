@@ -819,6 +819,27 @@ describe("kilo.git vcs copies", () => {
 			await vcs.removeCopy({ directory });
 		});
 
+		it("starts from the remote's default branch when none is checked out, recording it as the diff base", async () => {
+			const { vcs, repoDir, directory, branch, restore } = await worktreeWithCommit();
+			await vcs.removeCopy({ directory });
+			const remoteDir = createTempDir();
+			execGit(os.tmpdir(), ["clone", "--bare", repoDir, remoteDir]);
+			execGit(repoDir, ["remote", "add", "origin", remoteDir]);
+			execGit(repoDir, ["fetch", "origin"]);
+			execGit(repoDir, ["remote", "set-head", "origin", "--auto"]);
+			const remoteHead = execGitOutput(repoDir, ["symbolic-ref", "refs/remotes/origin/HEAD"]);
+			execGit(repoDir, ["checkout", "--detach"]);
+			commit(repoDir, "detached");
+
+			await expect(restore()).resolves.toEqual({ restored: true });
+
+			expect(headOf(directory)).toBe(execGitOutput(repoDir, ["rev-parse", remoteHead]));
+			expect(
+				execGitOutput(repoDir, ["config", "--get", `branch.${branch}.kilo-merge-base-ref`]),
+			).toBe(remoteHead);
+			await vcs.removeCopy({ directory });
+		});
+
 		it("says why when git refuses, or the folder isn't a managed worktree", async () => {
 			const { vcs, repoDir, directory, branch, restore } = await worktreeWithCommit();
 			await vcs.removeCopy({ directory, deleteBranch: false });

@@ -212,6 +212,8 @@ export class FakeVcs {
 	failRemove = false;
 	/** What `restoreCopy` answers, or the error it rejects with. */
 	restore: { restored: boolean } | KernelError = { restored: false };
+	/** Holds `restoreCopy` until it resolves. */
+	restoring: Promise<void> = Promise.resolve();
 	readonly links: { directory: string; chatId: string; baseRef?: string | undefined }[] = [];
 
 	constructor(readonly log: string[] = []) {}
@@ -238,6 +240,7 @@ export class FakeVcs {
 			return { directory: found.path, branch: found.branch };
 		},
 		restoreCopy: async ({ copy, branch }) => {
+			await this.restoring;
 			if (this.restore instanceof KernelError) throw this.restore;
 			if (this.restore.restored) this.log.push(`restore ${copy} on ${branch}`);
 			return this.restore;

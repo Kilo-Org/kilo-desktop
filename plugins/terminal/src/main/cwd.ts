@@ -8,7 +8,8 @@ import type { Workspaces } from "@kilo-desktop/plugin-work-sessions/contracts";
  * Where a terminal may start: the home directory when no folder is asked
  * for, otherwise a workspace's primary folder or one of its managed
  * worktrees, as kilo.work-sessions authorises it. Fails closed when workspaces
- * can't be consulted. A folder that is gone gets one try at `restoreFolder`.
+ * can't be consulted. An authorised folder that is gone gets one try at
+ * `restoreFolder`, and is authorised again as what came back.
  */
 export function createTerminalCwdResolver(
 	workspaces: () => DomainObjectHandle<typeof Workspaces> | null,
@@ -25,14 +26,17 @@ export function createTerminalCwdResolver(
 		}
 		const handle = workspaces();
 		if (!handle) throw new KernelError("UNAVAILABLE", "Workspaces aren't available.");
-		const canonical = await realpath(cwd).catch(async () => {
+		const authorize = (path: string) => handle.methods.authorize({ path, rule: "primary" });
+		let canonical = await realpath(cwd).catch(() => null);
+		let authorization = await authorize(canonical ?? cwd);
+		if (canonical === null && authorization.allowed) {
 			await restoreFolder(cwd);
-			return realpath(cwd).catch(() => null);
-		});
+			canonical = await realpath(cwd).catch(() => null);
+			if (canonical !== null) authorization = await authorize(canonical);
+		}
 		if (canonical === null) {
 			throw new KernelError("VALIDATION", "The terminal workspace does not exist.");
 		}
-		const authorization = await handle.methods.authorize({ path: canonical, rule: "primary" });
 		if (!authorization.allowed) {
 			throw new KernelError("VALIDATION", "Terminal cwd is not a registered primary workspace.");
 		}

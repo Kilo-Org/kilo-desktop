@@ -129,6 +129,13 @@ interface PullRequestBranchConfig {
 	readonly pushRemote?: string;
 }
 
+/** The usable selectors, once each; `branch` itself has been looked up already. */
+function selectorsBesides(branch: string, selectors: readonly (string | null)[]): string[] {
+	return [...new Set(selectors)].filter(
+		(selector): selector is string => selector !== null && selector !== branch,
+	);
+}
+
 /** Whether a PR head names this checkout's branch or its upstream. */
 function isOwnHead(headRefName: unknown, branch: string, upstream: string | undefined): boolean {
 	return (
@@ -1039,33 +1046,45 @@ export class GitService {
 	/**
 	 * What `gh pr view` without a branch derives from the checked-out branch's
 	 * config, as arguments naming the same pull request for a branch that isn't
-	 * checked out: the pull request it tracks, its head in a fork, or its
-	 * upstream's name where that differs.
+	 * checked out: the pull request it tracks, its upstream where the name
+	 * differs, or its head in a fork. The upstream lives on the remote it is
+	 * pulled from and the branch on the one it is pushed to, which can differ.
 	 */
 	async #configuredPullRequests(workingDirectory: string, branch: string): Promise<string[]> {
 		const { merge, remote, pushRemote } = await this.#branchConfig(workingDirectory, branch);
-		const tracked = merge?.match(/^refs\/pull\/(\d+)\//)?.[1];
-		if (tracked) return [tracked];
+		const checkedOutFrom = merge?.match(/^refs\/pull\/(\d+)\//)?.[1];
+		if (checkedOutFrom) return [checkedOutFrom];
 		// `.` tracks a branch of this repository, which is not where it is pushed.
 		const upstream =
 			remote !== "." && merge?.startsWith(LOCAL_REF_PREFIX)
 				? merge.slice(LOCAL_REF_PREFIX.length)
-				: branch;
-		const names = [...new Set([upstream, branch])];
-		const headRemote = pushRemote ?? remote ?? DEFAULT_REMOTE_NAME;
-		if (headRemote === DEFAULT_REMOTE_NAME || headRemote === ".") {
-			return names.filter((name) => name !== branch && !INVALID_BRANCH_NAME.test(name));
-		}
-		const url = /[:/]/.test(headRemote)
-			? headRemote
-			: await this.#readRemoteUrl(workingDirectory, headRemote);
+				: null;
+		const pulledFrom = remote ?? DEFAULT_REMOTE_NAME;
+		const pushedTo = pushRemote ?? pulledFrom;
+		const pushed = await this.#headSelector(workingDirectory, pushedTo, branch);
+		if (upstream === null) return selectorsBesides(branch, [pushed]);
+		const tracked = await this.#headSelector(workingDirectory, pulledFrom, upstream);
+		if (pushedTo === pulledFrom) return selectorsBesides(branch, [tracked, pushed]);
+		// Pushed elsewhere, the repository's default branch is what it is based on, not its head.
+		const isBase =
+			pulledFrom === DEFAULT_REMOTE_NAME &&
+			upstream === (await this.defaultBranch(workingDirectory));
+		return selectorsBesides(branch, isBase ? [pushed] : [pushed, tracked]);
+	}
+
+	/** `name` on `remote` as a `gh pr view` argument; null where the remote isn't on GitHub. */
+	async #headSelector(
+		workingDirectory: string,
+		remote: string,
+		name: string,
+	): Promise<string | null> {
+		if (INVALID_BRANCH_NAME.test(name)) return null;
+		if (remote === DEFAULT_REMOTE_NAME || remote === ".") return name;
+		const url = /[:/]/.test(remote) ? remote : await this.#readRemoteUrl(workingDirectory, remote);
 		const repositoryUrl = url ? githubRepositoryUrl(url) : null;
-		if (!repositoryUrl) return [];
+		if (!repositoryUrl) return null;
 		const owner = new URL(repositoryUrl).pathname.split("/")[1]!;
-		return names
-			.filter((name) => !INVALID_BRANCH_NAME.test(name))
-			.map((name) => `${owner}:${name}`)
-			.filter((head) => !head.startsWith("-"));
+		return owner.startsWith("-") ? null : `${owner}:${name}`;
 	}
 
 	async #branchConfig(workingDirectory: string, branch: string): Promise<PullRequestBranchConfig> {

@@ -134,9 +134,16 @@ describe("queued prompts", () => {
 		await queue.methods.enqueue({ chatId: "ses_a", id: "p_1", prompt: prompt("Hi") });
 		await settle();
 		expect(booted.core.prompts).toEqual([]);
-		expect(queue.getState().queues.ses_a).toMatchObject({ paused: true, items: [{ id: "p_1" }] });
+		expect(queue.getState().queues.ses_a).toMatchObject({
+			paused: true,
+			items: [{ id: "p_1" }],
+			folderProblem: "already checked out",
+		});
 
 		missing = false;
+		await queue.methods.folderRestored({ chatId: "ses_a" });
+		expect(queue.getState().queues.ses_a).toMatchObject({ paused: true, items: [{ id: "p_1" }] });
+		expect(queue.getState().queues.ses_a).not.toHaveProperty("folderProblem");
 		await queue.methods.resume({ chatId: "ses_a" });
 		await settle();
 		expect(booted.core.prompts).toHaveLength(1);

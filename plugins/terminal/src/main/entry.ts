@@ -72,11 +72,15 @@ async function restoreWorktreeOf(
 	cwd: string,
 ): Promise<void> {
 	const workSessions = sdk.domainObjects.get(WorkSessions);
-	const owner = workSessions?.getState().workSessions.find(({ directory }) => {
-		if (!directory) return false;
-		const inside = path.relative(directory, cwd);
-		return !path.isAbsolute(inside) && inside.split(path.sep)[0] !== "..";
-	});
+	// Sessions without a branch have no worktree, though their folder may hold this one.
+	const owner = workSessions
+		?.getState()
+		.workSessions.filter(({ directory, branch }) => {
+			if (!directory || !branch) return false;
+			const inside = path.relative(directory, cwd);
+			return !path.isAbsolute(inside) && inside.split(path.sep)[0] !== "..";
+		})
+		.toSorted((left, right) => right.directory!.length - left.directory!.length)[0];
 	if (!workSessions || !owner) return;
 	try {
 		await workSessions.methods.restoreCopy({ id: owner.id });

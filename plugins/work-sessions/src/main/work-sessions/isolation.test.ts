@@ -314,6 +314,55 @@ describe("a work session's copy whose folder is gone", () => {
 		);
 	});
 
+	it("counts as activity of every work session that waited for it, and links them all again", async () => {
+		const { workSessions, core, vcs, id, byId } = await copySession();
+		vcs.copyList = [
+			...vcs.copyList,
+			{ path: COPY, name: "brave-fox", branch: "kilo/brave-fox", isMain: false },
+		];
+		const join = () =>
+			workSessions.methods.create({
+				workspaceId: "w1",
+				isolation: { kind: "existing-copy", directory: COPY },
+			});
+		const waiting = await join();
+		const bystander = await join();
+		core.upsert(chat("ses_b", { workSessionId: bystander.id, directory: COPY }));
+		await eventually(() => expect(byId(bystander.id)?.chatIds).toEqual(["ses_b"]));
+		vcs.links.length = 0;
+		const before = [id, waiting.id, bystander.id].map((each) => byId(each)!.updatedAt);
+
+		await Promise.all(
+			[id, waiting.id].map((each) => workSessions.methods.restoreCopy({ id: each })),
+		);
+
+		const after = [id, waiting.id, bystander.id].map((each) => byId(each)!.updatedAt);
+		expect(after.map((time, index) => time > before[index]!)).toEqual([true, true, false]);
+		await eventually(() =>
+			expect(vcs.links.map(({ chatId }) => chatId).sort()).toEqual(["ses_a", "ses_b"]),
+		);
+	});
+
+	it("is removed after a restore under way, which starts no chat for the deleted work session", async () => {
+		const { workSessions, vcs, log, id } = await copySession();
+		let finish = () => {};
+		vcs.restoring = new Promise((resolve) => {
+			finish = resolve;
+		});
+		const creating = workSessions.methods.createChat({ id });
+		const refused = expect(creating).rejects.toMatchObject({ code: "NOT_FOUND" });
+		const removing = workSessions.methods.remove({ id, removeCopy: true });
+		await eventually(() => expect(log).toContain("delete chat ses_a"));
+		expect(log).not.toContain(`remove ${COPY}`);
+
+		finish();
+
+		await expect(removing).resolves.toEqual({ deleted: true, copyRemoved: true });
+		await refused;
+		expect(log.indexOf(`remove ${COPY}`)).toBeGreaterThan(log.indexOf(RESTORED[0]!));
+		expect(log.filter((entry) => entry.startsWith("restore"))).toHaveLength(1);
+	});
+
 	it("is recreated before a chat starts in it", async () => {
 		const { workSessions, log, id } = await copySession();
 

@@ -575,6 +575,16 @@ describe("GitService pull request of a branch that isn't checked out", () => {
 			{ remote: "origin", pushremote: "git@github.com:someone/repo.git" },
 			"someone:kilo/earlier",
 		],
+		[
+			"its upstream, though it is pushed to a fork",
+			{ remote: "origin", merge: "refs/heads/renamed", pushremote: "fork" },
+			"renamed",
+		],
+		[
+			"its upstream, though it is pushed outside GitHub",
+			{ remote: "origin", merge: "refs/heads/renamed", pushremote: "elsewhere" },
+			"renamed",
+		],
 	])("finds one through the branch's config: %s", async (_, values, selector) => {
 		execa.mockImplementation(async (_command: string, args: string[] = []) => {
 			const ok = (value: unknown) => ({ exitCode: 0, stdout: JSON.stringify(value), stderr: "" });
@@ -598,6 +608,29 @@ describe("GitService pull request of a branch that isn't checked out", () => {
 		}).branchPullRequestSnapshot("/repo", "kilo/earlier");
 
 		expect(found.pullRequest?.number).toBe(4);
+	});
+
+	it("doesn't take the default branch's pull request for a branch based on it and pushed to a fork", async () => {
+		execa.mockImplementation(async (_command: string, args: string[] = []) => {
+			const ok = (value: unknown) => ({ exitCode: 0, stdout: JSON.stringify(value), stderr: "" });
+			if (args[0] === "auth") return ok("");
+			if (args[0] === "repo") return ok({ nameWithOwner: "acme/repo" });
+			if (args[1] === "view" && args[2] === "main") return ok(pullRequest({ state: "OPEN" }));
+			if (args[1] === "list") return ok([]);
+			return { exitCode: 1, stdout: "", stderr: "no pull requests found" };
+		});
+
+		await expect(
+			snapshotService({
+				branches: { "kilo/earlier": TIP },
+				remotes: { fork: "https://github.com/someone/repo.git" },
+				branchConfig: config({
+					"branch.kilo/earlier.remote": "origin",
+					"branch.kilo/earlier.merge": "refs/heads/main",
+					"branch.kilo/earlier.pushremote": "fork",
+				}),
+			}).branchPullRequestSnapshot("/repo", "kilo/earlier"),
+		).resolves.toMatchObject({ pullRequest: null });
 	});
 
 	it("doesn't take the upstream of a branch below a deleted one", async () => {

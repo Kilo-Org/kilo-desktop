@@ -189,100 +189,108 @@ export function provideAgentCatalog(
 	const now = options.now ?? (() => Date.now());
 	const ttlMs = options.ttlMs ?? DEFAULT_CATALOG_TTL_MS;
 
-	const cache = new Map<string, CatalogCacheEntry>();
-	const inflight = new Map<string, CatalogInflightEntry>();
-	let generation = 0;
-	let disposed = false;
+	sdk.domainObjects.provide(AgentCatalog, (ctx) => {
+		const cache = new Map<string, CatalogCacheEntry>();
+		const inflight = new Map<string, CatalogInflightEntry>();
+		let generation = 0;
+		let disposed = false;
 
-	function pruneExpired(currentTime: number): void {
-		for (const [key, entry] of cache) {
-			if (currentTime >= entry.expiresAt) {
-				cache.delete(key);
+		function pruneExpired(currentTime: number): void {
+			for (const [key, entry] of cache) {
+				if (currentTime >= entry.expiresAt) {
+					cache.delete(key);
+				}
 			}
 		}
-	}
 
-	function invalidateAll(): void {
-		generation += 1;
-		cache.clear();
-		inflight.clear();
-	}
-
-	function ensureServerReady(): void {
-		const server = sdk.domainObjects.get(KiloServer);
-		if (!server || server.getState().status !== "ready") {
-			throw new KernelError("UNAVAILABLE", "The Kilo server is not ready.");
+		function invalidateAll(): void {
+			generation += 1;
+			cache.clear();
+			inflight.clear();
 		}
-	}
 
-	sdk.domainObjects.provide(AgentCatalog, () => ({
-		initialState: {},
-		methods: {
-			async catalog(input) {
-				ensureServerReady();
-				const directory = input?.directory ?? null;
-				const key = directory ?? "";
+		function ensureServerReady(): void {
+			const server = ctx.domainObjects.get(KiloServer);
+			if (!server || server.getState().status !== "ready") {
+				throw new KernelError("UNAVAILABLE", "The Kilo server is not ready.");
+			}
+		}
 
-				const currentTime = now();
-				pruneExpired(currentTime);
-				const cached = cache.get(key);
-				if (cached && currentTime < cached.expiresAt) {
-					return cached.snapshot;
-				}
+		return {
+			initialState: {},
+			methods: {
+				async catalog(input) {
+					ensureServerReady();
+					const directory = input?.directory ?? null;
+					const key = directory ?? "";
 
-				const gen = generation;
-				const running = inflight.get(key);
-				if (running && running.generation === gen) {
-					return running.promise;
-				}
-
-				const promise = (async () => {
-					try {
-						const { client } = await conversations.connected();
-						const raw = await client.catalog(directory ?? undefined);
-						const computedAt = now();
-						const snapshot = mapAgentCatalog(directory, raw, computedAt);
-						if (!disposed && generation === gen && ttlMs > 0) {
-							cache.set(key, { snapshot, expiresAt: computedAt + ttlMs });
-						}
-						return snapshot;
-					} catch (error) {
-						if (error instanceof KernelError) throw error;
-						throw new KernelError(
-							"UNAVAILABLE",
-							`Could not read agent catalog: ${errorText(error)}`,
-						);
+					const currentTime = now();
+					pruneExpired(currentTime);
+					const cached = cache.get(key);
+					if (cached && currentTime < cached.expiresAt) {
+						return cached.snapshot;
 					}
-				})().finally(() => {
-					if (inflight.get(key)?.promise === promise) {
-						inflight.delete(key);
+
+					const gen = generation;
+					const running = inflight.get(key);
+					if (running && running.generation === gen) {
+						return running.promise;
+					}
+
+					const promise = (async () => {
+						try {
+							const { client } = await conversations.connected();
+							const raw = await client.catalog(directory ?? undefined);
+							const computedAt = now();
+							const snapshot = mapAgentCatalog(directory, raw, computedAt);
+							if (!disposed && generation === gen && ttlMs > 0) {
+								cache.set(key, { snapshot, expiresAt: computedAt + ttlMs });
+							}
+							return snapshot;
+						} catch (error) {
+							if (error instanceof KernelError) throw error;
+							throw new KernelError(
+								"UNAVAILABLE",
+								`Could not read agent catalog: ${errorText(error)}`,
+							);
+						}
+					})().finally(() => {
+						if (inflight.get(key)?.promise === promise) {
+							inflight.delete(key);
+						}
+					});
+
+					inflight.set(key, { promise, generation: gen });
+					return promise;
+				},
+			},
+			start() {
+				const unsubscribeEvents = conversations.onServerEvent((event) => {
+					if (event.type === "mcp.tools.changed") {
+						invalidateAll();
 					}
 				});
 
-				inflight.set(key, { promise, generation: gen });
-				return promise;
+				ctx.domainObjects.track(KiloServer, {
+					added(handle) {
+						handle.subscribe((status) => {
+							if (status.status !== "ready") {
+								invalidateAll();
+							}
+						});
+					},
+					removed() {
+						invalidateAll();
+					},
+				});
+
+				ctx.onDispose(() => {
+					disposed = true;
+					unsubscribeEvents();
+					cache.clear();
+					inflight.clear();
+				});
 			},
-		},
-	}));
-
-	const unsubscribeEvents = conversations.onServerEvent((event) => {
-		if (event.type === "mcp.tools.changed") {
-			invalidateAll();
-		}
-	});
-
-	const serverHandle = sdk.domainObjects.get(KiloServer);
-	const unsubscribeServer = serverHandle?.subscribe((status) => {
-		if (status.status !== "ready") {
-			invalidateAll();
-		}
-	});
-
-	sdk.onDispose(() => {
-		disposed = true;
-		unsubscribeEvents();
-		unsubscribeServer?.();
-		cache.clear();
-		inflight.clear();
+		};
 	});
 }

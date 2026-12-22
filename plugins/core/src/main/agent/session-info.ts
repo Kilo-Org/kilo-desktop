@@ -761,211 +761,271 @@ export function provideSessionInfo(
 	const idleTtlMs = options.idleTtlMs ?? DEFAULT_IDLE_TTL_MS;
 	const throttleMs = options.throttleMs ?? DEFAULT_THROTTLE_MS;
 
-	const cache = new Map<string, CacheEntry>();
-	const inflight = new Map<string, InflightEntry>();
-	const generations = new Map<string, number>();
-	let globalGeneration = 0;
+	sdk.domainObjects.provide(SessionInfo, (ctx) => {
+		const cache = new Map<string, CacheEntry>();
+		const inflight = new Map<string, InflightEntry>();
+		const generations = new Map<string, number>();
+		let globalGeneration = 0;
 
-	const throttles = new Map<string, ThrottleState>();
-	let disposed = false;
+		const throttles = new Map<string, ThrottleState>();
+		let disposed = false;
 
-	const generationOf = (chatId: string) => globalGeneration + (generations.get(chatId) ?? 0);
+		const generationOf = (chatId: string) => globalGeneration + (generations.get(chatId) ?? 0);
 
-	function pruneExpired(currentTime: number): void {
-		for (const [id, entry] of cache) {
-			if (currentTime >= entry.expiresAt) {
-				cache.delete(id);
+		function pruneExpired(currentTime: number): void {
+			for (const [id, entry] of cache) {
+				if (currentTime >= entry.expiresAt) {
+					cache.delete(id);
+				}
+			}
+			for (const [id, state] of throttles) {
+				if (state.timer === undefined && currentTime - state.lastEmittedAt >= throttleMs) {
+					throttles.delete(id);
+				}
+			}
+			for (const id of generations.keys()) {
+				if (!cache.has(id) && !inflight.has(id)) {
+					generations.delete(id);
+				}
 			}
 		}
-		for (const [id, state] of throttles) {
-			if (state.timer === undefined && currentTime - state.lastEmittedAt >= throttleMs) {
-				throttles.delete(id);
+
+		function invalidateAll(): void {
+			globalGeneration += 1;
+			cache.clear();
+			inflight.clear();
+			generations.clear();
+		}
+
+		function ensureServerReady(): void {
+			const server = ctx.domainObjects.get(KiloServer);
+			if (!server || server.getState().status !== "ready") {
+				throw new KernelError("UNAVAILABLE", "The Kilo server is not ready.");
 			}
 		}
-		for (const id of generations.keys()) {
-			if (!cache.has(id) && !inflight.has(id)) {
-				generations.delete(id);
-			}
-		}
-	}
 
-	function invalidateAll(): void {
-		globalGeneration += 1;
-		cache.clear();
-		inflight.clear();
-		generations.clear();
-	}
-
-	function ensureServerReady(): void {
-		const server = sdk.domainObjects.get(KiloServer);
-		if (!server || server.getState().status !== "ready") {
-			throw new KernelError("UNAVAILABLE", "The Kilo server is not ready.");
-		}
-	}
-
-	async function connectClient(): Promise<KiloChatClient> {
-		ensureServerReady();
-		try {
-			const { client } = await conversations.connected();
-			return client;
-		} catch (error) {
-			if (error instanceof KernelError) throw error;
-			throw new KernelError("UNAVAILABLE", `The Kilo server is not available: ${errorText(error)}`);
-		}
-	}
-
-	function readModels(): Readonly<Record<string, ModelContextLookup>> {
-		return sdk.domainObjects.get(Models)?.getState().models ?? {};
-	}
-
-	async function serverCall<T>(label: string, run: () => Promise<T>): Promise<T> {
-		try {
-			return await run();
-		} catch (error) {
-			if (error instanceof KernelError) throw error;
-			throw new KernelError("UNAVAILABLE", `Could not ${label}: ${errorText(error)}`);
-		}
-	}
-
-	/**
-	 * Returns one chat's own `ChatStats` (never containing `children`), using the
-	 * derived cache and coalescing concurrent fetches. Returns `undefined` when
-	 * the server no longer has the session.
-	 */
-	async function getOwnChatStats(
-		client: KiloChatClient,
-		chatId: string,
-		prefetchedSession?: SessionDetail,
-	): Promise<ChatStats | undefined> {
-		const currentTime = now();
-		pruneExpired(currentTime);
-		const cached = cache.get(chatId);
-		if (cached && currentTime < cached.expiresAt) {
-			return cached.stats;
-		}
-
-		const gen = generationOf(chatId);
-		const running = inflight.get(chatId);
-		if (running && running.generation === gen) {
-			return running.promise;
-		}
-
-		const promise = (async (): Promise<ChatStats | undefined> => {
-			const summary = conversations.chatSummary(chatId);
-			let session: SessionDetail | undefined = prefetchedSession;
-			let messages: readonly SessionMessageEntry[] | undefined;
-
-			if (session) {
-				const dir = summary?.directory ?? session.directory ?? undefined;
-				messages = await serverCall("read session messages", () =>
-					client.sessionMessages(chatId, dir),
+		async function connectClient(): Promise<KiloChatClient> {
+			ensureServerReady();
+			try {
+				const { client } = await conversations.connected();
+				return client;
+			} catch (error) {
+				if (error instanceof KernelError) throw error;
+				throw new KernelError(
+					"UNAVAILABLE",
+					`The Kilo server is not available: ${errorText(error)}`,
 				);
-				if (messages === undefined) return undefined;
-			} else if (summary?.directory) {
-				const dir = summary.directory;
-				const [fetchedSession, fetchedMessages] = await Promise.all([
-					serverCall("read session details", () => client.sessionSummary(chatId, dir)),
-					serverCall("read session messages", () => client.sessionMessages(chatId, dir)),
-				]);
-				if (!fetchedSession || fetchedMessages === undefined) return undefined;
-				session = fetchedSession;
-				messages = fetchedMessages;
-			} else {
-				const fetchedSession = await serverCall("read session details", () =>
-					client.sessionSummary(chatId),
-				);
-				if (!fetchedSession) return undefined;
-				session = fetchedSession;
-				const dir = fetchedSession.directory ?? undefined;
-				messages = await serverCall("read session messages", () =>
-					client.sessionMessages(chatId, dir),
-				);
-				if (messages === undefined) return undefined;
+			}
+		}
+
+		function readModels(): Readonly<Record<string, ModelContextLookup>> {
+			return ctx.domainObjects.get(Models)?.getState().models ?? {};
+		}
+
+		async function serverCall<T>(label: string, run: () => Promise<T>): Promise<T> {
+			try {
+				return await run();
+			} catch (error) {
+				if (error instanceof KernelError) throw error;
+				throw new KernelError("UNAVAILABLE", `Could not ${label}: ${errorText(error)}`);
+			}
+		}
+
+		/**
+		 * Returns one chat's own `ChatStats` (never containing `children`), using the
+		 * derived cache and coalescing concurrent fetches. Returns `undefined` when
+		 * the server no longer has the session.
+		 */
+		async function getOwnChatStats(
+			client: KiloChatClient,
+			chatId: string,
+			prefetchedSession?: SessionDetail,
+		): Promise<ChatStats | undefined> {
+			const currentTime = now();
+			pruneExpired(currentTime);
+			const cached = cache.get(chatId);
+			if (cached && currentTime < cached.expiresAt) {
+				return cached.stats;
 			}
 
-			// Re-read summary after awaits so status reflects the latest event state.
-			const latestSummary = conversations.chatSummary(chatId) ?? summary;
-			const computedAt = now();
-			const stats = deriveChatStats({
-				chatId,
-				session,
-				summary: latestSummary,
-				messages,
-				models: readModels(),
-				computedAt,
+			const gen = generationOf(chatId);
+			const running = inflight.get(chatId);
+			if (running && running.generation === gen) {
+				return running.promise;
+			}
+
+			const promise = (async (): Promise<ChatStats | undefined> => {
+				const summary = conversations.chatSummary(chatId);
+				let session: SessionDetail | undefined = prefetchedSession;
+				let messages: readonly SessionMessageEntry[] | undefined;
+
+				if (session) {
+					const dir = summary?.directory ?? session.directory ?? undefined;
+					messages = await serverCall("read session messages", () =>
+						client.sessionMessages(chatId, dir),
+					);
+					if (messages === undefined) return undefined;
+				} else if (summary?.directory) {
+					const dir = summary.directory;
+					const [fetchedSession, fetchedMessages] = await Promise.all([
+						serverCall("read session details", () => client.sessionSummary(chatId, dir)),
+						serverCall("read session messages", () => client.sessionMessages(chatId, dir)),
+					]);
+					if (!fetchedSession || fetchedMessages === undefined) return undefined;
+					session = fetchedSession;
+					messages = fetchedMessages;
+				} else {
+					const fetchedSession = await serverCall("read session details", () =>
+						client.sessionSummary(chatId),
+					);
+					if (!fetchedSession) return undefined;
+					session = fetchedSession;
+					const dir = fetchedSession.directory ?? undefined;
+					messages = await serverCall("read session messages", () =>
+						client.sessionMessages(chatId, dir),
+					);
+					if (messages === undefined) return undefined;
+				}
+
+				// Re-read summary after awaits so status reflects the latest event state.
+				const latestSummary = conversations.chatSummary(chatId) ?? summary;
+				const computedAt = now();
+				const stats = deriveChatStats({
+					chatId,
+					session,
+					summary: latestSummary,
+					messages,
+					models: readModels(),
+					computedAt,
+				});
+
+				if (!disposed && generationOf(chatId) === gen) {
+					cache.set(chatId, { stats, expiresAt: computedAt + idleTtlMs });
+				}
+				return stats;
+			})().finally(() => {
+				if (inflight.get(chatId)?.promise === promise) {
+					inflight.delete(chatId);
+				}
+				if (!cache.has(chatId) && !inflight.has(chatId)) {
+					generations.delete(chatId);
+				}
 			});
 
-			if (!disposed && generationOf(chatId) === gen) {
-				cache.set(chatId, { stats, expiresAt: computedAt + idleTtlMs });
+			inflight.set(chatId, { promise, generation: gen });
+			return promise;
+		}
+
+		async function loadChildren(
+			client: KiloChatClient,
+			parentId: string,
+			parentDirectory: string | null,
+			depth: number,
+			visited: Set<string>,
+			budget: TraversalBudget,
+		): Promise<ChatStats[]> {
+			if (depth >= MAX_SUBAGENT_DEPTH || budget.remaining <= 0) {
+				return [];
 			}
-			return stats;
-		})().finally(() => {
-			if (inflight.get(chatId)?.promise === promise) {
-				inflight.delete(chatId);
+
+			const dir = parentDirectory ?? undefined;
+			const rawChildren = await serverCall("list child sessions", () =>
+				client.sessionChildren(parentId, dir),
+			);
+			if (!rawChildren || rawChildren.length === 0) return [];
+
+			const ordered = [...rawChildren].sort(
+				(a, b) => a.time.created - b.time.created || compareStrings(a.id, b.id),
+			);
+
+			const result: ChatStats[] = [];
+			for (const child of ordered) {
+				if (budget.remaining <= 0) break;
+				if (visited.has(child.id)) continue;
+				visited.add(child.id);
+				budget.remaining -= 1;
+
+				const ownStats = await getOwnChatStats(client, child.id, child);
+				if (!ownStats) {
+					budget.remaining += 1;
+					continue;
+				}
+
+				const grandchildren = await loadChildren(
+					client,
+					child.id,
+					ownStats.directory ?? parentDirectory,
+					depth + 1,
+					visited,
+					budget,
+				);
+				result.push({ ...ownStats, children: grandchildren });
 			}
-			if (!cache.has(chatId) && !inflight.has(chatId)) {
+			return result;
+		}
+
+		function emitUpdatedThrottled(chatId: string): void {
+			if (disposed) return;
+			const currentTime = now();
+			let state = throttles.get(chatId);
+			if (!state) {
+				state = { lastEmittedAt: Number.NEGATIVE_INFINITY, timer: undefined };
+				throttles.set(chatId, state);
+			}
+			const elapsed = currentTime - state.lastEmittedAt;
+			if (elapsed >= throttleMs) {
+				if (state.timer !== undefined) {
+					clearTimeout(state.timer);
+					state.timer = undefined;
+				}
+				state.lastEmittedAt = currentTime;
+				ctx.emit("updated", { chatId });
+				return;
+			}
+			if (state.timer === undefined) {
+				const delay = Math.max(0, throttleMs - elapsed);
+				state.timer = setTimeout(() => {
+					state.timer = undefined;
+					if (disposed) return;
+					state.lastEmittedAt = now();
+					ctx.emit("updated", { chatId });
+				}, delay);
+			}
+		}
+
+		function notifyAncestors(chatId: string, explicitParentId?: string): void {
+			const seen = new Set<string>([chatId]);
+			let parentId: string | null | undefined =
+				explicitParentId ?? conversations.chatSummary(chatId)?.parentId;
+			let depth = 0;
+			while (parentId && !seen.has(parentId) && depth < MAX_SUBAGENT_DEPTH * 2) {
+				seen.add(parentId);
+				emitUpdatedThrottled(parentId);
+				parentId = conversations.chatSummary(parentId)?.parentId;
+				depth += 1;
+			}
+		}
+
+		function invalidateChat(chatId: string, deleted: boolean): void {
+			if (inflight.has(chatId)) {
+				generations.set(chatId, (generations.get(chatId) ?? 0) + 1);
+			} else {
 				generations.delete(chatId);
 			}
-		});
-
-		inflight.set(chatId, { promise, generation: gen });
-		return promise;
-	}
-
-	async function loadChildren(
-		client: KiloChatClient,
-		parentId: string,
-		parentDirectory: string | null,
-		depth: number,
-		visited: Set<string>,
-		budget: TraversalBudget,
-	): Promise<ChatStats[]> {
-		if (depth >= MAX_SUBAGENT_DEPTH || budget.remaining <= 0) {
-			return [];
-		}
-
-		const dir = parentDirectory ?? undefined;
-		const rawChildren = await serverCall("list child sessions", () =>
-			client.sessionChildren(parentId, dir),
-		);
-		if (!rawChildren || rawChildren.length === 0) return [];
-
-		const ordered = [...rawChildren].sort(
-			(a, b) => a.time.created - b.time.created || compareStrings(a.id, b.id),
-		);
-
-		const result: ChatStats[] = [];
-		for (const child of ordered) {
-			if (budget.remaining <= 0) break;
-			if (visited.has(child.id)) continue;
-			visited.add(child.id);
-			budget.remaining -= 1;
-
-			const ownStats = await getOwnChatStats(client, child.id, child);
-			if (!ownStats) {
-				budget.remaining += 1;
-				continue;
+			cache.delete(chatId);
+			if (deleted) {
+				const state = throttles.get(chatId);
+				if (state?.timer !== undefined) {
+					clearTimeout(state.timer);
+					state.timer = undefined;
+				}
+				throttles.delete(chatId);
+				ctx.emit("updated", { chatId });
+				return;
 			}
-
-			const grandchildren = await loadChildren(
-				client,
-				child.id,
-				ownStats.directory ?? parentDirectory,
-				depth + 1,
-				visited,
-				budget,
-			);
-			result.push({ ...ownStats, children: grandchildren });
+			emitUpdatedThrottled(chatId);
 		}
-		return result;
-	}
 
-	let emitUpdated: ((chatId: string) => void) | undefined;
-
-	sdk.domainObjects.provide(SessionInfo, (ctx) => {
-		emitUpdated = (chatId: string) => {
-			ctx.emit("updated", { chatId });
-		};
 		return {
 			initialState: {},
 			methods: {
@@ -993,7 +1053,7 @@ export function provideSessionInfo(
 
 				async workSessionStats({ workSessionId, includeSubagents }): Promise<WorkSessionStats> {
 					ensureServerReady();
-					const chatsState = sdk.domainObjects.get(Chats)?.getState();
+					const chatsState = ctx.domainObjects.get(Chats)?.getState();
 					if (!chatsState || !chatsState.ready) {
 						throw new KernelError("UNAVAILABLE", "Kilo chats are not ready.");
 					}
@@ -1051,107 +1111,51 @@ export function provideSessionInfo(
 					};
 				},
 			},
+			start() {
+				const unsubscribeEvents = conversations.onServerEvent((event) => {
+					const affected = affectedChatIdsFromEvent(event);
+					if (affected.length === 0) return;
+					pruneExpired(now());
+					const isDeleted = event.type === "session.deleted";
+					const info = asRecord(event.properties.info);
+					const eventParentId =
+						event.type === "session.created" ||
+						event.type === "session.updated" ||
+						event.type === "session.deleted"
+							? asNonEmptyString(info?.parentID)
+							: undefined;
+					const primaryId = affected[0];
+					if (primaryId) {
+						invalidateChat(primaryId, isDeleted);
+						notifyAncestors(primaryId, eventParentId);
+					}
+				});
+
+				ctx.domainObjects.track(KiloServer, {
+					added(handle) {
+						handle.subscribe((status) => {
+							if (status.status !== "ready") {
+								invalidateAll();
+							}
+						});
+					},
+					removed() {
+						invalidateAll();
+					},
+				});
+
+				ctx.onDispose(() => {
+					disposed = true;
+					unsubscribeEvents();
+					for (const state of throttles.values()) {
+						if (state.timer !== undefined) clearTimeout(state.timer);
+					}
+					throttles.clear();
+					cache.clear();
+					inflight.clear();
+					generations.clear();
+				});
+			},
 		};
-	});
-
-	function emitUpdatedThrottled(chatId: string): void {
-		if (disposed) return;
-		const currentTime = now();
-		let state = throttles.get(chatId);
-		if (!state) {
-			state = { lastEmittedAt: Number.NEGATIVE_INFINITY, timer: undefined };
-			throttles.set(chatId, state);
-		}
-		const elapsed = currentTime - state.lastEmittedAt;
-		if (elapsed >= throttleMs) {
-			if (state.timer !== undefined) {
-				clearTimeout(state.timer);
-				state.timer = undefined;
-			}
-			state.lastEmittedAt = currentTime;
-			emitUpdated?.(chatId);
-			return;
-		}
-		if (state.timer === undefined) {
-			const delay = Math.max(0, throttleMs - elapsed);
-			state.timer = setTimeout(() => {
-				state.timer = undefined;
-				if (disposed) return;
-				state.lastEmittedAt = now();
-				emitUpdated?.(chatId);
-			}, delay);
-		}
-	}
-
-	function notifyAncestors(chatId: string, explicitParentId?: string): void {
-		const seen = new Set<string>([chatId]);
-		let parentId: string | null | undefined =
-			explicitParentId ?? conversations.chatSummary(chatId)?.parentId;
-		let depth = 0;
-		while (parentId && !seen.has(parentId) && depth < MAX_SUBAGENT_DEPTH * 2) {
-			seen.add(parentId);
-			emitUpdatedThrottled(parentId);
-			parentId = conversations.chatSummary(parentId)?.parentId;
-			depth += 1;
-		}
-	}
-
-	function invalidateChat(chatId: string, deleted: boolean): void {
-		if (inflight.has(chatId)) {
-			generations.set(chatId, (generations.get(chatId) ?? 0) + 1);
-		} else {
-			generations.delete(chatId);
-		}
-		cache.delete(chatId);
-		if (deleted) {
-			const state = throttles.get(chatId);
-			if (state?.timer !== undefined) {
-				clearTimeout(state.timer);
-				state.timer = undefined;
-			}
-			throttles.delete(chatId);
-			emitUpdated?.(chatId);
-			return;
-		}
-		emitUpdatedThrottled(chatId);
-	}
-
-	const unsubscribeEvents = conversations.onServerEvent((event) => {
-		const affected = affectedChatIdsFromEvent(event);
-		if (affected.length === 0) return;
-		pruneExpired(now());
-		const isDeleted = event.type === "session.deleted";
-		const info = asRecord(event.properties.info);
-		const eventParentId =
-			event.type === "session.created" ||
-			event.type === "session.updated" ||
-			event.type === "session.deleted"
-				? asNonEmptyString(info?.parentID)
-				: undefined;
-		const primaryId = affected[0];
-		if (primaryId) {
-			invalidateChat(primaryId, isDeleted);
-			notifyAncestors(primaryId, eventParentId);
-		}
-	});
-
-	const serverHandle = sdk.domainObjects.get(KiloServer);
-	const unsubscribeServer = serverHandle?.subscribe((status) => {
-		if (status.status !== "ready") {
-			invalidateAll();
-		}
-	});
-
-	sdk.onDispose(() => {
-		disposed = true;
-		unsubscribeEvents();
-		unsubscribeServer?.();
-		for (const state of throttles.values()) {
-			if (state.timer !== undefined) clearTimeout(state.timer);
-		}
-		throttles.clear();
-		cache.clear();
-		inflight.clear();
-		generations.clear();
 	});
 }

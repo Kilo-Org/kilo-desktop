@@ -31,7 +31,7 @@ export function assertWindowsAuthenticodeSignature(signature: WindowsAuthenticod
 		signature.StatusMessage.includes(internalPkiTrustError);
 	if (!isValid && !isTrustedInternalSignature) {
 		throw new Error(
-			`Invalid release executable signature: ${signature.Status} ${signature.StatusMessage}`,
+			`Invalid Authenticode signature: ${signature.Status} ${signature.StatusMessage}`,
 		);
 	}
 }
@@ -53,6 +53,18 @@ export function windowsAuthenticodeCheck(executable: string): {
 	};
 }
 
+/**
+ * PowerShell decodes stdin and encodes stdout with the console code page, not
+ * UTF-8, so both directions stay pure ASCII: non-ASCII path characters travel as
+ * JSON `\uXXXX` escapes.
+ */
+function toAsciiJson(value: unknown): string {
+	return JSON.stringify(value).replace(
+		/[\u0080-\uffff]/g,
+		(character) => `\\u${character.charCodeAt(0).toString(16).padStart(4, "0")}`,
+	);
+}
+
 export function windowsAuthenticodeBatchCheck(files: readonly string[]): {
 	file: string;
 	args: string[];
@@ -64,9 +76,9 @@ export function windowsAuthenticodeBatchCheck(files: readonly string[]): {
 			"-NoProfile",
 			"-NonInteractive",
 			"-Command",
-			"$files = [Console]::In.ReadToEnd() | ConvertFrom-Json; @($files | ForEach-Object { $signature = Get-AuthenticodeSignature -LiteralPath $_; [PSCustomObject]@{ Path = $_; Status = $signature.Status.ToString(); StatusMessage = $signature.StatusMessage; SignerThumbprint = $signature.SignerCertificate.Thumbprint } }) | ConvertTo-Json -Compress -AsArray",
+			"$files = [Console]::In.ReadToEnd() | ConvertFrom-Json; @($files | ForEach-Object { $signature = Get-AuthenticodeSignature -LiteralPath $_; [PSCustomObject]@{ Path = $_; Status = $signature.Status.ToString(); StatusMessage = $signature.StatusMessage; SignerThumbprint = $signature.SignerCertificate.Thumbprint } }) | ConvertTo-Json -Compress -AsArray -EscapeHandling EscapeNonAscii",
 		],
-		input: JSON.stringify(files),
+		input: toAsciiJson(files),
 	};
 }
 
@@ -90,20 +102,24 @@ async function assertWindowsFileSigned(file: string): Promise<void> {
 	}
 }
 
-async function assertWindowsPydFilesSigned(appDirectory: string): Promise<void> {
-	const pydFiles = await findWindowsPydFiles(appDirectory);
-	if (pydFiles.length === 0) return;
-	const check = windowsAuthenticodeBatchCheck(pydFiles);
-	const { stdout } = await execa(check.file, check.args, { input: check.input });
-	const signatures = JSON.parse(stdout) as Array<
-		WindowsAuthenticodeSignature & { readonly Path: string }
-	>;
-	if (signatures.length !== pydFiles.length) {
+/**
+ * Checks the JSON that `windowsAuthenticodeBatchCheck` prints for `files`: one
+ * accepted signature per file, so a file PowerShell silently skipped still fails.
+ */
+export function assertWindowsAuthenticodeBatchResult(
+	appDirectory: string,
+	files: readonly string[],
+	stdout: string,
+): void {
+	const signatures: unknown = JSON.parse(stdout);
+	if (!Array.isArray(signatures) || signatures.length !== files.length) {
 		throw new Error(
-			`Expected ${pydFiles.length} Authenticode signature results for .pyd files; got ${signatures.length}.`,
+			`Expected ${files.length} Authenticode signature results; got ${Array.isArray(signatures) ? signatures.length : "a non-array"}.`,
 		);
 	}
-	for (const signature of signatures) {
+	for (const signature of signatures as Array<
+		WindowsAuthenticodeSignature & { readonly Path: string }
+	>) {
 		try {
 			assertWindowsAuthenticodeSignature(signature);
 		} catch (error) {
@@ -111,6 +127,14 @@ async function assertWindowsPydFilesSigned(appDirectory: string): Promise<void> 
 			throw new Error(`${relative}: ${(error as Error).message}`, { cause: error });
 		}
 	}
+}
+
+async function assertWindowsPydFilesSigned(appDirectory: string): Promise<void> {
+	const pydFiles = await findWindowsPydFiles(appDirectory);
+	if (pydFiles.length === 0) return;
+	const check = windowsAuthenticodeBatchCheck(pydFiles);
+	const { stdout } = await execa(check.file, check.args, { input: check.input });
+	assertWindowsAuthenticodeBatchResult(appDirectory, pydFiles, stdout);
 }
 
 async function walkFiles(directory: string): Promise<string[]> {

@@ -6,6 +6,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
+	assertWindowsAuthenticodeBatchResult,
 	assertWindowsAuthenticodeSignature,
 	findReleaseUpdateArtifact,
 	seedDataCollectionOptOut,
@@ -126,6 +127,14 @@ describe("Windows Authenticode smoke check", () => {
 		expect(JSON.parse(check.input)).toEqual(files);
 	});
 
+	it("sends non-ASCII paths as ASCII JSON escapes, independent of the console code page", () => {
+		const files = ["C:\\Users\\Rômulo\\app\\_ctypes.pyd", "C:\\アプリ\\_rust.pyd"];
+		const check = windowsAuthenticodeBatchCheck(files);
+
+		expect(check.input).toMatch(/^[\x20-\x7e]*$/);
+		expect(JSON.parse(check.input)).toEqual(files);
+	});
+
 	it("accepts a signature trusted by Windows", () => {
 		expect(() =>
 			assertWindowsAuthenticodeSignature({
@@ -163,7 +172,46 @@ describe("Windows Authenticode smoke check", () => {
 		},
 	])("rejects $Status: $StatusMessage", (signature) => {
 		expect(() => assertWindowsAuthenticodeSignature(signature)).toThrow(
-			`Invalid release executable signature: ${signature.Status}`,
+			`Invalid Authenticode signature: ${signature.Status}`,
+		);
+	});
+});
+
+describe("Windows Authenticode batch result", () => {
+	const appDirectory = path.join("C:", "app");
+	const ctypes = path.join(appDirectory, "resources", "bridge", "_ctypes.pyd");
+	const rust = path.join(appDirectory, "resources", "bridge", "_rust.pyd");
+	const valid = { Status: "Valid", StatusMessage: "Signature verified.", SignerThumbprint: "AB" };
+
+	it("accepts one valid signature per file", () => {
+		const stdout = JSON.stringify([
+			{ Path: ctypes, ...valid },
+			{ Path: rust, ...valid },
+		]);
+
+		expect(() =>
+			assertWindowsAuthenticodeBatchResult(appDirectory, [ctypes, rust], stdout),
+		).not.toThrow();
+	});
+
+	it("fails when PowerShell returns fewer results than files", () => {
+		const stdout = JSON.stringify([{ Path: ctypes, ...valid }]);
+
+		expect(() =>
+			assertWindowsAuthenticodeBatchResult(appDirectory, [ctypes, rust], stdout),
+		).toThrow("Expected 2 Authenticode signature results; got 1.");
+	});
+
+	it("names the unsigned file relative to the app directory", () => {
+		const stdout = JSON.stringify([
+			{ Path: ctypes, ...valid },
+			{ Path: rust, Status: "NotSigned", StatusMessage: "The file is not digitally signed." },
+		]);
+
+		expect(() =>
+			assertWindowsAuthenticodeBatchResult(appDirectory, [ctypes, rust], stdout),
+		).toThrow(
+			`${path.join("resources", "bridge", "_rust.pyd")}: Invalid Authenticode signature: NotSigned`,
 		);
 	});
 });

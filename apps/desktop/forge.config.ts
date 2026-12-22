@@ -6,6 +6,7 @@ import { FusesPlugin } from "@electron-forge/plugin-fuses";
 import { VitePlugin } from "@electron-forge/plugin-vite";
 import type { ForgeConfig } from "@electron-forge/shared-types";
 import { FuseV1Options, FuseVersion } from "@electron/fuses";
+import { sign as signWindowsFiles } from "@electron/windows-sign";
 import { execa } from "execa";
 
 import {
@@ -27,7 +28,7 @@ import {
 import { planWindowsSigning, resolveOsxNotarize, resolveOsxSign } from "./config/signing.js";
 import { stageWebRenderer } from "./config/stage-web-renderer.js";
 import { getWindowsPackagingTempDirectory } from "./config/windows-packaging-temp.js";
-import { signWindowsFile, signWindowsPydFiles } from "./config/windows-sign.js";
+import { findWindowsPydFiles, signWindowsFile } from "./config/windows-sign.js";
 import { bundleVcRuntime, createVisualStudioRedistLocator } from "./config/windows-vc-runtime.js";
 import { pruneProductionDependencies } from "./config/prune-production-dependencies.js";
 import { assertNoShippedSource } from "./config/assert-no-shipped-source.js";
@@ -472,20 +473,21 @@ const config: ForgeConfig = {
 		postPackage: async (_forgeConfig, { platform, outputPaths }) => {
 			if (platform !== "win32") return;
 			const locateDll = createVisualStudioRedistLocator();
-			const signHook =
-				windowsPlan.packager && "hookFunction" in windowsPlan.packager
-					? windowsPlan.packager.hookFunction
-					: undefined;
 			for (const outputPath of outputPaths) {
 				// Each output copies into its own folder, but one at a time keeps failures readable.
 				// react-doctor-disable-next-line react-doctor/async-await-in-loop
 				await bundleVcRuntime(outputPath, locateDll);
-				if (signHook) {
-					// @electron/windows-sign only scans .(exe|dll|sys|efi|scr|node), so Python
-					// extension modules (.pyd) in the bundled bridge are left unsigned and get
-					// blocked by Windows Smart App Control.
+				if (windowsPlan.packager) {
+					// The packager's directory scan only matches .(exe|dll|sys|efi|scr|node), so
+					// the bridge's Python extension modules (.pyd) ship unsigned and Smart App
+					// Control blocks them. An explicit file list bypasses that filter and signs
+					// through the same hook or certificate as the packager.
 					// react-doctor-disable-next-line react-doctor/async-await-in-loop
-					await signWindowsPydFiles(outputPath, signHook);
+					const pydFiles = await findWindowsPydFiles(outputPath);
+					if (pydFiles.length > 0) {
+						// react-doctor-disable-next-line react-doctor/async-await-in-loop
+						await signWindowsFiles({ ...windowsPlan.packager, files: pydFiles });
+					}
 				}
 			}
 		},

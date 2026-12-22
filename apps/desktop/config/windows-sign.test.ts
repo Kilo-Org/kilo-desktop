@@ -2,6 +2,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
+import { sign } from "@electron/windows-sign";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { promisifiedExecFile } = vi.hoisted(() => ({
@@ -20,7 +21,6 @@ import {
 	hasAzureWindowsSigningCredentials,
 	hasExistingAuthenticodeSignature,
 	signWindowsFile,
-	signWindowsPydFiles,
 } from "./windows-sign.js";
 
 const temporaryDirectories: string[] = [];
@@ -279,8 +279,8 @@ describe("windows signing helpers", () => {
 	});
 });
 
-describe("signWindowsPydFiles", () => {
-	it("discovers and signs nested .pyd files in deterministic order", async () => {
+describe("bundled .pyd signing", () => {
+	it("discovers nested .pyd files in deterministic order", async () => {
 		const root = await mkdtemp(path.join(os.tmpdir(), "kilo-windows-pyd-"));
 		temporaryDirectories.push(root);
 
@@ -301,13 +301,21 @@ describe("signWindowsPydFiles", () => {
 
 		const expected = [ctypesPyd, hashlibPyd, rustPyd].sort((a, b) => a.localeCompare(b));
 		expect(await findWindowsPydFiles(root)).toEqual(expected);
+	});
 
+	// forge.config.ts relies on an explicit `files` list bypassing the packager's
+	// extension filter, which skips .pyd; this guards that across upgrades.
+	it("signs an explicit .pyd file list through @electron/windows-sign", async () => {
+		const files = ["C:\\app\\resources\\bridge\\python\\DLLs\\_ctypes.pyd", "C:\\app\\_rust.pyd"];
 		const signed: string[] = [];
-		const result = await signWindowsPydFiles(root, async (filePath) => {
-			signed.push(filePath);
+
+		await sign({
+			files,
+			hookFunction: async (filePath) => {
+				signed.push(filePath);
+			},
 		});
 
-		expect(result).toEqual(expected);
-		expect(signed).toEqual(expected);
+		expect(signed).toEqual(files);
 	});
 });

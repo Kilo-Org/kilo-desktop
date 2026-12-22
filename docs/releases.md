@@ -372,8 +372,9 @@ AzureSignTool signs in four places, all through `signWindowsFile`:
 1. The staged Kilo CLI (`plugins/core/scripts/fetch-cli.ts`).
 2. Every `.exe`, `.dll`, `.sys`, `.efi`, `.scr`, and `.node` PE file in the packaged app,
    through the packager `windowsSign` hook (`@electron/windows-sign`).
-3. Every bundled Python native extension module (`.pyd`) in the packaged app, through
-   `signWindowsPydFiles` in `postPackage` (`@electron/windows-sign` skips `.pyd`).
+3. Every bundled Python native extension module (`.pyd`) in the packaged app. The packager's
+   directory scan skips `.pyd`, so `postPackage` passes them to `@electron/windows-sign` as an
+   explicit file list with the same packager options (the hook here, or the certificate below).
 4. The files Squirrel creates after packaging: `Squirrel.exe` (installed as `Update.exe`),
    the `<exe>_ExecutionStub.exe` launcher that the shortcuts start, and `Setup.exe`.
    electron-winstaller sends these through a fake `signtool.exe` that serializes its options,

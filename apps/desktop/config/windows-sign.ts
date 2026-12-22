@@ -169,22 +169,6 @@ export async function findWindowsPydFiles(rootDirectory: string): Promise<string
 }
 
 /**
- * Signs every `.pyd` file under `rootDirectory` sequentially.
- */
-export async function signWindowsPydFiles(
-	rootDirectory: string,
-	signFile: (filePath: string) => Promise<void> = signWindowsFile,
-): Promise<string[]> {
-	const pydFiles = await findWindowsPydFiles(rootDirectory);
-	for (const filePath of pydFiles) {
-		// The signing service takes one file at a time.
-		// react-doctor-disable-next-line react-doctor/async-await-in-loop
-		await signFile(filePath);
-	}
-	return pydFiles;
-}
-
-/**
  * `hookModulePath` entry for Squirrel signing. The fake signtool.exe imports this
  * file with plain `node`, so it must stay loadable by Node's type stripping:
  * no relative imports and only erasable TypeScript syntax.

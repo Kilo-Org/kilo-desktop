@@ -83,6 +83,7 @@
 		"@electron-forge/publisher-s3": "8.1.2",
 		"@electron-forge/shared-types": "8.1.2",
 		"@electron/fuses": "^2.0.0",
+		"@electron/windows-sign": "2.0.6",
 		"@kilo-desktop/vite-plugin-externalize-deps": "workspace:*",
 		"@playwright/test": "catalog:",
 		"@sentry/vite-plugin": "catalog:",

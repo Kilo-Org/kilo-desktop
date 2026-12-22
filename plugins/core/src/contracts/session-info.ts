@@ -129,7 +129,7 @@ export type ChatStats = z.output<typeof chatStatsBaseSchema> & {
 	children?: ChatStats[] | undefined;
 };
 
-export const chatStatsSchema: z.ZodType<ChatStats> = chatStatsBaseSchema.extend({
+export const chatStatsSchema: z.ZodType<ChatStats, ChatStats> = chatStatsBaseSchema.extend({
 	children: z.lazy(() => z.array(chatStatsSchema)).optional(),
 });
 

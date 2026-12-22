@@ -101,36 +101,42 @@ async function waitForChatsReady(coreSdk: PluginSdk): Promise<void> {
 }
 
 describe("deriveChatStats", () => {
-	it("aggregates usage, tokens (ignoring wire total), turns, requests and model sorting", () => {
+	it("aggregates usage, tokens (ignoring wire total), turns, requests and model sorting (cost desc then tokens desc)", () => {
 		const messages: SessionMessageEntry[] = [
-			{ info: { role: "user", time: { created: 1_000 } }, parts: [] },
+			{ info: { role: "user", time: { created: 1_000 } }, parts: [{ type: "text" }] },
+			// Hidden compaction and synthetic/ignored user messages must not inflate turns
+			{
+				info: { role: "user", time: { created: 1_050 } },
+				parts: [{ type: "compaction", auto: true }],
+			},
+			{
+				info: { role: "user", time: { created: 1_060 } },
+				parts: [{ type: "text", synthetic: true }],
+			},
+			{
+				info: { role: "user", time: { created: 1_070 } },
+				parts: [{ type: "text", ignored: true }],
+			},
+			// Inserted in reverse sort order: cheapest first, then equal-cost lower tokens, then equal-cost higher tokens, then highest cost
 			{
 				info: {
 					role: "assistant",
-					providerID: "anthropic",
-					modelID: "claude-sonnet",
+					providerID: "google",
+					modelID: "gemini-flash",
 					agent: "code",
-					variant: "high",
-					cost: 0.05,
-					time: { created: 1_100, completed: 1_500 },
-					tokens: {
-						total: 999_999, // untrusted wire total must be ignored
-						input: 100,
-						output: 50,
-						reasoning: 25,
-						cache: { read: 200, write: 10 },
-					},
+					cost: 0.125,
+					time: { created: 1_100, completed: 1_200 },
+					tokens: { input: 500, output: 100, reasoning: 0, cache: { read: 0, write: 0 } },
 				},
 				parts: [],
 			},
-			{ info: { role: "user", time: { created: 2_000 } }, parts: [] },
 			{
 				info: {
 					role: "assistant",
 					providerID: "openai",
 					modelID: "gpt-5",
 					agent: "architect",
-					cost: 0.12,
+					cost: 0.25,
 					time: { created: 2_100, completed: 2_600 },
 					tokens: {
 						input: 300,
@@ -141,20 +147,56 @@ describe("deriveChatStats", () => {
 				},
 				parts: [],
 			},
+			// Real user message with both a normal text part and a synthetic part still counts as 1 turn
+			{
+				info: { role: "user", time: { created: 2_800 } },
+				parts: [{ type: "text" }, { type: "text", synthetic: true }],
+			},
 			{
 				info: {
 					role: "assistant",
 					providerID: "anthropic",
 					modelID: "claude-sonnet",
 					agent: "code",
-					cost: 0.07,
-					time: { created: 3_100, completed: 3_500 },
+					variant: "high",
+					cost: 0.125,
+					time: { created: 3_000, completed: 3_200 },
+					tokens: {
+						total: 999_999, // untrusted wire total must be ignored
+						input: 100,
+						output: 50,
+						reasoning: 25,
+						cache: { read: 200, write: 10 },
+					},
+				},
+				parts: [],
+			},
+			{
+				info: {
+					role: "assistant",
+					providerID: "anthropic",
+					modelID: "claude-sonnet",
+					agent: "code",
+					cost: 0.125,
+					time: { created: 3_300, completed: 3_500 },
 					tokens: {
 						input: 500,
 						output: 100,
 						reasoning: 50,
 						cache: { read: 0, write: 0 },
 					},
+				},
+				parts: [],
+			},
+			{
+				info: {
+					role: "assistant",
+					providerID: "anthropic",
+					modelID: "claude-opus",
+					agent: "code",
+					cost: 0.5,
+					time: { created: 4_000, completed: 4_200 },
+					tokens: { input: 100, output: 50, reasoning: 0, cache: { read: 0, write: 0 } },
 				},
 				parts: [],
 			},
@@ -166,29 +208,36 @@ describe("deriveChatStats", () => {
 			summary: makeSummary(),
 			messages,
 			models: {
-				"anthropic/claude-sonnet": { contextWindow: 200_000 },
+				"anthropic/claude-opus": { contextWindow: 200_000 },
 			},
 			computedAt: 5_000,
 		});
 
 		expect(stats.usage.turns).toBe(2);
-		expect(stats.usage.requests).toBe(3);
-		expect(stats.usage.cost).toBeCloseTo(0.24, 10);
+		expect(stats.usage.requests).toBe(5);
+		expect(stats.usage.cost).toBe(1.125);
 		expect(stats.usage.tokens).toEqual({
-			input: 900,
-			output: 250,
+			input: 1_500,
+			output: 400,
 			reasoning: 75,
 			cacheRead: 200,
 			cacheWrite: 10,
-			total: 1_435,
+			total: 2_185,
 		});
 
-		// Both models have cost 0.12; anthropic/claude-sonnet has higher total tokens (1035 vs 400).
-		expect(stats.usage.models).toHaveLength(2);
-		expect(stats.usage.models[0]).toMatchObject({
+		// Sorted: claude-opus (cost 0.5), then claude-sonnet (cost 0.25, tokens 1035),
+		// then gpt-5 (cost 0.25, tokens 400), then gemini-flash (cost 0.125).
+		expect(stats.usage.models.map((m) => `${m.providerID}/${m.modelID}`)).toEqual([
+			"anthropic/claude-opus",
+			"anthropic/claude-sonnet",
+			"openai/gpt-5",
+			"google/gemini-flash",
+		]);
+		expect(stats.usage.models[1]).toEqual({
 			providerID: "anthropic",
 			modelID: "claude-sonnet",
 			requests: 2,
+			cost: 0.25,
 			tokens: {
 				input: 600,
 				output: 150,
@@ -198,12 +247,11 @@ describe("deriveChatStats", () => {
 				total: 1_035,
 			},
 		});
-		expect(stats.usage.models[0]?.cost).toBeCloseTo(0.12, 10);
-		expect(stats.usage.models[1]).toMatchObject({
+		expect(stats.usage.models[2]).toEqual({
 			providerID: "openai",
 			modelID: "gpt-5",
 			requests: 1,
-			cost: 0.12,
+			cost: 0.25,
 			tokens: { input: 300, output: 100, reasoning: 0, cacheRead: 0, cacheWrite: 0, total: 400 },
 		});
 	});
@@ -877,7 +925,14 @@ describe("kilo.core/session-info domain object", () => {
 		await sessionInfo.methods.chatStats({ chatId: "ses_1" });
 		expect(fakeChats.reads.filter((r) => r.startsWith("sessionMessages ses_1")).length).toBe(1);
 
-		// Burst of server events invalidates cache immediately and throttles `updated` emissions
+		// Streaming text deltas do not invalidate derived stats or trigger full refetches
+		fakeChats.push({ type: "message.part.delta", properties: { sessionID: "ses_1", delta: "a" } });
+		fakeChats.push({ type: "message.part.delta", properties: { sessionID: "ses_1", delta: "b" } });
+		await sessionInfo.methods.chatStats({ chatId: "ses_1" });
+		expect(fakeChats.reads.filter((r) => r.startsWith("sessionMessages ses_1")).length).toBe(1);
+		expect(updatedEvents).toEqual([]);
+
+		// Burst of stats-affecting server events invalidates cache immediately and throttles `updated` emissions
 		fakeChats.sessionMessagesById.ses_1 = [
 			...fakeChats.sessionMessagesById.ses_1!,
 			{
@@ -892,9 +947,9 @@ describe("kilo.core/session-info domain object", () => {
 				parts: [],
 			},
 		];
-		fakeChats.push({ type: "message.part.delta", properties: { sessionID: "ses_1", delta: "a" } });
-		fakeChats.push({ type: "message.part.delta", properties: { sessionID: "ses_1", delta: "b" } });
+		fakeChats.push({ type: "message.part.updated", properties: { part: { sessionID: "ses_1" } } });
 		fakeChats.push({ type: "message.updated", properties: { sessionID: "ses_1" } });
+		fakeChats.push({ type: "session.status", properties: { sessionID: "ses_1" } });
 
 		// Leading edge emitted once for the burst
 		await eventually(() => {
@@ -914,6 +969,49 @@ describe("kilo.core/session-info domain object", () => {
 		await vi.advanceTimersByTimeAsync(10_001);
 		await sessionInfo.methods.chatStats({ chatId: "ses_1" });
 		expect(fakeChats.reads.filter((r) => r.startsWith("sessionMessages ses_1")).length).toBe(3);
+	});
+
+	it("notifies tracked ancestors on subagent message updates without invalidating the parent's own cache", async () => {
+		const fakeChats = new FakeKiloChats();
+		fakeChats.chats = [
+			stampedChat({ id: "ses_root", workSessionId: "ws_1", title: "Root", createdAt: 1_000 }),
+			stampedChat({
+				id: "ses_child",
+				parentId: "ses_root",
+				workSessionId: "ws_1",
+				title: "Subagent",
+				createdAt: 1_500,
+			}),
+		];
+		fakeChats.sessionMessagesById = {
+			ses_root: [],
+			ses_child: [],
+		};
+
+		const booted = await bootAgent({ chats: fakeChats });
+		await waitForChatsReady(booted.coreSdk);
+		const sessionInfo = booted.coreSdk.domainObjects.get(SessionInfo)!;
+
+		// Prime both caches
+		await sessionInfo.methods.chatStats({ chatId: "ses_root", includeSubagents: true });
+		expect(fakeChats.reads.filter((r) => r.startsWith("sessionMessages ses_root")).length).toBe(1);
+		expect(fakeChats.reads.filter((r) => r.startsWith("sessionMessages ses_child")).length).toBe(1);
+
+		const updatedEvents: string[] = [];
+		sessionInfo.on("updated", ({ chatId }) => {
+			updatedEvents.push(chatId);
+		});
+
+		fakeChats.push({ type: "message.updated", properties: { sessionID: "ses_child" } });
+		await eventually(() => {
+			expect(updatedEvents).toContain("ses_child");
+			expect(updatedEvents).toContain("ses_root");
+		});
+
+		// Re-reading parent with includeSubagents reuses parent's cached own stats and refetches only child
+		await sessionInfo.methods.chatStats({ chatId: "ses_root", includeSubagents: true });
+		expect(fakeChats.reads.filter((r) => r.startsWith("sessionMessages ses_root")).length).toBe(1);
+		expect(fakeChats.reads.filter((r) => r.startsWith("sessionMessages ses_child")).length).toBe(2);
 	});
 
 	it("throws NOT_FOUND for unknown chatId, UNAVAILABLE when server isn't ready, and allows any installed plugin without caller restrictions", async () => {

@@ -69,78 +69,95 @@ export function mapAgentCatalog(
 	computedAt: number,
 ): AgentCatalogSnapshot {
 	const skills: CatalogSkill[] = [];
-	for (const entry of raw.skills) {
-		const name = asNonEmptyString(entry.name);
-		if (!name) continue;
-		skills.push({
-			name,
-			description: typeof entry.description === "string" ? entry.description : null,
-			location: typeof entry.location === "string" ? entry.location : "",
-			trusted: typeof entry.trusted === "boolean" ? entry.trusted : null,
-		});
+	if (Array.isArray(raw?.skills)) {
+		for (const rawEntry of raw.skills) {
+			const entry = asRecord(rawEntry);
+			if (!entry) continue;
+			const name = asNonEmptyString(entry.name);
+			if (!name) continue;
+			skills.push({
+				name,
+				description: typeof entry.description === "string" ? entry.description : null,
+				location: typeof entry.location === "string" ? entry.location : "",
+				trusted: typeof entry.trusted === "boolean" ? entry.trusted : null,
+			});
+		}
 	}
 	skills.sort((a, b) => compareStrings(a.name, b.name));
 
 	const commands: CatalogCommand[] = [];
-	for (const entry of raw.commands) {
-		const name = asNonEmptyString(entry.name);
-		if (!name) continue;
-		const source: CatalogCommandSource =
-			typeof entry.source === "string" && COMMAND_SOURCES.has(entry.source as CatalogCommandSource)
-				? (entry.source as CatalogCommandSource)
-				: "command";
-		commands.push({
-			name,
-			description: typeof entry.description === "string" ? entry.description : null,
-			source,
-			agent: typeof entry.agent === "string" ? entry.agent : null,
-			model: typeof entry.model === "string" ? entry.model : null,
-			subtask: typeof entry.subtask === "boolean" ? entry.subtask : false,
-			hints: Array.isArray(entry.hints)
-				? entry.hints.filter((hint): hint is string => typeof hint === "string")
-				: [],
-		});
+	if (Array.isArray(raw?.commands)) {
+		for (const rawEntry of raw.commands) {
+			const entry = asRecord(rawEntry);
+			if (!entry) continue;
+			const name = asNonEmptyString(entry.name);
+			if (!name) continue;
+			const source: CatalogCommandSource =
+				typeof entry.source === "string" &&
+				COMMAND_SOURCES.has(entry.source as CatalogCommandSource)
+					? (entry.source as CatalogCommandSource)
+					: "command";
+			commands.push({
+				name,
+				description: typeof entry.description === "string" ? entry.description : null,
+				source,
+				agent: typeof entry.agent === "string" ? entry.agent : null,
+				model: typeof entry.model === "string" ? entry.model : null,
+				subtask: typeof entry.subtask === "boolean" ? entry.subtask : false,
+				hints: Array.isArray(entry.hints)
+					? entry.hints.filter((hint): hint is string => typeof hint === "string")
+					: [],
+			});
+		}
 	}
 	commands.sort((a, b) => compareStrings(a.name, b.name));
 
 	const agents: CatalogAgent[] = [];
-	for (const entry of raw.agents) {
-		const name = asNonEmptyString(entry.name);
-		if (!name) continue;
-		const mode: CatalogAgentMode =
-			typeof entry.mode === "string" && AGENT_MODES.has(entry.mode as CatalogAgentMode)
-				? (entry.mode as CatalogAgentMode)
-				: "primary";
-		const rawModel = asRecord(entry.model);
-		const providerID = asNonEmptyString(rawModel?.providerID);
-		const modelID = asNonEmptyString(rawModel?.modelID);
-		agents.push({
-			name,
-			displayName: typeof entry.displayName === "string" ? entry.displayName : null,
-			description: typeof entry.description === "string" ? entry.description : null,
-			mode,
-			source: typeof entry.source === "string" ? entry.source : null,
-			native: typeof entry.native === "boolean" ? entry.native : false,
-			hidden: typeof entry.hidden === "boolean" ? entry.hidden : false,
-			deprecated: typeof entry.deprecated === "boolean" ? entry.deprecated : false,
-			model: providerID && modelID ? { providerID, modelID } : null,
-		});
+	if (Array.isArray(raw?.agents)) {
+		for (const rawEntry of raw.agents) {
+			const entry = asRecord(rawEntry);
+			if (!entry) continue;
+			const name = asNonEmptyString(entry.name);
+			if (!name) continue;
+			const mode: CatalogAgentMode =
+				typeof entry.mode === "string" && AGENT_MODES.has(entry.mode as CatalogAgentMode)
+					? (entry.mode as CatalogAgentMode)
+					: "primary";
+			const rawModel = asRecord(entry.model);
+			const providerID = asNonEmptyString(rawModel?.providerID);
+			const modelID = asNonEmptyString(rawModel?.modelID);
+			agents.push({
+				name,
+				displayName: typeof entry.displayName === "string" ? entry.displayName : null,
+				description: typeof entry.description === "string" ? entry.description : null,
+				mode,
+				source: typeof entry.source === "string" ? entry.source : null,
+				native: typeof entry.native === "boolean" ? entry.native : false,
+				hidden: typeof entry.hidden === "boolean" ? entry.hidden : false,
+				deprecated: typeof entry.deprecated === "boolean" ? entry.deprecated : false,
+				model: providerID && modelID ? { providerID, modelID } : null,
+			});
+		}
 	}
 	agents.sort((a, b) => compareStrings(a.name, b.name));
 
 	const mcp: CatalogMcpServer[] = [];
-	for (const [name, entry] of Object.entries(raw.mcp)) {
-		if (!name) continue;
-		const rawStatus = entry?.status;
-		if (typeof rawStatus !== "string" || !MCP_STATUSES.has(rawStatus as CatalogMcpStatusValue)) {
-			continue;
+	const rawMcp = asRecord(raw?.mcp);
+	if (rawMcp) {
+		for (const [name, rawEntry] of Object.entries(rawMcp)) {
+			if (!name) continue;
+			const entry = asRecord(rawEntry);
+			const rawStatus = entry?.status;
+			if (typeof rawStatus !== "string" || !MCP_STATUSES.has(rawStatus as CatalogMcpStatusValue)) {
+				continue;
+			}
+			const error = asNonEmptyString(entry?.error);
+			mcp.push({
+				name,
+				status: rawStatus as CatalogMcpStatusValue,
+				error: error !== undefined ? capErrorMessage(error) : null,
+			});
 		}
-		const error = asNonEmptyString(entry?.error);
-		mcp.push({
-			name,
-			status: rawStatus as CatalogMcpStatusValue,
-			error: error !== undefined ? capErrorMessage(error) : null,
-		});
 	}
 	mcp.sort((a, b) => compareStrings(a.name, b.name));
 
@@ -177,6 +194,14 @@ export function provideAgentCatalog(
 	let generation = 0;
 	let disposed = false;
 
+	function pruneExpired(currentTime: number): void {
+		for (const [key, entry] of cache) {
+			if (currentTime >= entry.expiresAt) {
+				cache.delete(key);
+			}
+		}
+	}
+
 	function invalidateAll(): void {
 		generation += 1;
 		cache.clear();
@@ -198,8 +223,10 @@ export function provideAgentCatalog(
 				const directory = input?.directory ?? null;
 				const key = directory ?? "";
 
+				const currentTime = now();
+				pruneExpired(currentTime);
 				const cached = cache.get(key);
-				if (cached && now() < cached.expiresAt) {
+				if (cached && currentTime < cached.expiresAt) {
 					return cached.snapshot;
 				}
 

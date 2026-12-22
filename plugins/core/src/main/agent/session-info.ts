@@ -69,7 +69,6 @@ const SESSION_INFO_EVENT_TYPES = new Set([
 	"message.removed",
 	"message.part.updated",
 	"message.part.removed",
-	"message.part.delta",
 ]);
 
 export interface ModelContextLookup {
@@ -155,6 +154,13 @@ function readAssistantErrorMessage(error: NonNullable<RawSessionMessageInfo["err
 	return capErrorMessage(dataMsg ?? directMsg ?? name ?? "Unknown error");
 }
 
+function isHiddenUserMessage(parts: readonly SessionMessageEntry["parts"][number][]): boolean {
+	if (parts.length === 0) return false;
+	return parts.every(
+		(part) => part.type === "compaction" || part.synthetic === true || part.ignored === true,
+	);
+}
+
 /** Derives one session's own `ChatStats` from its session metadata, summary, and messages. */
 export function deriveChatStats(input: DeriveChatStatsInput): ChatStats {
 	const { chatId, session, summary, messages, models, computedAt } = input;
@@ -216,7 +222,11 @@ export function deriveChatStats(input: DeriveChatStatsInput): ChatStats {
 	};
 
 	for (const entry of messages) {
-		const { info, parts } = entry;
+		if (!entry || typeof entry !== "object" || !entry.info || typeof entry.info !== "object") {
+			continue;
+		}
+		const { info } = entry;
+		const parts = Array.isArray(entry.parts) ? entry.parts : [];
 		const created = finiteNumber(info.time?.created);
 		const completed = finiteNumber(info.time?.completed);
 		const msgAt = messageTimestamp(info);
@@ -228,7 +238,9 @@ export function deriveChatStats(input: DeriveChatStatsInput): ChatStats {
 		recordActivity(completed);
 
 		if (info.role === "user") {
-			turns += 1;
+			if (!isHiddenUserMessage(parts)) {
+				turns += 1;
+			}
 		} else if (info.role === "assistant") {
 			requests += 1;
 			const msgCost = nonNegative(info.cost);
@@ -759,10 +771,29 @@ export function provideSessionInfo(
 
 	const generationOf = (chatId: string) => globalGeneration + (generations.get(chatId) ?? 0);
 
+	function pruneExpired(currentTime: number): void {
+		for (const [id, entry] of cache) {
+			if (currentTime >= entry.expiresAt) {
+				cache.delete(id);
+			}
+		}
+		for (const [id, state] of throttles) {
+			if (state.timer === undefined && currentTime - state.lastEmittedAt >= throttleMs) {
+				throttles.delete(id);
+			}
+		}
+		for (const id of generations.keys()) {
+			if (!cache.has(id) && !inflight.has(id)) {
+				generations.delete(id);
+			}
+		}
+	}
+
 	function invalidateAll(): void {
 		globalGeneration += 1;
 		cache.clear();
 		inflight.clear();
+		generations.clear();
 	}
 
 	function ensureServerReady(): void {
@@ -806,8 +837,10 @@ export function provideSessionInfo(
 		chatId: string,
 		prefetchedSession?: SessionDetail,
 	): Promise<ChatStats | undefined> {
+		const currentTime = now();
+		pruneExpired(currentTime);
 		const cached = cache.get(chatId);
-		if (cached && now() < cached.expiresAt) {
+		if (cached && currentTime < cached.expiresAt) {
 			return cached.stats;
 		}
 
@@ -869,6 +902,9 @@ export function provideSessionInfo(
 		})().finally(() => {
 			if (inflight.get(chatId)?.promise === promise) {
 				inflight.delete(chatId);
+			}
+			if (!cache.has(chatId) && !inflight.has(chatId)) {
+				generations.delete(chatId);
 			}
 		});
 
@@ -1047,15 +1083,55 @@ export function provideSessionInfo(
 		}
 	}
 
-	function invalidateChat(chatId: string): void {
-		generations.set(chatId, (generations.get(chatId) ?? 0) + 1);
+	function notifyAncestors(chatId: string, explicitParentId?: string): void {
+		const seen = new Set<string>([chatId]);
+		let parentId: string | null | undefined =
+			explicitParentId ?? conversations.chatSummary(chatId)?.parentId;
+		let depth = 0;
+		while (parentId && !seen.has(parentId) && depth < MAX_SUBAGENT_DEPTH * 2) {
+			seen.add(parentId);
+			emitUpdatedThrottled(parentId);
+			parentId = conversations.chatSummary(parentId)?.parentId;
+			depth += 1;
+		}
+	}
+
+	function invalidateChat(chatId: string, deleted: boolean): void {
+		if (inflight.has(chatId)) {
+			generations.set(chatId, (generations.get(chatId) ?? 0) + 1);
+		} else {
+			generations.delete(chatId);
+		}
 		cache.delete(chatId);
+		if (deleted) {
+			const state = throttles.get(chatId);
+			if (state?.timer !== undefined) {
+				clearTimeout(state.timer);
+				state.timer = undefined;
+			}
+			throttles.delete(chatId);
+			emitUpdated?.(chatId);
+			return;
+		}
 		emitUpdatedThrottled(chatId);
 	}
 
 	const unsubscribeEvents = conversations.onServerEvent((event) => {
-		for (const chatId of affectedChatIdsFromEvent(event)) {
-			invalidateChat(chatId);
+		const affected = affectedChatIdsFromEvent(event);
+		if (affected.length === 0) return;
+		pruneExpired(now());
+		const isDeleted = event.type === "session.deleted";
+		const info = asRecord(event.properties.info);
+		const eventParentId =
+			event.type === "session.created" ||
+			event.type === "session.updated" ||
+			event.type === "session.deleted"
+				? asNonEmptyString(info?.parentID)
+				: undefined;
+		const primaryId = affected[0];
+		if (primaryId) {
+			invalidateChat(primaryId, isDeleted);
+			notifyAncestors(primaryId, eventParentId);
 		}
 	});
 
@@ -1076,5 +1152,6 @@ export function provideSessionInfo(
 		throttles.clear();
 		cache.clear();
 		inflight.clear();
+		generations.clear();
 	});
 }

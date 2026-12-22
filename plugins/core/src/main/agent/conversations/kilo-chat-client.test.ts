@@ -3,7 +3,7 @@ import type { AddressInfo } from "node:net";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { createKiloChatClient } from "./kilo-chat-client";
+import { createKiloChatClient, readSessionMessages } from "./kilo-chat-client";
 
 interface Seen {
 	readonly method: string;
@@ -505,5 +505,25 @@ describe("the Kilo chat client", () => {
 		expect(request(seen, "GET", "/command")?.directory).toBe("/projects/app");
 		expect(request(seen, "GET", "/agent")?.directory).toBe("/projects/app");
 		expect(request(seen, "GET", "/mcp")?.directory).toBe("/projects/app");
+	});
+
+	it("normalizes malformed sessionMessages payloads defensively", () => {
+		expect(readSessionMessages(null)).toEqual([]);
+		expect(readSessionMessages({ not: "an-array" })).toEqual([]);
+		expect(
+			readSessionMessages([
+				null,
+				{ info: null, parts: [] },
+				{ info: { role: 123 }, parts: [] },
+				{ info: { role: "user" }, parts: "not-an-array" },
+				{
+					info: { role: "assistant" },
+					parts: [null, { type: "tool", tool: "read" }, { noType: 1 }],
+				},
+			]),
+		).toEqual([
+			{ info: { role: "user" }, parts: [] },
+			{ info: { role: "assistant" }, parts: [{ type: "tool", tool: "read" }] },
+		]);
 	});
 });

@@ -142,6 +142,8 @@ export interface RawSessionPart {
 		| undefined;
 	readonly auto?: boolean | undefined;
 	readonly overflow?: boolean | undefined;
+	readonly synthetic?: boolean | undefined;
+	readonly ignored?: boolean | undefined;
 	readonly tool?: string | undefined;
 	readonly state?:
 		| {
@@ -328,6 +330,29 @@ function isNotFoundError(error: unknown): boolean {
 	if (check(error)) return true;
 	if (error instanceof Error && error.cause !== undefined && check(error.cause)) return true;
 	return false;
+}
+
+export function readSessionMessages(value: unknown): readonly SessionMessageEntry[] {
+	if (!Array.isArray(value)) return [];
+	const out: SessionMessageEntry[] = [];
+	for (const item of value) {
+		const record = asRecord(item);
+		const info = asRecord(record?.info);
+		if (!record || !info || typeof info.role !== "string") continue;
+		const parts = Array.isArray(record.parts)
+			? record.parts.filter(
+					(part): part is RawSessionPart =>
+						typeof part === "object" &&
+						part !== null &&
+						typeof (part as Record<string, unknown>).type === "string",
+				)
+			: [];
+		out.push({
+			info: info as unknown as RawSessionMessageInfo,
+			parts,
+		});
+	}
+	return out;
 }
 
 export function readSessionDetail(value: unknown): SessionDetail | undefined {
@@ -552,7 +577,7 @@ export function createKiloChatClient(connection: ServerConnection): KiloChatClie
 		async sessionMessages(sessionID, directory) {
 			try {
 				const { data } = await client.session.messages({ sessionID, ...at(directory) }, options);
-				return (data ?? []) as unknown as readonly SessionMessageEntry[];
+				return readSessionMessages(data);
 			} catch (error) {
 				if (isNotFoundError(error)) return undefined;
 				throw error;
@@ -561,7 +586,7 @@ export function createKiloChatClient(connection: ServerConnection): KiloChatClie
 		async sessionChildren(sessionID, directory) {
 			try {
 				const { data } = await client.session.children({ sessionID, ...at(directory) }, options);
-				return (data ?? []).flatMap((item) => readSessionDetail(item) ?? []);
+				return Array.isArray(data) ? data.flatMap((item) => readSessionDetail(item) ?? []) : [];
 			} catch (error) {
 				if (isNotFoundError(error)) return undefined;
 				throw error;
@@ -576,12 +601,15 @@ export function createKiloChatClient(connection: ServerConnection): KiloChatClie
 				client.mcp.status(query, options),
 			]);
 			return {
-				skills: (skillsRes.data ?? []) as readonly RawCatalogSkill[],
-				commands: (commandsRes.data ?? []) as readonly RawCatalogCommand[],
-				agents: (agentsRes.data ?? []) as readonly RawCatalogAgent[],
-				mcp: ((mcpRes.data && typeof mcpRes.data === "object" && !Array.isArray(mcpRes.data)
-					? mcpRes.data
-					: {}) ?? {}) as Readonly<Record<string, RawCatalogMcpStatus>>,
+				skills: Array.isArray(skillsRes.data) ? (skillsRes.data as readonly RawCatalogSkill[]) : [],
+				commands: Array.isArray(commandsRes.data)
+					? (commandsRes.data as readonly RawCatalogCommand[])
+					: [],
+				agents: Array.isArray(agentsRes.data) ? (agentsRes.data as readonly RawCatalogAgent[]) : [],
+				mcp:
+					mcpRes.data && typeof mcpRes.data === "object" && !Array.isArray(mcpRes.data)
+						? (mcpRes.data as Readonly<Record<string, RawCatalogMcpStatus>>)
+						: {},
 			};
 		},
 		async generateBranchName(directory, sessionID, params) {

@@ -179,6 +179,24 @@ describe("mapAgentCatalog", () => {
 		expect(zeta?.error?.length).toBe(500);
 		expect(zeta?.error?.endsWith("…")).toBe(true);
 	});
+
+	it("skips malformed non-array lists and non-object entries without throwing", () => {
+		const catalog = mapAgentCatalog(
+			null,
+			{
+				skills: [null, "bad", { name: "ok-skill", location: "/ok" }] as never,
+				commands: "not-an-array" as never,
+				agents: [undefined, 42, { name: "ok-agent", mode: "subagent" }] as never,
+				mcp: null as never,
+			},
+			100,
+		);
+
+		expect(catalog.skills.map((s) => s.name)).toEqual(["ok-skill"]);
+		expect(catalog.commands).toEqual([]);
+		expect(catalog.agents.map((a) => a.name)).toEqual(["ok-agent"]);
+		expect(catalog.mcp).toEqual([]);
+	});
 });
 
 describe("kilo.core/agent-catalog domain object", () => {
@@ -237,12 +255,22 @@ describe("kilo.core/agent-catalog domain object", () => {
 		await catalogHandle.methods.catalog({ directory: "/projects/app" });
 		expect(fakeChats.reads.filter((r) => r === "catalog /projects/app").length).toBe(2);
 
-		// mcp.tools.changed invalidates cached catalog immediately
+		// mcp.tools.changed invalidates cached catalog immediately (well before the 5s TTL)
+		fakeChats.catalogByDirectory["/projects/app"] = {
+			...fakeChats.catalogByDirectory["/projects/app"]!,
+			mcp: { github: { status: "connected" } },
+		};
+		const beforeInvalidation = Date.now();
 		fakeChats.push({ type: "mcp.tools.changed", properties: {} });
-		await eventually(async () => {
-			await catalogHandle.methods.catalog({ directory: "/projects/app" });
-			expect(fakeChats.reads.filter((r) => r === "catalog /projects/app").length).toBe(3);
-		});
+		await vi.waitFor(
+			async () => {
+				const updated = await catalogHandle.methods.catalog({ directory: "/projects/app" });
+				expect(updated.mcp).toEqual([{ name: "github", status: "connected", error: null }]);
+			},
+			{ timeout: 1_000 },
+		);
+		expect(Date.now() - beforeInvalidation).toBeLessThan(2_000);
+		expect(fakeChats.reads.filter((r) => r === "catalog /projects/app").length).toBe(3);
 
 		// Server stopped -> UNAVAILABLE
 		await booted.server.stop();

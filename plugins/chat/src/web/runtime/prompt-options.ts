@@ -20,6 +20,8 @@ export type PromptPart = Readonly<Record<string, unknown>>;
 
 /** What every prompt carries, read when it is sent. */
 export interface PromptOptions {
+	/** Makes sure the folder the chat works in is there; the prompt isn't sent when it rejects. */
+	readonly prepareFolder?: () => Promise<void>;
 	readonly getAgent?: () => string | undefined;
 	readonly getModel?: () => PromptModelRef | undefined;
 	readonly getVariant?: () => string | undefined;
@@ -56,6 +58,7 @@ async function withOptions(
 	args: Record<string, unknown>,
 	options: PromptOptions,
 ): Promise<Record<string, unknown>> {
+	if (options.prepareFolder) await options.prepareFolder();
 	let next: Record<string, unknown> = { ...args, snapshotInitialization: SNAPSHOT_INITIALIZATION };
 	const variant = options.getVariant?.();
 	if (variant !== undefined && next.variant === undefined) next = { ...next, variant };

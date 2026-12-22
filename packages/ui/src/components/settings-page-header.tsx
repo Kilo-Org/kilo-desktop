@@ -180,6 +180,13 @@ export function useSettingsTarget(setting: string) {
 	return { ref: setElement, "data-setting": setting } as const;
 }
 
+/**
+ * For the leading `InputGroupAddon` of a search field on a Settings page: puts
+ * its icon in line with the page title, section labels and card contents. The
+ * field's border and the icon's own margin make up the rest of their `px-4`.
+ */
+export const SETTINGS_SEARCH_ICON = "pl-3.5";
+
 export type SettingsSectionProps = Omit<ComponentProps<"section">, "title"> & {
 	title?: ReactNode;
 	actions?: ReactNode;

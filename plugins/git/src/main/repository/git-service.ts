@@ -121,6 +121,14 @@ type PullRequestAnswers = Map<
 	GitPullRequestSnapshot
 >;
 
+/** The git config that decides where `gh pr view` looks a branch up. */
+interface PullRequestBranchConfig {
+	readonly merge?: string;
+	readonly remote?: string;
+	/** `branch.<name>.pushRemote`, else `remote.pushDefault`. */
+	readonly pushRemote?: string;
+}
+
 /** Whether a PR head names this checkout's branch or its upstream. */
 function isOwnHead(headRefName: unknown, branch: string, upstream: string | undefined): boolean {
 	return (
@@ -130,6 +138,11 @@ function isOwnHead(headRefName: unknown, branch: string, upstream: string | unde
 }
 
 const LOCAL_REF_PREFIX = "refs/heads/";
+/**
+ * What must not reach git or `gh` as a branch name: a leading dash reads as an
+ * option, and the rest, which git refuses in ref names, as other syntax.
+ */
+const INVALID_BRANCH_NAME = /^-|[\s~^:?*[\\]|\.\.|@\{/;
 const REMOTE_REF_PREFIX = "refs/remotes/";
 const BRANCH_REF_PREFIXES = ["refs/heads", "refs/remotes"] as const;
 /** The only remote this plugin's default-branch detection looks at (no fork model). */
@@ -799,11 +812,15 @@ export class GitService {
 	}
 
 	async #readOriginUrl(workingDirectory: string): Promise<string | null> {
-		const result = await this.#client.exec(
-			["remote", "get-url", DEFAULT_REMOTE_NAME],
-			"remote get-url",
-			{ cwd: workingDirectory, successExitCodes: new Set([0, 2]) },
-		);
+		return this.#readRemoteUrl(workingDirectory, DEFAULT_REMOTE_NAME);
+	}
+
+	async #readRemoteUrl(workingDirectory: string, remote: string): Promise<string | null> {
+		if (remote.startsWith("-")) return null;
+		const result = await this.#client.exec(["remote", "get-url", remote], "remote get-url", {
+			cwd: workingDirectory,
+			successExitCodes: new Set([0, 2]),
+		});
 		return result.exitCode === 0 ? result.stdout.trim() || null : null;
 	}
 
@@ -1012,26 +1029,74 @@ export class GitService {
 	 * checkout`), or a push remote other than origin (a fork's head).
 	 */
 	async #resolvesThroughBranchConfig(workingDirectory: string, branch: string): Promise<boolean> {
+		const { merge, pushRemote } = await this.#branchConfig(workingDirectory, branch);
+		return (
+			merge?.startsWith("refs/pull/") === true ||
+			(pushRemote !== undefined && pushRemote !== DEFAULT_REMOTE_NAME)
+		);
+	}
+
+	/**
+	 * What `gh pr view` without a branch derives from the checked-out branch's
+	 * config, as arguments naming the same pull request for a branch that isn't
+	 * checked out: the pull request it tracks, its head in a fork, or its
+	 * upstream's name where that differs.
+	 */
+	async #configuredPullRequests(workingDirectory: string, branch: string): Promise<string[]> {
+		const { merge, remote, pushRemote } = await this.#branchConfig(workingDirectory, branch);
+		const tracked = merge?.match(/^refs\/pull\/(\d+)\//)?.[1];
+		if (tracked) return [tracked];
+		// `.` tracks a branch of this repository, which is not where it is pushed.
+		const upstream =
+			remote !== "." && merge?.startsWith(LOCAL_REF_PREFIX)
+				? merge.slice(LOCAL_REF_PREFIX.length)
+				: branch;
+		const names = [...new Set([upstream, branch])];
+		const headRemote = pushRemote ?? remote ?? DEFAULT_REMOTE_NAME;
+		if (headRemote === DEFAULT_REMOTE_NAME || headRemote === ".") {
+			return names.filter((name) => name !== branch && !INVALID_BRANCH_NAME.test(name));
+		}
+		const url = /[:/]/.test(headRemote)
+			? headRemote
+			: await this.#readRemoteUrl(workingDirectory, headRemote);
+		const repositoryUrl = url ? githubRepositoryUrl(url) : null;
+		if (!repositoryUrl) return [];
+		const owner = new URL(repositoryUrl).pathname.split("/")[1]!;
+		return names
+			.filter((name) => !INVALID_BRANCH_NAME.test(name))
+			.map((name) => `${owner}:${name}`)
+			.filter((head) => !head.startsWith("-"));
+	}
+
+	async #branchConfig(workingDirectory: string, branch: string): Promise<PullRequestBranchConfig> {
 		const escaped = branch.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 		const result = await this.#client.exec(
 			[
 				"config",
 				"-z",
 				"--get-regexp",
-				`^(branch\\.${escaped}\\.(merge|pushremote)|remote\\.pushdefault)$`,
+				`^(branch\\.${escaped}\\.(merge|remote|pushremote)|remote\\.pushdefault)$`,
 			],
 			"pull request branch config",
 			{ cwd: workingDirectory, successExitCodes: new Set([0, 1]) },
 		);
-		return result.stdout
-			.split("\0")
-			.filter(Boolean)
-			.some((entry) => {
-				const [key = "", value = ""] = entry.split("\n");
-				return key.endsWith(".merge")
-					? value.startsWith("refs/pull/")
-					: value !== DEFAULT_REMOTE_NAME;
-			});
+		const values = new Map(
+			result.stdout
+				.split("\0")
+				.filter(Boolean)
+				.map((entry) => {
+					const [key = "", value = ""] = entry.split("\n");
+					return [key.slice(key.lastIndexOf(".") + 1), value] as const;
+				}),
+		);
+		const merge = values.get("merge");
+		const remote = values.get("remote");
+		const pushRemote = values.get("pushremote") ?? values.get("pushdefault");
+		return {
+			...(merge ? { merge } : {}),
+			...(remote ? { remote } : {}),
+			...(pushRemote ? { pushRemote } : {}),
+		};
 	}
 
 	/**
@@ -1048,6 +1113,9 @@ export class GitService {
 		{ workingDirectory, branch: named }: PullRequestLookup,
 		options: { batch?: boolean } = {},
 	): Promise<PullRequestLookupPlan | ResolvedPullRequestLookup> {
+		if (named !== undefined && INVALID_BRANCH_NAME.test(named)) {
+			throw new KernelError("VALIDATION", `"${named}" is not a valid branch name.`);
+		}
 		const lookedUp = await (
 			named === undefined
 				? this.#client.headBranch({ cwd: workingDirectory })
@@ -1124,12 +1192,15 @@ export class GitService {
 		workingDirectory: string,
 		name: string,
 	): Promise<{ name: string; upstream: string | null }> {
+		const ref = `${LOCAL_REF_PREFIX}${name}`;
 		const result = await this.#client.exec(
-			["for-each-ref", "--format=%(upstream:short)", `${LOCAL_REF_PREFIX}${name}`],
+			["for-each-ref", "--format=%(refname) %(upstream:short)", ref],
 			"branch upstream",
 			{ cwd: workingDirectory },
 		);
-		return { name, upstream: result.stdout.trim() || null };
+		// The pattern also matches branches below it (`name/…`) once `name` itself is gone.
+		const own = result.stdout.split("\n").find((line) => line.startsWith(`${ref} `));
+		return { name, upstream: own?.slice(ref.length + 1).trim() || null };
 	}
 
 	/**
@@ -1172,12 +1243,26 @@ export class GitService {
 		sha,
 		owner,
 	}: PullRequestLookupPlan): Promise<PullRequestCandidate[]> {
-		const views = [["pr", "view", branch, "--json", PULL_REQUEST_LOOKUP_FIELDS]];
-		// Without a branch `gh` answers for the checked-out one, which a named lookup isn't about.
-		if (ref === "HEAD") views.push(["pr", "view", "--json", PULL_REQUEST_LOOKUP_FIELDS]);
-		for (const args of views) {
+		const view = async (...selector: string[]): Promise<PullRequestCandidate | null> => {
+			const args = ["pr", "view", ...selector, "--json", PULL_REQUEST_LOOKUP_FIELDS];
 			const result = await this.#gh(workingDirectory, args);
-			if (result.exitCode === 0) return [parsePullRequestCandidate(parseJsonValue(result.stdout))];
+			return result.exitCode === 0
+				? parsePullRequestCandidate(parseJsonValue(result.stdout))
+				: null;
+		};
+		const byName = await view(branch);
+		if (byName) return [byName];
+		if (ref === "HEAD") {
+			const checkedOut = await view();
+			if (checkedOut) return [checkedOut];
+		} else {
+			// Without a branch `gh` answers for the checked-out one, which this lookup isn't about.
+			for (const selector of await this.#configuredPullRequests(workingDirectory, branch)) {
+				// Each is a fallback for the one before it.
+				// react-doctor-disable-next-line react-doctor/async-await-in-loop
+				const configured = await view(selector);
+				if (configured) return [configured];
+			}
 		}
 		if (sha !== null) {
 			const bySha = await this.#gh(workingDirectory, [
@@ -2092,6 +2177,11 @@ export class GitService {
 		requestedBranch: string;
 	}): Promise<{ branch: string } | null> {
 		return this.#worktrees.renameWorktreeBranch(input);
+	}
+
+	/** Recreate a managed chat worktree when its folder is gone; see `WorktreeManager.restoreWorktree`. */
+	async restoreWorktree(input: { path: string; branch: string }): Promise<{ restored: boolean }> {
+		return this.#worktrees.restoreWorktree(input);
 	}
 
 	/**

@@ -101,8 +101,8 @@ export function createPullRequestFacet(
 }
 
 /**
- * Tells `kilo.git/pull-requests` which directory this window shows (its open
- * work session's) and whether it is visible, whenever either changes, so the
+ * Tells `kilo.git/pull-requests` which work session this window has open, its
+ * directory, and whether it is visible, whenever either changes, so the
  * open work session's pull request is polled on the short interval.
  */
 export function reportShownDirectories(sdk: PluginSdk, windowId: string): void {
@@ -125,6 +125,7 @@ export function reportShownDirectories(sdk: PluginSdk, windowId: string): void {
 			windowId,
 			directories: directory ? [directory] : [],
 			visible: globalThis.document?.visibilityState !== "hidden",
+			...(workSession ? { workSessionId: workSession.id } : {}),
 		};
 		const key = JSON.stringify(input);
 		if (key === reported) return;

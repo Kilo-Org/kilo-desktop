@@ -128,13 +128,27 @@ describe("worktree cleanup rules", () => {
 		const offline = { status: "error", checkedAt: BASE_TIME } as const;
 		const signedOut = { status: "unauthenticated", checkedAt: BASE_TIME } as const;
 
-		expect(isInactiveWorktreeKept(group!, mergedPr({ state: "open" }), ready)).toBe(true);
+		const lookup = (pullRequest: PullRequest | null, branch: string | null = "kilo/fix") => ({
+			branch,
+			pullRequest,
+		});
+		const kept = (...args: Parameters<typeof lookup>) =>
+			isInactiveWorktreeKept(group!, lookup(...args), ready);
+
+		expect(kept(mergedPr({ state: "open" }))).toBe(true);
 		expect(
-			isInactiveWorktreeKept(group!, mergedPr({ state: "open", isDraft: true }), signedOut),
+			isInactiveWorktreeKept(group!, lookup(mergedPr({ state: "open", isDraft: true })), signedOut),
 		).toBe(true);
-		expect(isInactiveWorktreeKept(group!, mergedPr({ state: "closed" }), ready)).toBe(false);
-		expect(isInactiveWorktreeKept(group!, mergedPr(), ready)).toBe(false);
+		expect(kept(mergedPr({ state: "closed" }))).toBe(false);
+		expect(kept(mergedPr())).toBe(false);
+		expect(kept(null)).toBe(false);
 		expect(isInactiveWorktreeKept(group!, null, ready)).toBe(false);
+
+		// Looked up while another branch, or none, was checked out.
+		expect(kept(null, "kilo/other")).toBe(true);
+		expect(kept(null, null)).toBe(true);
+		expect(kept(mergedPr(), "kilo/other")).toBe(true);
+		expect(isInactiveWorktreeKept(group!, lookup(null, "kilo/other"), signedOut)).toBe(false);
 
 		expect(isInactiveWorktreeKept(group!, undefined, null)).toBe(true);
 		expect(isInactiveWorktreeKept(group!, undefined, ready)).toBe(true);

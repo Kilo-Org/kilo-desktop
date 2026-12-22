@@ -1,6 +1,7 @@
 import { CodeXmlIcon, GaugeIcon, type LucideIcon } from "lucide-react";
 
 import { Button } from "@kilo-desktop/ui/components/button";
+import { SettingsSection } from "@kilo-desktop/ui/components/settings-page-header";
 
 import type { LocalInferenceHardwareProfile, ModelCatalogEntry } from "../../contracts/index";
 import {
@@ -24,8 +25,7 @@ export function ModelRecommendations({
 	const recommendations = getCatalogRecommendations(models, hardware);
 
 	return (
-		<section className="mb-6" data-qa-id="model-recommendations">
-			<h2 className="mb-3 text-sm font-medium">Recommended Models</h2>
+		<SettingsSection title="Recommended Models" className="mb-6" data-qa-id="model-recommendations">
 			<div className="grid gap-3 lg:grid-cols-2">
 				<RecommendationGroup
 					icon={CodeXmlIcon}
@@ -42,7 +42,7 @@ export function ModelRecommendations({
 					selectedModelId={selectedModelId}
 				/>
 			</div>
-		</section>
+		</SettingsSection>
 	);
 }
 

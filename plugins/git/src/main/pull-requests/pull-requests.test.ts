@@ -95,9 +95,12 @@ class FakeLookups implements PullRequestSource {
 	readonly singleBranches: string[] = [];
 	readonly branchBatches: string[][] = [];
 
+	/** Answers `workBranch` in place of `branch`, for reads that take a while. */
+	readBranch: (() => Promise<string | null>) | null = null;
+
 	async workBranch() {
 		this.branchReads += 1;
-		return this.branch;
+		return this.readBranch ? this.readBranch() : this.branch;
 	}
 	async branchSnapshot({ branch }: DirectoryBranch) {
 		this.singleBranches.push(branch);
@@ -310,6 +313,14 @@ describe("work sessions sharing a checkout", () => {
 	const pullRequestFor = (branch: string, number: number) =>
 		snapshot({ branch, pullRequest: { ...PULL_REQUEST, number, headBranch: branch } });
 
+	/** A pull request created from the first work session's header. */
+	const created = (branch: string, number: number) => ({
+		directory: "/app",
+		branch,
+		pullRequest: { ...PULL_REQUEST, number, headBranch: branch },
+		workSessionId: "first",
+	});
+
 	async function bootShared(storage?: MemoryStorage) {
 		const lookups = new FakeLookups();
 		lookups.answers.set("/app", snapshot({ branch: "main", pullRequest: null }));
@@ -394,5 +405,107 @@ describe("work sessions sharing a checkout", () => {
 		setSessions([SECOND]);
 		await vi.waitFor(() => expect(branches()).toEqual({ second: null }), WAIT);
 		expect(state().byBranch[branchEntryKey("/app", "first-task")]).toBeUndefined();
+	});
+
+	it("ignore a branch read overtaken by a later one, however many have finished since", async () => {
+		const { core, kernel, lookups, branches } = await bootShared();
+		const reads: ((branch: string | Error) => void)[] = [];
+		lookups.readBranch = () =>
+			new Promise((resolve, reject) => {
+				reads.push((branch) => (branch instanceof Error ? reject(branch) : resolve(branch)));
+			});
+		const read = async () => {
+			const count = reads.length;
+			core.send("c1", "go");
+			await vi.waitFor(() => expect(reads).toHaveLength(count + 1), WAIT);
+		};
+
+		await read();
+		await read();
+		reads[1]!("second-task");
+		await vi.waitFor(() => expect(branches()).toEqual({ first: "second-task" }), WAIT);
+		await read();
+		reads[0]!("stale");
+		reads[2]!("first-task");
+		await vi.waitFor(() => expect(branches()).toEqual({ first: "first-task" }), WAIT);
+
+		await read();
+		await read();
+		reads[4]!(new Error("not a repository"));
+		reads[3]!("stale");
+		await kernel.flush();
+		expect(branches()).toEqual({ first: "first-task" });
+	});
+
+	it("keep the branch of a created pull request over a read that began before it", async () => {
+		const { core, kernel, lookups, pullRequests, branches } = await bootShared();
+		let answer = (_branch: string) => {};
+		lookups.readBranch = () => new Promise((resolve) => (answer = resolve));
+		core.send("c1", "go");
+		await vi.waitFor(() => expect(lookups.branchReads).toBe(1), WAIT);
+
+		await pullRequests.methods.recordCreated(created("from-header", 3));
+		answer("stale");
+
+		await kernel.flush();
+		expect(branches()).toEqual({ first: "from-header" });
+	});
+
+	it("show a created pull request until GitHub finds it", async () => {
+		const { lookups, pullRequests, numberOf } = await bootShared();
+		lookups.byBranch.set("from-header", snapshot({ branch: "from-header", pullRequest: null }));
+
+		await pullRequests.methods.recordCreated(created("from-header", 3));
+
+		await vi.waitFor(() => expect(lookups.branchBatches).toContainEqual(["from-header"]), WAIT);
+		// The checkout moves on, leaving only the branch's own lookup.
+		lookups.answers.set("/app", snapshot({ branch: "elsewhere", pullRequest: null }));
+		await pullRequests.methods.refresh({ directory: "/app" });
+		await vi.waitFor(
+			() => expect(pullRequests.getState().byDirectory["/app"]?.snapshot.branch).toBe("elsewhere"),
+			WAIT,
+		);
+		expect(numberOf(FIRST)).toBe(3);
+	});
+
+	it("don't take the branch of another one, nor give up an open pull request", async () => {
+		const { core, lookups, pullRequests, numberOf, branches } = await bootShared();
+		lookups.branch = "second-task";
+		core.send("c2", "start");
+		await vi.waitFor(() => expect(numberOf(SECOND)).toBe(2), WAIT);
+
+		await pullRequests.methods.recordCreated(created("second-task", 2));
+		expect(branches()).toEqual({ second: "second-task" });
+
+		lookups.branch = "first-task";
+		core.send("c1", "start");
+		await vi.waitFor(() => expect(numberOf(FIRST)).toBe(1), WAIT);
+		await pullRequests.methods.recordCreated(created("from-header", 3));
+		expect(branches()).toEqual({ first: "first-task", second: "second-task" });
+	});
+
+	it("poll the branch of the one a visible window shows every 15 seconds", async () => {
+		const storage = createMemoryStorage();
+		storage.saved.set("pull-requests", {
+			sessionBranches: { first: "first-task", second: "second-task" },
+		});
+		vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+		const lookups = new FakeLookups();
+		lookups.answers.set("/app", snapshot({ branch: "main", pullRequest: null }));
+		lookups.byBranch.set("first-task", pullRequestFor("first-task", 1));
+		lookups.byBranch.set("second-task", pullRequestFor("second-task", 2));
+		const { pullRequests, state } = await boot({ sessions: [FIRST, SECOND], lookups, storage });
+		await pullRequests.methods.setActive({
+			windowId: "main",
+			directories: ["/app"],
+			visible: true,
+			workSessionId: "first",
+		});
+		await eventually(() => expect(Object.keys(state().byBranch)).toHaveLength(2));
+		await new Promise((resolve) => setTimeout(resolve, 20));
+
+		vi.advanceTimersByTime(15_000);
+
+		await eventually(() => expect(lookups.branchBatches.at(-1)).toEqual(["first-task"]));
 	});
 });

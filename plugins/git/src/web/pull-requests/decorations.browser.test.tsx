@@ -203,6 +203,33 @@ describe("a work session's branch on hover", () => {
 		expect(host.calls("branches")).toEqual([]);
 	});
 
+	it("is the default branch for one in the checkout only seen there, whatever is checked out", async () => {
+		await renderSlot(
+			"hover-branch",
+			{
+				repository: {
+					repositoryType: () => ({
+						kind: "regular",
+						topLevelWorkingDirectory: ROOT,
+						gitDir: ".git",
+					}),
+					branches: () => ({
+						currentBranch: "another-session",
+						defaultBranch: "origin/main",
+						branches: [],
+						recentBranches: [],
+					}),
+				},
+				pullRequests: { sessionBranches: { wses_1: null } },
+			},
+			workSession("wses_1"),
+		);
+
+		await expect
+			.element(page.getByTestId("git-session-details-branch").getByText("main", { exact: true }))
+			.toBeVisible();
+	});
+
 	it("is nothing without a known branch", async () => {
 		await renderSlot(
 			"hover-branch",
@@ -258,6 +285,7 @@ describe("the window's shown directory", () => {
 					windowId: "main",
 					directories: [WORKTREE],
 					visible: true,
+					workSessionId: "wses_1",
 				}),
 			WAIT,
 		);

@@ -5,7 +5,12 @@ import {
 	type WorkSession,
 } from "@kilo-desktop/plugin-work-sessions/contracts";
 
-import { PullRequests, type PullRequestsState } from "../../contracts";
+import {
+	branchEntryKey,
+	branchPullRequestEntry,
+	PullRequests,
+	type PullRequestsState,
+} from "../../contracts";
 import { workSessionPullRequestDirectory } from "../shared/pull-request-source";
 import {
 	endingPullRequest,
@@ -14,6 +19,21 @@ import {
 	keepWithPullRequest,
 	matchWhenPullRequest,
 } from "./rules";
+
+/**
+ * The lookup the rules read for each branch. For a checked-out one that can
+ * change as only `updatedAt` advances.
+ */
+function branchEntries(state: PullRequestsState): PullRequestsState["byBranch"] {
+	const entries = { ...state.byBranch };
+	for (const [directory, { snapshot }] of Object.entries(state.byDirectory)) {
+		if (snapshot.branch === null) continue;
+		const key = branchEntryKey(directory, snapshot.branch);
+		const read = entries[key] && branchPullRequestEntry(state, directory, snapshot.branch);
+		if (read) entries[key] = read;
+	}
+	return entries;
+}
 
 function entriesSignature(entries: PullRequestsState["byDirectory"]): unknown[] {
 	return Object.entries(entries)
@@ -33,7 +53,7 @@ function relevantPullRequestSignature(state: PullRequestsState): string {
 	return JSON.stringify([
 		state.githubStatus?.status ?? null,
 		entriesSignature(state.byDirectory),
-		entriesSignature(state.byBranch),
+		entriesSignature(branchEntries(state)),
 		state.sessionBranches,
 	]);
 }
@@ -53,7 +73,7 @@ function relevantPullRequestSignature(state: PullRequestsState): string {
  * not, so the two read it differently (`endingPullRequest`, `keepingPullRequest`).
  *
  * Pull request changes share one subscription and ignore poll ticks where only
- * `updatedAt` advanced. Activated after `kilo.git/pull-requests` is provided.
+ * `updatedAt` advanced, unless that changes which lookup a branch is read from. Activated after `kilo.git/pull-requests` is provided.
  */
 export function activateSessionCleanupRules(sdk: PluginSdk): void {
 	const pullRequests = sdk.domainObjects.get(PullRequests);

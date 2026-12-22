@@ -89,6 +89,8 @@ function worktreeErrorToKernelError(error: unknown): unknown {
  *   returns and inferred-branch deletion when the registration is already
  *   missing. Any path that is not a direct child of the managed directory
  *   is refused with a `KernelError` rather than acted on.
+ * - `restoreWorktree` recreates a worktree whose folder is gone when its
+ *   session needs it again: same path, same branch name.
  * - `renameWorktreeBranch` ports kilocode's guard chain (managed path →
  *   HEAD still on `currentBranch` → no upstream → not on a remote →
  *   requested name differs and is valid → deduped against local and remote
@@ -234,6 +236,44 @@ function pBool(promise: Promise<unknown>): Promise<boolean> {
 	);
 }
 
+interface RecreateSource {
+	readonly commitish: string;
+	readonly isNewBranch: boolean;
+	/** What a new branch starts from, recorded as its diff base. */
+	readonly baseRef?: string;
+}
+
+/** Folders a removed worktree can leave behind without its checkout. */
+const LEFTOVER_ENTRIES = new Set(["node_modules", ".next"]);
+
+/** `leftovers` is a folder without a checkout holding nothing of the person's. */
+async function worktreeFolderState(
+	worktreePath: string,
+): Promise<"present" | "missing" | "leftovers"> {
+	try {
+		const entries = await readdir(worktreePath, { withFileTypes: true });
+		return entries.every((entry) => entry.isDirectory() && LEFTOVER_ENTRIES.has(entry.name))
+			? "leftovers"
+			: "present";
+	} catch (error) {
+		return (error as NodeJS.ErrnoException).code === "ENOENT" ? "missing" : "present";
+	}
+}
+
+/** Empties a folder but keeps it: Windows can't remove one a shell still runs in. */
+async function clearFolder(folder: string): Promise<void> {
+	for (const entry of await readdir(folder)) {
+		await rm(join(folder, entry), { recursive: true, force: true });
+	}
+}
+
+/** The repository folder holding the managed worktree at `worktreePath`; null for any other path. */
+function managedWorktreeRoot(worktreePath: string): string | null {
+	const container = dirname(resolve(worktreePath));
+	const root = resolve(container, ...KILO_WORKTREE_SEGMENTS.map(() => ".."));
+	return join(root, ...KILO_WORKTREE_SEGMENTS) === container ? root : null;
+}
+
 export interface WorktreeManagerOptions {
 	readonly client: GitClientSlice;
 	readonly logger: KernelLogger;
@@ -353,6 +393,22 @@ export class WorktreeManager {
 		branch?: string;
 	}): Promise<GitWorktreeResult> {
 		const { workingDirectory, baseBranch, branch } = input;
+		const mainRoot = await this.#requireWorktreeSupport(workingDirectory);
+		const worktreesDir = join(mainRoot, ...KILO_WORKTREE_SEGMENTS);
+
+		return this.#withGitLock(mainRoot, () =>
+			this.#createWorktreeLocked({
+				workingDirectory,
+				mainRoot,
+				worktreesDir,
+				...(baseBranch === undefined ? {} : { baseBranch }),
+				...(branch === undefined ? {} : { requestedBranch: branch }),
+			}),
+		);
+	}
+
+	/** Refuses repositories worktrees can't be checked out from; answers the main worktree's root. */
+	async #requireWorktreeSupport(workingDirectory: string): Promise<string> {
 		const repositoryType = await this.#client.repositoryType(workingDirectory);
 		if (repositoryType.kind !== "regular") {
 			throw new KernelError("BUSINESS", "Worktrees need a regular git repository.");
@@ -378,17 +434,131 @@ export class WorktreeManager {
 		if (mainRoot === undefined) {
 			throw new KernelError("BUSINESS", "Could not resolve the main worktree of this repository.");
 		}
-		const worktreesDir = join(mainRoot, ...KILO_WORKTREE_SEGMENTS);
+		return mainRoot;
+	}
 
-		return this.#withGitLock(mainRoot, () =>
-			this.#createWorktreeLocked({
-				workingDirectory,
-				mainRoot,
-				worktreesDir,
-				...(baseBranch === undefined ? {} : { baseBranch }),
-				...(branch === undefined ? {} : { requestedBranch: branch }),
-			}),
-		);
+	/**
+	 * Recreate a managed worktree whose folder is gone, at the same path on
+	 * `branch` (t3code's `restoreMissingWorktree`). Runs before every prompt, so
+	 * a folder that is there answers without starting git.
+	 */
+	async restoreWorktree(input: { path: string; branch: string }): Promise<{ restored: boolean }> {
+		const { path: worktreePath, branch } = input;
+		if ((await worktreeFolderState(worktreePath)) === "present") return { restored: false };
+		const mainRoot = managedWorktreeRoot(worktreePath);
+		if (mainRoot === null) {
+			throw new KernelError("NOT_FOUND", `The workspace folder ${worktreePath} is missing.`);
+		}
+		try {
+			await this.#validateBaseBranch(mainRoot, branch);
+			const repositoryRoot = await this.#requireWorktreeSupport(mainRoot);
+			if (!this.#paths.same(await this.#paths.canonical(mainRoot), repositoryRoot)) {
+				throw new KernelError("NOT_FOUND", `${mainRoot} is not the repository's main folder.`);
+			}
+			return await this.#withGitLock(repositoryRoot, async () => {
+				const state = await worktreeFolderState(worktreePath);
+				if (state === "present") return { restored: false };
+				this.#logger.warn(`Recreating the missing worktree ${worktreePath} on ${branch}.`);
+				if (state === "leftovers") await clearFolder(worktreePath);
+				await this.#recreateWorktreeLocked(repositoryRoot, worktreePath, branch);
+				return { restored: true };
+			});
+		} catch (error) {
+			const cause = worktreeErrorToKernelError(error);
+			throw new KernelError(
+				cause instanceof KernelError ? cause.code : "BUSINESS",
+				`Could not recreate the worktree for branch '${branch}' at ${worktreePath}: ${
+					cause instanceof Error ? cause.message : String(cause)
+				}`,
+			);
+		}
+	}
+
+	async #recreateWorktreeLocked(
+		mainRoot: string,
+		worktreePath: string,
+		branch: string,
+	): Promise<void> {
+		// A folder deleted by hand stays registered, which blocks adding it again.
+		await this.#pruneWorktrees(mainRoot);
+		await this.#ensureGitExclude(mainRoot);
+		const source = await this.#recreateSource(mainRoot, branch);
+		try {
+			await this.#client.addWorktree(worktreePath, {
+				cwd: mainRoot,
+				commitish: source.commitish,
+				...(source.isNewBranch ? { createBranch: branch } : {}),
+			});
+		} catch (error) {
+			if (!isHookError(error) || !(await this.#isRegistered(mainRoot, worktreePath))) throw error;
+		}
+		if (source.baseRef) await this.#recordMergeBaseRef(mainRoot, branch, source.baseRef);
+	}
+
+	/**
+	 * What to check out for `branch`: itself, else its pushed copy (read from
+	 * the tracking ref, which a push keeps current), else a new branch from the
+	 * main folder's current branch, the remote's default branch or HEAD.
+	 */
+	async #recreateSource(cwd: string, branch: string): Promise<RecreateSource> {
+		if (await this.#hasCommit(cwd, `refs/heads/${branch}`)) {
+			return { commitish: branch, isNewBranch: false };
+		}
+		const remote = await resolvePrimaryRemote(this.#client, cwd);
+		const pushed = await this.#pushedRef(cwd, remote, branch);
+		if (pushed) return { commitish: pushed, isNewBranch: true };
+		const { currentBranch } = (await this.#client.status({ cwd })) ?? {};
+		const localBase = currentBranch ? `refs/heads/${currentBranch}` : null;
+		if (localBase && (await this.#hasCommit(cwd, localBase))) {
+			return { commitish: localBase, isNewBranch: true, baseRef: localBase };
+		}
+		const remoteHead = `refs/remotes/${remote}/HEAD`;
+		if (remote !== undefined && (await this.#hasCommit(cwd, remoteHead))) {
+			// The commit, so the new branch doesn't track the default one.
+			return { commitish: `${remoteHead}^{commit}`, isNewBranch: true, baseRef: remoteHead };
+		}
+		if (await this.#hasCommit(cwd, "HEAD")) return { commitish: "HEAD", isNewBranch: true };
+		throw new KernelError("BUSINESS", "The repository has no commit to start the branch from.");
+	}
+
+	/** The remotes' tracking ref for `branch`; the one furthest ahead when several have it. */
+	async #pushedRef(
+		cwd: string,
+		primary: string | undefined,
+		branch: string,
+	): Promise<string | null> {
+		const remotes = await this.#client.remotes({ cwd }).catch(() => []);
+		const ordered = new Set([...(primary === undefined ? [] : [primary]), ...remotes]);
+		let pushed: string | null = null;
+		for (const remote of ordered) {
+			const ref = `refs/remotes/${remote}/${branch}`;
+			if (!(await this.#hasCommit(cwd, ref))) continue;
+			if (
+				pushed === null ||
+				(!(await this.#isAncestor(cwd, ref, pushed)) && (await this.#isAncestor(cwd, pushed, ref)))
+			) {
+				pushed = ref;
+			}
+		}
+		return pushed;
+	}
+
+	#hasCommit(cwd: string, ref: string): Promise<boolean> {
+		return this.#succeeds(["rev-parse", "--verify", "--quiet", `${ref}^{commit}`], cwd);
+	}
+
+	#isAncestor(cwd: string, ancestor: string, descendant: string): Promise<boolean> {
+		return this.#succeeds(["merge-base", "--is-ancestor", ancestor, descendant], cwd);
+	}
+
+	#succeeds(args: string[], cwd: string): Promise<boolean> {
+		return pBool(this.#client.exec(args, "restoreWorktree", { cwd }));
+	}
+
+	/** Whether git lists a worktree at `worktreePath`; false when it can't be read. */
+	async #isRegistered(cwd: string, worktreePath: string): Promise<boolean> {
+		const entries = await this.#client.worktrees({ cwd }).catch(() => []);
+		return entries.some((entry) => this.#paths.same(entry.path, worktreePath));
 	}
 
 	/**
@@ -464,12 +634,8 @@ export class WorktreeManager {
 				// successful registration — only a hook-shaped failure on a
 				// registered worktree is tolerated; anything else surfaces
 				// even when the path happens to be registered (kilocode).
-				if (isHookError(error)) {
-					const registered = await this.#client
-						.worktrees({ cwd: workingDirectory })
-						.then((entries) => entries.some((entry) => this.#paths.same(entry.path, directory)))
-						.catch(() => false);
-					if (registered) return created();
+				if (isHookError(error) && (await this.#isRegistered(workingDirectory, directory))) {
+					return created();
 				}
 				if (attempt === 0 && isAlreadyExistsError(error)) continue;
 				throw error;

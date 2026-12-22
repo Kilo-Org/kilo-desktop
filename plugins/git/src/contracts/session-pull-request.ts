@@ -8,6 +8,21 @@ export function branchEntryKey(directory: string, branch: string): string {
 }
 
 /**
+ * The lookup of a branch in a shared checkout: the newer of the branch's own
+ * and the checkout's while it has the branch checked out.
+ */
+export function branchPullRequestEntry(
+	state: Pick<PullRequestsState, "byDirectory" | "byBranch">,
+	directory: string,
+	branch: string,
+): PullRequestEntry | undefined {
+	const checkout = state.byDirectory[directory];
+	const own = state.byBranch[branchEntryKey(directory, branch)];
+	if (checkout?.snapshot.branch !== branch) return own;
+	return own && own.updatedAt > checkout.updatedAt ? own : checkout;
+}
+
+/**
  * Whether a work session runs in a checkout it shares (its workspace's folder)
  * rather than on a branch of its own, so the checked-out branch says nothing
  * about which branch is the work session's.
@@ -22,8 +37,7 @@ export function sharesCheckout(workSession: Pick<WorkSession, "branch">): boolea
  * branch goes stale once the copy checks out another, such as an existing
  * pull request's head. A shared checkout's branch may be another work
  * session's, so there it is the branch the work session last worked on
- * (`sessionBranches`), from the newer of that branch's own lookup and the
- * checkout's while it has the branch checked out; none while that is unknown.
+ * (`sessionBranches`); none while that is unknown.
  */
 export function workSessionPullRequestEntry(
 	state: Pick<PullRequestsState, "byDirectory" | "byBranch" | "sessionBranches">,
@@ -31,11 +45,7 @@ export function workSessionPullRequestEntry(
 	directory: string | null,
 ): PullRequestEntry | undefined {
 	if (!directory) return undefined;
-	const checkout = state.byDirectory[directory];
-	if (!sharesCheckout(workSession)) return checkout;
+	if (!sharesCheckout(workSession)) return state.byDirectory[directory];
 	const branch = state.sessionBranches[workSession.id];
-	if (!branch) return undefined;
-	const own = state.byBranch[branchEntryKey(directory, branch)];
-	if (checkout?.snapshot.branch !== branch) return own;
-	return own && own.updatedAt > checkout.updatedAt ? own : checkout;
+	return branch ? branchPullRequestEntry(state, directory, branch) : undefined;
 }

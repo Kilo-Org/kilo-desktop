@@ -1,7 +1,10 @@
+import path from "node:path";
+
 import {
 	definePlugin,
 	environmentReady,
 	mainHost,
+	type DomainObjectAccess,
 	type DomainObjectHandle,
 	type KernelLogger,
 	type KernelPort,
@@ -63,6 +66,25 @@ export interface TerminalMainOptions {
 /** ghostty-web copies selections through navigator.clipboard; without this every copy falls back to execCommand. */
 const CLIPBOARD_WRITE_PERMISSION = "clipboard-sanitized-write";
 
+/** Recreates the removed worktree `cwd` is in, if a work session has one; failures only warn. */
+async function restoreWorktreeOf(
+	sdk: Pick<PluginSdk, "logger"> & { readonly domainObjects: DomainObjectAccess },
+	cwd: string,
+): Promise<void> {
+	const workSessions = sdk.domainObjects.get(WorkSessions);
+	const owner = workSessions?.getState().workSessions.find(({ directory }) => {
+		if (!directory) return false;
+		const inside = path.relative(directory, cwd);
+		return !path.isAbsolute(inside) && inside.split(path.sep)[0] !== "..";
+	});
+	if (!workSessions || !owner) return;
+	try {
+		await workSessions.methods.restoreCopy({ id: owner.id });
+	} catch (error) {
+		sdk.logger.warn("Could not recreate a terminal's missing worktree.", error);
+	}
+}
+
 interface Persisted extends Record<string, unknown> {
 	importedFromOrigin: boolean;
 }
@@ -117,6 +139,7 @@ export function createTerminalMainEntry(options: TerminalMainOptions): PluginEnt
 					resolveCwd: createTerminalCwdResolver(
 						() => ctx.domainObjects.get(Workspaces),
 						options.homeDirectory,
+						(cwd) => restoreWorktreeOf(ctx, cwd),
 					),
 					logger: ctx.logger,
 					onSessionExited: (identity, exit) => {

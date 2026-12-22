@@ -5,8 +5,13 @@ import type { CleanupSectionProps } from "@kilo-desktop/plugin-work-sessions/con
 import { FieldError } from "@kilo-desktop/ui/components/field";
 import { Input } from "@kilo-desktop/ui/components/input";
 import { SettingsTarget } from "@kilo-desktop/ui/components/settings-page-header";
-import { SummaryCard } from "@kilo-desktop/ui/components/summary-card";
+import {
+	SUMMARY_CARD_DETAIL,
+	SUMMARY_CARD_SURFACE,
+	SummaryCard,
+} from "@kilo-desktop/ui/components/summary-card";
 import { Switch } from "@kilo-desktop/ui/components/switch";
+import { cn } from "@kilo-desktop/ui/lib/utils";
 
 import {
 	DEFAULT_WORKTREE_CLEANUP_STATE,
@@ -29,9 +34,9 @@ interface WorktreesDraft {
 
 const selectState = (state: WorktreeCleanupState): WorktreeCleanupState => state;
 
-/** Grouped card matching the other settings pages, with a nested reveal panel under active rules. */
-const CARD = "bg-card min-w-0 overflow-hidden rounded-lg border";
-const OPTIONS = "border-border bg-background/60 border-t py-1";
+/** An active rule's options, in the drawer other settings cards expand; its rows take the drawer's padding. */
+const OPTIONS = cn(SUMMARY_CARD_DETAIL, "flex min-w-0 flex-col gap-4");
+const OPTION_ROW = "p-0";
 
 function parseDays(value: string, min: number, max: number): number | null {
 	const trimmed = value.trim();
@@ -174,7 +179,7 @@ function DaysRow({
 }) {
 	return (
 		<div>
-			<SummaryCard.Row>
+			<SummaryCard.Row className={OPTION_ROW}>
 				<SummaryCard.Content>
 					<SummaryCard.Title>
 						<label htmlFor={qaId}>{label}</label>
@@ -194,14 +199,14 @@ function DaysRow({
 							onChange={(event) => onChange(event.target.value)}
 							aria-invalid={!valid}
 							data-qa-id={qaId}
-							className="h-7 w-20 text-sm"
+							className="bg-secondary dark:bg-secondary w-20 border-transparent text-sm"
 						/>
 						<span className="text-muted-foreground text-sm">days</span>
 					</div>
 				</SummaryCard.Actions>
 			</SummaryCard.Row>
 			{valid ? null : (
-				<FieldError className="px-3 pb-3 text-sm">
+				<FieldError className="pt-2 text-xs">
 					Enter a whole number of days from {min} to {max}.
 				</FieldError>
 			)}
@@ -267,87 +272,81 @@ export function WorktreeCleanupSettings({ form }: CleanupSectionProps) {
 	};
 
 	return (
-		<div className="flex min-w-0 flex-col gap-3" data-qa-id="worktree-cleanup-settings">
-			<div className={CARD}>
-				<div className="divide-border divide-y">
-					<div>
-						<RuleRow
-							id="worktree-cleanup-delete-merged"
-							setting="kilo.git/worktree-delete-merged"
-							title="Delete merged worktrees"
-							description="Clean up a worktree once its pull request has merged into the default branch."
-							checked={current.deleteMerged}
-							disabled={disabled}
-							onChange={(deleteMerged) => edit((base) => ({ ...base, deleteMerged }))}
-						/>
-					</div>
+		<div className={SUMMARY_CARD_SURFACE} data-qa-id="worktree-cleanup-settings">
+			<div>
+				<RuleRow
+					id="worktree-cleanup-delete-merged"
+					setting="kilo.git/worktree-delete-merged"
+					title="Delete merged worktrees"
+					description="Clean up a worktree once its pull request has merged into the default branch."
+					checked={current.deleteMerged}
+					disabled={disabled}
+					onChange={(deleteMerged) => edit((base) => ({ ...base, deleteMerged }))}
+				/>
+			</div>
 
-					<div>
-						<RuleRow
-							id="worktree-cleanup-delete-on-session-delete"
-							setting="kilo.git/worktree-delete-on-session-delete"
-							title="Delete worktrees for deleted sessions"
-							description="Clean up a worktree as soon as its session is deleted."
-							checked={current.deleteOnSessionDelete}
-							disabled={disabled}
-							onChange={(deleteOnSessionDelete) =>
-								edit((base) => ({ ...base, deleteOnSessionDelete }))
-							}
-						/>
-					</div>
+			<div>
+				<RuleRow
+					id="worktree-cleanup-delete-on-session-delete"
+					setting="kilo.git/worktree-delete-on-session-delete"
+					title="Delete worktrees for deleted sessions"
+					description="Clean up a worktree as soon as its session is deleted."
+					checked={current.deleteOnSessionDelete}
+					disabled={disabled}
+					onChange={(deleteOnSessionDelete) => edit((base) => ({ ...base, deleteOnSessionDelete }))}
+				/>
+			</div>
 
-					<div>
-						<RuleRow
-							id="worktree-cleanup-delete-archived"
-							setting="kilo.git/worktree-delete-archived"
-							title="Delete worktrees for archived sessions"
-							description="Clean up worktrees after their sessions are archived."
-							checked={current.deleteArchived}
-							disabled={disabled}
-							onChange={(deleteArchived) => edit((base) => ({ ...base, deleteArchived }))}
+			<div>
+				<RuleRow
+					id="worktree-cleanup-delete-archived"
+					setting="kilo.git/worktree-delete-archived"
+					title="Delete worktrees for archived sessions"
+					description="Clean up worktrees after their sessions are archived."
+					checked={current.deleteArchived}
+					disabled={disabled}
+					onChange={(deleteArchived) => edit((base) => ({ ...base, deleteArchived }))}
+				/>
+				{current.deleteArchived ? (
+					<div className={OPTIONS} data-qa-id="worktree-cleanup-delete-archived-options">
+						<DaysRow
+							value={current.archivedDaysText}
+							valid={archivedValid}
+							min={MIN_ARCHIVED_WORKTREE_DAYS}
+							max={MAX_WORKTREE_CLEANUP_DAYS}
+							label="Delete after"
+							description="Days after archiving. Set to 0 to delete immediately."
+							qaId="worktree-cleanup-archived-days"
+							onChange={(archivedDaysText) => edit((base) => ({ ...base, archivedDaysText }))}
 						/>
-						{current.deleteArchived ? (
-							<div className={OPTIONS} data-qa-id="worktree-cleanup-delete-archived-options">
-								<DaysRow
-									value={current.archivedDaysText}
-									valid={archivedValid}
-									min={MIN_ARCHIVED_WORKTREE_DAYS}
-									max={MAX_WORKTREE_CLEANUP_DAYS}
-									label="Delete after"
-									description="Days after archiving. Set to 0 to delete immediately."
-									qaId="worktree-cleanup-archived-days"
-									onChange={(archivedDaysText) => edit((base) => ({ ...base, archivedDaysText }))}
-								/>
-							</div>
-						) : null}
 					</div>
+				) : null}
+			</div>
 
-					<div>
-						<RuleRow
-							id="worktree-cleanup-delete-inactive"
-							setting="kilo.git/worktree-delete-inactive"
-							title="Delete inactive worktrees"
-							description="Clean up worktrees from inactive sessions, unless their pull request is still open."
-							checked={current.deleteInactive}
-							disabled={disabled}
-							onChange={(deleteInactive) => edit((base) => ({ ...base, deleteInactive }))}
+			<div>
+				<RuleRow
+					id="worktree-cleanup-delete-inactive"
+					setting="kilo.git/worktree-delete-inactive"
+					title="Delete inactive worktrees"
+					description="Clean up worktrees from inactive sessions, unless their pull request is still open."
+					checked={current.deleteInactive}
+					disabled={disabled}
+					onChange={(deleteInactive) => edit((base) => ({ ...base, deleteInactive }))}
+				/>
+				{current.deleteInactive ? (
+					<div className={OPTIONS} data-qa-id="worktree-cleanup-delete-inactive-options">
+						<DaysRow
+							value={current.inactiveDaysText}
+							valid={inactiveValid}
+							min={MIN_INACTIVE_WORKTREE_DAYS}
+							max={MAX_WORKTREE_CLEANUP_DAYS}
+							label="Delete after"
+							description="Days without activity."
+							qaId="worktree-cleanup-inactive-days"
+							onChange={(inactiveDaysText) => edit((base) => ({ ...base, inactiveDaysText }))}
 						/>
-						{current.deleteInactive ? (
-							<div className={OPTIONS} data-qa-id="worktree-cleanup-delete-inactive-options">
-								<DaysRow
-									value={current.inactiveDaysText}
-									valid={inactiveValid}
-									min={MIN_INACTIVE_WORKTREE_DAYS}
-									max={MAX_WORKTREE_CLEANUP_DAYS}
-									label="Delete after"
-									description="Days without activity."
-									qaId="worktree-cleanup-inactive-days"
-									onChange={(inactiveDaysText) => edit((base) => ({ ...base, inactiveDaysText }))}
-								/>
-							</div>
-						) : null}
 					</div>
-				</div>
+				) : null}
 			</div>
 		</div>
 	);

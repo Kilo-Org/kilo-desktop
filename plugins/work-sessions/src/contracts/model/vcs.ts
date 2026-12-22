@@ -107,6 +107,16 @@ export interface VcsImplementation {
 		readonly copy: string;
 	}): Promise<{ readonly directory: string; readonly branch: string }>;
 	/**
+	 * Recreates a managed copy whose folder is gone, at the same path on
+	 * `branch`: the local branch, else the pushed one, else a new branch of
+	 * that name from what the repository has checked out. `restored` is false
+	 * when the folder is there. Rejects when it is gone and can't be recreated.
+	 */
+	restoreCopy(input: {
+		readonly copy: string;
+		readonly branch: string;
+	}): Promise<{ readonly restored: boolean }>;
+	/**
 	 * Removes a managed copy; idempotent. Its branch is deleted too when the
 	 * contribution owns it, unless `deleteBranch` is false.
 	 */

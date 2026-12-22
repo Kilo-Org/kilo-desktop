@@ -81,6 +81,10 @@ function snapshotService(
 		ancestry?: readonly string[];
 		/** Local branches other than the checked-out one, by name, with their commit. */
 		branches?: Readonly<Record<string, string>>;
+		/** `git for-each-ref` output as `<refname> <upstream>` lines. */
+		refs?: readonly string[];
+		/** Remotes other than origin, by name, with their URL. */
+		remotes?: Readonly<Record<string, string>>;
 		/** `git config -z --get-regexp` output for the branch's tracking config. */
 		branchConfig?: string;
 	} = {},
@@ -102,7 +106,11 @@ function snapshotService(
 					}),
 				exec: (args: readonly string[]) => {
 					if (args[0] === "for-each-ref") {
-						return Promise.resolve({ exitCode: 0, stdout: "\n", stderr: "" });
+						return Promise.resolve({
+							exitCode: 0,
+							stdout: `${(options.refs ?? []).join("\n")}\n`,
+							stderr: "",
+						});
 					}
 					if (args[0] === "rev-parse" && args.at(-1) !== "HEAD") {
 						const sha = options.branches?.[args.at(-1)!.replace("refs/heads/", "")];
@@ -114,6 +122,10 @@ function snapshotService(
 								? { exitCode: 0, stdout: `${head}\n`, stderr: "" }
 								: { exitCode: 1, stdout: "", stderr: "" },
 						);
+					}
+					if (args[0] === "remote" && args[2] !== "origin") {
+						const url = options.remotes?.[args[2]!];
+						return Promise.resolve({ exitCode: url ? 0 : 2, stdout: url ?? "", stderr: "" });
 					}
 					if (args[0] === "remote") {
 						return Promise.resolve(
@@ -548,4 +560,73 @@ describe("GitService pull request of a branch that isn't checked out", () => {
 		await expect(snapshotService().workBranch("/repo")).resolves.toBe("kilo/brawny-olivine");
 		await expect(snapshotService({ branch: "main" }).workBranch("/repo")).resolves.toBeNull();
 	});
+
+	const config = (values: Record<string, string>) =>
+		Object.entries(values)
+			.map(([key, value]) => `${key}\n${value}\0`)
+			.join("");
+
+	it.each([
+		["the pull request it was checked out from", { merge: "refs/pull/4/head" }, "4"],
+		["its upstream's name", { remote: "origin", merge: "refs/heads/renamed" }, "renamed"],
+		["a fork's head", { remote: "fork", merge: "refs/heads/renamed" }, "someone:renamed"],
+		[
+			"a fork it is pushed to",
+			{ remote: "origin", pushremote: "git@github.com:someone/repo.git" },
+			"someone:kilo/earlier",
+		],
+	])("finds one through the branch's config: %s", async (_, values, selector) => {
+		execa.mockImplementation(async (_command: string, args: string[] = []) => {
+			const ok = (value: unknown) => ({ exitCode: 0, stdout: JSON.stringify(value), stderr: "" });
+			if (args[0] === "auth") return ok("");
+			if (args[0] === "repo") return ok({ nameWithOwner: "acme/repo" });
+			if (args[1] === "view" && args[2] === selector) return ok(MERGED);
+			if (args[1] === "list") return ok([]);
+			return { exitCode: 1, stdout: "", stderr: "no pull requests found" };
+		});
+		const branchConfig = config(
+			Object.fromEntries(
+				Object.entries(values).map(([key, value]) => [`branch.kilo/earlier.${key}`, value]),
+			),
+		);
+
+		const found = await snapshotService({
+			branches: { "kilo/earlier": TIP },
+			ancestry: [`${PR_HEAD}..refs/heads/kilo/earlier`],
+			remotes: { fork: "https://github.com/someone/repo.git" },
+			branchConfig,
+		}).branchPullRequestSnapshot("/repo", "kilo/earlier");
+
+		expect(found.pullRequest?.number).toBe(4);
+	});
+
+	it("doesn't take the upstream of a branch below a deleted one", async () => {
+		mockGithub();
+		const refs = ["refs/heads/kilo/earlier/part origin/other"];
+
+		await expect(
+			snapshotService({ refs }).branchPullRequestSnapshot("/repo", "kilo/earlier"),
+		).resolves.toMatchObject({ identity: "kilo/earlier|" });
+		await expect(
+			snapshotService({
+				refs: [...refs, "refs/heads/kilo/earlier origin/own"],
+			}).branchPullRequestSnapshot("/repo", "kilo/earlier"),
+		).resolves.toMatchObject({ identity: "origin/own|" });
+	});
+
+	it.each(["--web", "-R", "other:branch", "a b", "a..b"])(
+		"never passes %j to gh as a branch",
+		async (branch) => {
+			mockGithub();
+			execa.mockClear();
+
+			await expect(
+				snapshotService().branchPullRequestSnapshot("/repo", branch),
+			).rejects.toMatchObject({ code: "VALIDATION" });
+			await expect(
+				snapshotService().branchPullRequestSnapshots([{ workingDirectory: "/repo", branch }]),
+			).resolves.toEqual([null]);
+			expect(execa).not.toHaveBeenCalled();
+		},
+	);
 });

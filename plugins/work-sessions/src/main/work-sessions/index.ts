@@ -18,7 +18,9 @@ import {
 	followVcs,
 	isolationOptions,
 	placeWorkSession,
+	linkAgentManager,
 	removeWorkSessionCopy,
+	restoreWorkSessionCopy,
 } from "./isolation";
 import { importOriginWorkSessions, reopenOriginArchives } from "./origin";
 import { readStoredWorkSessions, WorkSessionRegistry } from "./registry";
@@ -48,7 +50,10 @@ const errorText = (error: unknown) => (error instanceof Error ? error.message : 
  * directory and branch whatever its chats report. Its first chat is linked
  * for the VS Code Agent Manager. Deleting with `removeCopy` removes a copy no
  * other work session shares, after kilo.core releases the directory's Kilo
- * instance. `hasVcs` follows the `vcs` point.
+ * instance. A copy removed from disk while its work session stays
+ * (kilo.git's automatic cleanup) is recreated by `restoreCopy`, which
+ * whatever runs in the folder calls first; callers that overlap share one
+ * restore. `hasVcs` follows the `vcs` point.
  */
 export function activateWorkSessions(sdk: PluginSdk, options: WorkSessionsOptions = {}): void {
 	const createId = options.createId ?? (() => `wses_${randomUUID()}`);
@@ -99,6 +104,7 @@ export function activateWorkSessions(sdk: PluginSdk, options: WorkSessionsOption
 					if (!handle) {
 						throw new KernelError("UNAVAILABLE", "Chats are unavailable — Kilo is not running.");
 					}
+					await restoreCopy(workSession);
 					const folders = workspaceFolders(workSession.workspaceId);
 					const primary = folders.find((folder) => folder.isPrimary)?.path;
 					const directory = workSession.directory ?? primary;
@@ -126,6 +132,7 @@ export function activateWorkSessions(sdk: PluginSdk, options: WorkSessionsOption
 					if (!handle) {
 						throw new KernelError("UNAVAILABLE", "Chats are unavailable — Kilo is not running.");
 					}
+					await restoreCopy(workSession);
 					const chat = await handle.methods.fork({ id: chatId, messageId });
 					chats.apply(chat);
 					return chat;
@@ -155,6 +162,7 @@ export function activateWorkSessions(sdk: PluginSdk, options: WorkSessionsOption
 					}
 					return after;
 				},
+				restoreCopy: async ({ id }) => ({ restored: await restoreCopy(requireWorkSession(id)) }),
 				remove: async ({ id, removeCopy, keepCopy }) => {
 					const workSession = registry.find(id);
 					if (!workSession) return { deleted: false };
@@ -182,6 +190,32 @@ export function activateWorkSessions(sdk: PluginSdk, options: WorkSessionsOption
 		};
 	});
 	const registry = new WorkSessionRegistry(store, provider, initial);
+
+	const restores = new Map<string, Promise<boolean>>();
+
+	/** One restore per directory at a time: a folder still being checked out already exists. */
+	function restoreCopy(workSession: WorkSession): Promise<boolean> {
+		const { directory } = workSession;
+		if (!directory || !wsCtx) return Promise.resolve(false);
+		const running = restores.get(directory);
+		if (running) return running;
+		const restore = restoreWorkSessionCopy(wsCtx, workSession)
+			.then((restored) => {
+				if (restored) recordRestore(workSession.id);
+				return restored;
+			})
+			.finally(() => restores.delete(directory));
+		restores.set(directory, restore);
+		return restore;
+	}
+
+	/** Restoring is activity, so cleanup's inactivity starts over; the Agent Manager link went with the old folder. */
+	function recordRestore(id: string): void {
+		if (!registry.find(id) || !wsCtx) return;
+		const { directory, baseRef, chatIds } = registry.change(id, { updatedAt: now() });
+		const [chatId] = chatIds;
+		if (directory && chatId) void linkAgentManager(wsCtx, { directory, chatId, baseRef });
+	}
 
 	function requireWorkSession(id: string): WorkSession {
 		const workSession = registry.find(id);

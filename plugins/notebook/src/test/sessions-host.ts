@@ -155,6 +155,7 @@ export function createSessionsHost(initialPanes: readonly Pane[] = []): Sessions
 					setArchived: unused,
 					setBranch: unused,
 					remove: unused,
+					restoreCopy: unused,
 					isolationOptions: () => null,
 				},
 			}));

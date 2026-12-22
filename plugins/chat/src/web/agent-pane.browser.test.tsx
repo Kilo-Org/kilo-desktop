@@ -229,6 +229,35 @@ describe("an agent pane with a chat", () => {
 		expect(server.requestsTo("GET", "/session/ses_a")[0]!.directory).toBe("/projects/app");
 	});
 
+	it("sends only once the chat's folder is there, saying why when it can't be recreated", async () => {
+		const server = serverWithChat("ses_a", []);
+		let problem: string | null = "Could not recreate the worktree.";
+		const restores: string[] = [];
+		const host = await renderChat({
+			server,
+			pane: agentPane({ object: chatPaneObject("ses_a") }),
+			chats: [chatSummary("ses_a")],
+			restoreCopy: (id) => {
+				restores.push(id);
+				if (problem) throw new KernelError("BUSINESS", problem);
+				return { restored: true };
+			},
+		});
+		const prompts = () => server.requestsTo("POST", "/session/ses_a/prompt_async");
+		const notice = page.getByTestId("kilo-missing-folder");
+
+		await send("Hi");
+		await expect.element(notice.getByText("Could not recreate the worktree.")).toBeVisible();
+		expect(prompts()).toEqual([]);
+
+		problem = null;
+		await page.getByTestId("kilo-missing-folder-check").click();
+		await expect.element(notice).not.toBeInTheDocument();
+		await page.getByRole("button", { name: "Resume queue" }).click();
+		await vi.waitFor(() => expect(host.agent.calls.prompt).toHaveBeenCalledOnce());
+		expect(new Set(restores)).toEqual(new Set([workSession().id]));
+	});
+
 	it("starts a new chat in an agent pane naming none, though the session's chat is closed", async () => {
 		const server = serverWithChat("ses_a", [userMessage("ses_a", "msg_u1", "The closed chat")]);
 		await renderChat({

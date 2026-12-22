@@ -22,6 +22,7 @@ import {
 
 import {
 	branchEntryKey,
+	branchPullRequestEntry,
 	MAX_BATCHED_DIRECTORIES,
 	PullRequests,
 	sharesCheckout,
@@ -55,6 +56,12 @@ export interface PullRequestsOptions {
 interface WindowReport {
 	readonly directories: readonly string[];
 	readonly visible: boolean;
+	readonly workSessionId?: string | undefined;
+}
+
+interface BranchTarget extends DirectoryBranch {
+	readonly active: boolean;
+	readonly live: boolean;
 }
 
 /**
@@ -68,13 +75,14 @@ interface WindowReport {
  * - Work sessions sharing a checkout are told apart by the branch each last
  *   worked on (`sessionBranches`): the one checked out when the person sends
  *   it a message, when its turn ends (agents branch mid-turn) and when a pull
- *   request is created from it. The default branch never replaces a recorded
+ *   request is created from it (unless the shared checkout then has another
+ *   work session's branch, see `takesCreatedBranch`). The default branch never replaces a recorded
  *   one, so finishing a task by returning to `main` keeps its pull request.
  *   Each such branch is a target of its own, keyed by `branchEntryKey` where
  *   a directory's is its path, since the checkout may have moved on.
  * - Windows report what they show (`setActive`): the directories of their
- *   open work session, polled on the short interval, and whether they are
- *   visible. Polling starts with the first visible window; afterwards every
+ *   open work session, polled on the short interval (as is that work
+ *   session's own branch in a shared checkout), and whether they are visible. Polling starts with the first visible window; afterwards every
  *   directory a live work session uses keeps its long interval while no
  *   window is visible (the short one pauses; archived-only directories wait),
  *   and becoming visible syncs every directory once. A closed
@@ -103,7 +111,9 @@ export function activatePullRequests(
 	const visibilityListeners = new Set<() => void>();
 	let targets: PrStatusTarget[] = [];
 	let branchTargets: ReadonlyMap<string, DirectoryBranch> = new Map();
-	const branchReads = new Map<string, number>();
+	/** The latest unfinished branch read per work session; ids are never reused, so a stale read can't pass for it. */
+	const latestBranchRead = new Map<string, number>();
+	let branchReadId = 0;
 	let started = false;
 
 	let prCtx: DomainObjectContext<typeof PullRequests> | undefined;
@@ -119,9 +129,9 @@ export function activatePullRequests(
 					githubStatus: null,
 				},
 				methods: {
-					setActive: ({ windowId, directories, visible }) => {
+					setActive: ({ windowId, directories, visible, workSessionId }) => {
 						const wasVisible = isVisible();
-						reports.set(windowId, { directories, visible });
+						reports.set(windowId, { directories, visible, workSessionId });
 						updateTargets();
 						if (!isVisible()) return;
 						if (!started) {
@@ -133,21 +143,24 @@ export function activatePullRequests(
 						void scheduler.request(directory, settle ?? false);
 					},
 					recordCreated: ({ directory, branch, pullRequest, workSessionId }) => {
-						save({
-							byDirectory: withCreatedPullRequest(
-								ctx.state.byDirectory,
-								directory,
-								branch,
-								pullRequest,
-								now(),
-							),
-						});
+						const { byDirectory, byBranch, sessionBranches } = ctx.state;
 						const workSession = workSessions
 							?.getState()
 							.workSessions.find(({ id }) => id === workSessionId);
-						if (workSession && sharesCheckout(workSession)) {
-							recordSessionBranch(workSession.id, branch);
-						}
+						const taken = workSession && takesCreatedBranch(workSession, directory, branch);
+						// A read still running predates the pull request.
+						if (taken) latestBranchRead.delete(workSession.id);
+						const seed = (entries: typeof byDirectory, key: string) =>
+							withCreatedPullRequest(entries, key, branch, pullRequest, now());
+						save({
+							byDirectory: seed(byDirectory, directory),
+							// Seeded too, so its own lookup gets the same grace; dropped again if no one is on it.
+							byBranch: seed(byBranch, branchEntryKey(directory, branch)),
+							...(taken
+								? { sessionBranches: { ...sessionBranches, [workSession.id]: branch } }
+								: {}),
+						});
+						updateTargets();
 					},
 				},
 			};
@@ -195,6 +208,37 @@ export function activatePullRequests(
 		updateTargets();
 	}
 
+	/**
+	 * Whether a pull request created from a work session's header makes its
+	 * branch that work session's. The header acts on what the shared checkout
+	 * has checked out, which may be another work session's branch, and a work
+	 * session keeps the branch of a pull request it still has open.
+	 */
+	function takesCreatedBranch(
+		workSession: WorkSession,
+		directory: string,
+		branch: string,
+	): boolean {
+		if (!sharesCheckout(workSession)) return false;
+		const state = prCtx!.state;
+		const recorded = state.sessionBranches[workSession.id];
+		if (recorded === branch) return true;
+		const allWorkspaces = workspaces?.getState().workspaces ?? [];
+		const isAnothers = workSessions
+			?.getState()
+			.workSessions.some(
+				(other) =>
+					other.id !== workSession.id &&
+					sharesCheckout(other) &&
+					state.sessionBranches[other.id] === branch &&
+					workSessionPullRequestDirectory(other, allWorkspaces) === directory,
+			);
+		if (isAnothers) return false;
+		if (!recorded) return true;
+		const own = branchPullRequestEntry(state, directory, recorded);
+		return own?.snapshot.pullRequest?.state !== "open";
+	}
+
 	/** The work session a root chat belongs to; subagents work inside their root chat's turn. */
 	function rootChatWorkSession(chatId: string): WorkSession | undefined {
 		const chat = sdk.domainObjects.get(Chats)?.getState().chats[chatId];
@@ -215,16 +259,13 @@ export function activatePullRequests(
 			workspaces?.getState().workspaces ?? [],
 		);
 		if (!directory) return;
-		const read = (branchReads.get(workSession.id) ?? 0) + 1;
-		branchReads.set(workSession.id, read);
-		try {
-			const branch = await options.source.workBranch(directory);
-			if (branchReads.get(workSession.id) !== read) return;
-			branchReads.delete(workSession.id);
-			recordSessionBranch(workSession.id, branch);
-		} catch {
-			// Not a readable repository: the last known branch stands.
-		}
+		const read = ++branchReadId;
+		latestBranchRead.set(workSession.id, read);
+		// Not a readable repository: the last known branch stands.
+		const branch = await options.source.workBranch(directory).catch(() => undefined);
+		if (latestBranchRead.get(workSession.id) !== read) return;
+		latestBranchRead.delete(workSession.id);
+		if (branch !== undefined) recordSessionBranch(workSession.id, branch);
 	}
 
 	function shouldPollInBackground(): boolean {
@@ -321,19 +362,32 @@ export function activatePullRequests(
 		return directories;
 	}
 
-	/** Each branch a work session in a shared checkout last worked on, and whether a live one did. */
-	function workSessionBranches(): Map<string, DirectoryBranch & { readonly live: boolean }> {
+	/**
+	 * Each branch a work session in a shared checkout last worked on, whether a
+	 * live one did, and whether a visible window shows one that did.
+	 */
+	function workSessionBranches(): Map<string, BranchTarget> {
+		const shown = new Set(
+			[...reports.values()].flatMap(({ visible, workSessionId }) =>
+				visible && workSessionId ? [workSessionId] : [],
+			),
+		);
 		const allWorkspaces = workspaces?.getState().workspaces ?? [];
 		const primaryFolders = primaryFolderByWorkspace(allWorkspaces);
-		const branches = new Map<string, DirectoryBranch & { readonly live: boolean }>();
+		const branches = new Map<string, BranchTarget>();
 		for (const workSession of workSessions?.getState().workSessions ?? []) {
 			const branch = prCtx!.state.sessionBranches[workSession.id];
 			if (!branch || !sharesCheckout(workSession)) continue;
 			const directory = workSessionPullRequestDirectory(workSession, allWorkspaces, primaryFolders);
 			if (!directory) continue;
 			const key = branchEntryKey(directory, branch);
-			const live = (branches.get(key)?.live ?? false) || !workSession.archived;
-			branches.set(key, { directory, branch, live });
+			const known = branches.get(key);
+			branches.set(key, {
+				directory,
+				branch,
+				live: (known?.live ?? false) || !workSession.archived,
+				active: (known?.active ?? false) || shown.has(workSession.id),
+			});
 		}
 		return branches;
 	}
@@ -352,7 +406,12 @@ export function activatePullRequests(
 				active: shown.has(directory),
 				live,
 			})),
-			...[...branches].map(([key, { live }]) => ({ id: key, directory: key, active: false, live })),
+			...[...branches].map(([key, { active, live }]) => ({
+				id: key,
+				directory: key,
+				active,
+				live,
+			})),
 		];
 		if (targets.length === 0) return;
 		const state = prCtx!.state;

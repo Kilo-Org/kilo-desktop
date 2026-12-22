@@ -3,7 +3,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { definePlugin } from "@kilo-desktop/kernel";
 import { SessionCleanupRule } from "@kilo-desktop/plugin-work-sessions/contracts";
 
-import { PullRequests, type PullRequest, type PullRequestSnapshot } from "../../contracts";
+import {
+	branchEntryKey,
+	PullRequests,
+	type PullRequest,
+	type PullRequestSnapshot,
+} from "../../contracts";
 import { activatePullRequests } from "../pull-requests";
 import type { PullRequestSource } from "../shared/pull-request-source";
 import { bootGitMain, stopGitMains, workSession } from "../test-boot";
@@ -129,5 +134,54 @@ describe("kilo.git's session-cleanup rules", () => {
 		source.pullRequest = { ...PULL_REQUEST, state: "merged", mergedAt: CLOSED_AT };
 		await pullRequests.methods.refresh({ directory: DIRECTORY });
 		await vi.waitFor(() => expect(checks).toHaveBeenCalledTimes(1), WAIT);
+	});
+
+	it("hears when a newer lookup changes which one a shared checkout's branch is read from", async () => {
+		let provider: ReturnType<typeof activatePullRequests>;
+		const host = await bootGitMain({
+			entry: definePlugin({
+				register: (sdk) => {
+					provider = activatePullRequests(sdk, { source: new CopyPullRequest() });
+					activateSessionCleanupRules(sdk);
+				},
+			}),
+			core: null,
+			workSessions: { workSessions: [CHECKOUT_SESSION] },
+		});
+		const entry = (pullRequest: PullRequest | null, updatedAt: number) => ({
+			updatedAt,
+			snapshot: {
+				identity: null,
+				branch: "task",
+				repository: "acme/app",
+				parentRepository: null,
+				pullRequest,
+				githubStatus: "ready" as const,
+			},
+		});
+		const publish = (checkoutAt: number, ownAt: number) =>
+			provider.setState({
+				byDirectory: { "/app": entry(PULL_REQUEST, checkoutAt) },
+				byBranch: { [branchEntryKey("/app", "task")]: entry(null, ownAt) },
+				sessionBranches: { [CHECKOUT_SESSION.id]: "task" },
+				githubStatus: null,
+			});
+		publish(1, 2);
+		const keep = host.kernel.kernelSdk.extensions
+			.list(SessionCleanupRule)
+			.find((contribution) => contribution.key === "kilo.git/pull-request-keep")!.implementation!;
+		const evaluate = () =>
+			keep.evaluate({ workSession: CHECKOUT_SESSION, now: 0, userActivityAt: 0 });
+		await vi.waitFor(() => expect(evaluate()).toBeNull(), WAIT);
+		const heard = vi.fn();
+		keep.subscribe!(heard);
+
+		publish(3, 2);
+		await vi.waitFor(() => expect(heard).toHaveBeenCalledTimes(1), WAIT);
+		expect(evaluate()).toEqual({ verdict: "keep" });
+
+		publish(5, 4);
+		await host.kernel.flush();
+		expect(heard).toHaveBeenCalledTimes(1);
 	});
 });

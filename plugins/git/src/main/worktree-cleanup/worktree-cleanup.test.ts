@@ -319,66 +319,73 @@ describe("kilo.git worktree cleanup", () => {
 		);
 	});
 
-	it("keeps an inactive worktree whose pull request opens while the sweep checks it", async () => {
-		const racedDir = await makeTempDir();
-		const lastDir = await makeTempDir();
-		const { vcs, removed } = makeVcs();
-		const source = new StaticPullRequestSource({});
-		let openPullRequest = () => {};
-		const { client } = makeClient({
-			status: (cwd) => {
-				if (cwd === racedDir) openPullRequest();
-				return cleanStatus();
-			},
-		});
-		const updatedAt = NOW - 10 * DAY_MS;
-		const host = await bootGitMain({
-			entry: cleanupEntry({ client, vcs, now: () => NOW }, (sdk) => {
-				const provider = activatePullRequests(sdk, { source, now: () => NOW });
-				openPullRequest = () => {
-					const entry = provider.state.byDirectory[racedDir]!;
-					const pullRequest: PullRequest = {
-						number: 41,
-						url: "https://github.com/acme/app/pull/41",
-						title: "Just opened",
-						baseBranch: "main",
-						headBranch: "kilo/fix",
-						state: "open",
-						isDraft: false,
-						headSha: HEAD_SHA,
+	it.each([
+		["first", 1],
+		["last", 2],
+	])(
+		"keeps an inactive worktree whose pull request opens during its %s git probe",
+		async (_, probe) => {
+			let probes = 0;
+			const racedDir = await makeTempDir();
+			const lastDir = await makeTempDir();
+			const { vcs, removed } = makeVcs();
+			const source = new StaticPullRequestSource({});
+			let openPullRequest = () => {};
+			const { client } = makeClient({
+				status: (cwd) => {
+					if (cwd === racedDir && ++probes === probe) openPullRequest();
+					return cleanStatus();
+				},
+			});
+			const updatedAt = NOW - 10 * DAY_MS;
+			const host = await bootGitMain({
+				entry: cleanupEntry({ client, vcs, now: () => NOW }, (sdk) => {
+					const provider = activatePullRequests(sdk, { source, now: () => NOW });
+					openPullRequest = () => {
+						const entry = provider.state.byDirectory[racedDir]!;
+						const pullRequest: PullRequest = {
+							number: 41,
+							url: "https://github.com/acme/app/pull/41",
+							title: "Just opened",
+							baseBranch: "main",
+							headBranch: "kilo/fix",
+							state: "open",
+							isDraft: false,
+							headSha: HEAD_SHA,
+						};
+						provider.setState({
+							...provider.state,
+							byDirectory: {
+								...provider.state.byDirectory,
+								[racedDir]: { ...entry, snapshot: { ...entry.snapshot, pullRequest } },
+							},
+						});
 					};
-					provider.setState({
-						...provider.state,
-						byDirectory: {
-							...provider.state.byDirectory,
-							[racedDir]: { ...entry, snapshot: { ...entry.snapshot, pullRequest } },
-						},
-					});
-				};
-			}),
-			flags: { [SESSION_CLEANUP_FLAG]: true },
-			core: null,
-			workSessions: {
-				workSessions: [
-					workSession("raced", { directory: racedDir, branch: "kilo/fix", updatedAt }),
-					workSession("last", { directory: lastDir, branch: "kilo/fix", updatedAt }),
-				],
-			},
-		});
-		const pullRequests = host.kernel.kernelSdk.domainObjects.get(PullRequests)!;
-		await pullRequests.methods.setActive({ windowId: "main", directories: [], visible: true });
-		await vi.waitFor(
-			() => expect(Object.keys(pullRequests.getState().byDirectory)).toHaveLength(2),
-			WAIT,
-		);
+				}),
+				flags: { [SESSION_CLEANUP_FLAG]: true },
+				core: null,
+				workSessions: {
+					workSessions: [
+						workSession("raced", { directory: racedDir, branch: "kilo/fix", updatedAt }),
+						workSession("last", { directory: lastDir, branch: "kilo/fix", updatedAt }),
+					],
+				},
+			});
+			const pullRequests = host.kernel.kernelSdk.domainObjects.get(PullRequests)!;
+			await pullRequests.methods.setActive({ windowId: "main", directories: [], visible: true });
+			await vi.waitFor(
+				() => expect(Object.keys(pullRequests.getState().byDirectory)).toHaveLength(2),
+				WAIT,
+			);
 
-		const cleanup = host.kernel.kernelSdk.domainObjects.get(WorktreeCleanup)!;
-		await cleanup.methods.update({ deleteInactive: true, inactiveDays: 7 });
-		await vi.waitFor(
-			() => expect(removed).toEqual([{ directory: lastDir, deleteBranch: false }]),
-			WAIT,
-		);
-	});
+			const cleanup = host.kernel.kernelSdk.domainObjects.get(WorktreeCleanup)!;
+			await cleanup.methods.update({ deleteInactive: true, inactiveDays: 7 });
+			await vi.waitFor(
+				() => expect(removed).toEqual([{ directory: lastDir, deleteBranch: false }]),
+				WAIT,
+			);
+		},
+	);
 
 	it("deletes archived sessions' worktrees after archivedDays while keeping live or busy ones", async () => {
 		const archivedDir = await makeTempDir();

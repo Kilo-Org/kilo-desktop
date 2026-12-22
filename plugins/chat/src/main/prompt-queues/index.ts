@@ -5,6 +5,7 @@ import {
 	type PluginSdk,
 } from "@kilo-desktop/kernel";
 import { Chats, type ChatStatus } from "@kilo-desktop/plugin-core/contracts";
+import { WorkSessions } from "@kilo-desktop/plugin-work-sessions/contracts";
 
 import { CHAT_PLUGIN_ID, PromptQueues, type ChatQueue, type QueuedPrompt } from "../../contracts";
 import { ChatPromptQueue } from "./chat-prompt-queue";
@@ -17,7 +18,8 @@ const isWorking = (status: ChatStatus) => status === "busy" || status === "retry
  * The `prompt-queues` domain object: every chat's queued prompts, in main so
  * they outlive the pane that queued them and are sent once, from here,
  * through kilo.core's `Chats.prompt` (see `ChatPromptQueue`). Each queue
- * follows its chat's status in `Chats` state.
+ * follows its chat's status in `Chats` state. A prompt goes out once its work
+ * session's folder is there (`WorkSessions.restoreCopy`).
  * Windows prepare a prompt when it is queued (what the composer chose,
  * mentions resolved, slash command found), so nothing here needs a window.
  * Queues live until the app quits, or their chat is deleted.
@@ -71,6 +73,10 @@ export function activatePromptQueues(sdk: PluginSdk): void {
 
 		async function send(chatId: string, prompt: QueuedPrompt): Promise<void> {
 			if (!chats) throw new Error("Kilo chats aren't available.");
+			const workSessionId = chats.getState().chats[chatId]?.workSessionId;
+			if (workSessionId) {
+				await ctx.domainObjects.get(WorkSessions)?.methods.restoreCopy({ id: workSessionId });
+			}
 			const { textParts, attachmentParts, agent, model, variant, system, command } = prompt;
 			await chats.methods.prompt({
 				chatId,

@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { WorktreeBranchRenamed } from "../contracts";
 import { APP_ORIGIN, bootGit as boot, stopBootedKernels } from "./repository/test-boot";
@@ -743,6 +743,94 @@ describe("kilo.git vcs copies", () => {
 		expect(rename).toEqual({ branch: "kilo/fix-the-login-bug" });
 
 		await vcs.removeCopy({ directory: worktree.directory });
+	});
+
+	describe("recreating a worktree whose folder is gone", () => {
+		async function worktreeWithCommit() {
+			const repoDir = initRepo();
+			const booted = await boot();
+			booted.addWorkspaceFolder(repoDir);
+			const { directory, branch } = await booted.vcs.createCopy({ directory: repoDir });
+			commit(directory, "work");
+			const tip = execGitOutput(directory, ["rev-parse", "HEAD"]);
+			const restore = () => booted.vcs.restoreCopy({ copy: directory, branch });
+			return { ...booted, repoDir, directory, branch, tip, restore };
+		}
+		const removeFolder = (directory: string) =>
+			fs.rmSync(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+		const headOf = (directory: string) => execGitOutput(directory, ["rev-parse", "HEAD"]);
+
+		it("checks its local branch out at the same path, and announces it", async () => {
+			const { vcs, repository, directory, branch, tip, restore } = await worktreeWithCommit();
+			const announced: unknown[] = [];
+			repository.on("worktree-restored", (payload) => announced.push(payload));
+			await expect(restore()).resolves.toEqual({ restored: false });
+			await vcs.removeCopy({ directory, deleteBranch: false });
+
+			await expect(restore()).resolves.toEqual({ restored: true });
+
+			expect(execGitOutput(directory, ["branch", "--show-current"])).toBe(branch);
+			expect(headOf(directory)).toBe(tip);
+			await vi.waitFor(() => expect(announced).toEqual([{ directory }]));
+			await vcs.removeCopy({ directory });
+		});
+
+		it("recreates one deleted by hand, clearing only what an install left behind", async () => {
+			const { vcs, directory, tip, restore } = await worktreeWithCommit();
+			removeFolder(directory);
+			fs.mkdirSync(path.join(directory, "node_modules", "left-pad"), { recursive: true });
+
+			await expect(restore()).resolves.toEqual({ restored: true });
+			expect(headOf(directory)).toBe(tip);
+			expect(fs.existsSync(path.join(directory, "node_modules"))).toBe(false);
+
+			removeFolder(directory);
+			fs.mkdirSync(directory);
+			fs.writeFileSync(path.join(directory, "notes.txt"), "mine");
+			await expect(restore()).resolves.toEqual({ restored: false });
+			expect(fs.readFileSync(path.join(directory, "notes.txt"), "utf-8")).toBe("mine");
+			removeFolder(directory);
+			await vcs.removeCopy({ directory });
+		});
+
+		it("uses the pushed branch when the local one is gone", async () => {
+			const { vcs, repoDir, directory, branch, tip, restore } = await worktreeWithCommit();
+			const remoteDir = createTempDir();
+			execGit(os.tmpdir(), ["clone", "--bare", repoDir, remoteDir]);
+			execGit(repoDir, ["remote", "add", "origin", remoteDir]);
+			execGit(directory, ["push", "origin", branch]);
+			await vcs.removeCopy({ directory });
+
+			await expect(restore()).resolves.toEqual({ restored: true });
+
+			expect(headOf(directory)).toBe(tip);
+			expect(execGitOutput(directory, ["branch", "--show-current"])).toBe(branch);
+			await vcs.removeCopy({ directory });
+		});
+
+		it("starts the branch again from the main folder's when it is gone everywhere", async () => {
+			const { vcs, repoDir, directory, branch, restore } = await worktreeWithCommit();
+			await vcs.removeCopy({ directory });
+
+			await expect(restore()).resolves.toEqual({ restored: true });
+
+			expect(execGitOutput(directory, ["branch", "--show-current"])).toBe(branch);
+			expect(headOf(directory)).toBe(headOf(repoDir));
+			await vcs.removeCopy({ directory });
+		});
+
+		it("says why when git refuses, or the folder isn't a managed worktree", async () => {
+			const { vcs, repoDir, directory, branch, restore } = await worktreeWithCommit();
+			await vcs.removeCopy({ directory, deleteBranch: false });
+			execGit(repoDir, ["checkout", branch]);
+
+			await expect(restore()).rejects.toThrow(
+				`Could not recreate the worktree for branch '${branch}' at ${directory}`,
+			);
+			await expect(
+				vcs.restoreCopy({ copy: path.join(createTempDir(), "gone"), branch }),
+			).rejects.toMatchObject({ code: "NOT_FOUND" });
+		});
 	});
 
 	it("announces worktree-branch-renamed and toasts when a rename succeeds", async () => {

@@ -88,7 +88,12 @@ const unused = () => {
  * it, as the real one may (its own listener can run first), and without
  * `closed` events.
  */
-function fakeWorkSessionsMain(initial: Record<string, WorkSessionPanes>, primary: () => string) {
+function fakeWorkSessionsMain(
+	initial: Record<string, WorkSessionPanes>,
+	primary: () => string,
+	workSession: WorkSession,
+	restoreCopy: () => Promise<{ restored: boolean }>,
+) {
 	let panes!: DomainObjectProvider<typeof Panes>;
 	let workSessions!: DomainObjectProvider<typeof WorkSessions>;
 	const of = (workSessionId: string) =>
@@ -122,7 +127,7 @@ function fakeWorkSessionsMain(initial: Record<string, WorkSessionPanes>, primary
 				},
 			}));
 			workSessions = sdk.domainObjects.provide(WorkSessions, () => ({
-				initialState: { workSessions: [WORK_SESSION] },
+				initialState: { workSessions: [workSession] },
 				methods: {
 					create: () => WORK_SESSION,
 					createChat: unused,
@@ -136,6 +141,7 @@ function fakeWorkSessionsMain(initial: Record<string, WorkSessionPanes>, primary
 						workSessions.emit("deleted", { workSession: { ...WORK_SESSION, id } });
 						return { deleted: true };
 					},
+					restoreCopy: () => restoreCopy(),
 					isolationOptions: () => null,
 				},
 			}));
@@ -213,6 +219,9 @@ export interface BootOptions {
 	readonly storageDir?: string;
 	readonly originStorageDir?: string;
 	readonly primary?: string;
+	readonly workSession?: WorkSession;
+	/** `WorkSessions.restoreCopy`; unexpected without it. */
+	readonly restoreCopy?: () => Promise<{ restored: boolean }>;
 	readonly embedded?: boolean;
 	/** Leaves kilo.work-sessions out entirely. */
 	readonly withoutWorkSessions?: boolean;
@@ -226,6 +235,8 @@ export async function bootTerminalMain(options: BootOptions = {}) {
 	const workSessions = fakeWorkSessionsMain(
 		options.panes ?? {},
 		() => options.primary ?? "/nowhere",
+		options.workSession ?? WORK_SESSION,
+		options.restoreCopy ?? unused,
 	);
 	const fake = fakeManager();
 	const storage = createMemoryStorage(options.storageDir ?? "/data/kilo.terminal");

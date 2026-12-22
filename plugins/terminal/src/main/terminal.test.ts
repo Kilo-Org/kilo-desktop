@@ -233,6 +233,26 @@ describe("kilo.terminal in main", () => {
 		await expect(fake.deps!.resolveCwd()).resolves.toBe(await realpath(os.tmpdir()));
 	});
 
+	it("recreates a session's removed worktree before starting a terminal in it", async () => {
+		const worktree = path.join(await tempDir("terminal-worktree-"), "fix");
+		let failure: Error | null = new Error("already checked out");
+		const { fake } = await boot({
+			primary: worktree,
+			workSession: { ...SESSION, directory: worktree, branch: "kilo/fix" },
+			restoreCopy: async () => {
+				if (failure) throw failure;
+				await mkdir(worktree);
+				return { restored: true };
+			},
+		});
+
+		await expect(fake.deps!.resolveCwd(worktree)).rejects.toMatchObject({
+			message: "The terminal workspace does not exist.",
+		});
+		failure = null;
+		await expect(fake.deps!.resolveCwd(worktree)).resolves.toBe(worktree);
+	});
+
 	it("attaches a port a window opens, and refuses invalid ones", async () => {
 		const { renderer, fake } = await boot();
 		const args = {

@@ -63,9 +63,12 @@ export function useWorkSessionPullRequest(workSession: WorkSession): PullRequest
 	return visiblePullRequest(entry, sharesCheckout(workSession) ? undefined : checkedOut);
 }
 
-/** The branch a work session in a shared checkout last worked on, when known. */
-export function useSessionBranch(workSession: WorkSession): string | undefined {
+/**
+ * The branch a work session in a shared checkout last worked on: null when it
+ * was only seen on the default one, undefined when not known (or a copy).
+ */
+export function useSessionBranch(workSession: WorkSession): string | null | undefined {
 	const select = (state: PullRequestsState) =>
 		sharesCheckout(workSession) ? state.sessionBranches[workSession.id] : undefined;
-	return useDomainObjectState(PullRequests, select) ?? undefined;
+	return useDomainObjectState(PullRequests, select);
 }

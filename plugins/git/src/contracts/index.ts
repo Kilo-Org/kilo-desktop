@@ -176,6 +176,8 @@ export const Repository = defineDomainObject({
 	events: {
 		/** A managed worktree's branch got a new name. */
 		"worktree-branch-renamed": worktreeBranchRenamedSchema,
+		/** A managed worktree whose folder was gone is back. */
+		"worktree-restored": z.object({ directory: z.string() }),
 	},
 });
 
@@ -287,12 +289,17 @@ export const PullRequests = defineDomainObject({
 	lookup: (state, directory) => state.byDirectory[directory],
 	entity: PullRequestEntity,
 	methods: {
-		/** The directories a window shows (its open work session's), and whether it is visible. */
+		/**
+		 * The directories a window shows (its open work session's), and whether
+		 * it is visible. `workSessionId` is that work session, whose own branch
+		 * is polled too when it shares a checkout.
+		 */
 		setActive: method(
 			z.object({
 				windowId: z.string().min(1),
 				directories: z.array(path).max(64),
 				visible: z.boolean(),
+				workSessionId: z.string().min(1).optional(),
 			}),
 			nothing,
 		),
@@ -300,7 +307,8 @@ export const PullRequests = defineDomainObject({
 		refresh: method(z.object({ directory: path, settle: z.boolean().optional() }), nothing),
 		/**
 		 * Shows a pull request just created for `branch` before GitHub's search
-		 * finds it; `workSessionId` is the work session it was created from.
+		 * finds it; `workSessionId` is the work session it was created from,
+		 * which takes the branch as its own unless it is another's.
 		 */
 		recordCreated: method(
 			z.object({

@@ -8,11 +8,12 @@ import type { Workspaces } from "@kilo-desktop/plugin-work-sessions/contracts";
  * Where a terminal may start: the home directory when no folder is asked
  * for, otherwise a workspace's primary folder or one of its managed
  * worktrees, as kilo.work-sessions authorises it. Fails closed when workspaces
- * can't be consulted.
+ * can't be consulted. A folder that is gone gets one try at `restoreFolder`.
  */
 export function createTerminalCwdResolver(
 	workspaces: () => DomainObjectHandle<typeof Workspaces> | null,
 	homeDirectory = homedir(),
+	restoreFolder: (cwd: string) => Promise<void> = async () => undefined,
 ): (cwd?: string) => Promise<string> {
 	return async (cwd) => {
 		if (cwd === undefined) {
@@ -24,10 +25,11 @@ export function createTerminalCwdResolver(
 		}
 		const handle = workspaces();
 		if (!handle) throw new KernelError("UNAVAILABLE", "Workspaces aren't available.");
-		let canonical: string;
-		try {
-			canonical = await realpath(cwd);
-		} catch {
+		const canonical = await realpath(cwd).catch(async () => {
+			await restoreFolder(cwd);
+			return realpath(cwd).catch(() => null);
+		});
+		if (canonical === null) {
 			throw new KernelError("VALIDATION", "The terminal workspace does not exist.");
 		}
 		const authorization = await handle.methods.authorize({ path: canonical, rule: "primary" });

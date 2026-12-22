@@ -3,7 +3,12 @@ import path from "node:path";
 import type { ChatSummary } from "@kilo-desktop/plugin-core/contracts";
 import type { WorkSession } from "@kilo-desktop/plugin-work-sessions/contracts";
 
-import type { PullRequest, PullRequestsState, WorktreeCleanupState } from "../../contracts";
+import type {
+	PullRequest,
+	PullRequestSnapshot,
+	PullRequestsState,
+	WorktreeCleanupState,
+} from "../../contracts";
 
 export const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -157,17 +162,22 @@ export function evaluateTimeCleanupRules(
 
 /**
  * True when a pull request keeps a worktree from the inactivity rule: it is
- * open (or a draft), or not looked up yet (`undefined`) while it still can be.
- * An open one counts whatever its head branch is called. There is nothing to
+ * open (or a draft), or not looked up yet while it still can be. An open one
+ * counts whatever its head branch is called, but having none (or an ended one)
+ * counts only from a lookup of the worktree's own branch: one made while
+ * another was checked out says nothing about it. A `null` lookup means pull
+ * requests aren't looked up at all. There is nothing to
  * wait for without a signed-in GitHub CLI, or for sessions without a workspace
  * (never looked up); a timeout or error may pass, so those still wait.
  */
 export function isInactiveWorktreeKept(
 	group: WorktreeSessionGroup,
-	pullRequest: PullRequest | null | undefined,
+	lookup: Pick<PullRequestSnapshot, "branch" | "pullRequest"> | null | undefined,
 	githubStatus: PullRequestsState["githubStatus"],
 ): boolean {
-	if (pullRequest !== undefined) return pullRequest?.state === "open";
+	if (lookup === null) return false;
+	if (lookup?.pullRequest?.state === "open") return true;
+	if (lookup && lookup.branch === group.branch) return false;
 	const status = githubStatus?.status;
 	if (status === "missing" || status === "unauthenticated") return false;
 	return group.sessions.some((session) => session.workspaceId !== null);

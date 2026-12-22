@@ -98,6 +98,20 @@ describe("settings host", () => {
 		await expect.element(page.getByTestId("settings-section-description")).not.toBeInTheDocument();
 	});
 
+	it("lines section headings up with the page title", async () => {
+		await page.viewport(1280, 900);
+		await renderShell([]);
+		await page.getByTestId("nav-settings").click();
+		await page.getByTestId("settings-section-appearance").click();
+
+		const title = page.getByTestId("settings-section-heading");
+		const heading = page.getByRole("heading", { level: 2, name: "Text size" });
+		await expect.element(title).toHaveTextContent("Appearance");
+		await expect.element(heading).toBeVisible();
+		const left = (locator: typeof title) => locator.element().getBoundingClientRect().left;
+		expect(left(heading)).toBe(left(title));
+	});
+
 	it("orders categories and the sections in them by priority", async () => {
 		const noop = () => null;
 		await renderShell([

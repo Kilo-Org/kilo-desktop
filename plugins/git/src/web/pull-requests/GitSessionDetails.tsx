@@ -13,7 +13,7 @@ import {
 	useWorkSessionDirectory,
 	useWorkSessionPullRequest,
 } from "./use-pull-request";
-import { pullRequestClassName } from "../actions/repository-actions";
+import { normalizeDefaultBranch, pullRequestClassName } from "../actions/repository-actions";
 import { branchesQuery, repositoryTypeQuery } from "../shared/repository-queries";
 
 /** Opens a URL in the person's browser through kernel/os; failures are ignored. */
@@ -65,8 +65,8 @@ export function GitSessionRowBadge({
 /**
  * The branch line of the work session's hover details (`hover-branch`
  * decoration). In a shared checkout it is the branch the work session last
- * worked on, so it goes with the pull request below it, else what is checked
- * out. The card mounts only while open, so the live `branches`
+ * worked on (the default one when it was seen on no other), so it goes with the
+ * pull request below it; while that is unknown, what is checked out. The card mounts only while open, so the live `branches`
  * probe runs on demand — gated on the repository-type probe, so a non-repo
  * directory never spawns the failing `for-each-ref`; the last pull request
  * lookup's branch and the work session's stamped branch fill in until it answers
@@ -87,7 +87,10 @@ export function GitSessionDetailsBranch({ workSession }: WorkSessionDecorationPr
 	const checkedOut = query.data
 		? (query.data.currentBranch ?? "Detached HEAD")
 		: (lookedUpBranch ?? workSession.branch ?? undefined);
-	const branch = sessionBranch ?? checkedOut;
+	const branch =
+		sessionBranch === null
+			? normalizeDefaultBranch(query.data?.defaultBranch)
+			: (sessionBranch ?? checkedOut);
 
 	if (!branch) return null;
 	return (

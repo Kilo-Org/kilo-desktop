@@ -52,6 +52,12 @@ export const notebookData = {
 	states: {
 		runtimeErrorTitle: "Could not start the notebook runtime",
 	},
+	/** What a prepared workspace environment.yml should hold. */
+	environmentFile: {
+		name: "environment.yml",
+		channels: "channels:\n  - defaults\n",
+		dependency: "dependencies:\n  - ipykernel\n",
+	},
 	workspace: {
 		namePrefix: "kilo-e2e-notebook-",
 		fileName: "analysis.ipynb",

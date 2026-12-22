@@ -13,6 +13,7 @@ import {
 	evaluateTimeCleanupRules,
 	groupWorktreeSessions,
 	isGroupSafeForCleanup,
+	isInactiveWorktreeKept,
 	isPullRequestMergedIntoDefault,
 	isWorktreeCleanupEnabled,
 	normalizeDirectoryKey,
@@ -116,8 +117,32 @@ describe("worktree cleanup rules", () => {
 
 		expect(evaluateTimeCleanupRules(group!, state, BASE_TIME + 8 * DAY_MS)).toBeNull();
 		expect(evaluateTimeCleanupRules(group!, state, BASE_TIME + 12 * DAY_MS + 1)).toEqual({
+			rule: "inactive",
 			reason: "inactive:7d",
 		});
+	});
+
+	it("keeps an inactive worktree while its pull request is open or can still be looked up", () => {
+		const [group] = groupWorktreeSessions([session("s1")]);
+		const ready = { status: "ready", checkedAt: BASE_TIME } as const;
+		const offline = { status: "error", checkedAt: BASE_TIME } as const;
+		const signedOut = { status: "unauthenticated", checkedAt: BASE_TIME } as const;
+
+		expect(isInactiveWorktreeKept(group!, mergedPr({ state: "open" }), ready)).toBe(true);
+		expect(
+			isInactiveWorktreeKept(group!, mergedPr({ state: "open", isDraft: true }), signedOut),
+		).toBe(true);
+		expect(isInactiveWorktreeKept(group!, mergedPr({ state: "closed" }), ready)).toBe(false);
+		expect(isInactiveWorktreeKept(group!, mergedPr(), ready)).toBe(false);
+		expect(isInactiveWorktreeKept(group!, null, ready)).toBe(false);
+
+		expect(isInactiveWorktreeKept(group!, undefined, null)).toBe(true);
+		expect(isInactiveWorktreeKept(group!, undefined, ready)).toBe(true);
+		expect(isInactiveWorktreeKept(group!, undefined, offline)).toBe(true);
+		expect(isInactiveWorktreeKept(group!, undefined, signedOut)).toBe(false);
+
+		const [withoutWorkspace] = groupWorktreeSessions([session("s1", { workspaceId: null })]);
+		expect(isInactiveWorktreeKept(withoutWorkspace!, undefined, ready)).toBe(false);
 	});
 
 	it("evaluates deleteArchived only when every sharing session is archived and past archivedDays", () => {
@@ -138,6 +163,7 @@ describe("worktree cleanup rules", () => {
 		]);
 		expect(evaluateTimeCleanupRules(allArchived!, state, BASE_TIME + 9 * DAY_MS)).toBeNull();
 		expect(evaluateTimeCleanupRules(allArchived!, state, BASE_TIME + 9 * DAY_MS + 1)).toEqual({
+			rule: "archived",
 			reason: "archived:7d",
 		});
 	});
@@ -152,6 +178,7 @@ describe("worktree cleanup rules", () => {
 			session("a", { archived: true, archiveChangedAt: 0, updatedAt: BASE_TIME }),
 		]);
 		expect(evaluateTimeCleanupRules(group!, state, BASE_TIME)).toEqual({
+			rule: "archived",
 			reason: "archived:0d",
 		});
 	});

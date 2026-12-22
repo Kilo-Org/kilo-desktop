@@ -3,7 +3,7 @@ import path from "node:path";
 import type { ChatSummary } from "@kilo-desktop/plugin-core/contracts";
 import type { WorkSession } from "@kilo-desktop/plugin-work-sessions/contracts";
 
-import type { PullRequest, WorktreeCleanupState } from "../../contracts";
+import type { PullRequest, PullRequestsState, WorktreeCleanupState } from "../../contracts";
 
 export const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -19,6 +19,7 @@ export interface WorktreeSessionGroup {
 }
 
 export interface WorktreeCleanupDecision {
+	readonly rule: "archived" | "inactive";
 	readonly reason: string;
 }
 
@@ -141,17 +142,35 @@ export function evaluateTimeCleanupRules(
 			const elapsed = now - archivedAt;
 			const threshold = state.archivedDays * DAY_MS;
 			if (state.archivedDays === 0 ? elapsed >= 0 : elapsed > threshold) {
-				return { reason: `archived:${state.archivedDays}d` };
+				return { rule: "archived", reason: `archived:${state.archivedDays}d` };
 			}
 		}
 	}
 	if (state.deleteInactive) {
 		const lastActivityAt = groupLastActivityAt(group);
 		if (now - lastActivityAt > state.inactiveDays * DAY_MS) {
-			return { reason: `inactive:${state.inactiveDays}d` };
+			return { rule: "inactive", reason: `inactive:${state.inactiveDays}d` };
 		}
 	}
 	return null;
+}
+
+/**
+ * True when a pull request keeps a worktree from the inactivity rule: it is
+ * open (or a draft), or not looked up yet (`undefined`) while it still can be.
+ * An open one counts whatever its head branch is called. There is nothing to
+ * wait for without a signed-in GitHub CLI, or for sessions without a workspace
+ * (never looked up); a timeout or error may pass, so those still wait.
+ */
+export function isInactiveWorktreeKept(
+	group: WorktreeSessionGroup,
+	pullRequest: PullRequest | null | undefined,
+	githubStatus: PullRequestsState["githubStatus"],
+): boolean {
+	if (pullRequest !== undefined) return pullRequest?.state === "open";
+	const status = githubStatus?.status;
+	if (status === "missing" || status === "unauthenticated") return false;
+	return group.sessions.some((session) => session.workspaceId !== null);
 }
 
 /**
@@ -161,7 +180,7 @@ export function evaluateTimeCleanupRules(
  * names this worktree's exact current head commit.
  */
 export function isPullRequestMergedIntoDefault(
-	pullRequest: PullRequest | null,
+	pullRequest: PullRequest | null | undefined,
 	worktree: {
 		readonly branch: string;
 		readonly defaultBranch: string | null;

@@ -22,7 +22,7 @@ export const archivedWorktreeDaysSchema = z
 export const worktreeCleanupStateSchema = z.object({
 	/** Remove managed worktrees whose pull request is merged and included in the default branch. */
 	deleteMerged: z.boolean(),
-	/** Remove managed worktrees whose sessions have been inactive for `inactiveDays`. */
+	/** Remove managed worktrees whose sessions have been inactive for `inactiveDays`, unless their pull request is open. */
 	deleteInactive: z.boolean(),
 	inactiveDays: inactiveWorktreeDaysSchema,
 	/** Remove managed worktrees whose sessions have all been archived for `archivedDays`. */

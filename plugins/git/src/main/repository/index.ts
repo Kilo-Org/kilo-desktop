@@ -199,6 +199,13 @@ export function activateRepository(sdk: PluginSdk, options: RepositoryOptions): 
 					directory: workingDirectory,
 					snapshot,
 				})),
+			branchSnapshot: ({ directory, branch }) =>
+				service.branchPullRequestSnapshot(directory, branch),
+			branchSnapshots: (branches) =>
+				service.branchPullRequestSnapshots(
+					branches.map(({ directory, branch }) => ({ workingDirectory: directory, branch })),
+				),
+			workBranch: (directory) => service.workBranch(directory),
 		},
 	};
 }

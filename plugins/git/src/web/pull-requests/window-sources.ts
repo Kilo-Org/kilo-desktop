@@ -9,7 +9,7 @@ import {
 	type Workspace,
 } from "@kilo-desktop/plugin-work-sessions/contracts";
 
-import { PullRequests } from "../../contracts";
+import { PullRequests, workSessionPullRequestEntry } from "../../contracts";
 import { workSessionDirectory } from "./select";
 
 interface Watched<TDomain extends AnyDomainObject> {
@@ -67,14 +67,16 @@ export function createPullRequestFacet(
 	const sources: Partial<Sources> = {};
 
 	const update = () => {
-		const byDirectory = sources.pullRequests?.current()?.getState().byDirectory ?? {};
+		const pullRequests = sources.pullRequests?.current()?.getState();
 		const folders = sources.workspaces?.current()?.getState().workspaces ?? NO_WORKSPACES;
 		const next: Record<string, WorkSessionPullRequestState> = {};
 		const workSessions =
 			sources.workSessions?.current()?.getState().workSessions ?? NO_WORK_SESSIONS;
 		for (const workSession of workSessions) {
 			const directory = workSessionDirectory(workSession, folders);
-			const state = directory ? byDirectory[directory]?.snapshot.pullRequest?.state : undefined;
+			const entry =
+				pullRequests && workSessionPullRequestEntry(pullRequests, workSession, directory);
+			const state = entry?.snapshot.pullRequest?.state;
 			if (state) next[workSession.id] = state;
 		}
 		const keys = Object.keys(next);

@@ -302,7 +302,13 @@ export async function bootGitHost(options: GitHostOptions = {}) {
 	const gitMain: PluginEntry = definePlugin({
 		register(sdk) {
 			pullRequests = sdk.domainObjects.provide(PullRequests, () => ({
-				initialState: { byDirectory: {}, githubStatus: null, ...options.pullRequests },
+				initialState: {
+					byDirectory: {},
+					byBranch: {},
+					sessionBranches: {},
+					githubStatus: null,
+					...options.pullRequests,
+				},
 				methods: {
 					setActive: (input) => void record("pullRequests.setActive", input),
 					refresh: (input) => void record("pullRequests.refresh", input),

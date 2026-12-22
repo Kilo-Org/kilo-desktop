@@ -126,6 +126,7 @@ function useWriter(): SourceControlWriter | null {
 /** One subscription for the header control: repository reads, its pull request and runners. */
 export function useRepositoryActions(
 	directory: string,
+	workSessionId: string,
 	progressStore: ActionProgress,
 ): RepositoryActions | null {
 	const repository = useDomainObject(Repository);
@@ -305,7 +306,7 @@ export function useRepositoryActions(
 			body: generated.body,
 		});
 		void pullRequests?.methods
-			.recordCreated({ directory, branch: headBranch, pullRequest: created })
+			.recordCreated({ directory, branch: headBranch, pullRequest: created, workSessionId })
 			.catch(() => undefined);
 		if (!(await openExternal(created.url))) {
 			toast.success(`Draft PR #${created.number} created`, { description: created.url });

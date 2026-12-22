@@ -7,7 +7,15 @@ import {
 	type Workspace,
 } from "@kilo-desktop/plugin-work-sessions/contracts";
 
-import { PullRequests, Repository, type PullRequestEntry } from "../../contracts";
+import {
+	PullRequests,
+	Repository,
+	sharesCheckout,
+	workSessionPullRequestEntry,
+	type PullRequest,
+	type PullRequestEntry,
+	type PullRequestsState,
+} from "../../contracts";
 import { statusQuery } from "../shared/repository-queries";
 import { visiblePullRequest, workSessionDirectory, type CheckedOutBranch } from "./select";
 
@@ -41,9 +49,23 @@ export function useCachedCheckedOutBranch(directory: string | null): CheckedOutB
 	return data ? { branch: data.currentBranch, observedAt: dataUpdatedAt } : undefined;
 }
 
-/** A directory's pull request as the header shows it. */
-export function useDirectoryPullRequest(directory: string | null) {
-	const entry = usePullRequestEntry(directory);
+/**
+ * A work session's pull request as its row and hover card show it. A copy's
+ * agrees with the header, which shows what its directory has checked out; in a
+ * shared checkout the header may show another work session's instead.
+ */
+export function useWorkSessionPullRequest(workSession: WorkSession): PullRequest | null {
+	const directory = useWorkSessionDirectory(workSession);
+	const select = (state: PullRequestsState) =>
+		workSessionPullRequestEntry(state, workSession, directory);
+	const entry = useDomainObjectState(PullRequests, select);
 	const checkedOut = useCachedCheckedOutBranch(directory);
-	return visiblePullRequest(entry, checkedOut);
+	return visiblePullRequest(entry, sharesCheckout(workSession) ? undefined : checkedOut);
+}
+
+/** The branch a work session in a shared checkout last worked on, when known. */
+export function useSessionBranch(workSession: WorkSession): string | undefined {
+	const select = (state: PullRequestsState) =>
+		sharesCheckout(workSession) ? state.sessionBranches[workSession.id] : undefined;
+	return useDomainObjectState(PullRequests, select) ?? undefined;
 }

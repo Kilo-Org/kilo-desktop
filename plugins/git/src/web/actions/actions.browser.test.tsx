@@ -17,6 +17,7 @@ import {
 	bootGitHost,
 	resetViewTestDom,
 	ROOT,
+	WORK_SESSION_ID,
 	workSession,
 	type GitHost,
 	type GitHostOptions,
@@ -203,7 +204,12 @@ describe("the open work session's repository actions", () => {
 			},
 		]);
 		expect(host.calls("pullRequests.recordCreated")).toEqual([
-			{ directory: ROOT, branch: "kilo/new-name", pullRequest: created },
+			{
+				directory: ROOT,
+				branch: "kilo/new-name",
+				pullRequest: created,
+				workSessionId: WORK_SESSION_ID,
+			},
 		]);
 		expect(tracked()).toEqual([
 			["kilo.git/commit-message-generated", {}],

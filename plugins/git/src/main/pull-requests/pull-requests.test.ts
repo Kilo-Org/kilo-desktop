@@ -3,12 +3,20 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { definePlugin } from "@kilo-desktop/kernel";
 import { createMemoryStorage } from "@kilo-desktop/kernel/testing";
 
+import type { ChatSummary } from "@kilo-desktop/plugin-core/contracts";
 import type { WorkSession } from "@kilo-desktop/plugin-work-sessions/contracts";
 
-import { PullRequests, type PullRequest, type PullRequestSnapshot } from "../../contracts";
-import type { PullRequestSource } from "../shared/pull-request-source";
+import {
+	branchEntryKey,
+	PullRequests,
+	workSessionPullRequestEntry,
+	type PullRequest,
+	type PullRequestSnapshot,
+} from "../../contracts";
+import type { DirectoryBranch, PullRequestSource } from "../shared/pull-request-source";
 import {
 	bootGitMain,
+	chat,
 	stopGitMains,
 	workSession as session,
 	type MemoryStorage,
@@ -79,6 +87,29 @@ class FakeLookups implements PullRequestSource {
 			snapshot: this.answers.get(directory) ?? null,
 		}));
 	}
+
+	/** The branch checked out in every folder; null stands for the default one. */
+	branch: string | null = null;
+	branchReads = 0;
+	readonly byBranch = new Map<string, PullRequestSnapshot>();
+	readonly singleBranches: string[] = [];
+	readonly branchBatches: string[][] = [];
+
+	async workBranch() {
+		this.branchReads += 1;
+		return this.branch;
+	}
+	async branchSnapshot({ branch }: DirectoryBranch) {
+		this.singleBranches.push(branch);
+		const answer = this.byBranch.get(branch);
+		if (!answer) throw new Error("gh failed");
+		return answer;
+	}
+	async branchSnapshots(branches: readonly DirectoryBranch[]) {
+		this.branchBatches.push(branches.map(({ branch }) => branch));
+		if (this.failBatch) throw new Error("graphql failed");
+		return branches.map(({ branch }) => this.byBranch.get(branch) ?? null);
+	}
 }
 
 async function boot(
@@ -87,6 +118,7 @@ async function boot(
 		lookups?: FakeLookups;
 		storage?: MemoryStorage;
 		withoutWorkSessions?: boolean;
+		chats?: ChatSummary[];
 	} = {},
 ) {
 	const lookups = options.lookups ?? new FakeLookups();
@@ -94,13 +126,14 @@ async function boot(
 		entry: definePlugin({
 			register: (sdk) => void activatePullRequests(sdk, { source: lookups }),
 		}),
-		core: null,
+		core: options.chats ? { chats: options.chats } : null,
 		workSessions: options.withoutWorkSessions ? null : { workSessions: options.sessions ?? [] },
 		...(options.storage ? { storage: options.storage } : {}),
 	});
 	const pullRequests = host.kernel.kernelSdk.domainObjects.get(PullRequests)!;
 	return {
 		kernel: host.kernel,
+		core: host.core,
 		lookups,
 		storage: host.storage,
 		pullRequests,
@@ -263,5 +296,103 @@ describe("kilo.git/pull-requests", () => {
 		expect(host.lookups.batches).toEqual([]);
 		expect(host.lookups.single).toEqual([]);
 		expect(host.state().byDirectory).toEqual({});
+	});
+});
+
+describe("work sessions sharing a checkout", () => {
+	const FIRST = session("first", { chatIds: ["c1"] });
+	const SECOND = session("second", { chatIds: ["c2"] });
+	const CHATS = [
+		chat("c1", "/app", { workSessionId: "first" }),
+		chat("c2", "/app", { workSessionId: "second" }),
+		chat("sub", "/app", { workSessionId: "first", parentId: "c1" }),
+	];
+	const pullRequestFor = (branch: string, number: number) =>
+		snapshot({ branch, pullRequest: { ...PULL_REQUEST, number, headBranch: branch } });
+
+	async function bootShared(storage?: MemoryStorage) {
+		const lookups = new FakeLookups();
+		lookups.answers.set("/app", snapshot({ branch: "main", pullRequest: null }));
+		lookups.byBranch.set("first-task", pullRequestFor("first-task", 1));
+		lookups.byBranch.set("second-task", pullRequestFor("second-task", 2));
+		const host = await boot({
+			sessions: [FIRST, SECOND],
+			chats: CHATS,
+			lookups,
+			...(storage ? { storage } : {}),
+		});
+		const numberOf = (workSession: WorkSession) =>
+			workSessionPullRequestEntry(host.state(), workSession, "/app")?.snapshot.pullRequest?.number;
+		const branches = () => host.state().sessionBranches;
+		await host.pullRequests.methods.setActive({ windowId: "main", directories: [], visible: true });
+		await vi.waitFor(() => expect(host.state().byDirectory["/app"]).toBeDefined(), WAIT);
+		return { ...host, core: host.core!, numberOf, branches };
+	}
+
+	it("each keep the pull request of the branch they last worked on", async () => {
+		const { core, kernel, lookups, numberOf, branches } = await bootShared();
+		expect(numberOf(FIRST)).toBeUndefined();
+
+		// The agent creates the branch during the turn, after the message was sent.
+		core.send("c1", "start");
+		await vi.waitFor(() => expect(branches()).toEqual({ first: null }), WAIT);
+		lookups.branch = "first-task";
+		core.turnEnded("c1");
+		await vi.waitFor(() => expect(numberOf(FIRST)).toBe(1), WAIT);
+		expect(numberOf(SECOND)).toBeUndefined();
+
+		lookups.branch = "second-task";
+		core.send("c2", "start");
+		await vi.waitFor(() => expect(numberOf(SECOND)).toBe(2), WAIT);
+		expect(numberOf(FIRST)).toBe(1);
+
+		// Returning to the default branch is not a new task.
+		lookups.branch = null;
+		const reads = lookups.branchReads;
+		core.turnEnded("sub");
+		core.send("c1", "back to main");
+		await vi.waitFor(() => expect(lookups.branchReads).toBe(reads + 1), WAIT);
+		await kernel.flush();
+		expect(branches()).toEqual({ first: "first-task", second: "second-task" });
+	});
+
+	it("record the branch of a pull request created from them", async () => {
+		const { pullRequests, numberOf } = await bootShared();
+
+		await pullRequests.methods.recordCreated({
+			directory: "/app",
+			branch: "from-header",
+			pullRequest: { ...PULL_REQUEST, number: 3, headBranch: "from-header" },
+			workSessionId: "first",
+		});
+
+		expect(numberOf(FIRST)).toBe(3);
+		expect(numberOf(SECOND)).toBeUndefined();
+	});
+
+	it("fall back to single lookups for branches the batch left unanswered", async () => {
+		const { core, lookups, numberOf } = await bootShared();
+		lookups.failBatch = true;
+		lookups.branch = "first-task";
+
+		core.send("c1", "start");
+
+		await vi.waitFor(() => expect(numberOf(FIRST)).toBe(1), WAIT);
+		expect(lookups.singleBranches).toEqual(["first-task"]);
+	});
+
+	it("keep their branches across restarts, and drop them with the session", async () => {
+		const storage = createMemoryStorage();
+		storage.saved.set("pull-requests", {
+			sessionBranches: { first: "first-task", second: null, gone: "old", broken: 3 },
+		});
+		const { numberOf, branches, setSessions, state } = await bootShared(storage);
+
+		expect(branches()).toEqual({ first: "first-task", second: null });
+		await vi.waitFor(() => expect(numberOf(FIRST)).toBe(1), WAIT);
+
+		setSessions([SECOND]);
+		await vi.waitFor(() => expect(branches()).toEqual({ second: null }), WAIT);
+		expect(state().byBranch[branchEntryKey("/app", "first-task")]).toBeUndefined();
 	});
 });

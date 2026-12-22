@@ -38,13 +38,10 @@ export function branchAwaitingLookup(
 
 /**
  * The pull request for a directory, shared by the header's repository
- * actions and the work session row and hover card so they always agree. The
- * newest observation of the checked-out branch wins: while a branch awaits
+ * actions and a copy's row and hover card so they always agree. The newest observation of the checked-out branch wins: while a branch awaits
  * its lookup the PR is hidden (the header requests that lookup), and an older
  * status read (a background work session's cached status) cannot hide a fresher
- * lookup. The work session's stamped branch is never consulted; it goes
- * stale once the worktree checks out another branch, such as an existing
- * PR's head.
+ * lookup.
  */
 export function visiblePullRequest(
 	entry: PullRequestEntry | undefined,

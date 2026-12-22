@@ -3,25 +3,52 @@ import type {
 	WorkSession,
 } from "@kilo-desktop/plugin-work-sessions/contracts";
 
-import type { PullRequest, PullRequestsState } from "../../contracts";
+import {
+	sharesCheckout,
+	workSessionPullRequestEntry,
+	type PullRequest,
+	type PullRequestsState,
+} from "../../contracts";
 
 /**
- * The work session's pull request: the one its directory's checkout has.
- * A work session on a branch of its own (a copy) takes it only for that
- * branch. Work sessions in the workspace's checkout (no branch of their
- * own) all take whatever pull request the checkout's branch has, so they
- * share it. Lookups already prefer an open pull request and never attribute
- * a closed one on the default branch.
+ * The pull request that keeps a work session: its own, whatever branch a copy
+ * was stamped with. In a shared checkout where the work session hasn't been
+ * seen working yet (one from before branches were recorded), whose pull
+ * request is checked out is unknown, so it errs on keeping.
  */
-export function workSessionPullRequest(
+export function keepingPullRequest(
 	state: PullRequestsState,
 	workSession: WorkSession,
 	directory: string | null,
 ): PullRequest | null {
-	if (!directory) return null;
-	const pullRequest = state.byDirectory[directory]?.snapshot.pullRequest ?? null;
+	const entry =
+		directory && isBranchUnseen(state, workSession)
+			? state.byDirectory[directory]
+			: workSessionPullRequestEntry(state, workSession, directory);
+	return entry?.snapshot.pullRequest ?? null;
+}
+
+/**
+ * The pull request whose end may clean the work session up. A work session on
+ * a branch of its own (a copy) takes it only for that branch, so one it merely
+ * checked out can't end it. One in a shared checkout takes it only for the
+ * branch it last worked on, so another work session's can't either; while that
+ * branch is unknown there is none. Lookups already prefer an open pull request
+ * and never attribute a closed one on the default branch.
+ */
+export function endingPullRequest(
+	state: PullRequestsState,
+	workSession: WorkSession,
+	directory: string | null,
+): PullRequest | null {
+	const pullRequest =
+		workSessionPullRequestEntry(state, workSession, directory)?.snapshot.pullRequest ?? null;
 	if (!pullRequest || !workSession.branch) return pullRequest;
 	return pullRequest.headBranch === workSession.branch ? pullRequest : null;
+}
+
+function isBranchUnseen(state: PullRequestsState, workSession: WorkSession): boolean {
+	return sharesCheckout(workSession) && state.sessionBranches[workSession.id] === undefined;
 }
 
 /** When the pull request merged (or closed, for `closed`), in ms; null when unknown. */
@@ -58,15 +85,22 @@ export function keepWithPullRequest(pullRequest: PullRequest | null): SessionCle
 }
 
 /**
- * Keeps a work session whose directory has not been looked up yet while
+ * Keeps a work session whose pull request has not been looked up yet while
  * lookups can still succeed, so a pull request not yet known is never taken
- * for none. Without a usable GitHub CLI there is nothing to wait for.
+ * for none. Without a usable GitHub CLI there is nothing to wait for, nor in a
+ * shared checkout for a work session only seen on the default branch.
  */
 export function keepUntilLookedUp(
 	state: PullRequestsState,
+	workSession: WorkSession,
 	directory: string | null,
 ): SessionCleanupVerdict {
-	if (!directory || state.byDirectory[directory]) return null;
+	if (!directory) return null;
+	if (sharesCheckout(workSession) && state.sessionBranches[workSession.id] === null) return null;
+	const entry = isBranchUnseen(state, workSession)
+		? state.byDirectory[directory]
+		: workSessionPullRequestEntry(state, workSession, directory);
+	if (entry) return null;
 	const status = state.githubStatus?.status;
 	return status === undefined || status === "ready" ? { verdict: "keep" } : null;
 }

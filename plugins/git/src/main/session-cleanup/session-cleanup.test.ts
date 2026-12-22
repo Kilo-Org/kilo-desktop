@@ -13,6 +13,8 @@ const WAIT = { timeout: 5_000 };
 const DIRECTORY = "/app/.kilo/worktrees/fix";
 const SESSION = workSession("wses_1", { directory: DIRECTORY, branch: "kilo/fix" });
 const CHECKOUT_SESSION = workSession("wses_2");
+/** Its copy has since checked out the pull request's branch. */
+const SWITCHED_SESSION = workSession("wses_3", { directory: DIRECTORY, branch: "kilo/original" });
 const CLOSED_AT = "2026-11-20T12:00:00Z";
 
 const PULL_REQUEST: PullRequest = {
@@ -46,6 +48,16 @@ class CopyPullRequest implements PullRequestSource {
 	async snapshots(directories: readonly string[]) {
 		return directories.map((directory) => ({ directory, snapshot: this.#snapshot(directory) }));
 	}
+	/** No session here shares a checkout's branch. */
+	async workBranch() {
+		return null;
+	}
+	async branchSnapshot(): Promise<PullRequestSnapshot> {
+		throw new Error("No branch lookups in this test.");
+	}
+	async branchSnapshots() {
+		return [];
+	}
 }
 
 describe("kilo.git's session-cleanup rules", () => {
@@ -59,7 +71,7 @@ describe("kilo.git's session-cleanup rules", () => {
 				},
 			}),
 			core: null,
-			workSessions: { workSessions: [SESSION, CHECKOUT_SESSION] },
+			workSessions: { workSessions: [SESSION, CHECKOUT_SESSION, SWITCHED_SESSION] },
 		});
 		const sdk = host.kernel.kernelSdk;
 		const rule = (id: string) =>
@@ -81,6 +93,7 @@ describe("kilo.git's session-cleanup rules", () => {
 		await pullRequests.methods.setActive({ windowId: "main", directories: [], visible: true });
 		await vi.waitFor(() => expect(evaluate("pull-request-pending")).toBeNull(), WAIT);
 		expect(evaluate("pull-request-keep")).toEqual({ verdict: "keep" });
+		expect(evaluate("pull-request-keep", SWITCHED_SESSION)).toEqual({ verdict: "keep" });
 		expect(evaluate("pull-request-keep", CHECKOUT_SESSION)).toBeNull();
 		expect(evaluate("pull-request-closed")).toBeNull();
 
@@ -96,6 +109,7 @@ describe("kilo.git's session-cleanup rules", () => {
 			WAIT,
 		);
 		expect(evaluate("pull-request-closed", SESSION, Date.parse(CLOSED_AT) + 1)).toBeNull();
+		expect(evaluate("pull-request-closed", SWITCHED_SESSION)).toBeNull();
 		expect(evaluate("pull-request-merged")).toBeNull();
 		expect(evaluate("pull-request-keep")).toBeNull();
 		expect(checks).toHaveBeenCalled();

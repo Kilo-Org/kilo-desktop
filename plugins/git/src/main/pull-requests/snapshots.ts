@@ -68,13 +68,13 @@ export function withCreatedPullRequest(
 	return { ...entries, [directory]: { snapshot, updatedAt: now, createdAt: now } };
 }
 
-/** Only the entries of `directories`; the same object when nothing is dropped. */
-export function keepDirectories(
-	entries: PullRequestEntries,
-	directories: ReadonlySet<string>,
-): PullRequestEntries {
-	const kept = Object.entries(entries).filter(([directory]) => directories.has(directory));
-	return kept.length === Object.keys(entries).length ? entries : Object.fromEntries(kept);
+/** Only the values of `keys`; the same object when nothing is dropped. */
+export function keepKeys<Value>(
+	record: Readonly<Record<string, Value>>,
+	keys: ReadonlySet<string>,
+): Readonly<Record<string, Value>> {
+	const kept = Object.entries(record).filter(([key]) => keys.has(key));
+	return kept.length === Object.keys(record).length ? record : Object.fromEntries(kept);
 }
 
 /** Saved entries still young enough to show; anything unreadable is dropped. */
@@ -89,4 +89,12 @@ export function restoreEntries(saved: unknown, now: number): PullRequestEntries 
 				now - entry.updatedAt <= SNAPSHOT_MAX_AGE_MS,
 		),
 	) as PullRequestEntries;
+}
+
+/** Saved work session branches; anything unreadable is dropped. */
+export function restoreSessionBranches(saved: unknown): Readonly<Record<string, string | null>> {
+	if (!saved || typeof saved !== "object") return {};
+	return Object.fromEntries(
+		Object.entries(saved).filter(([, branch]) => branch === null || typeof branch === "string"),
+	) as Record<string, string | null>;
 }

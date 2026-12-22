@@ -247,7 +247,7 @@ async function handle(
 	}
 }
 
-/** `?marker=<promptMarker>` returns the most recent captured request whose newest user message contains it, or `{ request: null }` if none arrived yet. */
+/** `?marker=<promptMarker>` returns how many captured requests had it in their newest user message, the most recent of them (null if none arrived yet), and any matching errors. */
 function serveIntrospection(
 	response: ServerResponse,
 	url: URL,
@@ -255,14 +255,20 @@ function serveIntrospection(
 	errors: readonly CapturedCompletionError[],
 ): void {
 	const marker = url.searchParams.get("marker");
-	const match = marker
-		? requests.findLast((captured) => captured.lastUserPromptText.includes(marker))
-		: undefined;
+	const matches = marker
+		? requests.filter((captured) => captured.lastUserPromptText.includes(marker))
+		: [];
 	const matchingErrors = marker
 		? errors.filter((captured) => captured.promptText.includes(marker))
 		: [];
 	response.writeHead(200, { "content-type": "application/json" });
-	response.end(JSON.stringify({ request: match ?? null, errors: matchingErrors }));
+	response.end(
+		JSON.stringify({
+			request: matches.at(-1) ?? null,
+			matchingRequestCount: matches.length,
+			errors: matchingErrors,
+		}),
+	);
 }
 
 function parseBody(bodyText: string): ChatCompletionsRequestBody | undefined {

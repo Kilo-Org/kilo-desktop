@@ -279,3 +279,28 @@ export const createTurnWorkGroupBy = (
 		);
 	};
 };
+
+/**
+ * The assistant's final answer text after its last foldable work step.
+ * Mirrors `createTurnWorkGroupBy` so trailing non-work tools (`todowrite`,
+ * `plan_exit`, hidden plan writes, standalone cards, and completed hoisted
+ * visuals) do not hide a completed reply, while any earlier foldable work
+ * still stops the scan before earlier progress narration.
+ */
+export function finalReplyMarkdown(
+	parts: readonly PartState[],
+	context: GroupByContext = {},
+	options: ActivityGroupingOptions = {},
+): string | undefined {
+	const chunks: string[] = [];
+	for (let index = parts.length - 1; index >= 0; index -= 1) {
+		const part = parts[index]!;
+		if (part.type === "text") {
+			if (part.text.trim()) chunks.push(part.text);
+			continue;
+		}
+		if (isFoldableWork(part, context, options)) break;
+		if (part.type === "tool-call" && isFoldHoistedPart(part) && !showsHoistedPage(part)) break;
+	}
+	return chunks.length ? chunks.reverse().join("\n\n") : undefined;
+}

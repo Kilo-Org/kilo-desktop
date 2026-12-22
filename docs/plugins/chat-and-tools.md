@@ -134,6 +134,31 @@ limits them to requests for those Kilo permissions, for ones no desktop tool
 raises (a Kilo plugin's `context.ask`). A request matching either applies;
 with neither, they apply to every request.
 
+## Reply actions (`kilo.chat/message-action`)
+
+Contribute a `title` and implement `{ icon, Dialog }` in the renderer to add an
+item above Export as Markdown in a completed answer's **More** menu. Selecting
+it opens `Dialog` outside the menu with `{ messageId, markdown, close, mcp }`.
+Only that reply's answer text is included. Call `close()` when finished.
+
+For example, Pages adds **Publish to Pages** to the reply menu and opens a
+confirmation dialog where the user reviews the destination and edits the title
+and Markdown before sending anything to Pages:
+
+![Publish to Pages in the reply menu](./publish-menu.png)
+
+![Publish to Pages confirmation dialog](./publish-dialog.png)
+
+For an MCP-backed action, declare `mcp: { urls: [...], tools: [...] }` in its
+metadata. `mcp.destinations()` lists matching connected global servers by id
+and URL. Show the destination and confirm before `mcp.call(destination, name,
+args)`. Handle a null `mcp`, an empty list, transport errors and `isError`
+receipts. The CLI applies its non-interactive tool permissions. Desktop checks
+the configured URL again before dispatch, but the CLI addresses the live
+connection by alias, not by URL. Only use trusted global servers; do not
+reassign aliases during a write. See `plugins/pages` for a private `create_page`
+example that reuses unresolved request nonces in the same window.
+
 ## The composer
 
 ### Actions (`kilo.chat/composer-action`)

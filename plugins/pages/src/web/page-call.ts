@@ -98,8 +98,17 @@ function splitMcpToolName(toolName: string): { server: string; local: PagesMcpTo
 	return { server, local: local as PagesMcpToolName };
 }
 
-function parseResultJson(result: unknown): JsonRecord | undefined {
-	if (isRecord(result) && !("content" in result)) return result;
+export function parseResultJson(result: unknown): JsonRecord | undefined {
+	if (
+		isRecord(result) &&
+		isRecord(result.structuredContent) &&
+		Object.keys(result.structuredContent).length > 0
+	) {
+		return result.structuredContent;
+	}
+	if (isRecord(result) && !("content" in result)) {
+		return isRecord(result.structuredContent) ? result.structuredContent : result;
+	}
 	const text = toolResultText(result).trim();
 	if (!text.startsWith("{")) return undefined;
 	try {

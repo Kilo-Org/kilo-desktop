@@ -44,7 +44,7 @@ plugins/          Bundled plugins, in layers: kernel → kilo.core → kilo.shel
 ├── marketplace/  @kilo-desktop/plugin-marketplace kilo.marketplace: Kilo's Marketplace of agents, skills and MCP servers — the Agent Behavior settings section
 ├── nvidia/       @kilo-desktop/plugin-nvidia kilo.nvidia: NVIDIA's recommended GGUF models as a Local Model Server catalog, launched with NVIDIA's local inference recipes (behind the `nvidia-models` flag)
 ├── notebook/     @kilo-desktop/plugin-notebook kilo.notebook: Notebook panes — nteract notebooks over the runtimed daemon, the `*.ipynb` opener, notebook agent tools and Kilo plugin
-├── pages/        @kilo-desktop/plugin-pages kilo.pages: Pages MCP tool-call rendering in chat — shows which Pages were read or updated, with external links to open them in the system browser
+├── pages/        @kilo-desktop/plugin-pages kilo.pages: publish an assistant reply to Pages and open Pages from chat tool calls in the system browser
 ├── shell/        @kilo-desktop/plugin-shell kilo.shell: the window and everything the user sees of kilo.core
 ├── terminal/     @kilo-desktop/plugin-terminal kilo.terminal: terminal panes — interactive shells (node-pty) in a work session's folder, drawn in an embedded frame
 ├── work-sessions/ @kilo-desktop/plugin-work-sessions kilo.work-sessions: workspaces, work sessions and their panes (including automatic archiving), and everything the user sees of them

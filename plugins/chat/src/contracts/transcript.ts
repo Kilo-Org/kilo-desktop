@@ -4,7 +4,8 @@ import { z } from "zod";
 import { defineExtensionPoint, implementation } from "@kilo-desktop/kernel";
 import type { MarkdownRendererExtension } from "@kilo-desktop/ui/lib/markdown-extension";
 
-import type { ComposerFolder } from "./composer";
+import type { ComposerFolder, IconComponent } from "./composer";
+import { normalizeMcpEndpointUrl, type MessageActionMcp } from "./message-action-mcp";
 
 // --- tool-renderer ---
 
@@ -197,4 +198,40 @@ export const MarkdownExtension = defineExtensionPoint({
 	kind: "additive",
 	description: "Remark plugins and component decorators for the transcript's markdown.",
 	implementation: implementation<MarkdownExtensionImplementation>("renderer"),
+});
+
+// --- message-action ---
+
+/** A snapshot of the selected answer, without the prompt or the turn's work. */
+export interface MessageActionProps {
+	readonly markdown: string;
+	readonly messageId: string;
+	readonly close: () => void;
+	/** Null when the action declares no MCP scope or the server isn't connected. */
+	readonly mcp: MessageActionMcp | null;
+}
+
+export interface MessageActionImplementation {
+	readonly icon: IconComponent;
+	readonly Dialog: ComponentType<MessageActionProps>;
+}
+
+const mcpEndpointUrlSchema = z
+	.string()
+	.refine((url) => normalizeMcpEndpointUrl(url) !== null, "Expected an HTTPS endpoint URL.");
+
+export const MessageAction = defineExtensionPoint({
+	id: "kilo.chat/message-action",
+	kind: "additive",
+	description: "An action in the More menu of a completed assistant reply.",
+	metadata: z.object({
+		title: z.string().trim().min(1),
+		mcp: z
+			.object({
+				urls: z.array(mcpEndpointUrlSchema).min(1),
+				tools: z.array(z.string().trim().min(1)).min(1),
+			})
+			.optional(),
+	}),
+	implementation: implementation<MessageActionImplementation>("renderer"),
 });

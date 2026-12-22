@@ -4,6 +4,8 @@ export const PAGES_PLUGIN_ID = "kilo.pages";
 
 export const PAGES_TOOL_RENDERER_ID = "pages-tools";
 
+export const PAGES_PUBLISH_ACTION_ID = "publish-to-pages";
+
 export const PAGES_MCP_TOOLS = [
 	"read_page",
 	"edit_page",

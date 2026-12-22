@@ -15,6 +15,7 @@ import {
 	PAGES_DEFINITIONS,
 	PAGES_MCP_TOOLS,
 	PAGES_PLUGIN_ID,
+	PAGES_PUBLISH_ACTION_ID,
 	PAGES_TOOL_RENDERER_ID,
 } from "./index";
 
@@ -41,6 +42,20 @@ describe("kilo.pages manifest", () => {
 			{
 				id: PAGES_TOOL_RENDERER_ID,
 				mcpTools: [...PAGES_MCP_TOOLS],
+			},
+		]);
+	});
+
+	it("contributes a Publish to Pages kilo.chat/message-action scoped to create_page", () => {
+		const plugin = discover().plugins.find((entry) => entry.manifest.id === PAGES_PLUGIN_ID);
+		expect(plugin?.manifest.contributes?.extensions?.["kilo.chat/message-action"]).toEqual([
+			{
+				id: PAGES_PUBLISH_ACTION_ID,
+				title: "Publish to Pages",
+				mcp: {
+					urls: ["https://pages-dev.kiloapps.io/mcp", "https://draft.quill.pub/mcp"],
+					tools: ["create_page"],
+				},
 			},
 		]);
 	});

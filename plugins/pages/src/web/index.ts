@@ -1,16 +1,17 @@
 import { definePlugin } from "@kilo-desktop/kernel";
-import { ToolRenderer } from "@kilo-desktop/plugin-chat/contracts";
+import { MessageAction, ToolRenderer } from "@kilo-desktop/plugin-chat/contracts";
+import { FileUpIcon } from "lucide-react";
 
-import { PAGES_TOOL_RENDERER_ID } from "../contracts";
+import { PAGES_PUBLISH_ACTION_ID, PAGES_TOOL_RENDERER_ID } from "../contracts";
 import { pagesToolRenderer } from "./PagesToolCall";
+import { PublishReplyDialog } from "./PublishReplyDialog";
 
-/**
- * kilo.pages's renderer entry: registers the Pages MCP tool-call renderer in
- * kilo.chat so read/write calls display page titles and open externally in the
- * user's browser.
- */
 export const pagesWebEntry = definePlugin({
 	register(sdk) {
+		sdk.extensions.implement(MessageAction, PAGES_PUBLISH_ACTION_ID, {
+			icon: FileUpIcon,
+			Dialog: PublishReplyDialog,
+		});
 		sdk.extensions.implement(ToolRenderer, PAGES_TOOL_RENDERER_ID, pagesToolRenderer);
 	},
 });

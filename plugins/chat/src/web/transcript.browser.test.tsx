@@ -1,16 +1,21 @@
 import { act } from "@testing-library/react";
+import { FileIcon } from "lucide-react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import { KernelKeybindings, type PluginEntry } from "@kilo-desktop/kernel";
 import type { ModelsState } from "@kilo-desktop/plugin-core/contracts";
+import { Dialog, DialogContent, DialogTitle } from "@kilo-desktop/ui/components/dialog";
 import { toast } from "@kilo-desktop/ui/components/sonner";
 
 import {
 	chatPaneObject,
 	MarkdownExtension,
+	MessageAction,
+	ToolRenderer,
 	type ChatMarkdownContext,
 	type MarkdownExtensionImplementation,
+	type MessageActionProps,
 } from "../contracts";
 import { agentPane, chatSummary, workSession } from "../test/chat-host";
 import {
@@ -69,7 +74,7 @@ function contributor(
 			id: "acme.tools",
 			displayName: "Acme tools",
 			version: "1.0.0",
-			requires: { "kilo.chat/markdown-extension": "optional" },
+			requires: Object.fromEntries(Object.keys(extensions).map((point) => [point, "optional"])),
 			contributes: { extensions },
 		},
 		...entries,
@@ -80,6 +85,190 @@ const reply = (text: string) => ({ type: "text", text, time: { start: 3, end: 4 
 
 const promptsTo = (server: FakeKiloServer) =>
 	server.requestsTo("POST", "/session/ses_a/prompt_async");
+
+function PreviewReply({ markdown, messageId, close, mcp }: MessageActionProps) {
+	return (
+		<Dialog open onOpenChange={(open) => !open && close()}>
+			<DialogContent>
+				<DialogTitle>{messageId}</DialogTitle>
+				<pre data-qa-id="acme-preview">{markdown}</pre>
+				<span>{mcp === null ? "Offline" : "MCP available"}</span>
+			</DialogContent>
+		</Dialog>
+	);
+}
+
+function previewPlugin(mcp?: { urls: string[]; tools: string[] }) {
+	return contributor(
+		{ "kilo.chat/message-action": [{ id: "preview", title: "Preview reply", mcp }] },
+		{
+			web: {
+				register(sdk) {
+					sdk.extensions.implement(MessageAction, "preview", {
+						icon: FileIcon,
+						Dialog: PreviewReply,
+					});
+				},
+			},
+		},
+	);
+}
+
+describe("the message-action point", () => {
+	it("does not include narration after a standalone card in the final answer", async () => {
+		const card = contributor(
+			{ "kilo.chat/tool-renderer": [{ id: "card", tools: ["card"], standalone: true }] },
+			{
+				web: {
+					register(sdk) {
+						sdk.extensions.implement(ToolRenderer, "card", { component: () => <span>Card</span> });
+					},
+				},
+			},
+		);
+		const tool = (name: string) => ({
+			type: "tool",
+			tool: name,
+			callID: name,
+			state: {
+				status: "completed",
+				input: {},
+				output: "",
+				title: name,
+				metadata: {},
+				time: { start: 1, end: 2 },
+			},
+		});
+		await showChat(
+			chatWith([tool("card"), reply("Private progress"), tool("bash"), reply("Final answer")]),
+			{ plugins: [{ ...card, manifest: { ...card.manifest, id: "acme.card" } }, previewPlugin()] },
+		);
+		await page.getByTestId("chat-message-more").click();
+		await page.getByRole("menuitem", { name: "Preview reply" }).click();
+		await expect.element(page.getByTestId("acme-preview")).toBeVisible();
+		expect(page.getByTestId("acme-preview").element().textContent).toBe("Final answer");
+	});
+
+	it("opens the older reply's answer alone and keeps it open after More closes", async () => {
+		const answer = "**Earlier answer**\n\n```ts\n  run();\n```\n";
+		await showChat(
+			[
+				...chatWith([
+					reply("I will check."),
+					{ type: "reasoning", text: "Private reasoning", time: { start: 1, end: 2 } },
+					{
+						type: "tool",
+						tool: "bash",
+						callID: "call_1",
+						state: {
+							status: "completed",
+							input: { command: "make" },
+							output: "Private output",
+							title: "Build",
+							metadata: {},
+							time: { start: 2, end: 3 },
+						},
+					},
+					reply(answer),
+				]),
+				userMessage("ses_a", "msg_3", "Next prompt"),
+				assistantMessage("ses_a", "msg_4", "msg_3", [reply("Later answer")]),
+			],
+			{ plugins: [previewPlugin()] },
+		);
+
+		await page.getByText("Earlier answer").hover();
+		const more = page.getByRole("button", { name: "More", exact: true });
+		await expect.element(more.nth(1)).toBeVisible();
+		await more.first().click();
+		await expect.element(page.getByRole("menuitem", { name: "Export as Markdown" })).toBeVisible();
+		await page.getByRole("menuitem", { name: "Preview reply" }).click();
+		await expect.element(page.getByRole("menu")).not.toBeInTheDocument();
+		const preview = page.getByRole("dialog", { name: "msg_2" });
+		await expect.element(preview.getByText("Offline")).toBeVisible();
+		await expect.poll(() => preview.getByTestId("acme-preview").element().textContent).toBe(answer);
+		await preview.getByRole("button", { name: "Close" }).click();
+		await expect.element(preview).not.toBeInTheDocument();
+	});
+
+	it("offers a scoped action above Export and keeps the selected markdown as the chat updates", async () => {
+		const messages = chatWith([reply("Original answer")]);
+		const host = await showChat(messages, {
+			plugins: [previewPlugin({ urls: ["https://example.org/mcp"], tools: ["preview"] })],
+		});
+		await page.getByTestId("chat-message-more").click();
+		await expect.element(page.getByRole("menuitem", { name: "Export as Markdown" })).toBeEnabled();
+		const first = page.getByRole("menuitem").first();
+		await expect.element(first).toHaveTextContent("Preview reply");
+		await first.click();
+		const preview = page.getByRole("dialog", { name: "msg_2" });
+		await expect.element(preview.getByText("MCP available")).toBeVisible();
+		host.server.emit("message.part.updated", {
+			part: { ...messages[1]!.parts[0], text: "Updated answer" },
+		});
+		await expect.element(page.getByText("Updated answer")).toBeInTheDocument();
+		await expect.element(preview.getByTestId("acme-preview")).toHaveTextContent("Original answer");
+	});
+
+	it("leaves Export available when there are no contributed actions", async () => {
+		await showChat(chatWith([reply("Local answer")]));
+		await page.getByTestId("chat-message-more").click();
+		await expect.element(page.getByRole("menuitem", { name: "Export as Markdown" })).toBeEnabled();
+	});
+
+	it("ignores a stale close callback after another selection opens", async () => {
+		const closers: Array<() => void> = [];
+		const actionPlugin = contributor(
+			{ "kilo.chat/message-action": [{ id: "delayed", title: "Delayed close" }] },
+			{
+				web: {
+					register(sdk) {
+						sdk.extensions.implement(MessageAction, "delayed", {
+							icon: FileIcon,
+							Dialog({ close }) {
+								closers.push(close);
+								return (
+									<Dialog open onOpenChange={(open) => !open && close()}>
+										<DialogContent>
+											<DialogTitle>Delayed dialog</DialogTitle>
+										</DialogContent>
+									</Dialog>
+								);
+							},
+						});
+					},
+				},
+			},
+		);
+		await showChat(chatWith([reply("Answer")]), { plugins: [actionPlugin] });
+		await page.getByTestId("chat-message-more").click();
+		await page.getByRole("menuitem", { name: "Delayed close" }).click();
+		const dialog = page.getByRole("dialog", { name: "Delayed dialog" });
+		await expect.element(dialog).toBeVisible();
+		const firstClose = closers[0]!;
+		await dialog.getByRole("button", { name: "Close" }).click();
+		await expect.element(dialog).not.toBeInTheDocument();
+
+		await page.getByTestId("chat-message-more").click();
+		await page.getByRole("menuitem", { name: "Delayed close" }).click();
+		await expect.element(dialog).toBeVisible();
+		await act(async () => {
+			firstClose();
+		});
+		await expect.element(dialog).toBeVisible();
+	});
+
+	it("does not offer contributed actions for a stopped reply", async () => {
+		const messages = chatWith([reply("Partial answer")]);
+		messages[1]!.info.error = { name: "MessageAbortedError", data: { message: "Aborted" } };
+		await showChat(messages, { plugins: [previewPlugin()] });
+		await page.getByTestId("chat-message-more").click();
+		await expect.element(page.getByRole("menuitem", { name: "Export as Markdown" })).toBeEnabled();
+		await expect
+			.element(page.getByRole("menuitem", { name: "Preview reply" }))
+			.not.toBeInTheDocument();
+	});
+});
 
 describe("the markdown-extension point", () => {
 	it("decorates the transcript's markdown, knowing where it is", async () => {

@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import { KernelError } from "@kilo-desktop/kernel";
 import { Tool, type ModelsState, type ToolCallContext } from "@kilo-desktop/plugin-core/contracts";
 
+import { Panes } from "@kilo-desktop/plugin-work-sessions/contracts";
+
 import {
 	AGENT_PANE_KIND,
 	chatPaneObject,
@@ -15,7 +17,7 @@ import {
 } from "../../contracts";
 import { workSession } from "../../test/fake-work-sessions";
 import { bootChatMain, chat } from "../test-boot";
-import { MAX_PEER_AGENTS_PER_CALLER } from "./index";
+import { MAX_OPEN_AGENT_PANES_PER_CALLER, MAX_PEER_AGENTS_PER_CALLER } from "./index";
 
 const callerContext = (overrides: Partial<ToolCallContext> = {}): ToolCallContext => ({
 	chatId: "ses_caller",
@@ -197,6 +199,36 @@ describe("kilo.chat/open_agent", () => {
 			"layout locked",
 		);
 		expect(booted.chatSdk.domainObjects.get(Drafts)!.getState().drafts).toEqual({});
+	});
+
+	it("enforces the per-caller open pane cap concurrently and frees slots when panes close", async () => {
+		const booted = await bootChatMain({
+			chats: [chat("ses_caller", { workSessionId: "wses_1", workspaceId: "w-app" })],
+			workSessions: { workSessions: [workSession({ id: "wses_1", chatIds: ["ses_caller"] })] },
+		});
+		const openTool = toolOf(booted, OPEN_AGENT_TOOL_ID);
+		const input = openTool.implementation!.input.parse({ title: "Extra tab" });
+
+		const settled = await Promise.allSettled(
+			Array.from({ length: MAX_OPEN_AGENT_PANES_PER_CALLER + 2 }, () =>
+				openTool.implementation!.run(input, callerContext()),
+			),
+		);
+		const fulfilled = settled.filter(
+			(entry): entry is PromiseFulfilledResult<{ paneId: string }> => entry.status === "fulfilled",
+		);
+		const rejected = settled.filter(
+			(entry): entry is PromiseRejectedResult => entry.status === "rejected",
+		);
+		expect(fulfilled).toHaveLength(MAX_OPEN_AGENT_PANES_PER_CALLER);
+		expect(rejected).toHaveLength(2);
+		expect(String(rejected[0]!.reason)).toMatch(/at most/i);
+
+		const panes = booted.kernel.kernelSdk.domainObjects.get(Panes)!;
+		await panes.methods.close({ workSessionId: "wses_1", paneId: fulfilled[0]!.value.paneId });
+		await expect(openTool.implementation!.run(input, callerContext())).resolves.toMatchObject({
+			paneId: expect.any(String),
+		});
 	});
 
 	it("fails closed for missing, unknown, subagent, or agent-spawned callers and unavailable panes", async () => {
@@ -483,7 +515,7 @@ describe("kilo.chat/start_agent", () => {
 		).rejects.toThrow(/another agent/i);
 	});
 
-	it("enforces the per-caller fan-out cap and frees slots when spawned chats are deleted", async () => {
+	it("enforces the per-caller fan-out cap across concurrent calls and frees slots when spawned chats are deleted", async () => {
 		const booted = await bootChatMain({
 			chats: [chat("ses_caller", { workSessionId: "wses_1", workspaceId: "w-app" })],
 			workSessions: { workSessions: [workSession({ id: "wses_1", chatIds: ["ses_caller"] })] },
@@ -491,18 +523,27 @@ describe("kilo.chat/start_agent", () => {
 		const contribution = toolOf(booted, START_AGENT_TOOL_ID);
 		const input = contribution.implementation!.input.parse({ prompt: "Parallel task" });
 
-		const createdIds: string[] = [];
-		for (let i = 0; i < MAX_PEER_AGENTS_PER_CALLER; i++) {
-			const result = (await contribution.implementation!.run(input, callerContext())) as {
-				chatId: string;
-			};
-			createdIds.push(result.chatId);
-		}
+		const settled = await Promise.allSettled(
+			Array.from({ length: MAX_PEER_AGENTS_PER_CALLER + 2 }, () =>
+				contribution.implementation!.run(input, callerContext()),
+			),
+		);
+		const fulfilled = settled.filter(
+			(entry): entry is PromiseFulfilledResult<{ chatId: string }> => entry.status === "fulfilled",
+		);
+		const rejected = settled.filter(
+			(entry): entry is PromiseRejectedResult => entry.status === "rejected",
+		);
+		expect(fulfilled).toHaveLength(MAX_PEER_AGENTS_PER_CALLER);
+		expect(rejected).toHaveLength(2);
+		expect(String(rejected[0]!.reason)).toMatch(/at most/i);
+
+		// A subsequent call still sees all 5 active children (no Set overwrite).
 		await expect(contribution.implementation!.run(input, callerContext())).rejects.toThrow(
 			/at most/i,
 		);
 
-		booted.core.remove(createdIds[0]!);
+		booted.core.remove(fulfilled[0]!.value.chatId);
 		await expect(contribution.implementation!.run(input, callerContext())).resolves.toMatchObject({
 			chatId: expect.any(String),
 		});

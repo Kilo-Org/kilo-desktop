@@ -193,6 +193,51 @@ describe("agent-models resolution", () => {
 			variant: "high",
 		});
 
+		const preferredOverridesAgentVariant = modelsState({
+			preferences: {
+				preferred: {
+					aiProviderId: KILO_AI_PROVIDER_ID,
+					modelId: "anthropic/claude-opus-4.6",
+					variant: "medium",
+				},
+				byAgent: {},
+				variants: {
+					"architect/kilo/anthropic/claude-opus-4.6": "low",
+				},
+				recent: [],
+				favorites: [],
+				autoFreeModels: true,
+			},
+		});
+		expect(preferredModelFor(preferredOverridesAgentVariant, "architect")).toEqual({
+			aiProviderId: KILO_AI_PROVIDER_ID,
+			modelId: "anthropic/claude-opus-4.6",
+			name: "Claude Opus 4.6",
+			variant: "medium",
+		});
+
+		const preferredEmptyClearsAgentVariant = modelsState({
+			preferences: {
+				preferred: {
+					aiProviderId: KILO_AI_PROVIDER_ID,
+					modelId: "anthropic/claude-opus-4.6",
+					variant: "",
+				},
+				byAgent: {},
+				variants: {
+					"architect/kilo/anthropic/claude-opus-4.6": "low",
+				},
+				recent: [],
+				favorites: [],
+				autoFreeModels: true,
+			},
+		});
+		expect(preferredModelFor(preferredEmptyClearsAgentVariant, "architect")).toEqual({
+			aiProviderId: KILO_AI_PROVIDER_ID,
+			modelId: "anthropic/claude-opus-4.6",
+			name: "Claude Opus 4.6",
+		});
+
 		const disconnectedPreferred = modelsState({
 			preferences: {
 				preferred: { aiProviderId: "disconnected", modelId: "secret-model", variant: "high" },

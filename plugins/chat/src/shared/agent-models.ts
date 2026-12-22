@@ -149,14 +149,13 @@ function rememberedVariantFor(
 	agent?: string,
 ): string | undefined {
 	const key = modelKey(info);
-	const agentVariant = agent
-		? state.preferences.variants[`${agent}/${key}`] || undefined
-		: undefined;
-	const preferredVariant =
-		state.preferences.preferred && modelKey(state.preferences.preferred) === key
-			? state.preferences.preferred.variant || undefined
+	const isPreferred =
+		state.preferences.preferred !== undefined && modelKey(state.preferences.preferred) === key;
+	const rawVariant = isPreferred
+		? state.preferences.preferred?.variant || undefined
+		: agent
+			? state.preferences.variants[`${agent}/${key}`] || undefined
 			: undefined;
-	const rawVariant = agentVariant ?? preferredVariant;
 	return rawVariant && info.variants.includes(rawVariant) ? rawVariant : undefined;
 }
 

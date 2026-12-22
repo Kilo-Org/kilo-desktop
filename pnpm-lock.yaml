@@ -1835,8 +1835,8 @@ importers:
         specifier: ^19.3.1
         version: 19.3.1(react@19.3.1)
       systeminformation:
-        specifier: 6.0.2
-        version: 6.0.2
+        specifier: 6.1.1
+        version: 6.1.1
       vscode-jsonrpc:
         specifier: ^10.0.2
         version: 10.0.2
@@ -2178,8 +2178,8 @@ importers:
         specifier: ^19.3.1
         version: 19.3.1(react@19.3.1)
       systeminformation:
-        specifier: 6.0.2
-        version: 6.0.2
+        specifier: 6.1.1
+        version: 6.1.1
       zod:
         specifier: ^4.6.6
         version: 4.6.7
@@ -9734,8 +9734,8 @@ packages:
     os: [darwin, linux, win32, freebsd, openbsd, netbsd, sunos, android]
     hasBin: true
 
-  systeminformation@6.0.2:
-    resolution: {integrity: sha512-Gf4gIen6xdwP+fQ+zCszeEGl36TJOa0TsxkjGL4VO4yzMnwI2OJnPLiiux2E4As4ZxrvbVKSy60Cq0uvDS1naQ==}
+  systeminformation@6.1.1:
+    resolution: {integrity: sha512-SDMf7jEuaMjExOjdsD3ObJ8/m/z3B9u52yFf4Ne6OIL8t9yB96gtZkL/kUADErNS8/APpyZPbVl9lOmytx9v8A==}
     engines: {node: '>=20.0.0'}
     os: [darwin, linux, win32, freebsd, openbsd, netbsd, sunos, android]
     hasBin: true
@@ -17339,7 +17339,7 @@ snapshots:
 
   systeminformation@5.33.33: {}
 
-  systeminformation@6.0.2: {}
+  systeminformation@6.1.1: {}
 
   tabbable@6.5.1: {}
 

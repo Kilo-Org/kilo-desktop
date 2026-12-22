@@ -11,6 +11,7 @@ import { PermissionRenderer } from "./permission-renderer";
 import { PromptQueues } from "./prompt-queues";
 import { MarkdownExtension, McpApp, ToolRenderer } from "./transcript";
 
+export * from "./agent-tools";
 export * from "./auto-approve";
 export * from "./commands";
 export * from "./composer";

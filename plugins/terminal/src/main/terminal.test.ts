@@ -228,10 +228,13 @@ describe("kilo.terminal in main", () => {
 		const elsewhere = await tempDir("terminal-elsewhere-");
 		const { fake } = await boot({ primary });
 
-		await expect(fake.deps!.resolveCwd(primary)).resolves.toBe(primary);
+		await expect(fake.deps!.resolveCwd(primary)).resolves.toEqual({ cwd: primary });
 		await expect(fake.deps!.resolveCwd(elsewhere)).rejects.toMatchObject({ code: "VALIDATION" });
-		await expect(fake.deps!.resolveCwd(elsewhere, true)).resolves.toBe(await realpath(os.tmpdir()));
-		await expect(fake.deps!.resolveCwd()).resolves.toBe(await realpath(os.tmpdir()));
+		await expect(fake.deps!.resolveCwd(elsewhere, true)).resolves.toMatchObject({
+			cwd: await realpath(os.tmpdir()),
+			fallback: { requested: elsewhere, reason: "unauthorized" },
+		});
+		await expect(fake.deps!.resolveCwd()).resolves.toEqual({ cwd: await realpath(os.tmpdir()) });
 	});
 
 	it("attaches a port a window opens, and refuses invalid ones", async () => {

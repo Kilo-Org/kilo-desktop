@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { KernelPort } from "@kilo-desktop/kernel";
 
 import { TERMINAL_PROTOCOL_VERSION, type TerminalConnectionArgs } from "../../contracts/session.js";
+import type { TerminalCwdResolution } from "../cwd.js";
 import { historyPath } from "./history.js";
 import type { PtyAdapter, PtyExitEvent, PtyProcess, PtySpawnOptions } from "./pty.js";
 import { TerminalSessionManager } from "./TerminalSessionManager.js";
@@ -84,7 +85,7 @@ async function setup(
 	options: {
 		inspectForegroundProcess?: (terminalPid: number) => Promise<string | null>;
 		processPollIntervalMs?: number;
-		resolveCwd?: (cwd?: string, fallbackToHome?: boolean) => Promise<string>;
+		resolveCwd?: (cwd?: string, fallbackToHome?: boolean) => Promise<TerminalCwdResolution>;
 		logger?: { error(message: string, ...args: unknown[]): void };
 		platform?: NodeJS.Platform;
 		onSessionExited?: (
@@ -105,7 +106,7 @@ async function setup(
 	const manager = new TerminalSessionManager({
 		adapter: { spawn } satisfies PtyAdapter,
 		storageDir,
-		resolveCwd: options.resolveCwd ?? (async (cwd) => cwd ?? "/home/test-user"),
+		resolveCwd: options.resolveCwd ?? (async (cwd) => ({ cwd: cwd ?? "/home/test-user" })),
 		platform: options.platform ?? "linux",
 		env: { SHELL: "/bin/sh", ELECTRON_RUN_AS_NODE: "1" },
 		persistDebounceMs: 1,
@@ -202,13 +203,61 @@ describe("TerminalSessionManager", () => {
 		}
 	});
 
-	it("forwards the home fallback flag to cwd resolution", async () => {
-		const resolveCwd = vi.fn(async (cwd?: string) => cwd ?? "/home/test-user");
-		const { args, manager } = await setup({ resolveCwd });
+	it("forwards the home fallback flag to cwd resolution and reports the fallback", async () => {
+		const resolveCwd = vi.fn(
+			async (cwd?: string, fallbackToHome?: boolean): Promise<TerminalCwdResolution> =>
+				fallbackToHome
+					? {
+							cwd: "/home/test-user",
+							fallback: { requested: cwd ?? "/workspace", reason: "missing" },
+						}
+					: { cwd: cwd ?? "/home/test-user" },
+		);
+		const { args, manager, spawn } = await setup({ resolveCwd });
+		try {
+			const port = new FakePort();
+			await manager.attach(port, { ...args, fallbackToHome: true });
+			expect(resolveCwd).toHaveBeenCalledWith("/workspace", true);
+			expect(spawn).toHaveBeenLastCalledWith(expect.objectContaining({ cwd: "/home/test-user" }));
+			expect(port.messages[0]).toMatchObject({
+				type: "snapshot",
+				cwd: "/home/test-user",
+				cwdFallback: { requested: "/workspace", reason: "missing" },
+			});
+		} finally {
+			await manager.dispose();
+		}
+	});
 
-		await manager.attach(new FakePort(), { ...args, fallbackToHome: true });
-		expect(resolveCwd).toHaveBeenCalledWith("/workspace", true);
-		await manager.dispose();
+	it("keeps a live session and its history when a reconnect falls back to home", async () => {
+		const resolveCwd = vi.fn(
+			async (cwd?: string, fallbackToHome?: boolean): Promise<TerminalCwdResolution> =>
+				fallbackToHome
+					? {
+							cwd: "/home/test-user",
+							fallback: { requested: cwd ?? "/workspace", reason: "missing" },
+						}
+					: { cwd: cwd ?? "/home/test-user" },
+		);
+		const { args, manager, processes, spawn } = await setup({ resolveCwd });
+		try {
+			const first = new FakePort();
+			await manager.attach(first, args);
+			processes[0]!.emitData("saved output\r\n");
+			first.close();
+
+			const reconnect = new FakePort();
+			await manager.attach(reconnect, { ...args, fallbackToHome: true });
+			expect(spawn).toHaveBeenCalledOnce();
+			expect(processes[0]!.kills).toEqual([]);
+			expect(reconnect.messages[0]).toMatchObject({
+				type: "snapshot",
+				cwd: "/workspace",
+				history: "saved output\r\n",
+			});
+		} finally {
+			await manager.dispose();
+		}
 	});
 
 	it("routes input, resize, clear, restart, and exit state", async () => {
@@ -362,8 +411,8 @@ describe("TerminalSessionManager", () => {
 	});
 
 	it("does not start a terminal when it closes while cwd resolution is pending", async () => {
-		let resolveCwd!: (cwd: string) => void;
-		const pendingCwd = new Promise<string>((resolve) => {
+		let resolveCwd!: (resolution: TerminalCwdResolution) => void;
+		const pendingCwd = new Promise<TerminalCwdResolution>((resolve) => {
 			resolveCwd = resolve;
 		});
 		const cwdResolver = vi.fn(() => pendingCwd);
@@ -371,15 +420,15 @@ describe("TerminalSessionManager", () => {
 		const attachment = manager.attach(new FakePort(), args);
 		await vi.waitFor(() => expect(cwdResolver).toHaveBeenCalledOnce());
 		await manager.close(args, true);
-		resolveCwd("/workspace");
+		resolveCwd({ cwd: "/workspace" });
 		await expect(attachment).rejects.toThrow("Terminal session is closed.");
 		expect(spawn).not.toHaveBeenCalled();
 		await manager.dispose();
 	});
 
 	it("does not start a terminal when teardown begins during cwd resolution", async () => {
-		let resolveCwd!: (cwd: string) => void;
-		const pendingCwd = new Promise<string>((resolve) => {
+		let resolveCwd!: (resolution: TerminalCwdResolution) => void;
+		const pendingCwd = new Promise<TerminalCwdResolution>((resolve) => {
 			resolveCwd = resolve;
 		});
 		const cwdResolver = vi.fn(() => pendingCwd);
@@ -387,7 +436,7 @@ describe("TerminalSessionManager", () => {
 		const attachment = manager.attach(new FakePort(), args);
 		await vi.waitFor(() => expect(cwdResolver).toHaveBeenCalledOnce());
 		await manager.dispose();
-		resolveCwd("/workspace");
+		resolveCwd({ cwd: "/workspace" });
 		await expect(attachment).rejects.toThrow("Terminal manager is disposed.");
 		expect(spawn).not.toHaveBeenCalled();
 	});

@@ -45,10 +45,26 @@ export const terminalClientMessageSchema = z.discriminatedUnion("type", [
 ]);
 export type TerminalClientMessage = z.infer<typeof terminalClientMessageSchema>;
 
+export const terminalCwdFallbackReasonSchema = z.enum([
+	"workspaces-unavailable",
+	"missing",
+	"unreadable",
+	"unauthorized",
+]);
+export type TerminalCwdFallbackReason = z.infer<typeof terminalCwdFallbackReasonSchema>;
+
+export const terminalCwdFallbackSchema = z.object({
+	requested: z.string().min(1).max(32_768),
+	reason: terminalCwdFallbackReasonSchema,
+});
+export type TerminalCwdFallback = z.infer<typeof terminalCwdFallbackSchema>;
+
 export const terminalSnapshotSchema = z.object({
 	type: z.literal("snapshot"),
 	status: terminalStatusSchema,
 	cwd: z.string().min(1),
+	/** Set when the requested session folder was unavailable and the shell started at home. */
+	cwdFallback: terminalCwdFallbackSchema.optional(),
 	history: z.string(),
 	acceptedInputCount: z.number().int().nonnegative(),
 	exitCode: z.number().int().nullable(),

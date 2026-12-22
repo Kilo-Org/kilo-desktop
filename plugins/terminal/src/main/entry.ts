@@ -22,7 +22,7 @@ import {
 	type TerminalReadout,
 } from "../contracts";
 import { implementTerminalTools } from "./agent-tools";
-import { createTerminalCwdResolver } from "./cwd";
+import { createTerminalCwdResolver, type TerminalCwdResolution } from "./cwd";
 import { importOriginHistory } from "./import-origin";
 import { createTerminalPortHandler } from "./port";
 import type { TerminalExit } from "./sessions/TerminalSessionManager";
@@ -46,7 +46,7 @@ export interface TerminalManagerDeps {
 	readonly storageDir: string;
 	/** Settles once the process environment is complete; shells start after it. */
 	readonly environmentReady: () => Promise<void>;
-	readonly resolveCwd: (cwd?: string, fallbackToHome?: boolean) => Promise<string>;
+	readonly resolveCwd: (cwd?: string, fallbackToHome?: boolean) => Promise<TerminalCwdResolution>;
 	readonly onSessionExited: (identity: TerminalIdentity, exit: TerminalExit) => void;
 	readonly onLabelChanged: (identity: TerminalIdentity, label: string) => void;
 	readonly logger: KernelLogger;
@@ -117,6 +117,7 @@ export function createTerminalMainEntry(options: TerminalMainOptions): PluginEnt
 					resolveCwd: createTerminalCwdResolver(
 						() => ctx.domainObjects.get(Workspaces),
 						options.homeDirectory,
+						ctx.logger,
 					),
 					logger: ctx.logger,
 					onSessionExited: (identity, exit) => {

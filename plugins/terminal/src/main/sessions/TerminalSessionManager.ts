@@ -8,11 +8,13 @@ import {
 	MAX_TERMINAL_LABEL_LENGTH,
 	terminalClientMessageSchema,
 	type TerminalConnectionArgs,
+	type TerminalCwdFallback,
 	type TerminalIdentity,
 	type TerminalReadout,
 	type TerminalServerMessage,
 	type TerminalStatus,
 } from "../../contracts/session.js";
+import type { TerminalCwdResolution } from "../cwd.js";
 import { capHistory, historyPath, sanitizeHistoryChunk } from "./history.js";
 import { terminalTail } from "./plain-text.js";
 import type { PtyAdapter, PtyProcess } from "./pty.js";
@@ -37,6 +39,7 @@ interface Session {
 	foregroundProcessLabel: string | null;
 	reportedLabel: string | null;
 	cwd: string;
+	cwdFallback: TerminalCwdFallback | null;
 	cols: number;
 	rows: number;
 	status: TerminalStatus;
@@ -55,7 +58,7 @@ interface Session {
 export interface TerminalSessionManagerOptions {
 	readonly adapter: PtyAdapter;
 	readonly storageDir: string;
-	readonly resolveCwd: (cwd?: string, fallbackToHome?: boolean) => Promise<string>;
+	readonly resolveCwd: (cwd?: string, fallbackToHome?: boolean) => Promise<TerminalCwdResolution>;
 	/**
 	 * Settles once the process environment is complete. A shell keeps the
 	 * environment it starts with, so a terminal restored as the window opens
@@ -101,7 +104,7 @@ export class TerminalSessionManager {
 	readonly #closedSessionKeys = new Set<string>();
 	readonly #adapter: PtyAdapter;
 	readonly #storageDir: string;
-	readonly #resolveCwd: (cwd?: string, fallbackToHome?: boolean) => Promise<string>;
+	readonly #resolveCwd: (cwd?: string, fallbackToHome?: boolean) => Promise<TerminalCwdResolution>;
 	readonly #environmentReady: () => Promise<void>;
 	readonly #platform: NodeJS.Platform;
 	readonly #env: NodeJS.ProcessEnv;
@@ -135,15 +138,19 @@ export class TerminalSessionManager {
 	async attach(port: KernelPort, args: TerminalConnectionArgs): Promise<void> {
 		const key = sessionKey(args.sessionId, args.terminalId);
 		this.#assertAttachable(key);
-		const cwd = await this.#resolveCwd(args.cwd, args.fallbackToHome);
+		const resolution = await this.#resolveCwd(args.cwd, args.fallbackToHome);
 		this.#assertAttachable(key);
 		let session = this.#sessions.get(key);
-		if (!session) session = await this.#getOrCreateSession(key, args, cwd);
+		if (!session) session = await this.#getOrCreateSession(key, args, resolution);
 		this.#assertAttachable(key);
 		session.defaultLabel = truncateLabel(args.initialLabel);
 		this.#reportLabel(session);
-		if (args.cwd !== undefined && session.cwd !== cwd) {
-			await this.#replaceForWorkspace(session, cwd, args.cols, args.rows);
+		if (
+			args.cwd !== undefined &&
+			session.cwd !== resolution.cwd &&
+			resolution.fallback === undefined
+		) {
+			await this.#replaceForWorkspace(session, resolution.cwd, args.cols, args.rows);
 		}
 		this.#assertAttachable(key);
 		const subscriber = this.#attachSubscriber(session, port);
@@ -263,7 +270,11 @@ export class TerminalSessionManager {
 		if (this.#closedSessionKeys.has(key)) throw new Error("Terminal session is closed.");
 	}
 
-	async #createSession(key: string, args: TerminalConnectionArgs, cwd: string): Promise<Session> {
+	async #createSession(
+		key: string,
+		args: TerminalConnectionArgs,
+		resolution: TerminalCwdResolution,
+	): Promise<Session> {
 		let history = "";
 		try {
 			history = capHistory(
@@ -279,7 +290,8 @@ export class TerminalSessionManager {
 			defaultLabel: truncateLabel(args.initialLabel),
 			foregroundProcessLabel: null,
 			reportedLabel: null,
-			cwd,
+			cwd: resolution.cwd,
+			cwdFallback: resolution.fallback ?? null,
 			cols: args.cols,
 			rows: args.rows,
 			status: "starting",
@@ -299,13 +311,13 @@ export class TerminalSessionManager {
 	async #getOrCreateSession(
 		key: string,
 		args: TerminalConnectionArgs,
-		cwd: string,
+		resolution: TerminalCwdResolution,
 	): Promise<Session> {
 		const existing = this.#sessions.get(key);
 		if (existing) return existing;
 		let pending = this.#sessionCreations.get(key);
 		if (!pending) {
-			pending = this.#createSession(key, args, cwd).then((session) => {
+			pending = this.#createSession(key, args, resolution).then((session) => {
 				this.#sessions.set(key, session);
 				return session;
 			});
@@ -395,6 +407,7 @@ export class TerminalSessionManager {
 	async #replaceForWorkspace(session: Session, cwd: string, cols: number, rows: number) {
 		await this.#terminate(session);
 		session.cwd = cwd;
+		session.cwdFallback = null;
 		session.cols = cols;
 		session.rows = rows;
 		session.history = "";
@@ -502,6 +515,7 @@ export class TerminalSessionManager {
 			type: "snapshot",
 			status: session.status,
 			cwd: session.cwd,
+			...(session.cwdFallback ? { cwdFallback: session.cwdFallback } : {}),
 			history: session.history,
 			acceptedInputCount: session.acceptedInputCount,
 			exitCode: session.exitCode,

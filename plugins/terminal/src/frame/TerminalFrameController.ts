@@ -443,6 +443,11 @@ export class TerminalFrameController {
 			case "snapshot":
 				this.#publishLabel(message.label);
 				this.#setStatus(message.status, message.exitCode, message.exitSignal);
+				if (message.cwdFallback) {
+					this.#showNotice(
+						`Could not open ${message.cwdFallback.requested}; started in ${message.cwd} instead.`,
+					);
+				}
 				this.#elements.container.dataset.acceptedInputCount = String(message.acceptedInputCount);
 				if (message.history) {
 					this.#fitAddon?.fit();
@@ -522,7 +527,14 @@ export class TerminalFrameController {
 							: "Closed";
 	}
 
+	#showNotice(message: string): void {
+		this.#elements.error.dataset["tone"] = "warning";
+		this.#elements.error.textContent = message;
+		this.#elements.error.hidden = false;
+	}
+
 	#showError(message: string): void {
+		delete this.#elements.error.dataset["tone"];
 		this.#elements.error.textContent = message;
 		this.#elements.error.hidden = false;
 	}

@@ -38,9 +38,9 @@ describe("terminal cwd resolution", () => {
 		await mkdir(home);
 		await symlink(home, alias);
 
-		await expect(createTerminalCwdResolver(() => null, alias)()).resolves.toBe(
-			await realpath(home),
-		);
+		await expect(createTerminalCwdResolver(() => null, alias)()).resolves.toEqual({
+			cwd: await realpath(home),
+		});
 	});
 
 	it("refuses a home directory that doesn't exist", async () => {
@@ -64,7 +64,9 @@ describe("terminal cwd resolution", () => {
 				: { allowed: false },
 		);
 
-		await expect(createTerminalCwdResolver(() => handle)(alias)).resolves.toBe(canonical);
+		await expect(createTerminalCwdResolver(() => handle)(alias)).resolves.toEqual({
+			cwd: canonical,
+		});
 		expect(authorize).toHaveBeenCalledWith({ path: canonical, rule: "primary" });
 	});
 
@@ -87,16 +89,30 @@ describe("terminal cwd resolution", () => {
 		const root = await tempRoot("terminal-fallback-");
 		const home = path.join(root, "home");
 		const folder = path.join(root, "folder");
+		const missing = path.join(root, "missing");
 		await mkdir(home);
 		await mkdir(folder);
 		const { handle } = workspacesAuthorizing(() => ({ allowed: false }));
-		const resolve = createTerminalCwdResolver(() => handle, home);
+		const warn = vi.fn();
+		const resolve = createTerminalCwdResolver(() => handle, home, { warn });
+		const homePath = await realpath(home);
 
-		await expect(resolve(folder, true)).resolves.toBe(await realpath(home));
-		await expect(resolve(path.join(root, "missing"), true)).resolves.toBe(await realpath(home));
-		await expect(createTerminalCwdResolver(() => null, home)(folder, true)).resolves.toBe(
-			await realpath(home),
-		);
+		await expect(resolve(folder, true)).resolves.toEqual({
+			cwd: homePath,
+			fallback: { requested: folder, reason: "unauthorized" },
+		});
+		expect(warn).toHaveBeenCalledWith(expect.stringContaining("session folder"), {
+			requested: folder,
+			reason: "unauthorized",
+		});
+		await expect(resolve(missing, true)).resolves.toMatchObject({
+			cwd: homePath,
+			fallback: { requested: missing, reason: "missing" },
+		});
+		await expect(createTerminalCwdResolver(() => null, home)(folder, true)).resolves.toEqual({
+			cwd: homePath,
+			fallback: { requested: folder, reason: "workspaces-unavailable" },
+		});
 	});
 
 	it("fails closed when workspaces aren't available", async () => {

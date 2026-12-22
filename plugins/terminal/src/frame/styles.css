@@ -120,6 +120,11 @@ body,
 	font-size: 12px;
 }
 
+.error[data-tone="warning"] {
+	border-color: color-mix(in srgb, #f5a524 60%, transparent);
+	background: color-mix(in srgb, #f5a524 14%, var(--terminal-background));
+}
+
 .screen-reader-output {
 	position: absolute;
 	width: 1px;

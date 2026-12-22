@@ -1,10 +1,17 @@
-/**
- * The app's scratch folders for chats started without a workspace or folder:
- * `chats/session-<random>` under its data folder (created by kilo.core).
- */
-const UNSCOPED_CHAT_DIRECTORY = /(?:^|[\\/])chats[\\/]session-[^\\/]+$/;
+/** Folder under the app's data directory that holds unscoped chat folders. */
+export const UNSCOPED_CHAT_DIRECTORY_NAME = "chats";
 
-/** True for the internal scratch folder a chat created without a directory runs in. */
+/** Prefix of an unscoped chat folder inside `UNSCOPED_CHAT_DIRECTORY_NAME`. */
+export const UNSCOPED_CHAT_SESSION_PREFIX = "session-";
+
+/**
+ * True for the internal scratch folder a chat created without a directory runs in:
+ * `chats/session-<random>` under the app's data folder.
+ */
 export function isUnscopedChatDirectory(directory: string): boolean {
-	return UNSCOPED_CHAT_DIRECTORY.test(directory.replace(/[\\/]+$/, ""));
+	const segments = directory.replace(/[\\/]+$/, "").split(/[\\/]/);
+	return (
+		segments.at(-2) === UNSCOPED_CHAT_DIRECTORY_NAME &&
+		segments.at(-1)?.startsWith(UNSCOPED_CHAT_SESSION_PREFIX) === true
+	);
 }

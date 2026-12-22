@@ -4,6 +4,7 @@ import path from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
+import { isUnscopedChatDirectory } from "../../../contracts";
 import { createUnscopedChatDirectory } from "./unscoped-directory";
 
 describe("createUnscopedChatDirectory", () => {
@@ -19,6 +20,7 @@ describe("createUnscopedChatDirectory", () => {
 		const second = await createUnscopedChatDirectory(storage);
 		expect(path.dirname(first)).toBe(path.join(userData, "chats"));
 		expect(path.basename(first)).toMatch(/^session-/);
+		expect(isUnscopedChatDirectory(first)).toBe(true);
 		expect(second).not.toBe(first);
 		expect((await stat(first)).isDirectory()).toBe(true);
 	});

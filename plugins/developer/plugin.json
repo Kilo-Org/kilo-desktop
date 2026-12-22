@@ -10,12 +10,20 @@
 	},
 	"requires": {
 		"kilo.shell/right-sidebar-panel": "optional",
+		"kilo.shell/setting": "optional",
 		"kilo.shell/settings-category": "optional",
 		"kilo.shell/settings-section": "optional"
 	},
 	"permissions": {
 		"host": ["os", "plugins"]
 	},
+	"extensionPoints": [
+		{
+			"id": "tool-row",
+			"kind": "additive",
+			"description": "A row in Settings → Developer → Tools."
+		}
+	],
 	"contextKeys": [
 		{
 			"id": "diagnostics-visible",
@@ -35,6 +43,12 @@
 					"id": "force-onboarding",
 					"description": "Shows onboarding on every launch (development).",
 					"default": false
+				}
+			],
+			"kilo.developer/tool-row": [
+				{
+					"id": "diagnostics",
+					"priority": 30
 				}
 			],
 			"kilo.shell/right-sidebar-panel": [
@@ -57,11 +71,19 @@
 			],
 			"kilo.shell/settings-section": [
 				{
+					"id": "tools",
+					"title": "Tools",
+					"description": "Choose which developer tools are enabled.",
+					"category": "kilo.developer/developer",
+					"priority": 100
+				}
+			],
+			"kilo.shell/setting": [
+				{
 					"id": "diagnostics",
 					"title": "Diagnostics",
-					"description": "Show the live Diagnostics panel in the right sidebar.",
-					"category": "kilo.developer/developer",
-					"priority": 10
+					"section": "tools",
+					"keywords": ["diagnostics", "developer", "kernel", "plugins", "daemons", "flags"]
 				}
 			]
 		}

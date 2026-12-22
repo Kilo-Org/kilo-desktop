@@ -1,0 +1,45 @@
+{
+	"manifestVersion": 1,
+	"id": "kilo.pages",
+	"displayName": "Pages",
+	"version": "1.0.0",
+	"description": "Shows which Pages were read or updated in chat tool calls, with external links to open them in your browser.",
+	"web": "./src/web/index.ts",
+	"requires": {
+		"kernel/os": "optional",
+		"kilo.chat/tool-renderer": "optional"
+	},
+	"permissions": {
+		"host": ["os"]
+	},
+	"contributes": {
+		"extensions": {
+			"kilo.chat/tool-renderer": [
+				{
+					"id": "pages-tools",
+					"mcpTools": [
+						"read_page",
+						"edit_page",
+						"create_page",
+						"read_page_changes",
+						"delete_page",
+						"restore_page",
+						"purge_page",
+						"move_page",
+						"manage_page_comment",
+						"list_page_comments",
+						"read_asset",
+						"create_page_asset_upload",
+						"get_access",
+						"manage_access",
+						"list_pages",
+						"search_pages",
+						"list_projects",
+						"manage_project",
+						"delete_project"
+					]
+				}
+			]
+		}
+	}
+}

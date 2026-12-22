@@ -30,7 +30,6 @@ import { useStableValue } from "@kilo-desktop/ui/hooks/use-stable";
 
 import {
 	paneChatId,
-	chatPaneObject,
 	CHAT_TELEMETRY_EVENTS,
 	type ComposerContext,
 	type PromptPart as MentionPart,
@@ -54,6 +53,7 @@ import {
 	serverCommandNames,
 	useSlashCommands,
 } from "./slash-commands/client-slash-commands";
+import { bindChatToPane } from "./panes/bind-pane-chat";
 import { ChatPaneOpeners } from "./panes/chat-pane-openers";
 import { FollowPlanApproval } from "./plan/follow-plan-approval";
 import { ChatReadingProvider, type ChatReading } from "./reading/chat-reading";
@@ -161,15 +161,9 @@ function AgentPane({
 		}
 		thread.created(chat.id);
 		// kilo.work-sessions lists the chat in the work session on its own
-		// (it is stamped with it), so a failed update only loses the pane's
-		// pointer.
-		await panes?.methods
-			.update({
-				workSessionId: current.workSessionId,
-				paneId: current.paneId,
-				object: chatPaneObject(chat.id),
-			})
-			.catch(() => undefined);
+		// (it is stamped with it), so retry transient pane-update failures here
+		// rather than losing the pane's pointer silently across restarts.
+		await bindChatToPane(panes, current.workSessionId, current.paneId, chat.id);
 		return { id: chat.id, directory: chat.directory };
 	};
 

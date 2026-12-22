@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { useDomainObject, useDomainObjectState, useSdk } from "@kilo-desktop/kernel/web";
 import { Theme } from "@kilo-desktop/plugin-shell/contracts";
@@ -50,11 +50,48 @@ const selectMode = (state: { mode: "light" | "dark" }) => state.mode;
  * notebook, which reconnects once the person signs in.
  */
 export function NotebookPane(props: PaneProps) {
+	const { workSessionId, pane } = props;
+	const notebooks = useDomainObject(Notebooks);
+	const notebookId = notebookIdOf(pane);
+	const dirty = useDomainObjectState(Notebooks, (state) =>
+		notebookId ? state.dirty[notebookId] === true : false,
+	);
+	const [connectedNotebookId, setConnectedNotebookId] = useState<string | null>(null);
+	const [closeRequest, setCloseRequest] = useState<((close: boolean) => void) | null>(null);
+	const closeGuard =
+		dirty && notebookId
+			? () => new Promise<boolean>((resolve) => setCloseRequest(() => resolve))
+			: null;
+	useCloseGuard(workSessionId, pane.id, closeGuard);
+
+	const settleClose = (close: boolean) => {
+		closeRequest?.(close);
+		setCloseRequest(null);
+	};
+
 	return (
 		<div className="bg-pane flex min-h-0 flex-1 flex-col">
-			<KiloSignInGate featureName="Notebooks" pendingFallback={<NotebookPaneLoading />}>
-				<NotebookPaneContent {...props} />
+			<KiloSignInGate
+				featureName="Notebooks"
+				pendingFallback={<NotebookPaneLoading />}
+				keepMountedWhenFenced={Boolean(notebookId && connectedNotebookId === notebookId)}
+			>
+				<NotebookPaneContent {...props} onHostConnectedChange={setConnectedNotebookId} />
 			</KiloSignInGate>
+			{closeRequest && notebookId && notebooks ? (
+				<PaneCloseDialog
+					title={pane.title}
+					onSave={async () => {
+						const result = await notebooks.methods.save({ notebookId });
+						if (result.outcome === "failed")
+							return result.reason ?? `Could not save ${pane.title}.`;
+						if (result.outcome === "saved") settleClose(true);
+						return null;
+					}}
+					onDiscard={async () => settleClose(true)}
+					onCancel={() => settleClose(false)}
+				/>
+			) : null}
 		</div>
 	);
 }
@@ -85,16 +122,19 @@ function Waiting({ qaId, title }: { readonly qaId: string; readonly title: strin
 	);
 }
 
-function NotebookPaneContent({ workSessionId, pane, directory }: PaneProps) {
+function NotebookPaneContent({
+	workSessionId,
+	pane,
+	directory,
+	onHostConnectedChange,
+}: PaneProps & { readonly onHostConnectedChange: (notebookId: string | null) => void }) {
 	const sdk = useSdk();
 	const notebooks = useDomainObject(Notebooks);
+	const notifyHostConnected = useEffectEvent(onHostConnectedChange);
 	const mode = useDomainObjectState(Theme, selectMode) ?? "light";
 	const { object, metadata, title } = pane;
 	const notebookId = notebookIdOf(pane);
 	const openState = notebookOpenState(metadata);
-	const dirty = useDomainObjectState(Notebooks, (state) =>
-		notebookId ? state.dirty[notebookId] === true : false,
-	);
 	const viewRef = useRef<HTMLDivElement>(null);
 	const frameRef = useRef<HTMLIFrameElement>(null);
 	const frameSrc = notebookId ? nteractSrc(notebookId) : undefined;
@@ -126,18 +166,11 @@ function NotebookPaneContent({ workSessionId, pane, directory }: PaneProps) {
 		(preparedEnvironment?.runtime === runtime &&
 			preparedEnvironment.notebookId === notebookId &&
 			preparedEnvironment.directory === directory);
-	const [closeRequest, setCloseRequest] = useState<((close: boolean) => void) | null>(null);
 
 	useEffect(() => {
 		if (notebookId || openState === "error" || !notebooks) return;
 		void notebooks.methods.resolvePane({ workSessionId, paneId: pane.id }).catch(() => undefined);
 	}, [notebookId, notebooks, openState, pane.id, workSessionId]);
-
-	const closeGuard =
-		dirty && notebookId
-			? () => new Promise<boolean>((resolve) => setCloseRequest(() => resolve))
-			: null;
-	useCloseGuard(workSessionId, pane.id, closeGuard);
 
 	useEffect(() => {
 		if (!desktopFrame || !notebooks) return;
@@ -241,6 +274,7 @@ function NotebookPaneContent({ workSessionId, pane, directory }: PaneProps) {
 					[port],
 				);
 				transferred = true;
+				notifyHostConnected(notebookId);
 			} catch (error) {
 				port.close();
 				port = null;
@@ -254,6 +288,9 @@ function NotebookPaneContent({ workSessionId, pane, directory }: PaneProps) {
 		};
 	}, [directory, frameSrc, metadata, notebookId, object, sdk, workSessionId, title]);
 
+	useEffect(() => {
+		return () => notifyHostConnected(null);
+	}, []);
 	useEffect(() => {
 		if (!frameSrc) return;
 		const frameUrl = new URL(frameSrc);
@@ -282,11 +319,6 @@ function NotebookPaneContent({ workSessionId, pane, directory }: PaneProps) {
 		if (frameWindow) postTheme(frameWindow);
 		return () => window.removeEventListener("message", onMessage);
 	}, [mode, frameSrc]);
-
-	const settleClose = (close: boolean) => {
-		closeRequest?.(close);
-		setCloseRequest(null);
-	};
 
 	return (
 		<div ref={viewRef} className="bg-pane flex min-h-0 flex-1 flex-col" data-qa-id="notebook-view">
@@ -364,19 +396,6 @@ function NotebookPaneContent({ workSessionId, pane, directory }: PaneProps) {
 					data-qa-id="notebook-frame"
 				/>
 			)}
-			{closeRequest && notebookId && notebooks ? (
-				<PaneCloseDialog
-					title={title}
-					onSave={async () => {
-						const result = await notebooks.methods.save({ notebookId });
-						if (result.outcome === "failed") return result.reason ?? `Could not save ${title}.`;
-						if (result.outcome === "saved") settleClose(true);
-						return null;
-					}}
-					onDiscard={async () => settleClose(true)}
-					onCancel={() => settleClose(false)}
-				/>
-			) : null}
 		</div>
 	);
 }

@@ -9,7 +9,12 @@ import {
 } from "lucide-react";
 import { useEffect, useId, useState, type ReactNode } from "react";
 
-import { useDomainObject, useDomainObjectState, useSdk } from "@kilo-desktop/kernel/web";
+import {
+	useDomainObject,
+	useDomainObjectState,
+	useExtensions,
+	useSdk,
+} from "@kilo-desktop/kernel/web";
 import { Chats } from "@kilo-desktop/plugin-core/contracts";
 import { Alert, AlertDescription, AlertTitle } from "@kilo-desktop/ui/components/alert";
 import {
@@ -57,6 +62,7 @@ import { cn } from "@kilo-desktop/ui/lib/utils";
 
 import {
 	LayoutPresets,
+	PaneArrangement,
 	Panes,
 	type Pane,
 	type LayoutPreset,
@@ -64,7 +70,7 @@ import {
 	type WorkSessionActionProps,
 } from "../../contracts";
 import { openerFor } from "../../contracts/model/openers";
-import { closePane, sessionPanesOf } from "../shared/pane-actions";
+import { closePane, flushPendingLayout, sessionPanesOf } from "../shared/pane-actions";
 import { implementationOf, usePaneKinds } from "../shared/pane-kinds";
 import { paneTitle } from "../shared/pane-title";
 import { notify } from "../shared/report-failure";
@@ -74,6 +80,7 @@ import {
 	applyLayoutTemplate,
 	captureLayoutTemplate,
 	planLayoutTemplate,
+	templateArrangementsOf,
 	type CapturedTemplate,
 } from "./layout-template";
 
@@ -189,6 +196,7 @@ export function LayoutPresetsMenu({ workSession }: WorkSessionActionProps) {
 	const chats = useDomainObject(Chats);
 	const sdk = useSdk();
 	const kinds = usePaneKinds();
+	const arrangements = templateArrangementsOf(useExtensions(PaneArrangement));
 	const fieldId = useId();
 	const action = useLayoutAction();
 	const track = useTracker();
@@ -221,14 +229,19 @@ export function LayoutPresetsMenu({ workSession }: WorkSessionActionProps) {
 		</Alert>
 	) : null;
 
-	function openSave(preset?: LayoutPreset) {
+	async function openSave(preset?: LayoutPreset) {
 		action.setError(null);
 		if (!panes) {
 			action.setError("This session's panes are unavailable.");
 			return;
 		}
 		try {
-			const current = captureLayoutTemplate(sessionPanesOf(panes, workSession.id), kinds);
+			await flushPendingLayout(workSession.id);
+			const current = captureLayoutTemplate(
+				sessionPanesOf(panes, workSession.id),
+				kinds,
+				arrangements,
+			);
 			if (current.template.slots.length === 0) {
 				action.setError("No reusable panes to save. Open a pane with + first.");
 				return;
@@ -260,14 +273,17 @@ export function LayoutPresetsMenu({ workSession }: WorkSessionActionProps) {
 	function applyNow(preset: LayoutPreset, onApplied?: () => void) {
 		if (!panes) return;
 		action.run(
-			() =>
-				applyLayoutTemplate(panes, workSession.id, preset.template, kinds, {
+			async () => {
+				await flushPendingLayout(workSession.id);
+				await applyLayoutTemplate(panes, workSession.id, preset.template, kinds, {
 					closed: closedChats(),
 					close: (pane) =>
 						closePane(panes, workSession.id, pane.id, (kind) =>
 							implementationOf(kinds.byKey.get(kind)),
 						),
-				}),
+					arrangements,
+				});
+			},
 			() => {
 				onApplied?.();
 				track("layout-preset-applied");
@@ -348,7 +364,9 @@ export function LayoutPresetsMenu({ workSession }: WorkSessionActionProps) {
 						<DropdownMenuItem
 							data-qa-id="chat-layout-save-current"
 							disabled={pending}
-							onClick={() => openSave()}
+							onClick={() => {
+								void openSave();
+							}}
 						>
 							Save current layout
 						</DropdownMenuItem>
@@ -497,7 +515,9 @@ export function LayoutPresetsMenu({ workSession }: WorkSessionActionProps) {
 													disabled={pending || renaming !== null}
 													label={`Update ${preset.name} from current layout`}
 													qaId={`chat-layout-update-${preset.id}`}
-													onClick={() => openSave(preset)}
+													onClick={() => {
+														void openSave(preset);
+													}}
 												>
 													<SaveIcon />
 												</LayoutAction>

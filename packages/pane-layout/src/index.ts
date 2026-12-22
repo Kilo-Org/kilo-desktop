@@ -34,6 +34,7 @@ export {
 	STACK_PANE_MIN_HEIGHT,
 	togglePin,
 	type Arrangement,
+	type BuiltinArrangement,
 	type DropPosition,
 	type EdgeDropPosition,
 	type GroupRect,

@@ -534,6 +534,8 @@ export class LlamaRouterManager {
 		} catch (error) {
 			if (isCancelled(error)) throw error;
 			if (!this.#disposed && this.#generation === generation && this.#connection === connection) {
+				// A failed load can leave the router's residency unknown; re-read it on the next load.
+				this.#loaded.clear();
 				this.#setStatus(publicError());
 			}
 			throw error;
@@ -634,6 +636,12 @@ export class LlamaRouterManager {
 	}
 }
 
+const UNSAFE_MODEL_IDS = new Set(["__proto__", "constructor", "prototype"]);
+
+function isValidLoadedModelId(id: unknown): id is string {
+	return typeof id === "string" && id.trim().length > 0 && !UNSAFE_MODEL_IDS.has(id);
+}
+
 function parseLoadedModelIds(payload: unknown): string[] {
 	if (!payload || typeof payload !== "object" || !("data" in payload)) return [];
 	const data = (payload as { data?: unknown }).data;
@@ -641,7 +649,7 @@ function parseLoadedModelIds(payload: unknown): string[] {
 	return data.flatMap((entry) => {
 		if (!entry || typeof entry !== "object") return [];
 		const model = entry as { id?: unknown; status?: unknown };
-		if (typeof model.id !== "string") return [];
+		if (!isValidLoadedModelId(model.id)) return [];
 		if (model.status === "loaded") return [model.id];
 		if (!model.status || typeof model.status !== "object") return [];
 		return (model.status as { value?: unknown }).value === "loaded" ? [model.id] : [];

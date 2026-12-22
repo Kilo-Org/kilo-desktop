@@ -5,9 +5,12 @@ import { SupportRow, type ShellWindow } from "../../contracts";
 import { KiloConfigRow } from "./KiloConfigRow";
 import { noticeServerFailures } from "./server-failure-notice";
 
+export { MovedToV2Dialog } from "./MovedToV2Dialog";
+
 /**
  * Support for the Kilo server: where the user's Kilo config lives (About →
- * Support), a notice while the server is down and the command restarting it.
+ * Support), a notice while the server is down, the command restarting it and
+ * the blocking modal once this computer has moved to Kilo v2.
  */
 export function activateSupport(
 	sdk: PluginSdk,

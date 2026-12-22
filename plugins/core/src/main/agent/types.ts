@@ -12,7 +12,12 @@ export type KiloServerStatus =
 			readonly message: string;
 			/** Diagnostic detail from stderr when the server exits early. */
 			readonly detail?: string;
+			/** A known cause the app explains in its own words. */
+			readonly reason?: KiloServerFailureReason;
 	  };
+
+/** `moved-to-v2`: the Kilo v1 CLI stopped because this computer has moved to Kilo v2. */
+export type KiloServerFailureReason = "moved-to-v2";
 
 type KiloConfigEntries = Readonly<Record<string, Readonly<Record<string, unknown>>>>;
 

@@ -1,9 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
+import { z } from "zod";
 
-import { KernelDaemon, KernelError, KernelFlags, KernelOs } from "@kilo-desktop/kernel";
+import {
+	defineDomainObject,
+	KernelDaemon,
+	KernelError,
+	KernelFlags,
+	KernelOs,
+} from "@kilo-desktop/kernel";
 import { SettingsSection } from "@kilo-desktop/plugin-shell/contracts";
-import { renderShell } from "@kilo-desktop/plugin-shell/testing";
+import { expectSettingTargets, renderShell } from "@kilo-desktop/plugin-shell/testing";
 
 import {
 	agentServer,
@@ -17,7 +24,7 @@ import {
 	resetDiagnosticsVisibility,
 	rowIds,
 } from "../test/diagnostics";
-import { DEVELOPER_FLAG, DEVELOPER_SETTINGS_CATEGORY } from "../contracts";
+import { DEVELOPER_FLAG, DEVELOPER_SETTINGS_CATEGORY, DeveloperToolRow } from "../contracts";
 import { DIAGNOSTICS_VISIBLE_STORAGE_KEY } from "./visibility";
 
 beforeEach(() => {
@@ -36,7 +43,7 @@ describe("the Developer settings category", () => {
 				.querySelectorAll("[data-qa-id^='settings-section-']"),
 		].map((element) => element.getAttribute("data-qa-id"));
 
-	it("comes last in Settings, with Diagnostics and other plugins' developer sections under it", async () => {
+	it("comes last in Settings, with Tools and other plugins' developer sections under it", async () => {
 		await renderShell(
 			[
 				developer,
@@ -62,9 +69,50 @@ describe("the Developer settings category", () => {
 			.map((element) => element.textContent);
 		expect(groups.at(-1)).toBe("Developer");
 		expect(sectionsIn("developer")).toEqual([
-			"settings-section-diagnostics",
+			"settings-section-tools",
 			"settings-section-inspector",
 		]);
+	});
+
+	it("renders Diagnostics and other plugins' tool rows together on Settings → Developer → Tools in priority order", async () => {
+		const { renderer } = await renderShell(
+			[
+				developer,
+				contributor(
+					"acme.devtools",
+					{
+						"kilo.developer/tool-row": [
+							{ id: "low", priority: 5 },
+							{ id: "high", priority: 50 },
+						],
+					},
+					(sdk) => {
+						sdk.extensions.implement(DeveloperToolRow, "low", () => (
+							<div data-qa-id="acme-tool-low">Low tool</div>
+						));
+						sdk.extensions.implement(DeveloperToolRow, "high", () => (
+							<div data-qa-id="acme-tool-high">High tool</div>
+						));
+					},
+					{ requires: { "kilo.developer/tool-row": "optional" } },
+				),
+			],
+			DEVELOPER_ON,
+		);
+		await page.getByTestId("nav-settings").click();
+		await page.getByTestId("settings-section-tools").click();
+		await expect.element(page.getByTestId("developer-tools-settings")).toBeVisible();
+
+		const rows = [
+			...page.getByTestId("developer-tools-rows").element().querySelectorAll("[data-qa-id]"),
+		]
+			.map((element) => element.getAttribute("data-qa-id"))
+			.filter(
+				(id) => id === "acme-tool-high" || id === "diagnostics-tool-row" || id === "acme-tool-low",
+			);
+		expect(rows).toEqual(["acme-tool-high", "diagnostics-tool-row", "acme-tool-low"]);
+
+		await expectSettingTargets(renderer, "kilo.developer");
 	});
 
 	async function expectDeveloperHidden() {
@@ -72,7 +120,7 @@ describe("the Developer settings category", () => {
 		await expect.element(page.getByTestId("settings-section-nav")).toBeVisible();
 
 		await expect.element(page.getByTestId("settings-group-developer")).not.toBeInTheDocument();
-		await expect.element(page.getByTestId("settings-section-diagnostics")).not.toBeInTheDocument();
+		await expect.element(page.getByTestId("settings-section-tools")).not.toBeInTheDocument();
 	}
 
 	it("is absent without kilo.developer", async () => {
@@ -100,7 +148,7 @@ describe("the Developer settings category", () => {
 		expect(flags?.["force-onboarding"]).toMatchObject({ value: false, pluginId: "kilo.developer" });
 	});
 
-	it("appears, with Diagnostics, as soon as the flag turns on, and goes when it turns off", async () => {
+	it("appears, with Tools, as soon as the flag turns on, and goes when it turns off", async () => {
 		const source = flagSource();
 		await renderShell([developer, source.plugin]);
 		await expectDeveloperHidden();
@@ -109,8 +157,8 @@ describe("the Developer settings category", () => {
 		setFlag(true);
 
 		await expect.element(page.getByTestId("settings-group-developer")).toBeVisible();
-		await page.getByTestId("settings-section-diagnostics").click();
-		await expect.element(page.getByTestId("diagnostics-settings")).toBeVisible();
+		await page.getByTestId("settings-section-tools").click();
+		await expect.element(page.getByTestId("developer-tools-settings")).toBeVisible();
 
 		setFlag(false);
 
@@ -148,8 +196,8 @@ describe("Diagnostics in the right sidebar", () => {
 
 		await page.getByTestId("nav-settings").click();
 		await expect.element(page.getByTestId("settings-group-developer")).toBeVisible();
-		await page.getByTestId("settings-section-diagnostics").click();
-		await expect.element(page.getByTestId("diagnostics-settings")).toBeVisible();
+		await page.getByTestId("settings-section-tools").click();
+		await expect.element(page.getByTestId("developer-tools-settings")).toBeVisible();
 
 		const toggle = page.getByTestId("diagnostics-visible-toggle");
 		await expect.element(toggle).not.toBeChecked();
@@ -201,7 +249,7 @@ describe("Diagnostics in the right sidebar", () => {
 
 		await expect.element(page.getByTestId(PANEL)).not.toBeInTheDocument();
 		await page.getByTestId("nav-settings").click();
-		await expect.element(page.getByTestId("settings-section-diagnostics")).not.toBeInTheDocument();
+		await expect.element(page.getByTestId("settings-section-tools")).not.toBeInTheDocument();
 	});
 });
 
@@ -500,6 +548,49 @@ describe("diagnostics settings — tabs", () => {
 
 		await expect.element(page.getByTestId("diagnostics-plugin-changes")).toBeVisible();
 		await expect.element(restart).toBeEnabled();
+	});
+
+	it("reserves a scrollbar gutter so switching between short and overflowing tabs does not shift content", async () => {
+		const domainObjects = Array.from({ length: 30 }, (_, index) =>
+			defineDomainObject({
+				id: `acme.many-domains/item-${index}`,
+				home: "renderer",
+				state: z.object({}),
+				methods: {},
+			}),
+		);
+		const manyDomains = {
+			...contributor("acme.many-domains", {}, () => {}, {
+				domainObjects: domainObjects.map((_, index) => ({
+					id: `item-${index}`,
+					home: "renderer" as const,
+				})),
+			}),
+			definitions: { domainObjects },
+		};
+		await openDiagnostics([manyDomains], pluginsHost().options);
+		await expect.element(page.getByTestId("right-sidebar-resize")).toBeInTheDocument();
+
+		const panel = page.getByTestId("diagnostics-panel").element() as HTMLElement;
+		const sidebarBody = page.getByTestId("right-sidebar-body").element() as HTMLElement;
+		const tabs = page.getByTestId("diagnostics-tabs").element();
+
+		expect(getComputedStyle(panel).scrollbarGutter).toBe("stable");
+		expect(panel.offsetWidth - panel.clientWidth).toBeGreaterThan(0);
+		expect(panel.scrollHeight).toBeLessThanOrEqual(panel.clientHeight);
+		expect(sidebarBody.scrollHeight).toBeLessThanOrEqual(sidebarBody.clientHeight);
+		const before = tabs.getBoundingClientRect();
+
+		await page.getByTestId("diagnostics-tab-domains").click();
+		await expect.element(page.getByTestId("diagnostics-domains")).toBeVisible();
+
+		expect(panel.scrollHeight).toBeGreaterThan(panel.clientHeight);
+		expect(sidebarBody.scrollHeight).toBeLessThanOrEqual(sidebarBody.clientHeight);
+
+		const after = tabs.getBoundingClientRect();
+		expect(after.width).toBe(before.width);
+		expect(after.left).toBe(before.left);
+		expect(after.right).toBe(before.right);
 	});
 });
 

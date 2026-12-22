@@ -1,6 +1,11 @@
 import { createKiloClient } from "@kilocode/sdk/v2/client";
 
-import type { PermissionRequest, ServerConnection, PermissionRule } from "../../../contracts";
+import type {
+	InspectedAgent,
+	PermissionRequest,
+	PermissionRule,
+	ServerConnection,
+} from "../../../contracts";
 import { readChatInfo, type ChatInfo, type KiloEvent } from "./activity";
 import { forkHandoffText } from "./fork-handoff";
 import { listAllSessionPages } from "./session-list-pages";
@@ -83,6 +88,10 @@ export interface KiloChatClient {
 	recordForkHandoff(directory: string, id: string): Promise<void>;
 	/** The permission rules stored on the chat; none when it has no rules. */
 	getChatPermission(directory: string, id: string): Promise<readonly PermissionRule[]>;
+	/** Resolved agent catalog (safe metadata + effective permission rules) for `directory`. */
+	listAgents(directory?: string): Promise<InspectedAgent[]>;
+	/** Effective merged config returned by Kilo's `GET /config` for `directory`. */
+	getConfig(directory?: string): Promise<Record<string, unknown>>;
 	/**
 	 * `archived: null` restores an archived chat; `metadata` replaces the
 	 * chat's metadata; `permission` is appended to the chat's rules, never
@@ -254,6 +263,49 @@ export function createKiloChatClient(connection: ServerConnection): KiloChatClie
 		async getChatPermission(directory, sessionID) {
 			const { data } = await client.session.get({ sessionID, directory }, options);
 			return data?.permission ?? [];
+		},
+		async listAgents(directory) {
+			const { data } = await client.app.agents(at(directory), options);
+			return (data ?? []).flatMap((agent) => {
+				if (!agent || typeof agent.name !== "string") return [];
+				const mode =
+					agent.mode === "primary" || agent.mode === "subagent" || agent.mode === "all"
+						? agent.mode
+						: "primary";
+				const permission: PermissionRule[] = [];
+				if (Array.isArray(agent.permission)) {
+					for (const rule of agent.permission) {
+						if (
+							rule &&
+							typeof rule.permission === "string" &&
+							typeof rule.pattern === "string" &&
+							(rule.action === "allow" || rule.action === "ask" || rule.action === "deny")
+						) {
+							permission.push({
+								permission: rule.permission,
+								pattern: rule.pattern,
+								action: rule.action,
+							});
+						}
+					}
+				}
+				return [
+					{
+						name: agent.name,
+						...(typeof agent.displayName === "string" ? { displayName: agent.displayName } : {}),
+						mode,
+						...(typeof agent.native === "boolean" ? { native: agent.native } : {}),
+						...(typeof agent.hidden === "boolean" ? { hidden: agent.hidden } : {}),
+						permission,
+					},
+				];
+			});
+		},
+		async getConfig(directory) {
+			const { data } = await client.config.get(at(directory), options);
+			return data && typeof data === "object" && !Array.isArray(data)
+				? (data as Record<string, unknown>)
+				: {};
 		},
 		async generateBranchName(directory, sessionID, params) {
 			const { data } = await client.branchName.generate(

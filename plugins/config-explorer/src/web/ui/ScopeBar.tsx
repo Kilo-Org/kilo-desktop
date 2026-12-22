@@ -60,6 +60,35 @@ export function ScopeBar({
 			className={cn(SUMMARY_CARD_FILL, "flex flex-wrap items-end gap-3 rounded-lg px-4 py-3")}
 			data-qa-id="config-explorer-scope-bar"
 		>
+			<div className="flex min-w-[130px] flex-col gap-1">
+				<span className="text-muted-foreground flex items-center gap-1.5 text-xs font-medium">
+					<UserCogIcon className="size-3.5" aria-hidden="true" />
+					Agent
+				</span>
+				<Select
+					value={selectedAgent}
+					onValueChange={(value) => {
+						if (value) onSelectAgent(value);
+					}}
+				>
+					<SelectTrigger
+						size="sm"
+						className="w-full"
+						aria-label="Agent"
+						data-qa-id="config-explorer-agent-select"
+					>
+						<SelectValue>{selectedAgent}</SelectValue>
+					</SelectTrigger>
+					<SelectContent>
+						{agents.map((agent) => (
+							<SelectItem key={agent} value={agent}>
+								{agent}
+							</SelectItem>
+						))}
+					</SelectContent>
+				</Select>
+			</div>
+
 			<div className="flex min-w-[180px] flex-1 flex-col gap-1">
 				<span className="text-muted-foreground flex items-center gap-1.5 text-xs font-medium">
 					<FolderIcon className="size-3.5" aria-hidden="true" />
@@ -112,35 +141,6 @@ export function ScopeBar({
 						{chats.map((chat) => (
 							<SelectItem key={chat.id} value={chat.id}>
 								<span className="truncate">{chat.title}</span>
-							</SelectItem>
-						))}
-					</SelectContent>
-				</Select>
-			</div>
-
-			<div className="flex min-w-[130px] flex-col gap-1">
-				<span className="text-muted-foreground flex items-center gap-1.5 text-xs font-medium">
-					<UserCogIcon className="size-3.5" aria-hidden="true" />
-					Agent
-				</span>
-				<Select
-					value={selectedAgent}
-					onValueChange={(value) => {
-						if (value) onSelectAgent(value);
-					}}
-				>
-					<SelectTrigger
-						size="sm"
-						className="w-full"
-						aria-label="Agent"
-						data-qa-id="config-explorer-agent-select"
-					>
-						<SelectValue>{selectedAgent}</SelectValue>
-					</SelectTrigger>
-					<SelectContent>
-						{agents.map((agent) => (
-							<SelectItem key={agent} value={agent}>
-								{agent}
 							</SelectItem>
 						))}
 					</SelectContent>

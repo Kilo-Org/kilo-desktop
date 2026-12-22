@@ -103,6 +103,42 @@ describe("layout presets", () => {
 		).rejects.toMatchObject({ code: "VALIDATION" });
 	});
 
+	it("persists optional arrangementData on templates and rejects oversized payloads", async () => {
+		const { layouts, storage } = await boot();
+		const arrangementData = {
+			"test.arrangements/floating": {
+				frames: { g1: { x: 40, y: 50, width: 480, height: 360, zIndex: 1 } },
+			},
+		};
+
+		const saved = await layouts.methods.save({
+			name: "Floating",
+			template: {
+				...TEMPLATE,
+				arrangement: "test.arrangements/floating",
+				arrangementData,
+			},
+		});
+		expect(saved.template.arrangementData).toEqual(arrangementData);
+
+		const restarted = await boot({ storage });
+		expect(restarted.layouts.getState().presets[0]?.template.arrangementData).toEqual(
+			arrangementData,
+		);
+
+		await expect(
+			layouts.methods.save({
+				name: "Huge",
+				template: {
+					...TEMPLATE,
+					arrangementData: {
+						"test.arrangements/floating": { blob: "x".repeat(60_000) },
+					},
+				},
+			}),
+		).rejects.toMatchObject({ code: "VALIDATION" });
+	});
+
 	it("adopts origin's presets once, mapping slot types to pane kinds", async () => {
 		const v1 = (slots: { id: string; type: string }[]) => ({
 			version: 1,
@@ -229,5 +265,151 @@ describe("layout presets", () => {
 			],
 			defaultPresetId: "preset-1",
 		});
+	});
+
+	it("preserves custom arrangements and extra fields on disk across mutations, and falls back invalid arrangements to tiles", async () => {
+		const storage = createMemoryStorage("/data/kilo.work-sessions");
+		const desktopPreset = {
+			id: "desktop-1",
+			name: "Desktop",
+			template: {
+				...TEMPLATE,
+				arrangement: "kilo.work-session-desktop/desktop",
+				arrangementData: { windows: { "slot-1": { x: 10, y: 20, width: 600, height: 400 } } },
+			},
+			futureMeta: { version: 3 },
+		};
+		const invalidArrangementPreset = {
+			id: "invalid-arr-1",
+			name: "Legacy",
+			template: {
+				...TEMPLATE,
+				arrangement: "",
+			},
+		};
+		const validPreset = { id: "valid-1", name: "Tiles", template: TEMPLATE };
+		storage.saved.set("layout-presets", {
+			presets: [validPreset, desktopPreset, invalidArrangementPreset],
+			defaultPresetId: " desktop-1 ",
+			importedFromOrigin: true,
+		});
+
+		const { layouts } = await boot({ storage });
+
+		expect(layouts.getState()).toEqual({
+			presets: [
+				validPreset,
+				{
+					id: "desktop-1",
+					name: "Desktop",
+					template: desktopPreset.template,
+				},
+				{
+					id: "invalid-arr-1",
+					name: "Legacy",
+					template: { ...TEMPLATE, arrangement: "tiles" },
+				},
+			],
+			defaultPresetId: "desktop-1",
+		});
+
+		// Mutating an unrelated preset succeeds and keeps the untouched future preset intact on disk.
+		await layouts.methods.rename({ id: "valid-1", name: "Renamed Tiles" });
+		await layouts.methods.save({ name: "Added", template: TEMPLATE });
+		expect(layouts.getState().presets.map((preset) => [preset.id, preset.name])).toEqual([
+			["valid-1", "Renamed Tiles"],
+			["desktop-1", "Desktop"],
+			["invalid-arr-1", "Legacy"],
+			["preset-1", "Added"],
+		]);
+		const persisted = storage.saved.get("layout-presets") as { presets: unknown[] };
+		expect(persisted.presets[1]).toEqual(desktopPreset);
+
+		// Renaming the preset updates its name while preserving its future fields on disk.
+		await layouts.methods.rename({ id: "desktop-1", name: "Desktop Renamed" });
+		const afterRename = storage.saved.get("layout-presets") as { presets: unknown[] };
+		expect(afterRename.presets[1]).toEqual({ ...desktopPreset, name: "Desktop Renamed" });
+
+		// Explicitly saving over the preset replaces its entry on disk.
+		const replacementTemplate = { ...TEMPLATE, arrangement: "carousel" as const };
+		await layouts.methods.save({
+			id: "desktop-1",
+			name: "Desktop Saved",
+			template: replacementTemplate,
+		});
+		const afterSave = storage.saved.get("layout-presets") as { presets: unknown[] };
+		expect(afterSave.presets[1]).toEqual({
+			id: "desktop-1",
+			name: "Desktop Saved",
+			template: replacementTemplate,
+		});
+
+		await layouts.methods.remove({ id: "valid-1" });
+		await layouts.methods.remove({ id: "invalid-arr-1" });
+		const restarted = await boot({ storage });
+		expect(restarted.layouts.getState()).toEqual({
+			presets: [
+				{
+					id: "desktop-1",
+					name: "Desktop Saved",
+					template: replacementTemplate,
+				},
+				{ id: "preset-1", name: "Added", template: TEMPLATE },
+			],
+			defaultPresetId: "desktop-1",
+		});
+	});
+
+	it("skips malformed and duplicate presets, clears defaultPresetId when its preset is dropped, and handles corrupt store shapes", async () => {
+		const storage = createMemoryStorage("/data/kilo.work-sessions");
+		const validPreset = { id: "good", name: "Good", template: TEMPLATE };
+		const incompatibleDesktop = {
+			id: "bad-desktop",
+			name: "Incompatible Desktop",
+			template: {
+				version: 2,
+				arrangement: "kilo.work-session-desktop/desktop",
+				arrangementData: { windows: {} },
+				slots: [{ id: "slot-1", kind: "kilo.chat/agent" }],
+				groups: [],
+			},
+		};
+		storage.saved.set("layout-presets", {
+			presets: [
+				null,
+				{ id: "broken", name: "" },
+				incompatibleDesktop,
+				validPreset,
+				{ id: "good", name: "Duplicate", template: TEMPLATE },
+			],
+			defaultPresetId: "bad-desktop",
+			importedFromOrigin: true,
+		});
+
+		const { layouts } = await boot({ storage });
+
+		expect(layouts.getState()).toEqual({
+			presets: [validPreset],
+			defaultPresetId: null,
+		});
+
+		await layouts.methods.setDefault({ id: "good" });
+		await layouts.methods.save({ name: "Second", template: TEMPLATE });
+		expect(layouts.getState()).toMatchObject({
+			presets: [{ id: "good" }, { id: "preset-1", name: "Second" }],
+			defaultPresetId: "good",
+		});
+
+		// Non-array presets and non-string defaultPresetId recover cleanly.
+		const corruptStorage = createMemoryStorage("/data/kilo.work-sessions");
+		corruptStorage.saved.set("layout-presets", {
+			presets: "not-an-array",
+			defaultPresetId: 42,
+			importedFromOrigin: true,
+		});
+		const recovered = await boot({ storage: corruptStorage });
+		expect(recovered.layouts.getState()).toEqual({ presets: [], defaultPresetId: null });
+		await recovered.layouts.methods.save({ name: "Fresh", template: TEMPLATE });
+		expect(recovered.layouts.getState().presets).toHaveLength(1);
 	});
 });

@@ -83,6 +83,59 @@ describe("mapAiProviderList", () => {
 		expect(modelsSchema.safeParse(models).success).toBe(true);
 	});
 
+	it("forwards input pricing, subtitle, and validated provider facts on ModelInfo", () => {
+		const { models } = mapAiProviderList({
+			list: {
+				all: [
+					provider("tinker", "api", {
+						name: "Tinker",
+						models: {
+							ckpt: model("ckpt", {
+								name: "pageling-1.3-small",
+								cost: { input: 0.3, output: 1.0 },
+								limit: { context: 262_144, output: 65_536 },
+								options: {
+									description: "Inkling 2 Small · Expires: Never · 2026-12-12",
+									subtitle: "Inkling 2 Small · Dec 12",
+									facts: [
+										{ label: "Base model", value: "Inkling 2 Small" },
+										{ label: "Adapter", value: "LoRA r=32" },
+										{ label: "base model", value: "duplicate-ignored" },
+										{ label: "   ", value: "ignored" },
+										"not-an-object",
+									],
+								},
+							}),
+							malformed: model("malformed", {
+								name: "Malformed options",
+								options: {
+									description: 42 as unknown as string,
+									subtitle: { bad: true } as unknown as string,
+								},
+							}),
+						},
+					}),
+				],
+				connected: ["tinker"],
+			},
+			config: {},
+			contributed: new Set(),
+		});
+
+		expect(models["tinker/ckpt"]).toMatchObject({
+			inputPricePerMillion: 0.3,
+			outputPricePerMillion: 1.0,
+			subtitle: "Inkling 2 Small · Dec 12",
+			facts: [
+				{ label: "Base model", value: "Inkling 2 Small" },
+				{ label: "Adapter", value: "LoRA r=32" },
+			],
+		});
+		expect(models["tinker/malformed"]?.description).toBeUndefined();
+		expect(models["tinker/malformed"]?.subtitle).toBeUndefined();
+		expect(modelsSchema.safeParse(models).success).toBe(true);
+	});
+
 	it("reads efforts from reasoning options when a model has no variants", () => {
 		const { models } = mapAiProviderList({
 			list: {

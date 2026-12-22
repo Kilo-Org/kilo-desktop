@@ -29,6 +29,8 @@ import { SHELL_DEFINITIONS } from "@kilo-desktop/plugin-shell/contracts";
 import workSessionsManifest from "@kilo-desktop/plugin-work-sessions/plugin.json";
 import {
 	WORK_SESSIONS_DEFINITIONS,
+	WorkSessions,
+	WorkSessionsWindow,
 	Workspaces,
 } from "@kilo-desktop/plugin-work-sessions/contracts";
 import { TooltipProvider } from "@kilo-desktop/ui/components/tooltip";
@@ -48,6 +50,12 @@ export interface MarketplaceHostOptions {
 	readonly handlers: MarketplaceHandlers;
 	/** kilo.work-sessions' active workspace (none by default). */
 	readonly activeWorkspaceId?: string;
+	/** kilo.work-sessions' active work session (none by default). */
+	readonly activeWorkSession?: {
+		readonly id?: string;
+		readonly directory: string | null;
+		readonly workspaceId?: string | null;
+	};
 	/** kilo.chat's composer `startChat`; leave undefined for a window without kilo.chat. */
 	readonly startNewChat?: (input: { text: string }) => Promise<void>;
 	readonly webEntry?: PluginEntry;
@@ -62,7 +70,10 @@ const unused = () => {
 	throw new KernelError("UNAVAILABLE", "Not in tests.");
 };
 
-const workSessionsMain = (activeId: string | null): PluginRegistration => ({
+const workSessionsMain = (
+	activeId: string | null,
+	activeWorkSession?: MarketplaceHostOptions["activeWorkSession"],
+): PluginRegistration => ({
 	manifest: workSessionsManifest,
 	definitions: WORK_SESSIONS_DEFINITIONS,
 	entry: definePlugin({
@@ -71,8 +82,59 @@ const workSessionsMain = (activeId: string | null): PluginRegistration => ({
 				initialState: { workspaces: [], activeId, unavailableFolderIds: [] },
 				methods: new Proxy({}, { get: () => unused }) as never,
 			}));
+			if (activeWorkSession) {
+				const sessionId = activeWorkSession.id ?? "wses_active";
+				sdk.domainObjects.provide(WorkSessions, () => ({
+					initialState: {
+						workSessions: [
+							{
+								id: sessionId,
+								title: "Active session",
+								titleSource: "user" as const,
+								pinned: false,
+								archived: false,
+								archiveChangedAt: 0,
+								workspaceId:
+									activeWorkSession.workspaceId !== undefined
+										? activeWorkSession.workspaceId
+										: activeId,
+								branch: null,
+								directory: activeWorkSession.directory,
+								chatIds: [],
+								createdAt: 1,
+								updatedAt: 1,
+							},
+						],
+					},
+					methods: new Proxy({}, { get: () => unused }) as never,
+				}));
+			}
 		},
 	}),
+});
+
+const workSessionsWeb = (
+	activeWorkSession?: MarketplaceHostOptions["activeWorkSession"],
+): PluginRegistration => ({
+	manifest: workSessionsManifest,
+	definitions: WORK_SESSIONS_DEFINITIONS,
+	...(activeWorkSession
+		? {
+				entry: definePlugin({
+					register(sdk) {
+						sdk.domainObjects.provide(WorkSessionsWindow, () => ({
+							initialState: {
+								focus: null,
+								activeWorkSessionId: activeWorkSession.id ?? "wses_active",
+								view: null,
+								detachedViews: [],
+							},
+							methods: new Proxy({}, { get: () => unused }) as never,
+						}));
+					},
+				}),
+			}
+		: {}),
 });
 
 const chatWeb = (startNewChat: NonNullable<MarketplaceHostOptions["startNewChat"]>) =>
@@ -146,14 +208,14 @@ export async function bootMarketplaceHost(options: MarketplaceHostOptions) {
 	const { main, renderer } = await createTestKernelPair({
 		main: [
 			shell,
-			workSessionsMain(options.activeWorkspaceId ?? null),
+			workSessionsMain(options.activeWorkspaceId ?? null, options.activeWorkSession),
 			...(options.startNewChat ? [{ manifest: chatManifest, definitions: CHAT_DEFINITIONS }] : []),
 			telemetrySink,
 			{ manifest, definitions: MARKETPLACE_DEFINITIONS, entry: marketplaceMain },
 		],
 		renderer: [
 			shell,
-			{ manifest: workSessionsManifest, definitions: WORK_SESSIONS_DEFINITIONS },
+			workSessionsWeb(options.activeWorkSession),
 			...chat,
 			{
 				manifest,

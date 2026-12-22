@@ -8,7 +8,7 @@ import { SkeletonText } from "@kilo-desktop/ui/components/skeleton";
 import { SummaryCard } from "@kilo-desktop/ui/components/summary-card";
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
-import { KILO_PROFILE_URL } from "../kilo-account";
+import { KILO_PROFILE_URL, resolveOrganizationAccess } from "../kilo-account";
 import { useKiloAccount } from "../use-kilo-account";
 import { KiloGatewayAccountLoadingState, KiloGatewayAccountPanel } from "./KiloGatewayAccountPanel";
 
@@ -29,6 +29,7 @@ export function KiloGatewayProviderDisclosure() {
 	const showAccountDetails = signedIn || showRecovery;
 	const initialLoading = auth.isLoading && !showDeviceAuth && !auth.profile;
 	const email = auth.profile?.profile.email;
+	const orgAccess = resolveOrganizationAccess(auth.profile);
 	return (
 		<div
 			className="min-w-0"
@@ -57,7 +58,9 @@ export function KiloGatewayProviderDisclosure() {
 								showDeviceAuth,
 								signedIn,
 								profileFailed,
+								expired: auth.signInExpired,
 								email,
+								orgAccessStatus: orgAccess.status,
 							})}
 						</SummaryCard.Description>
 					)}
@@ -87,7 +90,7 @@ export function KiloGatewayProviderDisclosure() {
 							<ArrowUpRightIcon data-icon="inline-end" />
 						</ExternalLink>
 					) : null}
-					{connected && !initialLoading ? (
+					{(connected || auth.signInExpired) && !initialLoading ? (
 						<Button
 							type="button"
 							variant="secondary"
@@ -98,20 +101,57 @@ export function KiloGatewayProviderDisclosure() {
 							Sign out
 						</Button>
 					) : null}
-					{!signedIn && !profileFailed && !showDeviceAuth && !initialLoading ? (
-						<Button
-							type="button"
-							variant="secondary"
-							disabled={auth.connectionUnavailable}
-							onClick={() => auth.signIn()}
-							data-qa-id="kilo-account-login"
-						>
-							<LogInIcon data-icon="inline-start" />
-							Sign in
-						</Button>
+					{!signedIn &&
+					!profileFailed &&
+					!showDeviceAuth &&
+					!initialLoading &&
+					!auth.signOutError &&
+					!auth.signInExpired ? (
+						auth.legacyAccount ? (
+							<Button
+								type="button"
+								variant="secondary"
+								disabled={auth.connectionUnavailable}
+								onClick={() => auth.reconnect()}
+								data-qa-id="kilo-account-reconnect"
+							>
+								<LogInIcon data-icon="inline-start" />
+								Reconnect
+							</Button>
+						) : (
+							<Button
+								type="button"
+								variant="secondary"
+								disabled={auth.connectionUnavailable}
+								onClick={() => auth.signIn()}
+								data-qa-id="kilo-account-login"
+							>
+								<LogInIcon data-icon="inline-start" />
+								Sign in
+							</Button>
+						)
 					) : null}
 				</SummaryCard.Actions>
 			</SummaryCard.Row>
+
+			{auth.signOutError && !initialLoading ? (
+				<div
+					data-qa-id="kilo-provider-signout-error"
+					role="alert"
+					className="border-border flex items-center justify-between gap-2 border-t px-4 py-2 text-sm"
+				>
+					<span data-qa-id="kilo-provider-signout-message">{auth.signOutError}</span>
+					<Button
+						type="button"
+						variant="outline"
+						size="sm"
+						onClick={auth.signOut}
+						data-qa-id="kilo-provider-signout-retry"
+					>
+						Retry
+					</Button>
+				</div>
+			) : null}
 
 			{initialLoading && connected ? (
 				<div className="border-border-subtle border-t">
@@ -132,11 +172,24 @@ function gatewayDescription(input: {
 	showDeviceAuth: boolean;
 	signedIn: boolean;
 	profileFailed: boolean;
+	expired: boolean;
 	email: string | undefined;
+	orgAccessStatus: "ready" | "needs_authorization" | "blocked" | "context_unavailable";
 }): string {
 	if (input.unavailableMessage) return input.unavailableMessage;
 	if (input.showDeviceAuth) return "Finish connecting your Kilo account.";
 	if (input.profileFailed) return "Your account is connected, but its profile could not be loaded.";
-	if (input.signedIn) return input.email ?? "Your Kilo account is connected.";
+	if (input.signedIn) {
+		const base = input.email ?? "Your Kilo account is connected.";
+		if (input.orgAccessStatus === "needs_authorization") {
+			return `${base} · Organization authorization required`;
+		}
+		if (input.orgAccessStatus === "blocked") {
+			return `${base} · Organization access blocked`;
+		}
+		return base;
+	}
+	if (input.expired)
+		return "Your sign-in has expired or was revoked. Sign out, then sign in again.";
 	return "One gateway to every model and provider";
 }

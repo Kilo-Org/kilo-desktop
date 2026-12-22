@@ -142,6 +142,11 @@
 			"description": "Opens an object (a file, a URL) in a pane kind."
 		},
 		{
+			"id": "pane-arrangement",
+			"kind": "additive",
+			"description": "How a work session's panes are laid out on the canvas."
+		},
+		{
 			"id": "pane-kind",
 			"kind": "additive",
 			"description": "A kind of pane a work session can hold."
@@ -991,6 +996,25 @@
 					"title": "Delete workspace",
 					"category": "Workspaces",
 					"palette": false
+				}
+			],
+			"kilo.work-sessions/pane-arrangement": [
+				{
+					"id": "tiles",
+					"title": "Tiles",
+					"order": 0,
+					"isDefault": true,
+					"arrangementId": "tiles"
+				},
+				{
+					"id": "carousel",
+					"title": "Carousel",
+					"activeHint": "Carousel · Shift + scroll to pan",
+					"order": 10,
+					"arrangementId": "carousel",
+					"qaId": "chat-pane-arrangement",
+					"iconQaId": "chat-pane-arrangement-carousel",
+					"hintQaId": "chat-pane-carousel-hint"
 				}
 			],
 			"kernel/flag": [

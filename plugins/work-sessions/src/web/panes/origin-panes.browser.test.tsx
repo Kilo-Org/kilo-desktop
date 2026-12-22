@@ -58,7 +58,12 @@ describe("origin's panes", () => {
 		await vi.waitFor(() => expect(panesState("wses_tabs").arrangement).toBe("carousel"));
 		expect(panesState("wses_tabs")).toEqual({
 			panes: [
-				expect.objectContaining({ id: "agent:wses_tabs", kind: "kilo.chat/agent", title: "Tabs" }),
+				expect.objectContaining({
+					id: "agent:wses_tabs",
+					kind: "kilo.chat/agent",
+					title: "Tabs",
+					object: { type: "kilo.core/chat", id: "ses_tabs" },
+				}),
 				expect.objectContaining({
 					id: "terminal-1",
 					kind: "kilo.terminal/terminal",

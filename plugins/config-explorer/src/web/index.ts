@@ -1,16 +1,17 @@
 import { LayersIcon } from "lucide-react";
 
 import { definePlugin } from "@kilo-desktop/kernel";
-import { RightSidebarPanel, SettingsSection } from "@kilo-desktop/plugin-shell/contracts";
+import { DeveloperToolRow } from "@kilo-desktop/plugin-developer/contracts";
+import { RightSidebarPanel } from "@kilo-desktop/plugin-shell/contracts";
 
 import { ConfigExplorerPanel } from "./ConfigExplorerPanel";
-import { ConfigExplorerSettings } from "./ConfigExplorerSettings";
+import { ConfigExplorerToolRow } from "./ConfigExplorerToolRow";
 import { CONFIG_EXPLORER_VISIBLE_STORAGE_KEY, configExplorerVisibility } from "./visibility";
 
 /**
  * kilo.config-explorer's renderer entry: contributes Config Explorer as a
  * panel in the shell's right sidebar (hidden until enabled in Settings →
- * Developer → Config Explorer), behind the `developer` flag.
+ * Developer → Tools), behind the `developer` flag.
  */
 export const configExplorerWebEntry = definePlugin({
 	register(sdk) {
@@ -31,9 +32,6 @@ export const configExplorerWebEntry = definePlugin({
 			component: ConfigExplorerPanel,
 			icon: LayersIcon,
 		});
-		sdk.extensions.implement(SettingsSection, "config-explorer", {
-			component: ConfigExplorerSettings,
-			icon: LayersIcon,
-		});
+		sdk.extensions.implement(DeveloperToolRow, "config-explorer", ConfigExplorerToolRow);
 	},
 });

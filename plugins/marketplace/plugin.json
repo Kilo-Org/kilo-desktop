@@ -10,17 +10,19 @@
 		"kilo.core/server": "optional",
 		"kilo.core/mcp-server": "optional",
 		"kilo.work-sessions/workspaces": "optional",
+		"kilo.work-sessions/work-sessions": "optional",
+		"kilo.work-sessions/window": "optional",
 		"kilo.chat/composer": "optional",
 		"kilo.shell/settings-section": "optional"
 	},
 	"permissions": {
-		"host": ["clipboard", "os"]
+		"host": ["os", "clipboard"]
 	},
 	"domainObjects": [
 		{
 			"id": "marketplace",
 			"home": "main",
-			"description": "Kilo's Marketplace across the app's workspaces: list, install, remove, MCP sign-in and launch-command checks."
+			"description": "Kilo's Marketplace across the app's workspaces: list, install, remove, MCP reconnect, sign-in and launch-command checks."
 		}
 	],
 	"contributes": {

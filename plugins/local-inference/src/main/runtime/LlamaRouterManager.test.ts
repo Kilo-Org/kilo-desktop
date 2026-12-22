@@ -597,4 +597,58 @@ describe("LlamaRouterManager", () => {
 			{ status: "ready", loadedModelIds: [] },
 		]);
 	});
+
+	it("clears cached loaded models when a subsequent load fails", async () => {
+		const ctx = await setup();
+		const first = model("qwen-1111");
+		const second = model("gemma-2222");
+		const models = [first, second];
+		let loadCalls = 0;
+		ctx.fetch.mockImplementation(async (url: string | URL | Request, init?: RequestInit) => {
+			if (String(url).endsWith("/models/load")) {
+				loadCalls += 1;
+				const requested = JSON.parse(String(init?.body ?? "{}")) as { model?: string };
+				if (requested.model === second.id) return new Response("oom", { status: 500 });
+				return new Response("{}", { status: 200 });
+			}
+			if (String(url).endsWith("/models")) {
+				return Response.json({ data: [{ id: first.id, status: { value: "loaded" } }] });
+			}
+			return new Response("{}", { status: 200 });
+		});
+
+		await ctx.manager.prepareModel(first.id, models);
+		await expect(ctx.manager.prepareModel(second.id, models)).rejects.toThrow(/HTTP 500/);
+		await ctx.manager.prepareModel(first.id, models);
+
+		expect(loadCalls).toBe(3);
+	});
+
+	it("ignores blank and prototype-named model ids from /models", async () => {
+		const ctx = await setup();
+		const selected = model("qwen-1111");
+		ctx.fetch.mockImplementation(async (url: string | URL | Request) => {
+			if (String(url).endsWith("/models")) {
+				return Response.json({
+					data: [
+						{ id: "", status: "loaded" },
+						{ id: "   ", status: "loaded" },
+						{ id: "__proto__", status: "loaded" },
+						{ id: "constructor", status: "loaded" },
+						{ id: "prototype", status: "loaded" },
+						{ id: selected.id, status: "loaded" },
+					],
+				});
+			}
+			return new Response("{}", { status: 200 });
+		});
+
+		await ctx.manager.prepareModel(selected.id, [selected]);
+
+		expect(ctx.manager.status).toEqual({
+			status: "ready",
+			loadedModelId: selected.id,
+			loadedModelIds: [selected.id],
+		});
+	});
 });

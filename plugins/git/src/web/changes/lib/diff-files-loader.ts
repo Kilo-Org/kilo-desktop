@@ -1,9 +1,12 @@
 import type { FileDiffContentsLoader } from "@pierre/diffs";
 
+import type { DiffMode } from "../../../contracts";
+
 export type GetDiffContents = (input: {
 	directory: string;
 	path: string;
 	oldPath?: string;
+	mode?: DiffMode;
 }) => Promise<{ oldContents: string | null; newContents: string | null }>;
 
 /**
@@ -20,12 +23,14 @@ export type GetDiffContents = (input: {
 export function createDiffFilesLoader(
 	getDiffContents: GetDiffContents,
 	directory: string,
+	mode?: DiffMode,
 ): FileDiffContentsLoader {
 	return async (fileDiff) => {
 		const { oldContents, newContents } = await getDiffContents({
 			directory,
 			path: fileDiff.name,
 			...(fileDiff.prevName != null ? { oldPath: fileDiff.prevName } : {}),
+			...(mode === "committed" ? { mode } : {}),
 		});
 
 		// Pure renames have no old side in pierre's loaded-files shape.

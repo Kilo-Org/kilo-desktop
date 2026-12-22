@@ -59,10 +59,10 @@ export const SIGNED_OUT: AccountState = {
 	profileError: null,
 	signInExpired: false,
 	deviceSignIn: { status: "idle" },
-	organizationError: null,
+	organizationSwitch: { status: "idle" },
 	refreshing: false,
-	switchingOrganization: false,
 	signOutError: null,
+	legacyAccount: false,
 };
 
 export const SIGNED_IN: AccountState = { ...SIGNED_OUT, signedIn: true, profile: PROFILE };
@@ -71,10 +71,14 @@ export const SIGNED_IN: AccountState = { ...SIGNED_OUT, signedIn: true, profile:
 function fakeCore(initial: AccountState, termsAccepted: boolean, acceptFails: boolean) {
 	const methods = {
 		signIn: vi.fn(async () => ({ signedIn: false })),
+		reconnect: vi.fn(async () => ({ signedIn: false })),
+		confirmSignIn: vi.fn(),
 		cancelSignIn: vi.fn(),
+		selectOrganization: vi.fn(async () => ({ switched: true })),
+		cancelOrganizationSwitch: vi.fn(),
+		dismissOrganizationError: vi.fn(),
 		signOut: vi.fn(),
 		refresh: vi.fn(),
-		setOrganization: vi.fn(),
 	};
 	const accept = vi.fn();
 	let setAccount: (state: AccountState) => void = () => {};

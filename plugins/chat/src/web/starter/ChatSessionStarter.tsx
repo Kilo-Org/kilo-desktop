@@ -31,7 +31,7 @@ const CHAT_TYPOGRAPHY_CLASS =
 
 /**
  * Origin's draft composer on the New Session page, with the `draft-footer`
- * composer actions in a strip tucked under it while any of them shows
+ * composer actions in a strip joined under it while any of them shows
  * something (kilo.work-sessions draws where the work session runs above the
  * starter).
  */
@@ -53,7 +53,7 @@ function StarterComposer() {
 			</div>
 			<div
 				data-qa-id="kilo-composer-draft-footer"
-				className="border-border-subtle bg-foreground/[0.06] dark:bg-muted relative z-0 -mt-(--composer-radius) flex w-full items-center justify-between gap-2 rounded-b-(--composer-radius) border border-t-0 px-1 pt-5 pb-1 has-[>[data-slot=composer-draft-actions]:empty]:hidden"
+				className="border-border-subtle bg-muted/40 relative z-0 flex w-full items-center justify-between gap-2 rounded-b-(--composer-radius) border-t px-1 py-1.5 has-[>[data-slot=composer-draft-actions]:empty]:hidden"
 			>
 				<div data-slot="composer-draft-actions" className="flex min-w-0 flex-1 items-center gap-1">
 					<ComposerActionSlotView slot="draft-footer" />

@@ -23,6 +23,7 @@ import {
 	pullRequestSnapshotSchema,
 } from "./models";
 
+import { diffModeSchema } from "./changes";
 import { WorktreeCleanup } from "./worktree-cleanup";
 
 export * from "./models";
@@ -35,16 +36,19 @@ export { githubRepositoryUrl } from "./github-remote";
  * plugins need from version control, in "copy" terms: a copy is a git
  * worktree) and owns `kilo.git/repository` for git's own actions,
  * `kilo.git/pull-requests` for the pull request of each work session's
- * directory, and the `kilo-git://diff/patch?cwd=<directory>[&unlimited=1]`
- * protocol that streams a working tree's patch to the Changes pane.
+ * directory, and the `kilo-git://diff/patch?cwd=<directory>[&mode=uncommitted|committed][&unlimited=1]`
+ * protocol that streams a working tree or committed branch patch to the Changes pane.
  */
 export const GIT_PLUGIN_ID = "kilo.git";
 
-/** The protocol scheme serving working-tree patches. */
+/** The protocol scheme serving working-tree and committed patches. */
 export const GIT_PROTOCOL_SCHEME = "kilo-git";
 
 /** `kilo-git://` 413 response header carrying the oversized patch's byte length. */
 export const PATCH_BYTE_LENGTH_HEADER = "X-Patch-Byte-Length";
+
+/** `kilo-git://` response header carrying the resolved base branch display name in committed mode. */
+export const DIFF_BASE_REF_HEADER = "X-Diff-Base-Ref";
 
 const path = z.string().min(1).max(32_768);
 const branchName = z.string().min(1).max(255);
@@ -115,7 +119,12 @@ export const Repository = defineDomainObject({
 		init: method(directoryInput, nothing),
 		/** Both sides of a changed file, for expanding diff hunks; null where a side is absent. */
 		getDiffContents: method(
-			z.object({ directory: path, path, oldPath: path.optional() }),
+			z.object({
+				directory: path,
+				path,
+				oldPath: path.optional(),
+				mode: diffModeSchema.optional(),
+			}),
 			z.object({ oldContents: z.string().nullable(), newContents: z.string().nullable() }),
 		),
 		fetch: method(directoryInput, nothing),

@@ -17,6 +17,64 @@ class FakeNativeUpdater extends EventEmitter {
 	readonly quitAndInstall = vi.fn();
 }
 
+/** The local file Squirrel.Mac reads its update from, held in memory. */
+class FakeMacFeed {
+	readonly url =
+		"file:///Users/me/Library/Application%20Support/Kilo/squirrel-mac-feed/update.json";
+	update: Record<string, unknown> | null = null;
+	readonly write = vi.fn(async (update: Record<string, unknown>) => {
+		this.update = update;
+	});
+}
+
+/**
+ * Squirrel.Mac's default (update server) mode against a local file: it never
+ * compares versions, it downloads whatever update the file names.
+ */
+class SquirrelMacUpdater extends FakeNativeUpdater {
+	#feed: { url?: string; serverType?: string } = {};
+	downloadedUrl: unknown = null;
+
+	constructor(readonly macFeed: FakeMacFeed) {
+		super();
+		this.setFeedURL.mockImplementation((options: { url: string; serverType?: string }) => {
+			this.#feed = options;
+		});
+		this.checkForUpdates.mockImplementation(() => {
+			const update = this.macFeed.update;
+			if (this.#feed.url !== this.macFeed.url || this.#feed.serverType !== "default" || !update) {
+				this.emit("error", new Error("Squirrel was not pointed at the local update"));
+				return;
+			}
+			this.downloadedUrl = update.url;
+			this.emit("update-available");
+		});
+	}
+}
+
+const zipUrl = (host: string, version: string) =>
+	`${host}/kilo-desktop/latest/darwin/arm64/Kilo-darwin-arm64-${version}.zip`;
+
+/** A track's macOS `RELEASES.json`, as Electron Forge's ZIP maker writes it. */
+function releasesFeed(
+	currentRelease: string,
+	{ host = "https://stable.example.com", older = [] as string[] } = {},
+) {
+	return {
+		currentRelease,
+		releases: [...older, currentRelease].map((version) => ({
+			version,
+			updateTo: {
+				version,
+				name: version,
+				notes: "",
+				pub_date: "2026-12-18T18:00:00.000Z",
+				url: zipUrl(host, version),
+			},
+		})),
+	};
+}
+
 const notes = {
 	schemaVersion: 1 as const,
 	track: "preview" as const,
@@ -42,10 +100,24 @@ function createService(
 		currentVersion?: string;
 		windowsFeed?: FakeWindowsFeed;
 		linuxPackageFormat?: LinuxPackageFormat;
+		macFeed?: FakeMacFeed;
+		/** The macOS `RELEASES.json` the update host serves, or the HTTP status it fails with. */
+		releases?: unknown;
 	} = {},
 ) {
 	const updater = overrides.updater ?? new FakeNativeUpdater();
 	const states: DesktopUpdateState[] = [];
+	const fetchDocument =
+		overrides.fetch ??
+		((async () => new Response(JSON.stringify(notes), { status: 200 })) as typeof fetch);
+	const fetchWithMacFeed: typeof fetch = async (input, init) => {
+		if (!String(input).endsWith("/RELEASES.json")) return fetchDocument(input, init);
+		const releases =
+			overrides.releases ?? releasesFeed(notes.version, { host: new URL(String(input)).origin });
+		return typeof releases === "number"
+			? new Response("unavailable", { status: releases })
+			: new Response(JSON.stringify(releases), { status: 200 });
+	};
 	const service = new DesktopUpdaterService({
 		isPackaged: overrides.isPackaged ?? true,
 		platform: overrides.platform ?? "darwin",
@@ -58,9 +130,8 @@ function createService(
 			stable: "https://stable.example.com",
 		},
 		installWithShutdown: overrides.installWithShutdown ?? ((install) => install()),
-		fetch:
-			overrides.fetch ??
-			((async () => new Response(JSON.stringify(notes), { status: 200 })) as typeof fetch),
+		fetch: fetchWithMacFeed,
+		macFeed: overrides.macFeed ?? new FakeMacFeed(),
 		broadcast: (state) => states.push(state),
 		persistTrack: overrides.persistTrack ?? vi.fn(),
 		logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
@@ -89,8 +160,8 @@ describe("DesktopUpdaterService", () => {
 		const { service, updater, states } = createService();
 		service.start();
 		expect(updater.setFeedURL).toHaveBeenCalledWith({
-			url: "https://updates.example.com/kilo-desktop/preview/darwin/arm64/RELEASES.json",
-			serverType: "json",
+			url: new FakeMacFeed().url,
+			serverType: "default",
 		});
 
 		expect((await service.check()).accepted).toBe(true);
@@ -262,7 +333,7 @@ describe("DesktopUpdaterService", () => {
 		expect(updater.setFeedURL).not.toHaveBeenCalled();
 	});
 
-	it("persists a new track, repoints the feed, resets state, and checks immediately", async () => {
+	it("persists a new track, resets state, and checks the new track immediately", async () => {
 		vi.useFakeTimers();
 		const persistTrack = vi.fn();
 		const stableNotes = { ...notes, track: "stable" as const, version: "1.3.0" };
@@ -277,10 +348,6 @@ describe("DesktopUpdaterService", () => {
 
 		expect(result.accepted).toBe(true);
 		expect(persistTrack).toHaveBeenCalledWith("stable");
-		expect(updater.setFeedURL).toHaveBeenLastCalledWith({
-			url: "https://stable.example.com/kilo-desktop/latest/darwin/arm64/RELEASES.json",
-			serverType: "json",
-		});
 		expect(fetchNotes).toHaveBeenLastCalledWith(
 			"https://stable.example.com/kilo-desktop/latest/release-notes/latest.json",
 			expect.anything(),
@@ -387,7 +454,7 @@ describe("DesktopUpdaterService", () => {
 		expect(updater.checkForUpdates).not.toHaveBeenCalled();
 	});
 
-	it("restores the previous feed when track persistence fails", async () => {
+	it("keeps the previous track when track persistence fails", async () => {
 		vi.useFakeTimers();
 		const persistTrack = vi.fn(() => {
 			throw new Error("disk full");
@@ -396,11 +463,143 @@ describe("DesktopUpdaterService", () => {
 		service.start();
 
 		await expect(service.setTrack("stable")).rejects.toThrow("disk full");
-		expect(updater.setFeedURL).toHaveBeenLastCalledWith({
-			url: "https://updates.example.com/kilo-desktop/preview/darwin/arm64/RELEASES.json",
-			serverType: "json",
-		});
 		expect(service.state.track).toBe("preview");
+		expect(updater.checkForUpdates).not.toHaveBeenCalled();
+		service.dispose();
+	});
+});
+
+describe("DesktopUpdaterService on macOS", () => {
+	const previewBuild = "1.0.3-preview-261218-18060";
+	const stableHost = "https://stable.example.com";
+
+	/** A macOS service whose native updater behaves like Squirrel.Mac. */
+	function squirrel(options: { currentVersion: string; track?: ReleaseTrack; releases: unknown }) {
+		vi.useFakeTimers();
+		const macFeed = new FakeMacFeed();
+		const updater = new SquirrelMacUpdater(macFeed);
+		const created = createService({
+			currentVersion: options.currentVersion,
+			track: options.track ?? "stable",
+			installedTrack: "preview",
+			macFeed,
+			updater,
+			releases: options.releases,
+			fetch: (async () => new Response("unavailable", { status: 404 })) as typeof fetch,
+		});
+		created.service.start();
+		return { ...created, updater, macFeed };
+	}
+
+	it.each<[string, ReleaseTrack, string, string]>([
+		["Stable 1.0.3 to a 1.0.3 Preview build on Stable", "stable", "1.0.3", stableHost],
+		[
+			"a newer Preview build on Preview",
+			"preview",
+			"1.0.3-preview-261218-19000",
+			"https://updates.example.com",
+		],
+	])("offers %s", async (_, track, version, host) => {
+		const { service, updater } = squirrel({
+			currentVersion: previewBuild,
+			track,
+			releases: releasesFeed(version, { host, older: ["1.0.2"] }),
+		});
+
+		await service.check();
+
+		expect(service.state).toMatchObject({ status: "downloading", availableVersion: version });
+		expect(updater.downloadedUrl).toBe(zipUrl(host, version));
+		service.dispose();
+	});
+
+	it("reads a feed whose release history has outgrown the release-note size limit", async () => {
+		const older = Array.from({ length: 2_000 }, (_, index) => `0.${index}.0`);
+		const { service } = squirrel({
+			currentVersion: previewBuild,
+			releases: releasesFeed("1.0.3", { older }),
+		});
+
+		await service.check();
+
+		expect(service.state).toMatchObject({ status: "downloading", availableVersion: "1.0.3" });
+		service.dispose();
+	});
+
+	it.each([
+		["the release it runs", "1.0.3", "1.0.3"],
+		["an older Stable release", "1.0.4-preview-261220-12000", "1.0.3"],
+	])(
+		"reports up to date without invoking Squirrel when the feed offers %s",
+		async (_, current, offered) => {
+			const { service, updater, macFeed } = squirrel({
+				currentVersion: current,
+				releases: releasesFeed(offered),
+			});
+
+			await service.check();
+
+			expect(service.state).toMatchObject({ status: "up-to-date", availableVersion: null });
+			expect(updater.checkForUpdates).not.toHaveBeenCalled();
+			expect(macFeed.write).not.toHaveBeenCalled();
+			expect((await service.check()).accepted).toBe(true);
+			service.dispose();
+		},
+	);
+
+	it.each<[string, unknown, RegExp]>([
+		["the feed is unavailable", 503, /HTTP 503/],
+		[
+			"the feed's release lives off the track's update host",
+			releasesFeed("1.0.3", { host: "https://downloads.example.net" }),
+			/update check failed/,
+		],
+		[
+			"the feed's current release has no update entry",
+			{ ...releasesFeed("1.0.3"), releases: releasesFeed("1.0.2").releases },
+			/update check failed/,
+		],
+		["the feed is malformed", { currentRelease: "latest", releases: [] }, /update check failed/],
+	])("reports a failed check without invoking Squirrel when %s", async (_, releases, message) => {
+		const { service, updater } = squirrel({ currentVersion: previewBuild, releases });
+
+		await service.check();
+
+		expect(service.state).toMatchObject({
+			status: "error",
+			message: expect.stringMatching(message),
+		});
+		expect(updater.checkForUpdates).not.toHaveBeenCalled();
+		service.dispose();
+	});
+
+	it("hands Squirrel the feed's update entry unchanged", async () => {
+		const releases = releasesFeed("1.0.3");
+		const entry = { ...releases.releases[0]!.updateTo, sha256: "abc123", size: 1024 };
+		releases.releases[0]!.updateTo = entry;
+		const { service, macFeed } = squirrel({ currentVersion: previewBuild, releases });
+
+		await service.check();
+
+		expect(macFeed.update).toEqual(entry);
+		service.dispose();
+	});
+
+	it("offers the Stable release after switching tracks at runtime", async () => {
+		const { service, updater } = squirrel({
+			currentVersion: previewBuild,
+			track: "preview",
+			releases: releasesFeed("1.0.3"),
+		});
+
+		await service.setTrack("stable");
+
+		expect(service.state).toMatchObject({
+			track: "stable",
+			status: "downloading",
+			availableVersion: "1.0.3",
+		});
+		expect(updater.downloadedUrl).toBe(zipUrl(stableHost, "1.0.3"));
 		service.dispose();
 	});
 });

@@ -76,8 +76,8 @@ test.describe("UTS managed sign-in", () => {
 		await utsAuth.verifyDirectoryQuery("authorize", "The sign-in should name the CLI's directory");
 		await utsAuth.verifyBody(
 			"authorize",
-			{ method: 0 },
-			"An ordinary sign-in should ask for the device method only",
+			{ method: 0, flow: "loopback" },
+			"An ordinary sign-in should prefer loopback browser OAuth",
 		);
 
 		await authorizeGate.respond(200, {
@@ -144,8 +144,8 @@ test.describe("UTS managed sign-in", () => {
 		const authorizeGate = await authorize;
 		await utsAuth.verifyBody(
 			"authorize",
-			{ method: 0, flow: "device", reconnect: true },
-			"A reconnect with a deadline should ask the CLI for the device reconnect flow",
+			{ method: 0, flow: "loopback", reconnect: true },
+			"A reconnect should prefer loopback browser OAuth",
 		);
 		await authorizeGate.respond(200, {
 			url: UTS_DEVICE_URL,
@@ -294,5 +294,55 @@ test.describe("UTS managed sign-in", () => {
 			committedBaseline,
 			"A committed sign-in should not start a second authorize",
 		);
+	});
+
+	test("hides the device code during loopback sign-in and falls back to device flow when loopback is unavailable", async ({
+		utsAuth,
+		utsAuthPage,
+	}) => {
+		const loopbackUrl =
+			"https://uts.kilo.test/authorize?response_type=code&client_id=kilo-cli&state=loopback-1";
+		const loopbackCallback = utsAuth.gate("callback");
+		utsAuth.enqueue("authorize", () => ({
+			body: {
+				url: loopbackUrl,
+				instructions: "Open URL to sign in to your Kilo account.",
+				attemptID: "att-loopback-1",
+			},
+		}));
+
+		await utsAuthPage.clickSignIn();
+		await utsAuthPage.verifyWaitingBrowser();
+		await utsAuthPage.verifyOpenedUrl(loopbackUrl);
+		const loopbackGate = await loopbackCallback;
+		await utsAuthPage.clickCancel();
+		await loopbackGate.waitForAbort();
+		await utsAuthPage.verifySignedOutSummary();
+
+		// When the CLI cannot bind its loopback listener, Desktop retries once with flow: "device".
+		const fallbackCallback = utsAuth.gate("callback");
+		utsAuth.enqueue("authorize", () => ({
+			status: 400,
+			body: { name: "BadRequest", data: { reason: "unavailable" } },
+		}));
+		utsAuth.enqueue("authorize", () => ({
+			body: {
+				url: UTS_DEVICE_URL,
+				instructions: "Open URL and enter code: WXYZ-5678",
+				attemptID: "att-device-fallback-1",
+			},
+		}));
+
+		await utsAuthPage.clickSignIn();
+		await utsAuthPage.verifyWaiting(UTS_DEVICE_CODE, { countdown: false });
+		await utsAuth.verifyBody(
+			"authorize",
+			{ method: 0, flow: "device" },
+			"When loopback is unavailable, sign-in should fall back to device flow",
+		);
+		const fallbackGate = await fallbackCallback;
+		await utsAuthPage.clickCancel();
+		await fallbackGate.waitForAbort();
+		await utsAuthPage.verifySignedOutSummary();
 	});
 });

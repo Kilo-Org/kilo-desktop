@@ -227,38 +227,40 @@ function WaitingDeviceAuth({
 				<div className="flex flex-col gap-1">
 					<p className="text-sm font-medium">Approve in your browser</p>
 					<p className="text-muted-foreground text-sm">
-						We opened a browser window for you. If it didn’t open, use the link below and enter this
-						code.
+						{deviceAuth.code
+							? "We opened a browser window for you. If it didn’t open, use the link below and enter this code."
+							: "We opened a browser window for you. Finish signing in there to continue."}
 					</p>
 				</div>
 
-				<div className="bg-foreground/[0.04] overflow-hidden rounded-lg">
-					<SummaryCard.Row>
-						<SummaryCard.Content>
-							<SummaryCard.Description>Confirmation code</SummaryCard.Description>
-							<SummaryCard.Title>
-								<code
-									className="block truncate text-xl font-semibold tracking-[0.18em]"
-									data-qa-id="kilo-account-device-code"
+				{deviceAuth.code ? (
+					<div className="bg-foreground/[0.04] overflow-hidden rounded-lg">
+						<SummaryCard.Row>
+							<SummaryCard.Content>
+								<SummaryCard.Description>Confirmation code</SummaryCard.Description>
+								<SummaryCard.Title>
+									<code
+										className="block truncate text-xl font-semibold tracking-[0.18em]"
+										data-qa-id="kilo-account-device-code"
+									>
+										{deviceAuth.code}
+									</code>
+								</SummaryCard.Title>
+							</SummaryCard.Content>
+							<SummaryCard.Actions>
+								<Button
+									type="button"
+									variant="secondary"
+									onClick={() => deviceAuth.code && onCopy(deviceAuth.code)}
+									data-qa-id="kilo-account-copy-code"
 								>
-									{deviceAuth.code ?? "————"}
-								</code>
-							</SummaryCard.Title>
-						</SummaryCard.Content>
-						<SummaryCard.Actions>
-							<Button
-								type="button"
-								variant="secondary"
-								disabled={!deviceAuth.code}
-								onClick={() => deviceAuth.code && onCopy(deviceAuth.code)}
-								data-qa-id="kilo-account-copy-code"
-							>
-								<CopyIcon data-icon="inline-start" />
-								Copy code
-							</Button>
-						</SummaryCard.Actions>
-					</SummaryCard.Row>
-				</div>
+									<CopyIcon data-icon="inline-start" />
+									Copy code
+								</Button>
+							</SummaryCard.Actions>
+						</SummaryCard.Row>
+					</div>
+				) : null}
 
 				<div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
 					<span className="text-muted-foreground flex shrink-0 items-center gap-2 text-xs whitespace-nowrap">

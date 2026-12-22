@@ -169,23 +169,34 @@ export function createKiloAccountClient(connection: ServerConnection): KiloAccou
 			return parsed.data;
 		},
 		async authorize(options) {
-			// The generated SDK predates the managed fields the CLI accepts and returns
-			// (reconnect selector, attempt deadline), so authorize goes over loopback.
-			const response = await fetch(
-				endpoint(
-					`/provider/${KILO_PROVIDER}/oauth/authorize?directory=${encodeURIComponent(directory)}`,
-				),
-				{
-					method: "POST",
-					headers: { Authorization: authorization, "Content-Type": "application/json" },
-					body: JSON.stringify({
-						method: DEVICE_METHOD,
-						...(options?.reconnect ? { flow: "device", reconnect: true } : {}),
-					}),
-					signal: AbortSignal.timeout(30_000),
-				},
-			);
-			const body: unknown = await response.json().catch(() => undefined);
+			const requestAuthorize = async (flow: "loopback" | "device") => {
+				const response = await fetch(
+					endpoint(
+						`/provider/${KILO_PROVIDER}/oauth/authorize?directory=${encodeURIComponent(directory)}`,
+					),
+					{
+						method: "POST",
+						headers: { Authorization: authorization, "Content-Type": "application/json" },
+						body: JSON.stringify({
+							method: DEVICE_METHOD,
+							flow,
+							...(options?.reconnect ? { reconnect: true } : {}),
+						}),
+						signal: AbortSignal.timeout(30_000),
+					},
+				);
+				const body: unknown = await response.json().catch(() => undefined);
+				return { response, body };
+			};
+			// Prefer local browser loopback OAuth so desktop users never verify device codes.
+			// If the CLI cannot bind its local callback listener, fall back once to device flow.
+			let { response, body } = await requestAuthorize("loopback");
+			if (!response.ok) {
+				const reason = managedReason(body);
+				if (reason === "unavailable" || reason === "browser_unavailable") {
+					({ response, body } = await requestAuthorize("device"));
+				}
+			}
 			if (!response.ok) {
 				const reason = managedReason(body);
 				if (reason === "rate_limited") {
@@ -303,7 +314,7 @@ export function createKiloAccountClient(connection: ServerConnection): KiloAccou
 				{
 					method: "POST",
 					headers: { Authorization: authorization, "Content-Type": "application/json" },
-					body: JSON.stringify({ organizationId, flow: "device" }),
+					body: JSON.stringify({ organizationId, flow: "auto" }),
 					signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)]),
 				},
 			);

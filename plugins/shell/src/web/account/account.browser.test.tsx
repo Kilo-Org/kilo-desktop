@@ -175,6 +175,33 @@ describe("onboarding sign-in", () => {
 			),
 		);
 	});
+
+	it("hides the device code box in onboarding when waiting on browser loopback sign-in", async () => {
+		const { openExternal, writeText } = await openSignInStep({
+			...SIGNED_OUT,
+			deviceSignIn: {
+				status: "waiting",
+				verificationUrl: "https://uts.kilo.ai/authorize?response_type=code&client_id=kilo-cli",
+			},
+		});
+
+		await expect.element(page.getByTestId("kilo-account-device-code")).not.toBeInTheDocument();
+		await expect.element(page.getByTestId("kilo-account-copy-code")).not.toBeInTheDocument();
+		await page.getByTestId("kilo-account-copy-url").click();
+		await vi.waitFor(() =>
+			expect(writeText).toHaveBeenCalledWith(
+				{ text: "https://uts.kilo.ai/authorize?response_type=code&client_id=kilo-cli" },
+				expect.anything(),
+			),
+		);
+		await page.getByTestId("kilo-account-open-browser").click();
+		await vi.waitFor(() =>
+			expect(openExternal).toHaveBeenCalledWith(
+				{ url: "https://uts.kilo.ai/authorize?response_type=code&client_id=kilo-cli" },
+				expect.anything(),
+			),
+		);
+	});
 });
 
 describe("sidebar account", () => {

@@ -42,8 +42,8 @@ test.describe("UTS managed sign-in in onboarding", () => {
 		await utsAuthPage.clickOnboardingReconnect();
 		await utsAuth.verifyBody(
 			"authorize",
-			{ method: 0, flow: "device", reconnect: true },
-			"The onboarding reconnect should ask for the managed reconnect",
+			{ method: 0, flow: "loopback", reconnect: true },
+			"The onboarding reconnect should ask for the managed reconnect over loopback",
 		);
 		await utsAuthPage.verifyConfirming();
 		utsAuth.setAuthStatus(managedStatus.signedIn);

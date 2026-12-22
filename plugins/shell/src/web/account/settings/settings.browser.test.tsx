@@ -559,6 +559,51 @@ describe("Kilo Gateway AI provider panel", () => {
 		await row().getByTestId("kilo-account-reconnect").click();
 		await vi.waitFor(() => expect(methods.reconnect).toHaveBeenCalled());
 	});
+
+	it("offers Sign out to reset an inconsistent credential store without showing Sign in", async () => {
+		const { methods } = await openGatewayRow({
+			account: {
+				...SIGNED_OUT,
+				storeError: {
+					reason: "store_inconsistent",
+					message:
+						"Your saved Kilo credentials are incomplete or damaged. Sign out to reset them, then sign in again.",
+					canSignOut: true,
+				},
+			},
+		});
+
+		const header = row().getByTestId("kilo-provider-header-actions");
+		await expect.element(header.getByTestId("kilo-account-logout")).toBeInTheDocument();
+		await expect.element(row().getByTestId("kilo-account-login")).not.toBeInTheDocument();
+		await vi.waitFor(() =>
+			expect(row().element().textContent ?? "").toContain(
+				"Your saved Kilo credentials are incomplete or damaged.",
+			),
+		);
+		await header.getByTestId("kilo-account-logout").click();
+		await vi.waitFor(() => expect(methods.signOut).toHaveBeenCalled());
+	});
+
+	it("surfaces a non-signout credential store error with Retry instead of Sign in", async () => {
+		const { methods } = await openGatewayRow({
+			account: {
+				...SIGNED_OUT,
+				storeError: {
+					reason: "store_prerequisite_absent",
+					message:
+						"Kilo cannot access the system credential store required for this sign-in. Update or reinstall Kilo Desktop, or sign out in Kilo CLI and try again.",
+					canSignOut: false,
+				},
+			},
+		});
+
+		const header = row().getByTestId("kilo-provider-header-actions");
+		await expect.element(header.getByTestId("kilo-provider-store-retry")).toBeInTheDocument();
+		await expect.element(row().getByTestId("kilo-account-login")).not.toBeInTheDocument();
+		await header.getByTestId("kilo-provider-store-retry").click();
+		await vi.waitFor(() => expect(methods.refresh).toHaveBeenCalled());
+	});
 });
 
 describe("organization selection and required authorization", () => {

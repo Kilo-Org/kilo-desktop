@@ -3,10 +3,12 @@ import { createKiloClient } from "@kilocode/sdk/v2/client";
 import { profileSchema, type ServerConnection } from "../../contracts";
 import { KiloUnauthorizedError, type KiloAccountClient } from "./account-service";
 import {
+	ACCOUNT_FAILURE_MESSAGES,
 	DEFAULT_RETRY_AFTER_SECONDS,
 	ManagedAccountMismatch,
 	ManagedAccountState,
 	ManagedAttemptEnded,
+	ManagedAuthorizeFailed,
 	ManagedInvalidAuthorizeResponse,
 	ManagedInvalidOrganizationStartResponse,
 	ManagedOrganizationError,
@@ -205,7 +207,13 @@ export function createKiloAccountClient(connection: ServerConnection): KiloAccou
 				}
 				if (reason === "sign_in_in_progress") throw new ManagedSignInInProgress();
 				if (reason === "reconnect_required") throw new ManagedReconnectRequired();
-				throw new Error(`Kilo did not start the sign-in (HTTP ${response.status}).`);
+				const message =
+					(reason !== undefined && Object.hasOwn(ACCOUNT_FAILURE_MESSAGES, reason)
+						? ACCOUNT_FAILURE_MESSAGES[reason]
+						: undefined) ??
+					wireMessage(body) ??
+					`Kilo did not start the sign-in (HTTP ${response.status}).`;
+				throw new ManagedAuthorizeFailed(reason, message);
 			}
 			const url = wireField(body, "url");
 			const instructions = wireField(body, "instructions");
@@ -249,6 +257,9 @@ export function createKiloAccountClient(connection: ServerConnection): KiloAccou
 					reason === "denied"
 				) {
 					throw new ManagedAttemptEnded(reason);
+				}
+				if (reason !== undefined && Object.hasOwn(ACCOUNT_FAILURE_MESSAGES, reason)) {
+					throw new Error(ACCOUNT_FAILURE_MESSAGES[reason]);
 				}
 				throw new Error(`Kilo did not complete the sign-in (HTTP ${response.status}).`);
 			}

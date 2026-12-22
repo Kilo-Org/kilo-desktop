@@ -1,4 +1,4 @@
-import { ArrowUpRightIcon, LogInIcon, LogOutIcon } from "lucide-react";
+import { ArrowUpRightIcon, LogInIcon, LogOutIcon, RefreshCwIcon } from "lucide-react";
 
 import { Button, buttonVariants } from "@kilo-desktop/ui/components/button";
 import { ButtonSkeleton } from "@kilo-desktop/ui/components/button-skeleton";
@@ -59,6 +59,7 @@ export function KiloGatewayProviderDisclosure() {
 								signedIn,
 								profileFailed,
 								expired: auth.signInExpired,
+								storeErrorMessage: auth.storeError?.message,
 								email,
 								orgAccessStatus: orgAccess.status,
 							})}
@@ -90,7 +91,7 @@ export function KiloGatewayProviderDisclosure() {
 							<ArrowUpRightIcon data-icon="inline-end" />
 						</ExternalLink>
 					) : null}
-					{(connected || auth.signInExpired) && !initialLoading ? (
+					{(connected || auth.signInExpired || auth.storeError?.canSignOut) && !initialLoading ? (
 						<Button
 							type="button"
 							variant="secondary"
@@ -106,7 +107,27 @@ export function KiloGatewayProviderDisclosure() {
 					!showDeviceAuth &&
 					!initialLoading &&
 					!auth.signOutError &&
-					!auth.signInExpired ? (
+					!auth.signInExpired &&
+					auth.storeError &&
+					!auth.storeError.canSignOut ? (
+						<Button
+							type="button"
+							variant="secondary"
+							disabled={auth.connectionUnavailable || auth.refreshing}
+							onClick={auth.refresh}
+							data-qa-id="kilo-provider-store-retry"
+						>
+							<RefreshCwIcon data-icon="inline-start" />
+							{auth.refreshing ? "Retrying…" : "Retry"}
+						</Button>
+					) : null}
+					{!signedIn &&
+					!profileFailed &&
+					!showDeviceAuth &&
+					!initialLoading &&
+					!auth.signOutError &&
+					!auth.signInExpired &&
+					!auth.storeError ? (
 						auth.legacyAccount ? (
 							<Button
 								type="button"
@@ -173,6 +194,7 @@ function gatewayDescription(input: {
 	signedIn: boolean;
 	profileFailed: boolean;
 	expired: boolean;
+	storeErrorMessage: string | undefined;
 	email: string | undefined;
 	orgAccessStatus: "ready" | "needs_authorization" | "blocked" | "context_unavailable";
 }): string {
@@ -191,5 +213,6 @@ function gatewayDescription(input: {
 	}
 	if (input.expired)
 		return "Your sign-in has expired or was revoked. Sign out, then sign in again.";
+	if (input.storeErrorMessage) return input.storeErrorMessage;
 	return "One gateway to every model and provider";
 }

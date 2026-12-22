@@ -13,7 +13,7 @@
 		"check": "tsc --noEmit -p tsconfig.json"
 	},
 	"dependencies": {
-		"@kilocode/sdk": "7.10.0"
+		"@kilocode/sdk": "7.11.2"
 	},
 	"devDependencies": {
 		"typescript": "catalog:"

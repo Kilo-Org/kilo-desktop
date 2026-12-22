@@ -5,10 +5,13 @@ import path from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
+import { KILO_CLI_MACOS_SIGNATURE_REQUIREMENT } from "./signing.js";
 import {
 	assertWindowsAuthenticodeBatchResult,
 	assertWindowsAuthenticodeSignature,
+	findBundledMacKiloCliBinaries,
 	findReleaseUpdateArtifact,
+	macKiloCliSignatureCheck,
 	seedDataCollectionOptOut,
 	smokeReleaseArtifact,
 	spawnReleaseCandidate,
@@ -233,6 +236,46 @@ describe("Windows Authenticode batch result", () => {
 			assertWindowsAuthenticodeBatchResult(appDirectory, [ctypes, rust], stdout),
 		).toThrow(
 			`${path.join("resources", "bridge", "_rust.pyd")}: Invalid Authenticode signature: NotSigned`,
+		);
+	});
+});
+
+describe("macOS bundled Kilo CLI signature check", () => {
+	it("finds bundled macOS Kilo CLI binaries and builds the codesign requirement check", async () => {
+		const root = await temporaryMakeDirectory();
+		const appBundle = path.join(root, "Kilo.app");
+		const binary = path.join(
+			appBundle,
+			"Contents",
+			"Resources",
+			"kilo",
+			"darwin-arm64",
+			"bin",
+			"kilo",
+		);
+		await mkdir(path.dirname(binary), { recursive: true });
+		await writeFile(binary, "mach-o");
+		await writeFile(
+			path.join(appBundle, "Contents", "Resources", "kilo", "darwin-arm64", "manifest.json"),
+			"{}",
+		);
+
+		await expect(findBundledMacKiloCliBinaries(appBundle)).resolves.toEqual([binary]);
+		expect(macKiloCliSignatureCheck(binary)).toEqual({
+			file: "codesign",
+			args: ["--verify", "--strict", `-R=${KILO_CLI_MACOS_SIGNATURE_REQUIREMENT}`, binary],
+		});
+	});
+
+	it("fails closed when the packaged macOS app is missing its bundled Kilo CLI binary", async () => {
+		const root = await temporaryMakeDirectory();
+		const appBundle = path.join(root, "Kilo.app");
+		await mkdir(path.join(appBundle, "Contents", "Resources", "kilo", "darwin-arm64"), {
+			recursive: true,
+		});
+
+		await expect(findBundledMacKiloCliBinaries(appBundle)).rejects.toThrow(
+			"missing the bundled macOS Kilo CLI binary",
 		);
 	});
 });

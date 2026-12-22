@@ -7,8 +7,10 @@ import type { ServerConnection } from "../../contracts";
 import { createKiloAccountClient } from "./kilo-client";
 import { KiloUnauthorizedError } from "./account-service";
 import {
+	ACCOUNT_FAILURE_MESSAGES,
 	ManagedAccountMismatch,
 	ManagedAttemptEnded,
+	ManagedAuthorizeFailed,
 	ManagedInvalidAuthorizeResponse,
 	ManagedInvalidOrganizationStartResponse,
 	ManagedOrganizationError,
@@ -289,10 +291,48 @@ describe("the Kilo account client's managed attempt bridge", () => {
 		});
 
 		await expect(client.authorize(undefined, abort.signal)).rejects.toThrow(
-			"Kilo did not start the sign-in (HTTP 400).",
+			ACCOUNT_FAILURE_MESSAGES.unavailable,
 		);
 		expect(seen).toHaveLength(1);
 		expect(seen[0]?.body).toEqual({ method: 0, flow: "loopback" });
+	});
+
+	it("surfaces structured HTTP 400 authorize reasons instead of bare HTTP status", async () => {
+		for (const reason of [
+			"store_prerequisite_absent",
+			"store_inconsistent",
+			"store_unavailable",
+			"already_signed_in",
+			"revocation_pending",
+			"account_busy",
+		] as const) {
+			const client = createKiloAccountClient(
+				await listen(
+					[],
+					{},
+					{ authorize: { status: 400, body: { name: "BadRequest", data: { reason } } } },
+				),
+			);
+			const failure = await client.authorize().catch((error: unknown) => error);
+			expect(failure).toBeInstanceOf(ManagedAuthorizeFailed);
+			expect((failure as ManagedAuthorizeFailed).reason).toBe(reason);
+			expect((failure as ManagedAuthorizeFailed).message).toBe(ACCOUNT_FAILURE_MESSAGES[reason]);
+		}
+
+		const unknown = createKiloAccountClient(
+			await listen(
+				[],
+				{},
+				{
+					authorize: { status: 400, body: { name: "BadRequest", data: { reason: "constructor" } } },
+				},
+			),
+		);
+		const unknownErr = await unknown.authorize().catch((error: unknown) => error);
+		expect(unknownErr).toBeInstanceOf(ManagedAuthorizeFailed);
+		expect((unknownErr as ManagedAuthorizeFailed).message).toBe(
+			"Kilo did not start the sign-in (HTTP 400).",
+		);
 	});
 
 	it("asks for the managed reconnect over loopback and uses the CLI's deadline", async () => {

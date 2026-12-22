@@ -40,8 +40,10 @@ import {
 import type { OrganizationStartResult } from "./account-service";
 import type { ManagedAccountStatus, ManagedReconnectProjection } from "./managed-errors";
 import {
+	ACCOUNT_FAILURE_MESSAGES,
 	ManagedAccountMismatch,
 	ManagedAttemptEnded,
+	ManagedAuthorizeFailed,
 	ManagedInvalidAuthorizeResponse,
 	ManagedInvalidOrganizationStartResponse,
 	ManagedOrganizationError,
@@ -85,6 +87,7 @@ class FakeKiloAccount implements KiloAccountClient {
 	readonly cancelled: string[] = [];
 	readonly confirmed: string[] = [];
 	readonly authorizeOptions: ({ reconnect?: boolean } | undefined)[] = [];
+	authorizeError: Error | undefined;
 	authStatusCalls = 0;
 	managed: ManagedAccountStatus | undefined;
 	attemptID = "attempt-1";
@@ -127,6 +130,7 @@ class FakeKiloAccount implements KiloAccountClient {
 	}
 	async authorize(options?: { reconnect?: boolean }) {
 		this.authorizeOptions.push(options);
+		if (this.authorizeError) throw this.authorizeError;
 		return {
 			url: "https://app.kilo.ai/device",
 			instructions: "Enter code: ABCD-1234",
@@ -833,6 +837,107 @@ describe("signing in to Kilo", () => {
 		});
 
 		expect(account.authorizeOptions).toEqual([]);
+	});
+
+	it("exposes sign-out recovery for an inconsistent credential store and blocks sign-in until cleared", async () => {
+		const account = new FakeKiloAccount();
+		account.managed = { state: "failed", reason: "store_inconsistent" };
+		const { kernel } = await boot({ account });
+		await vi.waitFor(() =>
+			expect(accountOf(kernel).getState()).toMatchObject({
+				signedIn: false,
+				storeError: {
+					reason: "store_inconsistent",
+					message: ACCOUNT_FAILURE_MESSAGES.store_inconsistent,
+					canSignOut: true,
+				},
+			}),
+		);
+
+		await expect(accountOf(kernel).methods.signIn(undefined)).resolves.toEqual({
+			signedIn: false,
+		});
+		expect(account.authorizeOptions).toEqual([]);
+
+		account.managed = undefined;
+		await accountOf(kernel).methods.signOut(undefined);
+		expect(accountOf(kernel).getState()).toMatchObject({
+			signedIn: false,
+			storeError: undefined,
+		});
+	});
+
+	it("surfaces store_prerequisite_absent on authorize without hiding it after cancel", async () => {
+		const account = new FakeKiloAccount();
+		const { kernel } = await boot({ account });
+		await vi.waitFor(() => expect(accountOf(kernel).getState().signedIn).toBe(false));
+
+		account.authorizeError = new ManagedAuthorizeFailed(
+			"store_prerequisite_absent",
+			ACCOUNT_FAILURE_MESSAGES.store_prerequisite_absent!,
+		);
+		await expect(accountOf(kernel).methods.signIn(undefined)).resolves.toEqual({
+			signedIn: false,
+		});
+		expect(accountOf(kernel).getState()).toMatchObject({
+			deviceSignIn: {
+				status: "error",
+				error: ACCOUNT_FAILURE_MESSAGES.store_prerequisite_absent,
+			},
+			storeError: {
+				reason: "store_prerequisite_absent",
+				message: ACCOUNT_FAILURE_MESSAGES.store_prerequisite_absent,
+				canSignOut: false,
+			},
+		});
+
+		await accountOf(kernel).methods.cancelSignIn(undefined);
+		expect(accountOf(kernel).getState().storeError).toEqual({
+			reason: "store_prerequisite_absent",
+			message: ACCOUNT_FAILURE_MESSAGES.store_prerequisite_absent,
+			canSignOut: false,
+		});
+	});
+
+	it("re-reads auth status and settles signed in when authorize reports already_signed_in", async () => {
+		const account = new FakeKiloAccount();
+		const { kernel } = await boot({ account });
+		await vi.waitFor(() => expect(accountOf(kernel).getState().signedIn).toBe(false));
+
+		account.authorizeError = new ManagedAuthorizeFailed(
+			"already_signed_in",
+			ACCOUNT_FAILURE_MESSAGES.already_signed_in!,
+		);
+		account.authenticated = true;
+		await expect(accountOf(kernel).methods.signIn(undefined)).resolves.toEqual({
+			signedIn: true,
+		});
+		expect(accountOf(kernel).getState()).toMatchObject({
+			signedIn: true,
+			deviceSignIn: { status: "idle" },
+		});
+	});
+
+	it("switches directly to sign-out recovery when authorize reports store_inconsistent", async () => {
+		const account = new FakeKiloAccount();
+		const { kernel } = await boot({ account });
+		await vi.waitFor(() => expect(accountOf(kernel).getState().signedIn).toBe(false));
+
+		account.authorizeError = new ManagedAuthorizeFailed(
+			"store_inconsistent",
+			ACCOUNT_FAILURE_MESSAGES.store_inconsistent!,
+		);
+		await expect(accountOf(kernel).methods.signIn(undefined)).resolves.toEqual({
+			signedIn: false,
+		});
+		expect(accountOf(kernel).getState()).toMatchObject({
+			deviceSignIn: { status: "idle" },
+			storeError: {
+				reason: "store_inconsistent",
+				message: ACCOUNT_FAILURE_MESSAGES.store_inconsistent,
+				canSignOut: true,
+			},
+		});
 	});
 
 	it("does not authorize after a lost attempt unless the CLI reads as plain signed out", async () => {

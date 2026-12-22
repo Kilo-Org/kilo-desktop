@@ -84,7 +84,7 @@ describe("Changes pane file header actions", () => {
 		await renderView();
 		const copy = await waitForAction("README.md", COPY);
 		const opacity = () => getComputedStyle(copy.closest("[slot]")!).opacity;
-		expect(opacity()).toBe("0");
+		await vi.waitFor(() => expect(opacity()).toBe("0"), WAIT);
 
 		const title = diffContainerFor("README.md")!.shadowRoot!.querySelector<HTMLElement>(
 			"[data-diffs-header] [data-title]",

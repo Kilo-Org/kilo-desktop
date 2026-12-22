@@ -9,14 +9,17 @@ import {
 	expectElementToBeVisible,
 	expectElementToContainText,
 	expectElementToHaveAttribute,
+	expectElementToHaveCount,
 	expectElementToHaveText,
 	expectElementToHaveValue,
 	expectElementValueToBeEmpty,
 	expectElementValueNotToBeEmpty,
 	fill,
+	getLocator,
 	getLocatorByRole,
 	getLocatorByTestId,
 	getLocatorByText,
+	getLocatorCount,
 	getPage,
 	getText,
 	pressPageKeyboard,
@@ -109,7 +112,11 @@ export class EnvironmentsPage {
 		this.importDialog().getByRole("button", { name: "Cancel" });
 	private readonly importRemoveFileButton = () =>
 		this.importDialog().getByRole("button", { name: "Remove file" });
-	private readonly toastCloseButtons = () => getLocatorByRole("button", { name: "Close toast" });
+	// Sonner's toast <li> has no role or test id; find the one carrying a title.
+	private readonly toastWithTitle = (title: string) =>
+		getLocator("[data-sonner-toast]").filter({
+			has: getLocatorByText(title, { exact: true }),
+		});
 	private readonly sandboxLocationOption = () =>
 		getLocatorByRole("option").filter({ hasText: this.sandbox.envsDir });
 	private readonly searchInput = () => getLocatorByTestId("environments-search-input");
@@ -1046,12 +1053,13 @@ export class EnvironmentsPage {
 		await expectElementToBeHidden(this.importDialog(), "Cancel should close the import dialog");
 	}
 
-	/** The import finished: the dialog closed and the environment is listed. */
+	/** The import finished: the dialog closed, its toast cleared, and the environment is listed. */
 	async verifyImportSucceeded(name: string): Promise<void> {
 		await expectElementToBeHidden(this.importDialog(), {
 			message: `Importing "${name}" should close the dialog once the environment is created`,
 			timeout: environmentsData.createTimeoutMs,
 		});
+		await this.assertAndDismissToast(`${name} created`);
 		await this.verifyEnvironmentListed(name);
 	}
 
@@ -1068,19 +1076,32 @@ export class EnvironmentsPage {
 		await expectElementToBeEnabled(this.importSubmitButton(), {
 			message: "The dialog should re-stage the file so Import can be retried",
 		});
-		await this.dismissToastsIfVisible();
+		await this.dismissImportFailureToastIfVisible(fileName);
+	}
+
+	/** Asserts the titled toast is shown, closes that toast, and asserts it is gone. */
+	private async assertAndDismissToast(title: string): Promise<void> {
+		await expectElementToBeVisible(this.toastWithTitle(title), {
+			message: `The "${title}" toast should be visible`,
+		});
+		await click(this.toastWithTitle(title).getByRole("button", { name: "Close toast" }));
+		await expectElementToHaveCount(this.toastWithTitle(title), 0, {
+			message: `The "${title}" toast should be dismissed`,
+		});
 	}
 
 	/**
-	 * Dismisses visible toasts. A failed job's toast never auto-dismisses (`duration: Infinity`)
-	 * and the worker shares one app, so it would stay on screen for later specs.
+	 * Closes a failed import's error toast if it is still shown. Its `duration: Infinity` means
+	 * it never auto-dismisses, and the worker shares one app, so a failed test must clean it up.
+	 * Scoped to that toast's title so auto-dismissing success toasts are never touched.
 	 */
-	async dismissToastsIfVisible(): Promise<void> {
-		const count = await this.toastCloseButtons().count();
-		for (let remaining = count; remaining > 0; remaining--) {
-			await click(this.toastCloseButtons().first());
-			await expect(this.toastCloseButtons()).toHaveCount(remaining - 1);
-		}
+	async dismissImportFailureToastIfVisible(fileName: string): Promise<void> {
+		const toast = this.toastWithTitle(`Could not create ${fileName}`);
+		if ((await getLocatorCount(toast)) === 0) return;
+		await click(toast.getByRole("button", { name: "Close toast" }));
+		await expectElementToHaveCount(toast, 0, {
+			message: `The "Could not create ${fileName}" toast should be dismissed`,
+		});
 	}
 
 	/** Closes the dialog when a test leaves it open, so the next test starts at the panel. */

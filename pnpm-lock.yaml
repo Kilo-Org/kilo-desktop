@@ -2369,6 +2369,9 @@ importers:
       7zip-bin-full:
         specifier: ^26.2.1
         version: 26.6.0
+      '@kilo-desktop/plugin-local-inference':
+        specifier: workspace:*
+        version: link:../local-inference
       '@runtimed/node':
         specifier: 0.9.0
         version: 0.9.0

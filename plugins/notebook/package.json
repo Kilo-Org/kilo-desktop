@@ -45,6 +45,7 @@
 	},
 	"devDependencies": {
 		"7zip-bin-full": "^26.2.1",
+		"@kilo-desktop/plugin-local-inference": "workspace:*",
 		"@runtimed/node": "0.9.0",
 		"@tailwindcss/vite": "^4.3.5",
 		"@testing-library/react": "^16.3.2",

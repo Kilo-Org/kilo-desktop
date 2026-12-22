@@ -236,7 +236,7 @@ jobs:
 
       # Assumed after staging pinned releases; package installation ran in prepare_release.
       - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@a586352dc3cbf66a0fd58ddeec4a98adbcfbc440
+        uses: aws-actions/configure-aws-credentials@7067e14cce816143cef8498d01876405ca59e3e9
         with:
           aws-region: ${{ vars.AWS_REGION != '' && vars.AWS_REGION || 'us-east-1' }}
           role-to-assume: ${{ vars.AWS_ROLE_ARN }}

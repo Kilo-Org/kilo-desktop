@@ -28,6 +28,7 @@ import { WorktreeCleanup } from "./worktree-cleanup";
 
 export * from "./models";
 export * from "./changes";
+export * from "./session-pull-request";
 export * from "./worktree-cleanup";
 export { githubRepositoryUrl } from "./github-remote";
 
@@ -175,6 +176,8 @@ export const Repository = defineDomainObject({
 	events: {
 		/** A managed worktree's branch got a new name. */
 		"worktree-branch-renamed": worktreeBranchRenamedSchema,
+		/** A managed worktree whose folder was gone is back. */
+		"worktree-restored": z.object({ directory: z.string() }),
 	},
 });
 
@@ -255,6 +258,14 @@ export type GithubCliStatus = z.output<typeof githubCliStatusSchema>;
 export const pullRequestsStateSchema = z.object({
 	/** The last pull request lookup per work session directory. */
 	byDirectory: z.record(z.string(), pullRequestEntrySchema),
+	/** The last lookup per branch in `sessionBranches`, keyed by `branchEntryKey`. */
+	byBranch: z.record(z.string(), pullRequestEntrySchema),
+	/**
+	 * The branch each work session in a shared checkout last worked on, other
+	 * than the default branch. Null when it was only seen on the default branch
+	 * or a detached HEAD; absent while it hasn't been seen working.
+	 */
+	sessionBranches: z.record(z.string(), z.string().nullable()),
 	/** The GitHub CLI as the last lookup that needed it found it. */
 	githubStatus: z.object({ status: githubCliStatusSchema, checkedAt: z.number() }).nullable(),
 });
@@ -266,7 +277,9 @@ export type PullRequestsState = z.output<typeof pullRequestsStateSchema>;
  * CLI: every directory every 2 minutes, the ones windows show every 15
  * seconds, at most 3 lookups at a time; a directory failing 5 times in a row
  * rests for 15 minutes. Once a window has shown, the 2-minute lookups go on
- * while none is visible.
+ * while none is visible. Work sessions sharing a checkout are told apart by
+ * the branch each last worked on, looked up like a directory; read a work
+ * session's pull request with `workSessionPullRequestEntry`.
  */
 export const PullRequests = defineDomainObject({
 	id: "kilo.git/pull-requests",
@@ -276,20 +289,34 @@ export const PullRequests = defineDomainObject({
 	lookup: (state, directory) => state.byDirectory[directory],
 	entity: PullRequestEntity,
 	methods: {
-		/** The directories a window shows (its open work session's), and whether it is visible. */
+		/**
+		 * The directories a window shows (its open work session's), and whether
+		 * it is visible. `workSessionId` is that work session, whose own branch
+		 * is polled too when it shares a checkout.
+		 */
 		setActive: method(
 			z.object({
 				windowId: z.string().min(1),
 				directories: z.array(path).max(64),
 				visible: z.boolean(),
+				workSessionId: z.string().min(1).optional(),
 			}),
 			nothing,
 		),
 		/** Looks the directory's pull request up now; `settle` looks again after 2 s and 8 s. */
 		refresh: method(z.object({ directory: path, settle: z.boolean().optional() }), nothing),
-		/** Shows a pull request just created for `branch` before GitHub's search finds it. */
+		/**
+		 * Shows a pull request just created for `branch` before GitHub's search
+		 * finds it; `workSessionId` is the work session it was created from,
+		 * which takes the branch as its own unless it is another's.
+		 */
 		recordCreated: method(
-			z.object({ directory: path, branch: branchName, pullRequest: pullRequestSchema }),
+			z.object({
+				directory: path,
+				branch: branchName,
+				pullRequest: pullRequestSchema,
+				workSessionId: z.string().min(1).optional(),
+			}),
 			nothing,
 		),
 	},

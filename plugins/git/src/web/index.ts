@@ -13,7 +13,7 @@ import type { GitWindow } from "./shared/git-window";
 import { createGitQueryClient, invalidateRepositoryQueries } from "./shared/repository-queries";
 import { watchRepositoryQueries } from "./shared/repository-watcher";
 
-/** Keeps the window's repository reads current from file changes and branch renames. */
+/** Keeps the window's repository reads current from file changes, branch renames and restored worktrees. */
 function keepRepositoryReadsCurrent(sdk: PluginSdk, { queries }: GitWindow): void {
 	sdk.onDispose(refetchOnWindowFocus(queries));
 	let stopWatching: (() => void) | undefined;
@@ -26,18 +26,33 @@ function keepRepositoryReadsCurrent(sdk: PluginSdk, { queries }: GitWindow): voi
 		}),
 	);
 	sdk.onDispose(() => stopWatching?.());
-	let stopRenames: (() => void) | undefined;
+	let stopRepositoryEvents: (() => void) | undefined;
 	sdk.onDispose(
 		sdk.domainObjects.track(Repository, {
 			added: (repository) => {
-				stopRenames = repository.on("worktree-branch-renamed", () => {
-					void invalidateRepositoryQueries(queries, ["branches", "status"]);
-				});
+				const stops = [
+					repository.on("worktree-branch-renamed", () => {
+						void invalidateRepositoryQueries(queries, ["branches", "status"]);
+					}),
+					repository.on("worktree-restored", () => {
+						void invalidateRepositoryQueries(queries, [
+							"repositoryType",
+							"branches",
+							"status",
+							"worktrees",
+							"originUrl",
+							"workingTreeStats",
+						]);
+					}),
+				];
+				stopRepositoryEvents = () => {
+					for (const stop of stops) stop();
+				};
 			},
-			removed: () => stopRenames?.(),
+			removed: () => stopRepositoryEvents?.(),
 		}),
 	);
-	sdk.onDispose(() => stopRenames?.());
+	sdk.onDispose(() => stopRepositoryEvents?.());
 }
 
 /**

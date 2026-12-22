@@ -30,8 +30,8 @@ export function ModelCatalogLoading() {
 			aria-label="Loading model catalog"
 			data-qa-id="model-catalog-loading"
 		>
-			<section>
-				<div className="mb-3 text-sm font-medium">
+			<section className="flex flex-col gap-2">
+				<div className="px-4 text-xs font-medium">
 					<SkeletonText className="w-36" />
 				</div>
 				<div className="grid gap-3 lg:grid-cols-2">

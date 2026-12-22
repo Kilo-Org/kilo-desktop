@@ -15,14 +15,13 @@ import {
 	AlertDialogTitle,
 } from "@kilo-desktop/ui/components/alert-dialog";
 import { Button } from "@kilo-desktop/ui/components/button";
+import { FieldError } from "@kilo-desktop/ui/components/field";
 import {
-	FieldContent,
-	FieldDescription,
-	FieldError,
-	FieldLegend,
-	FieldSet,
-} from "@kilo-desktop/ui/components/field";
-import { SettingsPageHeader } from "@kilo-desktop/ui/components/settings-page-header";
+	SettingsPageHeader,
+	SettingsSection,
+} from "@kilo-desktop/ui/components/settings-page-header";
+import { SUMMARY_CARD_FILL } from "@kilo-desktop/ui/components/summary-card";
+import { cn } from "@kilo-desktop/ui/lib/utils";
 
 import {
 	CleanupSection,
@@ -152,27 +151,30 @@ function CleanupSectionSlot({
 	readonly form: CleanupSectionFormHandle;
 }) {
 	const id = sectionQaId(section.key);
-	const headingId = `${id}-heading`;
+	const descriptionId = `${id}-description`;
+	const { title, description } = section.metadata;
 	const props: CleanupSectionProps = { form };
 	return (
-		<FieldSet className="min-w-0" aria-labelledby={headingId} data-qa-id={id}>
-			<FieldContent>
-				<FieldLegend id={headingId} variant="label" className="mb-0">
-					{section.metadata.title}
-				</FieldLegend>
-				{section.metadata.description ? (
-					<FieldDescription>{section.metadata.description}</FieldDescription>
-				) : null}
-			</FieldContent>
+		<SettingsSection
+			title={title}
+			headingId={`${id}-heading`}
+			aria-describedby={description ? descriptionId : undefined}
+			data-qa-id={id}
+		>
 			<RenderContribution contribution={section} props={props} />
-		</FieldSet>
+			{description ? (
+				<p id={descriptionId} className="text-muted-foreground px-4 text-xs text-pretty">
+					{description}
+				</p>
+			) : null}
+		</SettingsSection>
 	);
 }
 
 /**
  * Settings → Cleanup: renders each `kilo.work-sessions/cleanup-section`
  * contribution (Sessions from kilo.work-sessions, Worktrees from kilo.git)
- * under its heading, coordinated by one shared sticky Save / Discard bar.
+ * under its heading, its description as a footnote, coordinated by one shared sticky Save / Discard bar.
  */
 export function CleanupSettings() {
 	const sections = useExtensions(CleanupSection).filter(
@@ -228,7 +230,7 @@ export function CleanupSettings() {
 					form={store.handleFor(section.key)}
 				/>
 			))}
-			{error ? <FieldError className="text-sm">{error}</FieldError> : null}
+			{error ? <FieldError className="px-4 text-xs">{error}</FieldError> : null}
 			<AnimatePresence initial={false}>
 				{summary.dirty ? (
 					<motion.div
@@ -250,19 +252,19 @@ export function CleanupSettings() {
 										transition: { duration: 0.15, ease: BAR_EASE },
 									}
 						}
-						className="bg-card border-warning/40 sticky bottom-0 z-10 overflow-hidden rounded-lg border shadow-sm"
+						className="ring-border-subtle sticky bottom-0 z-10 overflow-hidden rounded-lg bg-[var(--settings-surface,var(--card))] shadow-lg ring-1"
 						data-qa-id="cleanup-save-bar"
 					>
-						<div className="bg-warning/10 flex items-center justify-between gap-4 px-4 py-3">
+						<div
+							className={cn(SUMMARY_CARD_FILL, "flex items-center justify-between gap-4 px-4 py-3")}
+						>
 							<div className="flex min-w-0 items-start gap-2.5">
 								<TriangleAlertIcon
 									className="text-warning mt-0.5 size-4 shrink-0"
 									aria-hidden="true"
 								/>
 								<div className="min-w-0">
-									<p className="text-warning-foreground text-sm font-medium">
-										Changes not yet applied
-									</p>
+									<p className="text-sm font-medium">Changes not yet applied</p>
 									<p className="text-muted-foreground text-xs">
 										Applying immediately runs cleanup on matching sessions and worktrees.
 									</p>
@@ -271,7 +273,7 @@ export function CleanupSettings() {
 							<div className="flex shrink-0 items-center gap-2">
 								<Button
 									type="button"
-									variant="outline"
+									variant="secondary"
 									size="sm"
 									disabled={saving}
 									onClick={handleDiscard}

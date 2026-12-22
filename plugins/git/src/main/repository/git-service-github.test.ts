@@ -73,10 +73,18 @@ const HEAD = "aaf0640c751fcf21b2743b189ec3e531ad02a808";
 function snapshotService(
 	options: {
 		origin?: string | null;
+		/** The checked-out branch. */
+		branch?: string;
 		head?: string | null;
 		upstream?: string;
 		/** `ancestor..descendant` pairs `merge-base --is-ancestor` confirms. */
 		ancestry?: readonly string[];
+		/** Local branches other than the checked-out one, by name, with their commit. */
+		branches?: Readonly<Record<string, string>>;
+		/** `git for-each-ref` output as `<refname> <upstream>` lines. */
+		refs?: readonly string[];
+		/** Remotes other than origin, by name, with their URL. */
+		remotes?: Readonly<Record<string, string>>;
 		/** `git config -z --get-regexp` output for the branch's tracking config. */
 		branchConfig?: string;
 	} = {},
@@ -92,14 +100,32 @@ function snapshotService(
 				// status would scan each working tree (and start its fsmonitor).
 				status: () => Promise.reject(new Error("pull request lookups must not scan the worktree")),
 				headBranch: () =>
-					Promise.resolve({ name: "kilo/brawny-olivine", upstream: options.upstream ?? null }),
+					Promise.resolve({
+						name: options.branch ?? "kilo/brawny-olivine",
+						upstream: options.upstream ?? null,
+					}),
 				exec: (args: readonly string[]) => {
+					if (args[0] === "for-each-ref") {
+						return Promise.resolve({
+							exitCode: 0,
+							stdout: `${(options.refs ?? []).join("\n")}\n`,
+							stderr: "",
+						});
+					}
+					if (args[0] === "rev-parse" && args.at(-1) !== "HEAD") {
+						const sha = options.branches?.[args.at(-1)!.replace("refs/heads/", "")];
+						return Promise.resolve({ exitCode: sha ? 0 : 1, stdout: sha ?? "", stderr: "" });
+					}
 					if (args[0] === "rev-parse") {
 						return Promise.resolve(
 							head
 								? { exitCode: 0, stdout: `${head}\n`, stderr: "" }
 								: { exitCode: 1, stdout: "", stderr: "" },
 						);
+					}
+					if (args[0] === "remote" && args[2] !== "origin") {
+						const url = options.remotes?.[args[2]!];
+						return Promise.resolve({ exitCode: url ? 0 : 2, stdout: url ?? "", stderr: "" });
 					}
 					if (args[0] === "remote") {
 						return Promise.resolve(
@@ -466,4 +492,174 @@ describe("GitService batched pull request snapshots", () => {
 		expect(results[0]?.snapshot).toMatchObject({ githubStatus: "unsupported" });
 		expect(execa).not.toHaveBeenCalled();
 	});
+});
+
+describe("GitService pull request of a branch that isn't checked out", () => {
+	const TIP = "ddf0640c751fcf21b2743b189ec3e531ad02a808";
+	const PR_HEAD = "bbf0640c751fcf21b2743b189ec3e531ad02a808";
+	const MERGED = pullRequest({
+		number: 4,
+		headRefName: "kilo/earlier",
+		headRefOid: PR_HEAD,
+		isCrossRepository: false,
+	});
+
+	function mockGithub() {
+		execa.mockImplementation(async (_command: string, args: string[] = []) => {
+			const ok = (value: unknown) => ({ exitCode: 0, stdout: JSON.stringify(value), stderr: "" });
+			if (args[0] === "auth") return ok("");
+			if (args[0] === "repo") return ok({ nameWithOwner: "acme/repo" });
+			if (args[0] === "api") return ok({ data: { repository: { b0: { nodes: [MERGED] } } } });
+			if (args[1] === "view" && args[2] === "kilo/earlier") return ok(MERGED);
+			return { exitCode: 1, stdout: "", stderr: `unexpected ${args.join(" ")}` };
+		});
+	}
+
+	it.each([
+		[
+			"contained in the branch",
+			{ "kilo/earlier": TIP },
+			[`${PR_HEAD}..refs/heads/kilo/earlier`],
+			4,
+		],
+		["foreign to a recreated branch", { "kilo/earlier": TIP }, [`${PR_HEAD}..HEAD`], undefined],
+		["of a branch deleted after the merge", {}, [], 4],
+	])("judges a merged one by the branch's history: %s", async (_, branches, ancestry, number) => {
+		mockGithub();
+		const git = snapshotService({ branches, ancestry });
+
+		const single = await git.branchPullRequestSnapshot("/repo", "kilo/earlier");
+		const [batched] = await git.branchPullRequestSnapshots([
+			{ workingDirectory: "/repo", branch: "kilo/earlier" },
+		]);
+
+		expect(single).toMatchObject({ branch: "kilo/earlier", githubStatus: "ready" });
+		expect(single.pullRequest?.number).toBe(number);
+		expect(batched?.pullRequest?.number).toBe(number);
+	});
+
+	it("never answers with the checked-out branch's pull request", async () => {
+		execa.mockImplementation(async (_command: string, args: string[] = []) => {
+			const ok = (value: unknown) => ({ exitCode: 0, stdout: JSON.stringify(value), stderr: "" });
+			if (args[0] === "auth") return ok("");
+			if (args[0] === "repo") return ok({ nameWithOwner: "acme/repo" });
+			if (args[1] === "view" && args[2] === "--json") return ok(pullRequest({ state: "OPEN" }));
+			if (args[1] === "list") return ok([]);
+			return { exitCode: 1, stdout: "", stderr: "no pull requests found" };
+		});
+
+		await expect(
+			snapshotService({ branches: { "kilo/earlier": TIP } }).branchPullRequestSnapshot(
+				"/repo",
+				"kilo/earlier",
+			),
+		).resolves.toMatchObject({ branch: "kilo/earlier", pullRequest: null });
+	});
+
+	it("takes the checked-out branch for a session's own, except the default one", async () => {
+		await expect(snapshotService().workBranch("/repo")).resolves.toBe("kilo/brawny-olivine");
+		await expect(snapshotService({ branch: "main" }).workBranch("/repo")).resolves.toBeNull();
+	});
+
+	const config = (values: Record<string, string>) =>
+		Object.entries(values)
+			.map(([key, value]) => `${key}\n${value}\0`)
+			.join("");
+
+	it.each([
+		["the pull request it was checked out from", { merge: "refs/pull/4/head" }, "4"],
+		["its upstream's name", { remote: "origin", merge: "refs/heads/renamed" }, "renamed"],
+		["a fork's head", { remote: "fork", merge: "refs/heads/renamed" }, "someone:renamed"],
+		[
+			"a fork it is pushed to",
+			{ remote: "origin", pushremote: "git@github.com:someone/repo.git" },
+			"someone:kilo/earlier",
+		],
+		[
+			"its upstream, though it is pushed to a fork",
+			{ remote: "origin", merge: "refs/heads/renamed", pushremote: "fork" },
+			"renamed",
+		],
+		[
+			"its upstream, though it is pushed outside GitHub",
+			{ remote: "origin", merge: "refs/heads/renamed", pushremote: "elsewhere" },
+			"renamed",
+		],
+	])("finds one through the branch's config: %s", async (_, values, selector) => {
+		execa.mockImplementation(async (_command: string, args: string[] = []) => {
+			const ok = (value: unknown) => ({ exitCode: 0, stdout: JSON.stringify(value), stderr: "" });
+			if (args[0] === "auth") return ok("");
+			if (args[0] === "repo") return ok({ nameWithOwner: "acme/repo" });
+			if (args[1] === "view" && args[2] === selector) return ok(MERGED);
+			if (args[1] === "list") return ok([]);
+			return { exitCode: 1, stdout: "", stderr: "no pull requests found" };
+		});
+		const branchConfig = config(
+			Object.fromEntries(
+				Object.entries(values).map(([key, value]) => [`branch.kilo/earlier.${key}`, value]),
+			),
+		);
+
+		const found = await snapshotService({
+			branches: { "kilo/earlier": TIP },
+			ancestry: [`${PR_HEAD}..refs/heads/kilo/earlier`],
+			remotes: { fork: "https://github.com/someone/repo.git" },
+			branchConfig,
+		}).branchPullRequestSnapshot("/repo", "kilo/earlier");
+
+		expect(found.pullRequest?.number).toBe(4);
+	});
+
+	it("doesn't take the default branch's pull request for a branch based on it and pushed to a fork", async () => {
+		execa.mockImplementation(async (_command: string, args: string[] = []) => {
+			const ok = (value: unknown) => ({ exitCode: 0, stdout: JSON.stringify(value), stderr: "" });
+			if (args[0] === "auth") return ok("");
+			if (args[0] === "repo") return ok({ nameWithOwner: "acme/repo" });
+			if (args[1] === "view" && args[2] === "main") return ok(pullRequest({ state: "OPEN" }));
+			if (args[1] === "list") return ok([]);
+			return { exitCode: 1, stdout: "", stderr: "no pull requests found" };
+		});
+
+		await expect(
+			snapshotService({
+				branches: { "kilo/earlier": TIP },
+				remotes: { fork: "https://github.com/someone/repo.git" },
+				branchConfig: config({
+					"branch.kilo/earlier.remote": "origin",
+					"branch.kilo/earlier.merge": "refs/heads/main",
+					"branch.kilo/earlier.pushremote": "fork",
+				}),
+			}).branchPullRequestSnapshot("/repo", "kilo/earlier"),
+		).resolves.toMatchObject({ pullRequest: null });
+	});
+
+	it("doesn't take the upstream of a branch below a deleted one", async () => {
+		mockGithub();
+		const refs = ["refs/heads/kilo/earlier/part origin/other"];
+
+		await expect(
+			snapshotService({ refs }).branchPullRequestSnapshot("/repo", "kilo/earlier"),
+		).resolves.toMatchObject({ identity: "kilo/earlier|" });
+		await expect(
+			snapshotService({
+				refs: [...refs, "refs/heads/kilo/earlier origin/own"],
+			}).branchPullRequestSnapshot("/repo", "kilo/earlier"),
+		).resolves.toMatchObject({ identity: "origin/own|" });
+	});
+
+	it.each(["--web", "-R", "other:branch", "a b", "a..b"])(
+		"never passes %j to gh as a branch",
+		async (branch) => {
+			mockGithub();
+			execa.mockClear();
+
+			await expect(
+				snapshotService().branchPullRequestSnapshot("/repo", branch),
+			).rejects.toMatchObject({ code: "VALIDATION" });
+			await expect(
+				snapshotService().branchPullRequestSnapshots([{ workingDirectory: "/repo", branch }]),
+			).resolves.toEqual([null]);
+			expect(execa).not.toHaveBeenCalled();
+		},
+	);
 });

@@ -17,6 +17,7 @@ import { cn } from "@kilo-desktop/ui/lib/utils";
 import { ComposerHeader } from "../checkpoints/composer-header";
 import { Composer } from "../composer/composer";
 import { ComposerFooter } from "../composer/composer-footer";
+import { MissingFolderNotice } from "../composer/missing-folder";
 import { OpenCodeComposerInteraction } from "../interactions/opencode-composer-interaction";
 import {
 	ReplyFocusPortal,
@@ -253,6 +254,7 @@ export const Thread: FC = () => {
 								</div>
 								<div className="relative flex w-full flex-col">
 									<ComposerDockMask />
+									<MissingFolderNotice />
 									<ComposerHeader />
 									<div className="flex flex-col" data-qa-id="kilo-composer-dock">
 										<div className="relative flex flex-col gap-3">

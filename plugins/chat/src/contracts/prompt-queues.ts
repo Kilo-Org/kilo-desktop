@@ -67,6 +67,8 @@ export const chatQueueSchema = z.object({
 	 * sends meanwhile is queued behind it rather than sent past it.
 	 */
 	sending: z.boolean(),
+	/** Why the chat's missing folder couldn't be recreated, when that paused the queue. */
+	folderProblem: z.string().optional(),
 });
 export type ChatQueue = z.output<typeof chatQueueSchema>;
 
@@ -117,6 +119,8 @@ export const PromptQueues = defineDomainObject({
 		clear: method(chatTarget, nothing),
 		pause: method(chatTarget, nothing),
 		resume: method(chatTarget, nothing),
+		/** The chat's folder is back: drops `folderProblem`; the queue stays paused. */
+		folderRestored: method(chatTarget, nothing),
 		/** Reorders waiting prompts; unknown ids are ignored. */
 		reorder: method(chatTarget.extend({ ids: z.array(z.string()) }), nothing),
 		/** Holds the queue for an edit; resolves the edit's text (null when it can't be edited). */

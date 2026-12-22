@@ -1,12 +1,18 @@
 import { describe, expect, it } from "vitest";
 
-import type { PullRequest, PullRequestsState } from "../../contracts";
+import {
+	branchEntryKey,
+	type PullRequest,
+	type PullRequestEntry,
+	type PullRequestsState,
+} from "../../contracts";
 import { workSession } from "../test-boot";
 import {
+	endingPullRequest,
+	keepingPullRequest,
 	keepUntilLookedUp,
 	keepWithPullRequest,
 	matchWhenPullRequest,
-	workSessionPullRequest,
 } from "./rules";
 
 const COPY = "/app/.kilo/worktrees/fix";
@@ -24,27 +30,43 @@ const PULL_REQUEST: PullRequest = {
 	isDraft: false,
 };
 
+type PullRequestPatches = Record<string, Partial<PullRequest> | null>;
+
+function entries(patches: PullRequestPatches): Record<string, PullRequestEntry> {
+	return Object.fromEntries(
+		Object.entries(patches).map(([key, pullRequest]) => [
+			key,
+			{
+				snapshot: {
+					identity: null,
+					branch: pullRequest?.headBranch ?? "kilo/fix",
+					repository: "acme/app",
+					parentRepository: null,
+					pullRequest: pullRequest ? { ...PULL_REQUEST, ...pullRequest } : null,
+					githubStatus: "ready",
+				},
+				updatedAt: 0,
+			},
+		]),
+	);
+}
+
 function stateWith(
-	byDirectory: Record<string, Partial<PullRequest> | null>,
-	githubStatus: PullRequestsState["githubStatus"] = { status: "ready", checkedAt: 0 },
+	byDirectory: PullRequestPatches,
+	{
+		githubStatus = { status: "ready", checkedAt: 0 },
+		byBranch = {},
+		sessionBranches = {},
+	}: {
+		githubStatus?: PullRequestsState["githubStatus"];
+		byBranch?: PullRequestPatches;
+		sessionBranches?: PullRequestsState["sessionBranches"];
+	} = {},
 ): PullRequestsState {
 	return {
-		byDirectory: Object.fromEntries(
-			Object.entries(byDirectory).map(([directory, pullRequest]) => [
-				directory,
-				{
-					snapshot: {
-						identity: null,
-						branch: pullRequest?.headBranch ?? "kilo/fix",
-						repository: "acme/app",
-						parentRepository: null,
-						pullRequest: pullRequest ? { ...PULL_REQUEST, ...pullRequest } : null,
-						githubStatus: "ready",
-					},
-					updatedAt: 0,
-				},
-			]),
-		),
+		byDirectory: entries(byDirectory),
+		byBranch: entries(byBranch),
+		sessionBranches,
 		githubStatus,
 	};
 }
@@ -54,13 +76,40 @@ const otherBranch = workSession("other", { directory: COPY, branch: "kilo/other"
 const inCheckout = workSession("checkout", { directory: null, branch: null });
 
 describe("session cleanup rules", () => {
-	it("takes a copy's pull request for its own branch, and the checkout's for every session in it", () => {
-		const state = stateWith({ [COPY]: {}, [CHECKOUT]: { number: 9, headBranch: "feature" } });
+	it("ends a copy only with its own branch's pull request, but keeps it with whatever it checked out", () => {
+		const state = stateWith({ [COPY]: {} });
 
-		expect(workSessionPullRequest(state, inCopy, COPY)?.number).toBe(7);
-		expect(workSessionPullRequest(state, otherBranch, COPY)).toBeNull();
-		expect(workSessionPullRequest(state, inCheckout, CHECKOUT)?.number).toBe(9);
-		expect(workSessionPullRequest(state, inCheckout, null)).toBeNull();
+		expect(endingPullRequest(state, inCopy, COPY)?.number).toBe(7);
+		expect(endingPullRequest(state, otherBranch, COPY)).toBeNull();
+		expect(keepingPullRequest(state, inCopy, COPY)?.number).toBe(7);
+		expect(keepingPullRequest(state, otherBranch, COPY)?.number).toBe(7);
+		expect(endingPullRequest(state, inCopy, null)).toBeNull();
+		expect(keepingPullRequest(state, inCopy, null)).toBeNull();
+	});
+
+	it("takes the pull request of the branch a session in a shared checkout last worked on", () => {
+		const later = { number: 9, headBranch: "later" };
+		const state = stateWith(
+			{ [CHECKOUT]: later },
+			{
+				byBranch: { [branchEntryKey(CHECKOUT, "earlier")]: { number: 8, headBranch: "earlier" } },
+				sessionBranches: { checkout: "earlier", other: "later", onMain: null },
+			},
+		);
+		const as = (id: string) => ({ ...inCheckout, id });
+
+		expect(endingPullRequest(state, as("checkout"), CHECKOUT)?.number).toBe(8);
+		expect(keepingPullRequest(state, as("checkout"), CHECKOUT)?.number).toBe(8);
+		expect(endingPullRequest(state, as("other"), CHECKOUT)?.number).toBe(9);
+		expect(endingPullRequest(state, as("onMain"), CHECKOUT)).toBeNull();
+		expect(keepingPullRequest(state, as("onMain"), CHECKOUT)).toBeNull();
+	});
+
+	it("never ends a session whose branch is unknown, but errs on keeping it", () => {
+		const state = stateWith({ [CHECKOUT]: { number: 9, headBranch: "feature" } });
+
+		expect(endingPullRequest(state, inCheckout, CHECKOUT)).toBeNull();
+		expect(keepingPullRequest(state, inCheckout, CHECKOUT)?.number).toBe(9);
 	});
 
 	it("archives when the pull request ended after the person last worked in the session", () => {
@@ -87,12 +136,33 @@ describe("session cleanup rules", () => {
 		expect(keepWithPullRequest({ ...PULL_REQUEST, state: "closed" })).toBeNull();
 		expect(keepWithPullRequest(null)).toBeNull();
 
-		expect(keepUntilLookedUp(stateWith({}), COPY)).toEqual({ verdict: "keep" });
-		expect(keepUntilLookedUp(stateWith({}, null), COPY)).toEqual({ verdict: "keep" });
-		expect(keepUntilLookedUp(stateWith({ [COPY]: null }), COPY)).toBeNull();
+		expect(keepUntilLookedUp(stateWith({}), inCopy, COPY)).toEqual({ verdict: "keep" });
+		expect(keepUntilLookedUp(stateWith({}, { githubStatus: null }), inCopy, COPY)).toEqual({
+			verdict: "keep",
+		});
+		expect(keepUntilLookedUp(stateWith({ [COPY]: null }), inCopy, COPY)).toBeNull();
 		expect(
-			keepUntilLookedUp(stateWith({}, { status: "unauthenticated", checkedAt: 0 }), COPY),
+			keepUntilLookedUp(
+				stateWith({}, { githubStatus: { status: "unauthenticated", checkedAt: 0 } }),
+				inCopy,
+				COPY,
+			),
 		).toBeNull();
-		expect(keepUntilLookedUp(stateWith({}), null)).toBeNull();
+		expect(keepUntilLookedUp(stateWith({}), inCopy, null)).toBeNull();
+	});
+
+	it("waits for the lookup of a shared checkout session's own branch, if it has one", () => {
+		const moved = { [CHECKOUT]: { headBranch: "later" } };
+		const waiting = stateWith(moved, { sessionBranches: { checkout: "earlier" } });
+		const answered = stateWith(moved, {
+			sessionBranches: { checkout: "earlier" },
+			byBranch: { [branchEntryKey(CHECKOUT, "earlier")]: null },
+		});
+		const onMain = stateWith({}, { sessionBranches: { checkout: null } });
+
+		expect(keepUntilLookedUp(waiting, inCheckout, CHECKOUT)).toEqual({ verdict: "keep" });
+		expect(keepUntilLookedUp(answered, inCheckout, CHECKOUT)).toBeNull();
+		expect(keepUntilLookedUp(onMain, inCheckout, CHECKOUT)).toBeNull();
+		expect(keepUntilLookedUp(stateWith({}), inCheckout, CHECKOUT)).toEqual({ verdict: "keep" });
 	});
 });

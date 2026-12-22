@@ -14,6 +14,7 @@ import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { KernelClipboard, KernelOs } from "@kilo-desktop/kernel";
 import { useDomainObject } from "@kilo-desktop/kernel/web";
 import {
+	SETTINGS_SEARCH_ICON,
 	SettingsPageHeader,
 	SettingsSection,
 } from "@kilo-desktop/ui/components/settings-page-header";
@@ -654,7 +655,7 @@ function LocalModelServerSettingsContent() {
 										data-qa-id="local-model-search"
 										onChange={(event) => setModelSearch(event.target.value)}
 									/>
-									<InputGroupAddon>
+									<InputGroupAddon className={SETTINGS_SEARCH_ICON}>
 										<SearchIcon aria-hidden="true" />
 									</InputGroupAddon>
 								</InputGroup>

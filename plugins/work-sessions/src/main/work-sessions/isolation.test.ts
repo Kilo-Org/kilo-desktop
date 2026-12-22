@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
+import { KernelError } from "@kilo-desktop/kernel";
+
 import { isOrphanedCopySession } from "../../contracts";
 import { bootWorkSessions, chat, FakeCore, FakeVcs, storageWithWorkspaces } from "../test-boot";
 import { copyChatLinks } from "./isolation";
@@ -281,6 +283,121 @@ describe("removing a work session's copy", () => {
 		});
 		expect(log).toEqual(["delete chat ses_a", `dispose ${COPY}`, `remove ${COPY}`]);
 		expect(workSessions.getState().workSessions).toEqual([]);
+	});
+});
+
+describe("a work session's copy whose folder is gone", () => {
+	async function copySession() {
+		const booted = await boot();
+		const { id } = await booted.workSessions.methods.create({
+			workspaceId: "w1",
+			isolation: { kind: "new-copy" },
+		});
+		booted.core.upsert(chat("ses_a", { workSessionId: id, directory: COPY }));
+		await eventually(() => expect(booted.vcs.links).toHaveLength(1));
+		booted.log.length = 0;
+		booted.vcs.links.length = 0;
+		booted.vcs.restore = { restored: true };
+		return { ...booted, id };
+	}
+	const RESTORED = [`restore ${COPY} on kilo/brave-fox`, `dispose ${COPY}`];
+
+	it("is recreated once for callers that overlap, releasing the Kilo instance that missed it", async () => {
+		const { workSessions, vcs, log, id } = await copySession();
+
+		const restores = [1, 2].map(() => workSessions.methods.restoreCopy({ id }));
+
+		await expect(Promise.all(restores)).resolves.toEqual([{ restored: true }, { restored: true }]);
+		expect(log).toEqual(RESTORED);
+		await eventually(() =>
+			expect(vcs.links).toEqual([{ directory: COPY, chatId: "ses_a", baseRef: "origin/main" }]),
+		);
+	});
+
+	it("counts as activity of every work session that waited for it, and links them all again", async () => {
+		const { workSessions, core, vcs, id, byId } = await copySession();
+		vcs.copyList = [
+			...vcs.copyList,
+			{ path: COPY, name: "brave-fox", branch: "kilo/brave-fox", isMain: false },
+		];
+		const join = () =>
+			workSessions.methods.create({
+				workspaceId: "w1",
+				isolation: { kind: "existing-copy", directory: COPY },
+			});
+		const waiting = await join();
+		const bystander = await join();
+		core.upsert(chat("ses_b", { workSessionId: bystander.id, directory: COPY }));
+		await eventually(() => expect(byId(bystander.id)?.chatIds).toEqual(["ses_b"]));
+		vcs.links.length = 0;
+		const before = [id, waiting.id, bystander.id].map((each) => byId(each)!.updatedAt);
+
+		await Promise.all(
+			[id, waiting.id].map((each) => workSessions.methods.restoreCopy({ id: each })),
+		);
+
+		const after = [id, waiting.id, bystander.id].map((each) => byId(each)!.updatedAt);
+		expect(after.map((time, index) => time > before[index]!)).toEqual([true, true, false]);
+		await eventually(() =>
+			expect(vcs.links.map(({ chatId }) => chatId).sort()).toEqual(["ses_a", "ses_b"]),
+		);
+	});
+
+	it("is removed after a restore under way, which starts no chat for the deleted work session", async () => {
+		const { workSessions, vcs, log, id } = await copySession();
+		let finish = () => {};
+		vcs.restoring = new Promise((resolve) => {
+			finish = resolve;
+		});
+		const creating = workSessions.methods.createChat({ id });
+		const refused = expect(creating).rejects.toMatchObject({ code: "NOT_FOUND" });
+		const removing = workSessions.methods.remove({ id, removeCopy: true });
+		await eventually(() => expect(log).toContain("delete chat ses_a"));
+		expect(log).not.toContain(`remove ${COPY}`);
+
+		finish();
+
+		await expect(removing).resolves.toEqual({ deleted: true, copyRemoved: true });
+		await refused;
+		expect(log.indexOf(`remove ${COPY}`)).toBeGreaterThan(log.indexOf(RESTORED[0]!));
+		expect(log.filter((entry) => entry.startsWith("restore"))).toHaveLength(1);
+	});
+
+	it("is recreated before a chat starts in it", async () => {
+		const { workSessions, log, id } = await copySession();
+
+		await workSessions.methods.createChat({ id });
+
+		expect(log.slice(0, 2)).toEqual(RESTORED);
+	});
+
+	it("reports why it can't be recreated, and tries again the next time", async () => {
+		const { workSessions, vcs, log, id } = await copySession();
+		vcs.restore = new KernelError("BUSINESS", "already checked out");
+		await expect(workSessions.methods.restoreCopy({ id })).rejects.toMatchObject({
+			message: "already checked out",
+		});
+		expect(log).toEqual([]);
+
+		vcs.restore = { restored: true };
+		await expect(workSessions.methods.restoreCopy({ id })).resolves.toEqual({ restored: true });
+	});
+
+	it("leaves a copy that is there, and a work session without one, alone", async () => {
+		const { workSessions, vcs, log, id, byId } = await copySession();
+		vcs.restore = { restored: false };
+		const before = byId(id);
+		const local = await workSessions.methods.create({
+			workspaceId: "w1",
+			isolation: { kind: "local" },
+		});
+
+		await expect(workSessions.methods.restoreCopy({ id })).resolves.toEqual({ restored: false });
+		await expect(workSessions.methods.restoreCopy({ id: local.id })).resolves.toEqual({
+			restored: false,
+		});
+		expect(byId(id)).toEqual(before);
+		expect(log).toEqual([]);
 	});
 });
 

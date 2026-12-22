@@ -261,6 +261,7 @@ export async function bootGitHost(options: GitHostOptions = {}) {
 						workSessions.setState({ workSessions: list });
 						return list.find((candidate) => candidate.id === id)!;
 					},
+					restoreCopy: () => ({ restored: false }),
 					remove: unused("remove"),
 					isolationOptions: () => null,
 				},
@@ -302,7 +303,13 @@ export async function bootGitHost(options: GitHostOptions = {}) {
 	const gitMain: PluginEntry = definePlugin({
 		register(sdk) {
 			pullRequests = sdk.domainObjects.provide(PullRequests, () => ({
-				initialState: { byDirectory: {}, githubStatus: null, ...options.pullRequests },
+				initialState: {
+					byDirectory: {},
+					byBranch: {},
+					sessionBranches: {},
+					githubStatus: null,
+					...options.pullRequests,
+				},
 				methods: {
 					setActive: (input) => void record("pullRequests.setActive", input),
 					refresh: (input) => void record("pullRequests.refresh", input),
@@ -509,6 +516,12 @@ export async function bootGitHost(options: GitHostOptions = {}) {
 		emitBranchRenamed: (directory: string, branch: string) =>
 			act(async () => {
 				repository?.emit("worktree-branch-renamed", { directory, branch });
+				await main.flush();
+			}),
+		/** kilo.git's main announces a recreated worktree. */
+		emitWorktreeRestored: (directory: string) =>
+			act(async () => {
+				repository?.emit("worktree-restored", { directory });
 				await main.flush();
 			}),
 		/** One `kilo.work-sessions/file-watcher` change batch, delivered to the window. */

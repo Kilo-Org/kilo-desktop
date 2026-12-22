@@ -86,13 +86,22 @@ interface PullRequestCandidate {
 	readonly mergeSha: string | null;
 }
 
-/** A checkout whose pull request needs a GitHub lookup. */
+/** What a pull request is looked up for: a checkout's current branch, or `branch` of its repository. */
+interface PullRequestLookup {
+	readonly workingDirectory: string;
+	readonly branch?: string;
+}
+
+/** A checkout or branch whose pull request needs a GitHub lookup. */
 interface PullRequestLookupPlan {
 	readonly kind: "lookup";
 	readonly workingDirectory: string;
 	readonly branch: string;
 	readonly upstream: string | undefined;
-	readonly sha: string;
+	/** `HEAD`, the named branch's ref, or null for a named branch deleted locally. */
+	readonly ref: string | null;
+	/** The commit `ref` names; null exactly when `ref` is. */
+	readonly sha: string | null;
 	readonly owner: string | null;
 	/** Everything but the pull request, which the lookup decides. */
 	readonly snapshot: Omit<GitPullRequestSnapshot, "pullRequest">;
@@ -107,6 +116,26 @@ interface ResolvedPullRequestLookup {
 	readonly snapshot: GitPullRequestSnapshot;
 }
 
+type PullRequestAnswers = Map<
+	PullRequestLookupPlan | ResolvedPullRequestLookup,
+	GitPullRequestSnapshot
+>;
+
+/** The git config that decides where `gh pr view` looks a branch up. */
+interface PullRequestBranchConfig {
+	readonly merge?: string;
+	readonly remote?: string;
+	/** `branch.<name>.pushRemote`, else `remote.pushDefault`. */
+	readonly pushRemote?: string;
+}
+
+/** The usable selectors, once each; `branch` itself has been looked up already. */
+function selectorsBesides(branch: string, selectors: readonly (string | null)[]): string[] {
+	return [...new Set(selectors)].filter(
+		(selector): selector is string => selector !== null && selector !== branch,
+	);
+}
+
 /** Whether a PR head names this checkout's branch or its upstream. */
 function isOwnHead(headRefName: unknown, branch: string, upstream: string | undefined): boolean {
 	return (
@@ -116,6 +145,11 @@ function isOwnHead(headRefName: unknown, branch: string, upstream: string | unde
 }
 
 const LOCAL_REF_PREFIX = "refs/heads/";
+/**
+ * What must not reach git or `gh` as a branch name: a leading dash reads as an
+ * option, and the rest, which git refuses in ref names, as other syntax.
+ */
+const INVALID_BRANCH_NAME = /^-|[\s~^:?*[\\]|\.\.|@\{/;
 const REMOTE_REF_PREFIX = "refs/remotes/";
 const BRANCH_REF_PREFIXES = ["refs/heads", "refs/remotes"] as const;
 /** The only remote this plugin's default-branch detection looks at (no fork model). */
@@ -785,11 +819,15 @@ export class GitService {
 	}
 
 	async #readOriginUrl(workingDirectory: string): Promise<string | null> {
-		const result = await this.#client.exec(
-			["remote", "get-url", DEFAULT_REMOTE_NAME],
-			"remote get-url",
-			{ cwd: workingDirectory, successExitCodes: new Set([0, 2]) },
-		);
+		return this.#readRemoteUrl(workingDirectory, DEFAULT_REMOTE_NAME);
+	}
+
+	async #readRemoteUrl(workingDirectory: string, remote: string): Promise<string | null> {
+		if (remote.startsWith("-")) return null;
+		const result = await this.#client.exec(["remote", "get-url", remote], "remote get-url", {
+			cwd: workingDirectory,
+			successExitCodes: new Set([0, 2]),
+		});
 		return result.exitCode === 0 ? result.stdout.trim() || null : null;
 	}
 
@@ -842,17 +880,26 @@ export class GitService {
 	 * default branch.
 	 */
 	async pullRequestSnapshot(workingDirectory: string): Promise<GitPullRequestSnapshot> {
-		await this.#assertWithinWorkspaceFolders(workingDirectory);
+		return this.#lookUpPullRequest({ workingDirectory });
+	}
+
+	/**
+	 * `pullRequestSnapshot` for a branch that need not be checked out. One
+	 * deleted locally (usual after a merge) is looked up by name alone.
+	 */
+	async branchPullRequestSnapshot(
+		workingDirectory: string,
+		branch: string,
+	): Promise<GitPullRequestSnapshot> {
+		return this.#lookUpPullRequest({ workingDirectory, branch });
+	}
+
+	async #lookUpPullRequest(lookup: PullRequestLookup): Promise<GitPullRequestSnapshot> {
+		await this.#assertWithinWorkspaceFolders(lookup.workingDirectory);
 		try {
-			const plan = await this.#planPullRequestLookup(workingDirectory);
+			const plan = await this.#planPullRequestLookup(lookup);
 			if (plan.kind === "resolved") return plan.snapshot;
-			const candidates = await this.#findPullRequests(
-				workingDirectory,
-				plan.branch,
-				plan.upstream,
-				plan.sha,
-				plan.owner,
-			);
+			const candidates = await this.#findPullRequests(plan);
 			return await this.#snapshotFromCandidates(plan, candidates);
 		} catch (error) {
 			if (error instanceof KernelError) throw error;
@@ -878,25 +925,44 @@ export class GitService {
 	async pullRequestSnapshots(
 		workingDirectories: readonly string[],
 	): Promise<{ workingDirectory: string; snapshot: GitPullRequestSnapshot | null }[]> {
+		const snapshots = await this.#lookUpPullRequests(
+			workingDirectories.map((workingDirectory) => ({ workingDirectory })),
+		);
+		return workingDirectories.map((workingDirectory, index) => ({
+			workingDirectory,
+			snapshot: snapshots[index] ?? null,
+		}));
+	}
+
+	/** `branchPullRequestSnapshot` for many branches, batched and answered in order like `pullRequestSnapshots`. */
+	async branchPullRequestSnapshots(
+		branches: readonly Required<PullRequestLookup>[],
+	): Promise<(GitPullRequestSnapshot | null)[]> {
+		return this.#lookUpPullRequests(branches);
+	}
+
+	async #lookUpPullRequests(
+		lookups: readonly PullRequestLookup[],
+	): Promise<(GitPullRequestSnapshot | null)[]> {
 		const limit = pLimit(BATCH_PLAN_CONCURRENCY);
 		const plans = await Promise.all(
-			workingDirectories.map((workingDirectory) =>
+			lookups.map((lookup) =>
 				limit(async () => {
 					try {
-						await this.#assertWithinWorkspaceFolders(workingDirectory);
-						return await this.#planPullRequestLookup(workingDirectory, { batch: true });
+						await this.#assertWithinWorkspaceFolders(lookup.workingDirectory);
+						return await this.#planPullRequestLookup(lookup, { batch: true });
 					} catch {
 						return null;
 					}
 				}),
 			),
 		);
-		const answers = new Map<string, GitPullRequestSnapshot>();
+		const answers: PullRequestAnswers = new Map();
 		const pending = new Map<string, PullRequestLookupPlan[]>();
 		for (const plan of plans) {
 			if (!plan) continue;
 			if (plan.kind === "resolved") {
-				answers.set(plan.workingDirectory, plan.snapshot);
+				answers.set(plan, plan.snapshot);
 			} else if (plan.batch) {
 				const key = `${plan.batch.host}/${plan.snapshot.repository}`;
 				pending.set(key, [...(pending.get(key) ?? []), plan]);
@@ -909,15 +975,12 @@ export class GitService {
 				await this.#answerBatch(group.slice(start, start + BATCH_CHUNK_SIZE), answers);
 			}
 		}
-		return workingDirectories.map((workingDirectory) => ({
-			workingDirectory,
-			snapshot: answers.get(workingDirectory) ?? null,
-		}));
+		return plans.map((plan) => (plan ? (answers.get(plan) ?? null) : null));
 	}
 
 	async #answerBatch(
 		plans: readonly PullRequestLookupPlan[],
-		answers: Map<string, GitPullRequestSnapshot>,
+		answers: PullRequestAnswers,
 	): Promise<void> {
 		const first = plans[0]!;
 		const [owner, name] = first.snapshot.repository!.split("/") as [string, string];
@@ -941,7 +1004,7 @@ export class GitService {
 				if (!answered) return;
 				try {
 					const snapshot = await this.#snapshotFromBatch(plan, answered);
-					if (snapshot) answers.set(plan.workingDirectory, snapshot);
+					if (snapshot) answers.set(plan, snapshot);
 				} catch {
 					// Left for the per-directory lookup.
 				}
@@ -958,6 +1021,7 @@ export class GitService {
 		const atHead = nodes.byHead.find(
 			(node) =>
 				node.state === "OPEN" &&
+				plan.sha !== null &&
 				node.headRefOid === plan.sha &&
 				isOwnHead(node.headRefName, plan.branch, plan.upstream),
 		);
@@ -972,26 +1036,86 @@ export class GitService {
 	 * checkout`), or a push remote other than origin (a fork's head).
 	 */
 	async #resolvesThroughBranchConfig(workingDirectory: string, branch: string): Promise<boolean> {
+		const { merge, pushRemote } = await this.#branchConfig(workingDirectory, branch);
+		return (
+			merge?.startsWith("refs/pull/") === true ||
+			(pushRemote !== undefined && pushRemote !== DEFAULT_REMOTE_NAME)
+		);
+	}
+
+	/**
+	 * What `gh pr view` without a branch derives from the checked-out branch's
+	 * config, as arguments naming the same pull request for a branch that isn't
+	 * checked out: the pull request it tracks, its upstream where the name
+	 * differs, or its head in a fork. The upstream lives on the remote it is
+	 * pulled from and the branch on the one it is pushed to, which can differ.
+	 */
+	async #configuredPullRequests(workingDirectory: string, branch: string): Promise<string[]> {
+		const { merge, remote, pushRemote } = await this.#branchConfig(workingDirectory, branch);
+		const checkedOutFrom = merge?.match(/^refs\/pull\/(\d+)\//)?.[1];
+		if (checkedOutFrom) return [checkedOutFrom];
+		// `.` tracks a branch of this repository, which is not where it is pushed.
+		const upstream =
+			remote !== "." && merge?.startsWith(LOCAL_REF_PREFIX)
+				? merge.slice(LOCAL_REF_PREFIX.length)
+				: null;
+		const pulledFrom = remote ?? DEFAULT_REMOTE_NAME;
+		const pushedTo = pushRemote ?? pulledFrom;
+		const pushed = await this.#headSelector(workingDirectory, pushedTo, branch);
+		if (upstream === null) return selectorsBesides(branch, [pushed]);
+		const tracked = await this.#headSelector(workingDirectory, pulledFrom, upstream);
+		if (pushedTo === pulledFrom) return selectorsBesides(branch, [tracked, pushed]);
+		// Pushed elsewhere, the repository's default branch is what it is based on, not its head.
+		const isBase =
+			pulledFrom === DEFAULT_REMOTE_NAME &&
+			upstream === (await this.defaultBranch(workingDirectory));
+		return selectorsBesides(branch, isBase ? [pushed] : [pushed, tracked]);
+	}
+
+	/** `name` on `remote` as a `gh pr view` argument; null where the remote isn't on GitHub. */
+	async #headSelector(
+		workingDirectory: string,
+		remote: string,
+		name: string,
+	): Promise<string | null> {
+		if (INVALID_BRANCH_NAME.test(name)) return null;
+		if (remote === DEFAULT_REMOTE_NAME || remote === ".") return name;
+		const url = /[:/]/.test(remote) ? remote : await this.#readRemoteUrl(workingDirectory, remote);
+		const repositoryUrl = url ? githubRepositoryUrl(url) : null;
+		if (!repositoryUrl) return null;
+		const owner = new URL(repositoryUrl).pathname.split("/")[1]!;
+		return owner.startsWith("-") ? null : `${owner}:${name}`;
+	}
+
+	async #branchConfig(workingDirectory: string, branch: string): Promise<PullRequestBranchConfig> {
 		const escaped = branch.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 		const result = await this.#client.exec(
 			[
 				"config",
 				"-z",
 				"--get-regexp",
-				`^(branch\\.${escaped}\\.(merge|pushremote)|remote\\.pushdefault)$`,
+				`^(branch\\.${escaped}\\.(merge|remote|pushremote)|remote\\.pushdefault)$`,
 			],
 			"pull request branch config",
 			{ cwd: workingDirectory, successExitCodes: new Set([0, 1]) },
 		);
-		return result.stdout
-			.split("\0")
-			.filter(Boolean)
-			.some((entry) => {
-				const [key = "", value = ""] = entry.split("\n");
-				return key.endsWith(".merge")
-					? value.startsWith("refs/pull/")
-					: value !== DEFAULT_REMOTE_NAME;
-			});
+		const values = new Map(
+			result.stdout
+				.split("\0")
+				.filter(Boolean)
+				.map((entry) => {
+					const [key = "", value = ""] = entry.split("\n");
+					return [key.slice(key.lastIndexOf(".") + 1), value] as const;
+				}),
+		);
+		const merge = values.get("merge");
+		const remote = values.get("remote");
+		const pushRemote = values.get("pushremote") ?? values.get("pushdefault");
+		return {
+			...(merge ? { merge } : {}),
+			...(remote ? { remote } : {}),
+			...(pushRemote ? { pushRemote } : {}),
+		};
 	}
 
 	/**
@@ -1005,18 +1129,23 @@ export class GitService {
 	 * refs (`headBranch`), never a working-tree `status` scan.
 	 */
 	async #planPullRequestLookup(
-		workingDirectory: string,
+		{ workingDirectory, branch: named }: PullRequestLookup,
 		options: { batch?: boolean } = {},
 	): Promise<PullRequestLookupPlan | ResolvedPullRequestLookup> {
-		const headBranch = await this.#client
-			.headBranch({ cwd: workingDirectory })
-			.catch(async (error: unknown) => {
-				if (isMissingPathError(error) && (await isDirectoryMissing(workingDirectory))) {
-					return null;
-				}
-				throw gitUnavailableToKernelError(error);
-			});
-		const branch = headBranch?.name ?? null;
+		if (named !== undefined && INVALID_BRANCH_NAME.test(named)) {
+			throw new KernelError("VALIDATION", `"${named}" is not a valid branch name.`);
+		}
+		const lookedUp = await (
+			named === undefined
+				? this.#client.headBranch({ cwd: workingDirectory })
+				: this.#localBranch(workingDirectory, named)
+		).catch(async (error: unknown) => {
+			if (isMissingPathError(error) && (await isDirectoryMissing(workingDirectory))) {
+				return null;
+			}
+			throw gitUnavailableToKernelError(error);
+		});
+		const branch = lookedUp?.name ?? null;
 		const resolved = (githubStatus: GithubSnapshotStatus) => ({
 			kind: "resolved" as const,
 			workingDirectory,
@@ -1035,15 +1164,16 @@ export class GitService {
 		if (!repositoryUrl) return resolved("unsupported");
 		const capability = await this.githubCliStatus();
 		if (capability.status !== "ready") return resolved(capability.status);
+		const namedRef = named === undefined ? "HEAD" : `${LOCAL_REF_PREFIX}${named}`;
 		const head = await this.#client.exec(
-			["rev-parse", "--verify", "--quiet", "HEAD"],
+			["rev-parse", "--verify", "--quiet", namedRef],
 			"head identity",
 			{ cwd: workingDirectory, successExitCodes: new Set([0, 1]) },
 		);
-		const sha = head.exitCode === 0 ? head.stdout.trim() : "";
+		const sha = head.exitCode === 0 ? head.stdout.trim() || null : null;
 		// An unborn branch has nothing a pull request could contain.
-		if (!sha) return resolved("ready");
-		const upstream = headBranch?.upstream ?? undefined;
+		if (!sha && named === undefined) return resolved("ready");
+		const upstream = lookedUp?.upstream ?? undefined;
 		const repositoryIdentity = await this.#githubRepositoryIdentity(workingDirectory);
 		const originUpstream = upstream?.startsWith(`${DEFAULT_REMOTE_NAME}/`)
 			? upstream.slice(DEFAULT_REMOTE_NAME.length + 1)
@@ -1051,17 +1181,18 @@ export class GitService {
 		const batchable =
 			options.batch &&
 			repositoryIdentity.repository !== null &&
-			COMMIT_SHA_PATTERN.test(sha) &&
+			(sha === null || COMMIT_SHA_PATTERN.test(sha)) &&
 			(upstream === undefined || originUpstream !== undefined);
 		return {
 			kind: "lookup",
 			workingDirectory,
 			branch,
 			upstream,
+			ref: sha === null ? null : namedRef,
 			sha,
 			owner: repositoryIdentity.repository?.split("/")[0] ?? null,
 			snapshot: {
-				identity: `${upstream ?? branch}|${sha}`,
+				identity: `${upstream ?? branch}|${sha ?? ""}`,
 				branch,
 				...repositoryIdentity,
 				githubStatus: "ready",
@@ -1073,6 +1204,22 @@ export class GitService {
 					}
 				: null,
 		};
+	}
+
+	/** A branch by name with its upstream, in `headBranch`'s shape; one deleted locally has no upstream. */
+	async #localBranch(
+		workingDirectory: string,
+		name: string,
+	): Promise<{ name: string; upstream: string | null }> {
+		const ref = `${LOCAL_REF_PREFIX}${name}`;
+		const result = await this.#client.exec(
+			["for-each-ref", "--format=%(refname) %(upstream:short)", ref],
+			"branch upstream",
+			{ cwd: workingDirectory },
+		);
+		// The pattern also matches branches below it (`name/…`) once `name` itself is gone.
+		const own = result.stdout.split("\n").find((line) => line.startsWith(`${ref} `));
+		return { name, upstream: own?.slice(ref.length + 1).trim() || null };
 	}
 
 	/**
@@ -1090,7 +1237,7 @@ export class GitService {
 			return { ...plan.snapshot, pullRequest: null };
 		}
 		for (const candidate of candidates) {
-			if (await this.#isInCheckoutHistory(plan.workingDirectory, candidate)) {
+			if (await this.#isInHistory(plan, candidate)) {
 				return { ...plan.snapshot, pullRequest: candidate.pullRequest };
 			}
 		}
@@ -1107,38 +1254,55 @@ export class GitService {
 	 * branch (e.g. a fresh worktree) starts at its base's tip and so shares
 	 * HEAD with the base branch's PR, open or merged, without belonging to it.
 	 */
-	async #findPullRequests(
-		workingDirectory: string,
-		branch: string,
-		upstream: string | undefined,
-		sha: string,
-		owner: string | null,
-	): Promise<PullRequestCandidate[]> {
-		for (const args of [
-			["pr", "view", branch, "--json", PULL_REQUEST_LOOKUP_FIELDS],
-			["pr", "view", "--json", PULL_REQUEST_LOOKUP_FIELDS],
-		]) {
+	async #findPullRequests({
+		workingDirectory,
+		branch,
+		upstream,
+		ref,
+		sha,
+		owner,
+	}: PullRequestLookupPlan): Promise<PullRequestCandidate[]> {
+		const view = async (...selector: string[]): Promise<PullRequestCandidate | null> => {
+			const args = ["pr", "view", ...selector, "--json", PULL_REQUEST_LOOKUP_FIELDS];
 			const result = await this.#gh(workingDirectory, args);
-			if (result.exitCode === 0) return [parsePullRequestCandidate(parseJsonValue(result.stdout))];
+			return result.exitCode === 0
+				? parsePullRequestCandidate(parseJsonValue(result.stdout))
+				: null;
+		};
+		const byName = await view(branch);
+		if (byName) return [byName];
+		if (ref === "HEAD") {
+			const checkedOut = await view();
+			if (checkedOut) return [checkedOut];
+		} else {
+			// Without a branch `gh` answers for the checked-out one, which this lookup isn't about.
+			for (const selector of await this.#configuredPullRequests(workingDirectory, branch)) {
+				// Each is a fallback for the one before it.
+				// react-doctor-disable-next-line react-doctor/async-await-in-loop
+				const configured = await view(selector);
+				if (configured) return [configured];
+			}
 		}
-		const bySha = await this.#gh(workingDirectory, [
-			"pr",
-			"list",
-			"--state",
-			"open",
-			"--search",
-			`${sha} is:pr`,
-			"--limit",
-			"5",
-			"--json",
-			PULL_REQUEST_LOOKUP_FIELDS,
-		]);
-		if (bySha.exitCode === 0) {
-			const match = parseJsonArray(bySha.stdout).find((item) => {
-				const head = item as { headRefOid?: unknown; headRefName?: unknown };
-				return head.headRefOid === sha && isOwnHead(head.headRefName, branch, upstream);
-			});
-			if (match) return [parsePullRequestCandidate(match)];
+		if (sha !== null) {
+			const bySha = await this.#gh(workingDirectory, [
+				"pr",
+				"list",
+				"--state",
+				"open",
+				"--search",
+				`${sha} is:pr`,
+				"--limit",
+				"5",
+				"--json",
+				PULL_REQUEST_LOOKUP_FIELDS,
+			]);
+			if (bySha.exitCode === 0) {
+				const match = parseJsonArray(bySha.stdout).find((item) => {
+					const head = item as { headRefOid?: unknown; headRefName?: unknown };
+					return head.headRefOid === sha && isOwnHead(head.headRefName, branch, upstream);
+				});
+				if (match) return [parsePullRequestCandidate(match)];
+			}
 		}
 		const byBranch = await this.#gh(workingDirectory, [
 			"pr",
@@ -1173,18 +1337,20 @@ export class GitService {
 	 * (commits added on GitHub, e.g. accepted suggestions, never pulled), and
 	 * HEAD does not also contain its merge commit: a branch cut from the base
 	 * after the merge contains both. A commit git cannot resolve is absent
-	 * locally, so it is not in HEAD's history either.
+	 * locally, so it is not in HEAD's history either. A named lookup reads its
+	 * branch's ref in place of HEAD; one deleted locally has no history to
+	 * compare, so its name decides.
 	 */
-	async #isInCheckoutHistory(
-		workingDirectory: string,
+	async #isInHistory(
+		{ workingDirectory, ref }: PullRequestLookupPlan,
 		{ pullRequest, headSha, mergeSha }: PullRequestCandidate,
 	): Promise<boolean> {
-		if (pullRequest.state === "open" || !headSha) return true;
+		if (pullRequest.state === "open" || !headSha || ref === null) return true;
 		const related =
-			(await this.#isAncestor(workingDirectory, headSha, "HEAD")) ||
-			(await this.#isAncestor(workingDirectory, "HEAD", headSha));
+			(await this.#isAncestor(workingDirectory, headSha, ref)) ||
+			(await this.#isAncestor(workingDirectory, ref, headSha));
 		if (!related) return false;
-		return mergeSha === null || !(await this.#isAncestor(workingDirectory, mergeSha, "HEAD"));
+		return mergeSha === null || !(await this.#isAncestor(workingDirectory, mergeSha, ref));
 	}
 
 	async #isAncestor(workingDirectory: string, ancestor: string, descendant: string) {
@@ -1922,6 +2088,21 @@ export class GitService {
 	}
 
 	/**
+	 * The branch work in this checkout belongs to: the checked-out one, or
+	 * null on the default branch or a detached HEAD, which belong to no task.
+	 */
+	async workBranch(workingDirectory: string): Promise<string | null> {
+		await this.#assertWithinWorkspaceFolders(workingDirectory);
+		const head = await this.#client
+			.headBranch({ cwd: workingDirectory })
+			.catch((error: unknown) => {
+				throw gitUnavailableToKernelError(error);
+			});
+		if (!head?.name) return null;
+		return head.name === (await this.defaultBranch(workingDirectory)) ? null : head.name;
+	}
+
+	/**
 	 * In-workspace worktrees (main first, per git-client), for the draft
 	 * "Existing worktrees" submenu and branch-pick retargeting. `null`
 	 * means `workingDirectory` is not a regular repository — every other
@@ -2015,6 +2196,11 @@ export class GitService {
 		requestedBranch: string;
 	}): Promise<{ branch: string } | null> {
 		return this.#worktrees.renameWorktreeBranch(input);
+	}
+
+	/** Recreate a managed chat worktree when its folder is gone; see `WorktreeManager.restoreWorktree`. */
+	async restoreWorktree(input: { path: string; branch: string }): Promise<{ restored: boolean }> {
+		return this.#worktrees.restoreWorktree(input);
 	}
 
 	/**

@@ -36,6 +36,7 @@ import {
 } from "../contracts";
 import { ComposerContextContext, useComposerContext } from "./composer/composer-actions";
 import { resolveMentionParts, type MentionSource } from "./composer/mention-codec";
+import { useWorkFolderOf, WorkFolderProvider } from "./composer/missing-folder";
 import { useMentionSources } from "./composer/mention-triggers";
 import { focusComposerIn, SESSION_ATTRIBUTE, type ComposerFocus } from "./composer-focus";
 import { forkChat, type ForkPhase } from "./fork/fork-chat";
@@ -400,8 +401,11 @@ export function ChatThread({
 	const sources = useLatestRef<readonly MentionSource[]>(useMentionSources());
 	const latestComposer = useLatestRef(composer);
 	const modelSources = useModelSourcesRef();
+	const workFolder = useWorkFolderOf(composer.workSessionId);
+	const latestWorkFolder = useLatestRef(workFolder);
 	const runtime = useChatRuntime({
 		...options,
+		prepareFolder: () => latestWorkFolder.current.prepare(),
 		onCreateFailed: reportStartFailure,
 		getAgent: () => selection.current.agent,
 		getModel: () => selection.current.model,
@@ -452,7 +456,7 @@ export function ChatThread({
 								workSessionId={composer.workSessionId}
 								workspaceFolders={composer.workspaceFolders}
 							>
-								{children}
+								<WorkFolderProvider value={workFolder}>{children}</WorkFolderProvider>
 							</TranscriptProviders>
 						</ThreadPaneOpeners>
 					</ClientSlashSelectionProvider>

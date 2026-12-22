@@ -80,6 +80,9 @@ function chatRuntimeBackend(
 			return handover ? handover.createChat(create) : create();
 		},
 		onCreateFailed: (error) => latest.current.onCreateFailed?.(error),
+		prepareFolder: async () => {
+			await latest.current.prepareFolder?.();
+		},
 		getSystem: (chatId) => latest.current.getSystem(chatId),
 		getAgent: () => latest.current.getAgent?.(),
 		getModel: () => latest.current.getModel?.(),

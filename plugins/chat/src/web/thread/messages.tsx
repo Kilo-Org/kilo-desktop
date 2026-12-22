@@ -54,6 +54,7 @@ import { cn } from "@kilo-desktop/ui/lib/utils";
 import { useIsAfterPendingBoundary } from "../checkpoints/checkpoint-revert";
 import { retryFailedPrompt } from "../checkpoints/retry-failed-prompt";
 import { retryFailedTurn } from "../checkpoints/retry-failed-turn";
+import { useWorkFolder } from "../composer/missing-folder";
 import { EditMessageButton } from "../checkpoints/edit-message-button";
 import { useRevertPending } from "../checkpoints/revert-pending";
 import { RevertToHereButton } from "../checkpoints/revert-to-here-button";
@@ -180,6 +181,7 @@ const KiloMessageErrorBanner: FC = () => {
 	const isLast = useAuiState((s) => s.message.isLast);
 	const signedIn = authenticated === true && isKiloSignInError(errorText);
 	const retrying = useRef(false);
+	const { prepare } = useWorkFolder();
 
 	const retry = () => {
 		if (retrying.current) return;
@@ -190,14 +192,16 @@ const KiloMessageErrorBanner: FC = () => {
 			assistantId: aui.message().getState().id,
 			...(session && connection
 				? {
-						retry: (userMessageId: string) =>
-							retryFailedTurn({
+						retry: async (userMessageId: string) => {
+							await prepare();
+							await retryFailedTurn({
 								connection,
 								sessionID: session.id,
 								directory: session.directory,
 								messageID: userMessageId,
 								...(model ? { model } : {}),
-							}),
+							});
+						},
 					}
 				: {}),
 			append: (text: string) => {

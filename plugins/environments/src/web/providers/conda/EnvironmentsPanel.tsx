@@ -2,7 +2,10 @@ import { useState } from "react";
 
 import { useQuery } from "@tanstack/react-query";
 
-import { SettingsPageHeader } from "@kilo-desktop/ui/components/settings-page-header";
+import {
+	SETTINGS_SEARCH_ICON,
+	SettingsPageHeader,
+} from "@kilo-desktop/ui/components/settings-page-header";
 import { Button } from "@kilo-desktop/ui/components/button";
 import {
 	DropdownMenu,
@@ -303,7 +306,7 @@ function EnvironmentsList({ rows, onSelectEnv, onClone, onDelete }: Environments
 						aria-label="Search environments"
 						data-qa-id="environments-search-input"
 					/>
-					<InputGroupAddon>
+					<InputGroupAddon className={SETTINGS_SEARCH_ICON}>
 						<SearchIcon aria-hidden="true" />
 					</InputGroupAddon>
 				</InputGroup>

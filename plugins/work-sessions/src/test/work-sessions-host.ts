@@ -241,6 +241,7 @@ export function fakeWorkSessionsMain(initial: WorkSessionsMainState = {}) {
 							? { deleted: true, copyRemoved: false, copyError: initial.copyError }
 							: { deleted: true, copyRemoved: true };
 					},
+					restoreCopy: () => ({ restored: false }),
 					isolationOptions: async ({ workspaceId }) => {
 						calls.isolationOptions(workspaceId);
 						if (heldIsolation?.workspaceId === workspaceId) await heldIsolation.until;

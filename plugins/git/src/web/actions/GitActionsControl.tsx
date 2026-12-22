@@ -96,6 +96,7 @@ function GitSessionActions({
 		<GitActions
 			key={directory}
 			workspaceDirectory={directory}
+			workSessionId={workSession.id}
 			progress={window.progress}
 			requests={window.requests}
 			onOpenChanges={() =>
@@ -157,18 +158,20 @@ function useRequestedActions(
 
 function GitActions({
 	workspaceDirectory,
+	workSessionId,
 	progress,
 	requests,
 	onOpenChanges,
 	onAppendToChat,
 }: {
 	readonly workspaceDirectory: string;
+	readonly workSessionId: string;
 	readonly progress: ActionProgress;
 	readonly requests: ActionRequests;
 	readonly onOpenChanges?: () => void;
 	readonly onAppendToChat?: (text: string) => void;
 }) {
-	const actions = useRepositoryActions(workspaceDirectory, progress);
+	const actions = useRepositoryActions(workspaceDirectory, workSessionId, progress);
 	const [defaultBranchConfirmation, setDefaultBranchConfirmation] = useState<{
 		label: string;
 		branch: string;

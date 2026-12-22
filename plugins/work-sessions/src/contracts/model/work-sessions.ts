@@ -178,6 +178,14 @@ export const WorkSessions = defineDomainObject({
 		 */
 		setBranch: method(workSessionIdInput.extend({ branch: z.string().min(1) }), workSessionSchema),
 		/**
+		 * Makes sure the folder of the work session's copy is there, recreating
+		 * one removed from disk (by automatic cleanup, say) on its branch. Call
+		 * it before running anything in the folder; it does nothing when the
+		 * folder is there or the work session has no copy. Rejects when the
+		 * folder is gone and can't be recreated.
+		 */
+		restoreCopy: method(workSessionIdInput, z.object({ restored: z.boolean() })),
+		/**
 		 * Deletes the work session and (best effort) its chats on the Kilo
 		 * server. `removeCopy` then removes its copy when no other work session
 		 * shares it, after releasing the directory's Kilo instance; a removal

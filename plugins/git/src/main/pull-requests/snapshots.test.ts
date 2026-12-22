@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { PullRequest, PullRequestSnapshot } from "../../contracts";
-import { keepDirectories, withCreatedPullRequest, withSnapshot } from "./snapshots";
+import { keepKeys, withCreatedPullRequest, withSnapshot } from "./snapshots";
 
 const found: PullRequestSnapshot = {
 	identity: "feature|abc",
@@ -99,7 +99,7 @@ describe("pull request snapshots", () => {
 
 	it("drops directories no longer used, keeping the same entries when none are", () => {
 		const entries = withSnapshot(withSnapshot({}, "/a", found, 1), "/b", found, 1);
-		expect(keepDirectories(entries, new Set(["/a", "/b"]))).toBe(entries);
-		expect(Object.keys(keepDirectories(entries, new Set(["/a"])))).toEqual(["/a"]);
+		expect(keepKeys(entries, new Set(["/a", "/b"]))).toBe(entries);
+		expect(Object.keys(keepKeys(entries, new Set(["/a"])))).toEqual(["/a"]);
 	});
 });

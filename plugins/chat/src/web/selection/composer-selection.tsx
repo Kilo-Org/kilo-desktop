@@ -9,7 +9,6 @@ import {
 	type GatewayModelDetails,
 	type ModelsState,
 } from "@kilo-desktop/plugin-core/contracts";
-import { Drafts, type DraftsState } from "../../contracts";
 import { ComposerContextContext } from "../composer/composer-actions";
 import { useChatConnection, useChatSelections } from "../runtime/chat-connection";
 import type { PromptModelRef } from "../runtime/prompt-options";
@@ -21,7 +20,6 @@ import {
 	attachGatewayModelDetails,
 	buildCatalogFromModels,
 	modelRefToId,
-	toKiloModelRef,
 	toModelRef,
 	type CatalogAccount,
 	type KiloModelRef,
@@ -123,8 +121,6 @@ function useAgentDirectory(): string | null {
  */
 export function ComposerSelectionProvider({
 	draft,
-	workSessionId,
-	paneId,
 	onSelection,
 	children,
 }: {
@@ -134,8 +130,6 @@ export function ComposerSelectionProvider({
 	 * id once it loads, which must not count as a send.
 	 */
 	readonly draft: boolean;
-	readonly workSessionId?: string | null | undefined;
-	readonly paneId?: string | undefined;
 	readonly onSelection: (selection: PromptSelection) => void;
 	readonly children: ReactNode;
 }) {
@@ -143,12 +137,6 @@ export function ComposerSelectionProvider({
 	const chatId = useAuiState((state) => state.threadListItem.remoteId);
 	const agentCatalog = useKiloAgentCatalog(connection, useAgentDirectory());
 	const modelCatalog = useModelCatalog();
-	const draftsHandle = useDomainObject(Drafts);
-	const initialDraft = useDomainObjectState(Drafts, (state: DraftsState) =>
-		draft && workSessionId && paneId
-			? state.drafts[workSessionId]?.paneSelections?.[paneId]
-			: undefined,
-	);
 	const { catalog, handle: modelsHandle } = modelCatalog;
 	const preferences = modelCatalog.preferences
 		? persistedPreferences(modelCatalog.preferences)
@@ -168,14 +156,8 @@ export function ComposerSelectionProvider({
 	// Captures whether the pane started as a draft, once: it must not follow `draft` later.
 	// react-doctor-disable-next-line react-doctor/no-derived-useState
 	const [startedAsDraft] = useState(draft);
-	const agentSelection = useAgentSelection(agentCatalog.data, chatId, chats, initialDraft?.agent);
+	const agentSelection = useAgentSelection(agentCatalog.data, chatId, chats);
 	const configuredAgent = findCatalogAgent(agentCatalog.data, agentSelection.agent);
-	const initialDraftModel = initialDraft?.model
-		? {
-				model: toKiloModelRef(initialDraft.model),
-				...(initialDraft.model.variant ? { effort: initialDraft.model.variant } : {}),
-			}
-		: undefined;
 	// Until the agent catalog loads, the selected agent alone still finds the
 	// chat's model, which is kept per agent.
 	const modelSelection = usePersistedModelSelection(
@@ -193,12 +175,7 @@ export function ComposerSelectionProvider({
 		preferences,
 		remember,
 		recordRecent,
-		{
-			chats,
-			startedAsDraft,
-			opensChat: !draft,
-			...(initialDraftModel ? { initialDraft: initialDraftModel } : {}),
-		},
+		{ chats, startedAsDraft, opensChat: !draft },
 	);
 
 	const { promoteDraftAgent } = agentSelection;
@@ -208,23 +185,9 @@ export function ComposerSelectionProvider({
 		if (startedAsDraft && !shownChatId.current && chatId) {
 			promoteDraftAgent(chatId);
 			promoteDraftModel(chatId);
-			if (workSessionId && paneId && initialDraft) {
-				void draftsHandle?.methods
-					.setSelection({ workSessionId, paneId, selection: null })
-					.catch(() => undefined);
-			}
 		}
 		shownChatId.current = chatId;
-	}, [
-		chatId,
-		draftsHandle,
-		initialDraft,
-		paneId,
-		promoteDraftAgent,
-		promoteDraftModel,
-		startedAsDraft,
-		workSessionId,
-	]);
+	}, [chatId, promoteDraftAgent, promoteDraftModel, startedAsDraft]);
 
 	const { validatedModel, effort } = modelSelection;
 	const activeEffort = resolveModelEffort(

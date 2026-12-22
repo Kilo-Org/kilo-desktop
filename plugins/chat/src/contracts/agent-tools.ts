@@ -1,21 +1,16 @@
 import { z } from "zod";
 
 /**
- * In-session peer agent tools (`list_models`, `open_agent`, and `start_agent`),
- * allowing an agent to inspect available models and open another
- * `kilo.chat/agent` pane (or tab group) inside the calling chat's work session.
+ * In-session peer agent tools (`open_agent` and `start_agent`), allowing an
+ * agent to open another `kilo.chat/agent` pane (or tab group) inside the
+ * calling chat's work session.
  *
- * - `list_models` (`readOnly: true`, `approval: "auto"`): searches connected
- *   models and reasoning variants from `kilo.core/models`.
  * - `open_agent` (`approval: "auto"`): opens a blank or draft-prefilled agent
- *   pane for the user (optionally pre-selecting a model/variant/agent) — never
- *   starts an autonomous LLM turn.
+ *   pane for the user — never starts an autonomous LLM turn.
  * - `start_agent` (`approval: "ask"`): creates a peer chat in the calling work
- *   session, opens its agent pane, and dispatches an initial prompt.
+ *   session, opens its agent pane, and dispatches an initial prompt (optionally
+ *   resolving an informal model, provider, or reasoning-effort request).
  */
-
-export const LIST_MODELS_TOOL_ID = "list_models";
-export const LIST_MODELS_TOOL_NAME = "desktop_chat_list_models";
 
 export const OPEN_AGENT_TOOL_ID = "open_agent";
 export const OPEN_AGENT_TOOL_NAME = "desktop_chat_open_agent";
@@ -32,91 +27,9 @@ export const AGENT_MODE_MAX_LENGTH = 100;
 export const AGENT_MODEL_MAX_LENGTH = 200;
 export const AGENT_PROVIDER_MAX_LENGTH = 100;
 export const AGENT_VARIANT_MAX_LENGTH = 100;
-export const LIST_MODELS_DEFAULT_LIMIT = 20;
-export const LIST_MODELS_MAX_LIMIT = 50;
 
 export const peerAgentPlacementSchema = z.enum(["group", "tab"]);
 export type PeerAgentPlacement = z.output<typeof peerAgentPlacementSchema>;
-
-const modelChoiceFields = {
-	model: z
-		.string()
-		.trim()
-		.min(1)
-		.max(AGENT_MODEL_MAX_LENGTH)
-		.optional()
-		.describe(
-			"Optional model name, model ID, or <provider>/<model> requested by the user. Omit to keep the user's default model; call desktop_chat_list_models first to inspect exact IDs and variants.",
-		),
-	provider: z
-		.string()
-		.trim()
-		.min(1)
-		.max(AGENT_PROVIDER_MAX_LENGTH)
-		.optional()
-		.describe(
-			'Optional AI provider ID or name (for example, "kilo", "anthropic", "openai") to disambiguate the model.',
-		),
-	variant: z
-		.string()
-		.trim()
-		.min(1)
-		.max(AGENT_VARIANT_MAX_LENGTH)
-		.optional()
-		.describe(
-			'Optional reasoning effort / variant supported by the model (for example, "low", "medium", "high").',
-		),
-};
-
-export const listModelsInput = z.object({
-	query: z
-		.string()
-		.trim()
-		.min(1)
-		.max(AGENT_MODEL_MAX_LENGTH)
-		.optional()
-		.describe(
-			'Optional case-insensitive search across model names and IDs (for example, "opus", "gpt 5", "gemini pro").',
-		),
-	provider: z
-		.string()
-		.trim()
-		.min(1)
-		.max(AGENT_PROVIDER_MAX_LENGTH)
-		.optional()
-		.describe(
-			'Optional AI provider ID or name to filter results (for example, "kilo", "anthropic", "openai").',
-		),
-	limit: z
-		.number()
-		.int()
-		.min(1)
-		.max(LIST_MODELS_MAX_LIMIT)
-		.optional()
-		.describe(
-			`Maximum number of models to return (default ${LIST_MODELS_DEFAULT_LIMIT}, max ${LIST_MODELS_MAX_LIMIT}).`,
-		),
-});
-export type ListModelsInput = z.output<typeof listModelsInput>;
-
-export const listedModelSchema = z.object({
-	model: z.string().min(1),
-	aiProviderId: z.string().min(1),
-	modelId: z.string().min(1),
-	name: z.string(),
-	variants: z.array(z.string()),
-	reasoning: z.boolean(),
-	free: z.boolean(),
-});
-export type ListedModel = z.output<typeof listedModelSchema>;
-
-export const listModelsResultSchema = z.object({
-	ready: z.boolean(),
-	models: z.array(listedModelSchema),
-	total: z.number().int().nonnegative(),
-	truncated: z.boolean(),
-});
-export type ListModelsResult = z.output<typeof listModelsResultSchema>;
 
 export const resolvedAgentModelSchema = z.object({
 	aiProviderId: z.string().min(1),
@@ -143,14 +56,6 @@ export const openAgentInput = z.object({
 		.describe(
 			"Optional initial draft text pre-filled in the new pane's composer for the user to review and send.",
 		),
-	agent: z
-		.string()
-		.trim()
-		.min(1)
-		.max(AGENT_MODE_MAX_LENGTH)
-		.optional()
-		.describe("Optional agent mode name to pre-select (for example, code, architect, ask)."),
-	...modelChoiceFields,
 	placement: peerAgentPlacementSchema
 		.optional()
 		.describe(
@@ -180,7 +85,33 @@ export const startAgentInput = z.object({
 		.max(AGENT_MODE_MAX_LENGTH)
 		.optional()
 		.describe("Optional agent mode name (for example, code, architect, ask)."),
-	...modelChoiceFields,
+	model: z
+		.string()
+		.trim()
+		.min(1)
+		.max(AGENT_MODEL_MAX_LENGTH)
+		.optional()
+		.describe(
+			'Optional model name, informal query, model ID, or <provider>/<model> requested by the user (for example, "opus", "claude sonnet", "gpt 5", "anthropic/claude-sonnet"). Omit to use the user\'s default model.',
+		),
+	provider: z
+		.string()
+		.trim()
+		.min(1)
+		.max(AGENT_PROVIDER_MAX_LENGTH)
+		.optional()
+		.describe(
+			'Optional AI provider ID or display name (for example, "kilo", "anthropic", "openai") to disambiguate the model or pick that provider\'s default model.',
+		),
+	variant: z
+		.string()
+		.trim()
+		.min(1)
+		.max(AGENT_VARIANT_MAX_LENGTH)
+		.optional()
+		.describe(
+			'Optional reasoning effort / variant supported by the model (for example, "low", "medium", "high").',
+		),
 	placement: peerAgentPlacementSchema
 		.optional()
 		.describe(
@@ -200,21 +131,99 @@ export const peerAgentResultSchema = z.object({
 	paneId: z.string().min(1),
 	title: z.string(),
 	chatId: z.string().min(1).optional(),
-	placement: peerAgentPlacementSchema.optional(),
 	model: resolvedAgentModelSchema.optional(),
+	placement: peerAgentPlacementSchema.optional(),
 });
 export type PeerAgentResult = z.output<typeof peerAgentResultSchema>;
 
-/** Reads `open_agent` args leniently for UI rendering; persisted history is untrusted. */
-export function readOpenAgentArgs(args: unknown): OpenAgentInput | undefined {
-	const parsed = openAgentInput.safeParse(args);
-	return parsed.success ? parsed.data : undefined;
+export interface OpenAgentArgsPreview {
+	readonly title?: string;
+	readonly draft?: string;
+	readonly placement?: PeerAgentPlacement;
 }
 
-/** Reads `start_agent` args leniently for UI rendering; persisted history is untrusted. */
-export function readStartAgentArgs(args: unknown): StartAgentInput | undefined {
-	const parsed = startAgentInput.safeParse(args);
-	return parsed.success ? parsed.data : undefined;
+export interface StartAgentArgsPreview {
+	readonly prompt?: string;
+	readonly title?: string;
+	readonly agent?: string;
+	readonly model?: string;
+	readonly provider?: string;
+	readonly variant?: string;
+	readonly placement?: PeerAgentPlacement;
+	readonly activate?: boolean;
+}
+
+function asRecord(value: unknown): Record<string, unknown> | undefined {
+	return typeof value === "object" && value !== null && !Array.isArray(value)
+		? (value as Record<string, unknown>)
+		: undefined;
+}
+
+function readTrimmedString(value: unknown): string | undefined {
+	if (typeof value !== "string") return undefined;
+	const trimmed = value.trim();
+	return trimmed.length > 0 ? trimmed : undefined;
+}
+
+function readPlacement(value: unknown): PeerAgentPlacement | undefined {
+	return value === "group" || value === "tab" ? value : undefined;
+}
+
+/**
+ * Reads `open_agent` args leniently per field for UI rendering so one malformed
+ * optional property does not discard the rest of the preview.
+ */
+export function readOpenAgentArgs(args: unknown): OpenAgentArgsPreview | undefined {
+	const record = asRecord(args);
+	if (!record) return undefined;
+	const title = readTrimmedString(record.title);
+	const draft = readTrimmedString(record.draft);
+	const placement = readPlacement(record.placement);
+	if (!title && !draft && !placement) return undefined;
+	return {
+		...(title ? { title } : {}),
+		...(draft ? { draft } : {}),
+		...(placement ? { placement } : {}),
+	};
+}
+
+/**
+ * Reads `start_agent` args leniently per field for UI rendering so a partial or
+ * invalid optional field never blanks out the approval card.
+ */
+export function readStartAgentArgs(args: unknown): StartAgentArgsPreview | undefined {
+	const record = asRecord(args);
+	if (!record) return undefined;
+	const prompt = readTrimmedString(record.prompt);
+	const title = readTrimmedString(record.title);
+	const agent = readTrimmedString(record.agent);
+	const model = readTrimmedString(record.model);
+	const provider = readTrimmedString(record.provider);
+	const variant = readTrimmedString(record.variant);
+	const placement = readPlacement(record.placement);
+	const activate = typeof record.activate === "boolean" ? record.activate : undefined;
+	if (
+		!prompt &&
+		!title &&
+		!agent &&
+		!model &&
+		!provider &&
+		!variant &&
+		!placement &&
+		activate === undefined
+	) {
+		return undefined;
+	}
+	return {
+		...(prompt ? { prompt } : {}),
+		...(title ? { title } : {}),
+		...(agent ? { agent } : {}),
+		...(model ? { model } : {}),
+		...(provider ? { provider } : {}),
+		...(variant ? { variant } : {}),
+		...(placement ? { placement } : {}),
+		...(activate !== undefined ? { activate } : {}),
+	};
 }
 
 /** Reads a peer agent tool result (object or JSON string) leniently for UI rendering. */

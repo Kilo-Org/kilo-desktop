@@ -1,12 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
-import { Models, Tool, type ToolCallContext } from "@kilo-desktop/plugin-core/contracts";
+import { Tool, type ToolCallContext } from "@kilo-desktop/plugin-core/contracts";
 import { Panes } from "@kilo-desktop/plugin-work-sessions/contracts";
 
 import {
 	chatPaneObject,
-	Drafts,
 	OPEN_AGENT_TOOL_ID,
 	OPEN_AGENT_TOOL_NAME,
 	START_AGENT_TOOL_NAME,
@@ -19,7 +18,7 @@ import { expandAll, toolPart } from "../../test/transcript";
 const reply = (text: string) => ({ type: "text", text, time: { start: 3, end: 4 } });
 
 describe("peer agent tools UI", () => {
-	it("shows title, placement, mode, model, effort and initial prompt on a start_agent permission card", async () => {
+	it("shows title, placement, mode, resolved informal model, effort, focus disclosure and initial prompt on a start_agent permission card without Always allow", async () => {
 		const server = new FakeKiloServer();
 		server.addChat({
 			id: "ses_a",
@@ -35,9 +34,10 @@ describe("peer agent tools UI", () => {
 							input: {
 								title: "Test runner",
 								agent: "architect",
-								model: "acme/deep-2",
+								model: "sonnet",
 								variant: "high",
 								placement: "group",
+								activate: true,
 								prompt: "Audit the test suite and list slow specs.",
 							},
 						},
@@ -50,6 +50,30 @@ describe("peer agent tools UI", () => {
 			server,
 			pane: agentPane({ object: chatPaneObject("ses_a") }),
 			chats: [chatSummary("ses_a")],
+			models: {
+				ready: true,
+				aiProviders: {
+					anthropic: {
+						id: "anthropic",
+						name: "Anthropic",
+						connected: true,
+						env: [],
+						canDisconnect: true,
+					},
+				},
+				models: {
+					"anthropic/claude-sonnet": {
+						aiProviderId: "anthropic",
+						modelId: "claude-sonnet",
+						name: "Claude Sonnet",
+						variants: ["low", "high"],
+						attachments: true,
+						reasoning: true,
+						free: false,
+						byok: false,
+					},
+				},
+			},
 		});
 		await expect.element(page.getByText("Spin up a parallel agent")).toBeInTheDocument();
 		await vi.waitFor(() => expect(host.server.openStreams).toBe(1));
@@ -64,15 +88,14 @@ describe("peer agent tools UI", () => {
 
 		await expect.element(page.getByTestId("kilo-permission-card")).toBeVisible();
 		await expect.element(page.getByText("Allow start agent tab “Test runner”?")).toBeVisible();
-		const detail = page.getByTestId("start-agent-permission-detail");
-		await expect.element(detail).toBeVisible();
-		await expect.element(detail.getByText("New tab group")).toBeVisible();
-		await expect.element(detail.getByText("architect")).toBeVisible();
-		await expect.element(detail.getByText("Deep Two")).toBeVisible();
-		await expect.element(detail.getByText("high")).toBeVisible();
-		await expect
-			.element(detail.getByText("Audit the test suite and list slow specs."))
-			.toBeVisible();
+		await expect.element(page.getByTestId("start-agent-permission-detail")).toBeVisible();
+		await expect.element(page.getByText("New tab group")).toBeVisible();
+		await expect.element(page.getByText("architect")).toBeVisible();
+		await expect.element(page.getByText("Claude Sonnet (anthropic/claude-sonnet)")).toBeVisible();
+		await expect.element(page.getByText("high")).toBeVisible();
+		await expect.element(page.getByText("Switch to new tab")).toBeVisible();
+		await expect.element(page.getByText("Audit the test suite and list slow specs.")).toBeVisible();
+		await expect.element(page.getByTestId("kilo-permission-always")).not.toBeInTheDocument();
 
 		await page.getByTestId("kilo-permission-once").click();
 		await expect
@@ -86,7 +109,50 @@ describe("peer agent tools UI", () => {
 		});
 	});
 
-	it("renders peer agent tool rows and focuses the opened pane when clicked", async () => {
+	it("still shows the prompt on a start_agent permission card when an optional arg is malformed", async () => {
+		const server = new FakeKiloServer();
+		server.addChat({
+			id: "ses_a",
+			directory: "/projects/app",
+			title: "Chat",
+			messages: [
+				userMessage("ses_a", "msg_1", "Run check"),
+				assistantMessage("ses_a", "msg_2", "msg_1", [
+					toolPart(
+						START_AGENT_TOOL_NAME,
+						{
+							status: "running",
+							input: {
+								placement: "unsupported-placement",
+								prompt: "Inspect the error logs.",
+							},
+						},
+						"call_start_bad",
+					),
+				]),
+			],
+		});
+		const host = await renderChat({
+			server,
+			pane: agentPane({ object: chatPaneObject("ses_a") }),
+			chats: [chatSummary("ses_a")],
+		});
+		await expect.element(page.getByText("Run check")).toBeInTheDocument();
+		await vi.waitFor(() => expect(host.server.openStreams).toBe(1));
+
+		host.server.askPermission("ses_a", {
+			id: "per_start_bad",
+			permission: START_AGENT_TOOL_NAME,
+			patterns: ["*"],
+			always: ["*"],
+			tool: { messageID: "msg_2", callID: "call_start_bad" },
+		});
+
+		await expect.element(page.getByTestId("start-agent-permission-detail")).toBeVisible();
+		await expect.element(page.getByText("Inspect the error logs.")).toBeVisible();
+	});
+
+	it("renders peer agent tool rows, distinguishes failed calls, and focuses the opened pane when clicked", async () => {
 		const server = new FakeKiloServer();
 		server.addChat({
 			id: "ses_a",
@@ -122,7 +188,16 @@ describe("peer agent tools UI", () => {
 						},
 						"call_open_1",
 					),
-					reply("Opened both tabs."),
+					toolPart(
+						START_AGENT_TOOL_NAME,
+						{
+							status: "error",
+							input: { title: "Denied peer", prompt: "Should fail." },
+							error: "Permission denied",
+						},
+						"call_start_err",
+					),
+					reply("Done."),
 				]),
 			],
 		});
@@ -132,17 +207,21 @@ describe("peer agent tools UI", () => {
 			otherPanes: [agentPane({ id: "pane_peer", title: "Migration helper" })],
 			chats: [chatSummary("ses_a")],
 		});
-		await expect.element(page.getByText("Opened both tabs.")).toBeVisible();
+		await expect.element(page.getByText("Done.")).toBeVisible();
 		await expandAll();
 
 		const rows = page.getByTestId("peer-agent-tool-row");
-		await expect.element(rows).toHaveLength(2);
+		await expect.element(rows).toHaveLength(3);
 		await expect.poll(() => rows.nth(0).element().textContent).toContain("Started agent tab");
 		await expect.element(rows.nth(0).getByText("Migration helper")).toBeVisible();
 		await expect.poll(() => rows.nth(1).element().textContent).toContain("Opened agent tab");
 		await expect.element(rows.nth(1).getByText("Scratchpad")).toBeVisible();
+		await expect
+			.poll(() => rows.nth(2).element().textContent)
+			.toContain("Failed to start agent tab");
+		await expect.element(rows.nth(2).getByText("Denied peer")).toBeVisible();
 
-		// Only the still-open pane offers a focus button.
+		// Only the still-open successful pane offers a focus button.
 		const focusButtons = page.getByTestId("peer-agent-focus");
 		await expect.element(focusButtons).toHaveLength(1);
 		await focusButtons.click();
@@ -189,7 +268,6 @@ describe("peer agent tools UI", () => {
 			context,
 		)) as { paneId: string };
 
-		// Re-render the host so the newly opened pane mounts alongside the calling pane.
 		host.rerender();
 
 		const peerPane = page.getByTestId(`pane-${opened.paneId}`);
@@ -199,69 +277,5 @@ describe("peer agent tools UI", () => {
 		await expect
 			.element(firstPane.getByTestId("kilo-composer-input"))
 			.toHaveTextContent("Calling pane draft");
-	});
-
-	it("pre-selects a requested model and effort in a draft pane opened by open_agent without changing global preferences", async () => {
-		const server = new FakeKiloServer();
-		server.addChat({
-			id: "ses_a",
-			directory: "/projects/app",
-			title: "Chat",
-			messages: [userMessage("ses_a", "msg_1", "Hello")],
-		});
-		const host = await renderChat({
-			server,
-			pane: agentPane({ id: "pane_first", object: chatPaneObject("ses_a") }),
-			chats: [chatSummary("ses_a")],
-		});
-		await expect.element(page.getByText("Hello")).toBeVisible();
-
-		const openTool = host.host.main.kernelSdk.extensions
-			.list(Tool)
-			.find((candidate) => candidate.key === `kilo.chat/${OPEN_AGENT_TOOL_ID}`)!;
-		const context: ToolCallContext = {
-			chatId: "ses_a",
-			workSessionId: "wses_1",
-			workspaceId: "w-app",
-			callId: "call_open_model",
-			external: false,
-			signal: new AbortController().signal,
-		};
-		const opened = (await openTool.implementation!.run(
-			openTool.implementation!.input.parse({
-				title: "Deep thinker",
-				draft: "Analyze the architecture",
-				model: "deep 2",
-				variant: "high",
-			}),
-			context,
-		)) as { paneId: string };
-
-		host.rerender();
-
-		const peerPane = page.getByTestId(`pane-${opened.paneId}`);
-		await expect
-			.element(peerPane.getByTestId("kilo-composer-input"))
-			.toHaveTextContent("Analyze the architecture");
-		const trigger = peerPane.getByTestId("kilo-model-selector-trigger");
-		await expect.element(trigger.getByText("Deep Two")).toBeVisible();
-		await expect.element(trigger.getByText("High")).toBeInTheDocument();
-
-		const models = host.host.main.kernelSdk.domainObjects.get(Models)!;
-		expect(models.getState().preferences.preferred).toBeUndefined();
-
-		const sendButton = peerPane.getByTestId("kilo-composer-send");
-		await expect.element(sendButton).toBeEnabled();
-		await sendButton.click();
-		await expect
-			.poll(() => host.server.requestsTo("POST", "/session/ses_new_1/prompt_async")[0]?.body)
-			.toMatchObject({
-				model: { providerID: "acme", modelID: "deep-2" },
-				variant: "high",
-			});
-		const drafts = host.host.main.kernelSdk.domainObjects.get(Drafts)!;
-		await vi.waitFor(() =>
-			expect(drafts.getState().drafts.wses_1?.paneSelections?.[opened.paneId]).toBeUndefined(),
-		);
 	});
 });

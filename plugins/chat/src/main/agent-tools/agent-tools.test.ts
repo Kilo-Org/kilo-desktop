@@ -8,12 +8,14 @@ import {
 	chatPaneObject,
 	Drafts,
 	HTML_RENDER_SYSTEM_PROMPT,
-	LIST_MODELS_TOOL_ID,
 	OPEN_AGENT_TOOL_ID,
+	readOpenAgentArgs,
+	readStartAgentArgs,
 	START_AGENT_TOOL_ID,
 } from "../../contracts";
 import { workSession } from "../../test/fake-work-sessions";
 import { bootChatMain, chat } from "../test-boot";
+import { MAX_PEER_AGENTS_PER_CALLER } from "./index";
 
 const callerContext = (overrides: Partial<ToolCallContext> = {}): ToolCallContext => ({
 	chatId: "ses_caller",
@@ -25,64 +27,93 @@ const callerContext = (overrides: Partial<ToolCallContext> = {}): ToolCallContex
 	...overrides,
 });
 
-async function toolOf(
+function toolOf(
 	booted: Awaited<ReturnType<typeof bootChatMain>>,
-	id: typeof LIST_MODELS_TOOL_ID | typeof OPEN_AGENT_TOOL_ID | typeof START_AGENT_TOOL_ID,
+	id: typeof OPEN_AGENT_TOOL_ID | typeof START_AGENT_TOOL_ID,
 ) {
 	return booted.kernel.kernelSdk.extensions
 		.list(Tool)
 		.find((candidate) => candidate.key === `kilo.chat/${id}`)!;
 }
 
-describe("kilo.chat/list_models", () => {
-	it("returns matching connected models and their reasoning variants from kilo.core/models", async () => {
-		const booted = await bootChatMain({
-			models: modelsState({
-				models: {
-					"anthropic/claude-sonnet": {
-						aiProviderId: "anthropic",
-						modelId: "claude-sonnet",
-						name: "Claude Sonnet",
-						variants: ["high"],
-						attachments: true,
-						reasoning: true,
-						free: false,
-						byok: false,
-					},
-					"kilo/anthropic/claude-opus-4-6": {
-						aiProviderId: "kilo",
-						modelId: "anthropic/claude-opus-4-6",
-						name: "Claude Opus 4.6",
-						variants: ["low", "medium", "high"],
-						attachments: true,
-						reasoning: true,
-						free: false,
-						byok: false,
-					},
-				},
+function modelsState(patch: Partial<ModelsState> = {}): ModelsState {
+	return {
+		ready: true,
+		followingAccount: false,
+		aiProviders: {
+			anthropic: {
+				id: "anthropic",
+				name: "Anthropic",
+				connected: true,
+				env: [],
+				canDisconnect: true,
+			},
+			openai: {
+				id: "openai",
+				name: "OpenAI",
+				connected: true,
+				env: [],
+				canDisconnect: true,
+			},
+		},
+		models: {
+			"anthropic/claude-sonnet": {
+				aiProviderId: "anthropic",
+				modelId: "claude-sonnet",
+				name: "Claude Sonnet",
+				variants: ["low", "medium", "high"],
+				attachments: true,
+				reasoning: true,
+				free: false,
+				byok: false,
+			},
+			"openai/gpt-5": {
+				aiProviderId: "openai",
+				modelId: "gpt-5",
+				name: "GPT-5",
+				variants: ["low", "high"],
+				attachments: true,
+				reasoning: true,
+				free: false,
+				byok: false,
+			},
+		},
+		defaults: {},
+		preferences: {
+			byAgent: {},
+			variants: {},
+			recent: [],
+			favorites: [],
+			autoFreeModels: true,
+		},
+		gatewayCatalog: { details: [], fetchedAt: null },
+		...patch,
+	};
+}
+
+describe("peer agent lenient arg readers", () => {
+	it("extracts valid fields even when another optional field is malformed", () => {
+		expect(
+			readStartAgentArgs({
+				prompt: "Audit migrations",
+				title: " ".repeat(5),
+				placement: "invalid",
+				activate: true,
+				agent: "architect",
+				model: "opus 4.6",
+				provider: "anthropic",
+				variant: "high",
 			}),
+		).toEqual({
+			prompt: "Audit migrations",
+			activate: true,
+			agent: "architect",
+			model: "opus 4.6",
+			provider: "anthropic",
+			variant: "high",
 		});
-		const contribution = await toolOf(booted, LIST_MODELS_TOOL_ID);
-		const result = await contribution.implementation!.run(
-			contribution.implementation!.input.parse({ query: "opus" }),
-			callerContext(),
-		);
-		expect(result).toEqual({
-			ready: true,
-			models: [
-				{
-					model: "kilo/anthropic/claude-opus-4-6",
-					aiProviderId: "kilo",
-					modelId: "anthropic/claude-opus-4-6",
-					name: "Claude Opus 4.6",
-					variants: ["low", "medium", "high"],
-					reasoning: true,
-					free: false,
-				},
-			],
-			total: 1,
-			truncated: false,
-		});
+		expect(readOpenAgentArgs({ title: "Notes", placement: "bogus" })).toEqual({ title: "Notes" });
+		expect(readStartAgentArgs(null)).toBeUndefined();
 	});
 });
 
@@ -92,7 +123,7 @@ describe("kilo.chat/open_agent", () => {
 			chats: [chat("ses_caller", { workSessionId: "wses_1", workspaceId: "w-app" })],
 			workSessions: { workSessions: [workSession({ id: "wses_1", chatIds: ["ses_caller"] })] },
 		});
-		const contribution = await toolOf(booted, OPEN_AGENT_TOOL_ID);
+		const contribution = toolOf(booted, OPEN_AGENT_TOOL_ID);
 		const input = contribution.implementation!.input.parse({ title: "Docs helper" });
 
 		const result = await contribution.implementation!.run(input, callerContext());
@@ -127,7 +158,7 @@ describe("kilo.chat/open_agent", () => {
 					? drafts.getState().drafts[openInput.workSessionId]?.panes?.[openInput.paneId]
 					: undefined;
 		});
-		const contribution = await toolOf(booted, OPEN_AGENT_TOOL_ID);
+		const contribution = toolOf(booted, OPEN_AGENT_TOOL_ID);
 		const input = contribution.implementation!.input.parse({
 			draft: "Review the migration script",
 			placement: "tab",
@@ -151,22 +182,16 @@ describe("kilo.chat/open_agent", () => {
 		);
 	});
 
-	it("clears the pre-filled draft and selection when opening the pane fails", async () => {
+	it("clears the pre-filled draft when opening the pane fails", async () => {
 		const booted = await bootChatMain({
 			chats: [chat("ses_caller", { workSessionId: "wses_1", workspaceId: "w-app" })],
 			workSessions: { workSessions: [workSession({ id: "wses_1", chatIds: ["ses_caller"] })] },
-			models: modelsState(),
 		});
 		booted.workSessions!.calls.open.mockImplementation(() => {
 			throw new KernelError("INTERNAL", "layout locked");
 		});
-		const contribution = await toolOf(booted, OPEN_AGENT_TOOL_ID);
-		const input = contribution.implementation!.input.parse({
-			draft: "Temporary text",
-			agent: "architect",
-			model: "sonnet",
-			variant: "high",
-		});
+		const contribution = toolOf(booted, OPEN_AGENT_TOOL_ID);
+		const input = contribution.implementation!.input.parse({ draft: "Temporary text" });
 
 		await expect(contribution.implementation!.run(input, callerContext())).rejects.toThrow(
 			"layout locked",
@@ -174,114 +199,50 @@ describe("kilo.chat/open_agent", () => {
 		expect(booted.chatSdk.domainObjects.get(Drafts)!.getState().drafts).toEqual({});
 	});
 
-	it("pre-selects a requested model, variant, and agent on the opened draft pane before opening", async () => {
+	it("fails closed for missing, unknown, subagent, or agent-spawned callers and unavailable panes", async () => {
 		const booted = await bootChatMain({
-			chats: [chat("ses_caller", { workSessionId: "wses_1", workspaceId: "w-app" })],
+			chats: [
+				chat("ses_caller", { workSessionId: "wses_1", workspaceId: "w-app" }),
+				chat("ses_subagent", {
+					parentId: "ses_caller",
+					workSessionId: "wses_1",
+					workspaceId: "w-app",
+				}),
+			],
 			workSessions: { workSessions: [workSession({ id: "wses_1", chatIds: ["ses_caller"] })] },
-			models: modelsState({
-				models: {
-					"anthropic/claude-sonnet": {
-						aiProviderId: "anthropic",
-						modelId: "claude-sonnet",
-						name: "Claude Sonnet",
-						variants: ["high"],
-						attachments: true,
-						reasoning: true,
-						free: false,
-						byok: false,
-					},
-					"openai/gpt-5.4": {
-						aiProviderId: "openai",
-						modelId: "gpt-5.4",
-						name: "GPT-5.4",
-						variants: ["low", "high"],
-						attachments: true,
-						reasoning: true,
-						free: false,
-						byok: false,
-					},
-				},
-			}),
 		});
-		const drafts = booted.chatSdk.domainObjects.get(Drafts)!;
-		let selectionSeenWhenPaneOpened: unknown;
-		booted.workSessions!.calls.open.mockImplementation((openInput) => {
-			selectionSeenWhenPaneOpened =
-				openInput.paneId !== undefined
-					? drafts.getState().drafts[openInput.workSessionId]?.paneSelections?.[openInput.paneId]
-					: undefined;
-		});
-		const contribution = await toolOf(booted, OPEN_AGENT_TOOL_ID);
-		const input = contribution.implementation!.input.parse({
-			title: "GPT review",
-			agent: "architect",
-			model: "gpt5.4",
-			variant: "high",
-		});
-
-		const result = await contribution.implementation!.run(input, callerContext());
-
-		expect(selectionSeenWhenPaneOpened).toEqual({
-			agent: "architect",
-			model: { aiProviderId: "openai", modelId: "gpt-5.4", variant: "high" },
-		});
-		expect(result).toEqual({
-			workSessionId: "wses_1",
-			paneId: expect.any(String),
-			title: "GPT review",
-			placement: "group",
-			model: {
-				aiProviderId: "openai",
-				modelId: "gpt-5.4",
-				name: "GPT-5.4",
-				variant: "high",
-			},
-		});
-	});
-
-	it("rejects calls without a work session or when panes are unavailable", async () => {
-		const booted = await bootChatMain({ workSessions: null });
-		const contribution = await toolOf(booted, OPEN_AGENT_TOOL_ID);
-		const input = contribution.implementation!.input.parse({});
+		const openTool = toolOf(booted, OPEN_AGENT_TOOL_ID);
+		const startTool = toolOf(booted, START_AGENT_TOOL_ID);
+		const openInput = openTool.implementation!.input.parse({});
 
 		await expect(
-			contribution.implementation!.run(input, callerContext({ workSessionId: null, chatId: null })),
+			openTool.implementation!.run(openInput, callerContext({ workSessionId: null, chatId: null })),
 		).rejects.toThrow(/originating Kilo chat session/i);
-		await expect(contribution.implementation!.run(input, callerContext())).rejects.toThrow(
+		await expect(
+			openTool.implementation!.run(openInput, callerContext({ chatId: "ses_unpublished" })),
+		).rejects.toThrow(/not yet available/i);
+		await expect(
+			openTool.implementation!.run(openInput, callerContext({ chatId: "ses_subagent" })),
+		).rejects.toThrow(/subagent/i);
+
+		const created = (await startTool.implementation!.run(
+			startTool.implementation!.input.parse({ prompt: "Help" }),
+			callerContext(),
+		)) as { chatId: string };
+		await expect(
+			openTool.implementation!.run(openInput, callerContext({ chatId: created.chatId })),
+		).rejects.toThrow(/another agent/i);
+
+		const withoutPanes = await bootChatMain({
+			chats: [chat("ses_caller", { workSessionId: "wses_1", workspaceId: "w-app" })],
+			workSessions: null,
+		});
+		const noPanesTool = toolOf(withoutPanes, OPEN_AGENT_TOOL_ID);
+		await expect(noPanesTool.implementation!.run(openInput, callerContext())).rejects.toThrow(
 			/panes are unavailable/i,
 		);
 	});
 });
-
-function modelsState(patch: Partial<ModelsState> = {}): ModelsState {
-	return {
-		ready: true,
-		followingAccount: false,
-		aiProviders: {},
-		models: {
-			"anthropic/claude-sonnet": {
-				aiProviderId: "anthropic",
-				modelId: "claude-sonnet",
-				name: "Claude Sonnet",
-				variants: ["high"],
-				attachments: true,
-				reasoning: true,
-				free: false,
-				byok: false,
-			},
-		},
-		defaults: {},
-		preferences: {
-			byAgent: {},
-			variants: {},
-			recent: [],
-			favorites: [],
-			autoFreeModels: true,
-		},
-		gatewayCatalog: { details: [], fetchedAt: null },
-		...patch,
-	};
-}
 
 describe("kilo.chat/start_agent", () => {
 	it("creates a peer chat, opens its agent pane in a group without stealing focus, and prompts with full system instructions", async () => {
@@ -294,7 +255,7 @@ describe("kilo.chat/start_agent", () => {
 			disableTools: [],
 			permissions: [],
 		};
-		const contribution = await toolOf(booted, START_AGENT_TOOL_ID);
+		const contribution = toolOf(booted, START_AGENT_TOOL_ID);
 		const input = contribution.implementation!.input.parse({
 			title: "Test suite",
 			prompt: "Run the unit tests and report failures.",
@@ -340,23 +301,70 @@ describe("kilo.chat/start_agent", () => {
 		expect(sent.system).toContain("Use the project conda env.");
 	});
 
-	it("passes agent, tab placement, activate, and the user's preferred available model", async () => {
+	it("resolves informal model, provider, and variant requests and returns the resolved model", async () => {
+		const booted = await bootChatMain({
+			chats: [chat("ses_caller", { workSessionId: "wses_1", workspaceId: "w-app" })],
+			workSessions: { workSessions: [workSession({ id: "wses_1", chatIds: ["ses_caller"] })] },
+			models: modelsState(),
+		});
+		const contribution = toolOf(booted, START_AGENT_TOOL_ID);
+		const input = contribution.implementation!.input.parse({
+			prompt: "Write benchmarks.",
+			model: "gpt5",
+			provider: "OpenAI",
+			variant: "HIGH",
+		});
+
+		const result = await contribution.implementation!.run(input, callerContext());
+
+		expect(result).toMatchObject({
+			chatId: "ses_created_1",
+			model: {
+				aiProviderId: "openai",
+				modelId: "gpt-5",
+				name: "GPT-5",
+				variant: "high",
+			},
+		});
+		expect(booted.workSessions!.calls.createChat).toHaveBeenCalledWith(
+			expect.objectContaining({
+				id: "wses_1",
+				model: { aiProviderId: "openai", modelId: "gpt-5", variant: "high" },
+			}),
+		);
+		expect(booted.core.prompts[0]).toMatchObject({
+			chatId: "ses_created_1",
+			model: { aiProviderId: "openai", modelId: "gpt-5", variant: "high" },
+		});
+
+		await expect(
+			contribution.implementation!.run(
+				contribution.implementation!.input.parse({ prompt: "Fail", model: "nonexistent-99" }),
+				callerContext(),
+			),
+		).rejects.toThrow(/No available model matched "nonexistent-99"/);
+	});
+
+	it("prioritizes preferred over byAgent, falls through stale/disconnected entries, and preserves preferred.variant when agent variant is empty", async () => {
 		const booted = await bootChatMain({
 			chats: [chat("ses_caller", { workSessionId: "wses_1", workspaceId: "w-app" })],
 			workSessions: { workSessions: [workSession({ id: "wses_1", chatIds: ["ses_caller"] })] },
 			models: modelsState({
 				preferences: {
+					preferred: { aiProviderId: "anthropic", modelId: "claude-sonnet", variant: "high" },
 					byAgent: {
-						architect: { aiProviderId: "anthropic", modelId: "claude-sonnet" },
+						architect: { aiProviderId: "openai", modelId: "gpt-5" },
 					},
-					variants: { "architect/anthropic/claude-sonnet": "high" },
+					variants: {
+						"architect/anthropic/claude-sonnet": "",
+					},
 					recent: [],
 					favorites: [],
 					autoFreeModels: true,
 				},
 			}),
 		});
-		const contribution = await toolOf(booted, START_AGENT_TOOL_ID);
+		const contribution = toolOf(booted, START_AGENT_TOOL_ID);
 		const input = contribution.implementation!.input.parse({
 			prompt: "Design the migration.",
 			agent: "architect",
@@ -379,30 +387,48 @@ describe("kilo.chat/start_agent", () => {
 		});
 	});
 
-	it("uses the global preferred model when available and ignores unavailable models", async () => {
-		const withAvailable = await bootChatMain({
+	it("falls through a disconnected preferred model to a connected byAgent model and skips disconnected providers", async () => {
+		const withFallthrough = await bootChatMain({
 			chats: [chat("ses_caller", { workSessionId: "wses_1", workspaceId: "w-app" })],
 			workSessions: { workSessions: [workSession({ id: "wses_1", chatIds: ["ses_caller"] })] },
 			models: modelsState({
+				aiProviders: {
+					anthropic: {
+						id: "anthropic",
+						name: "Anthropic",
+						connected: false,
+						env: [],
+						canDisconnect: true,
+					},
+					openai: {
+						id: "openai",
+						name: "OpenAI",
+						connected: true,
+						env: [],
+						canDisconnect: true,
+					},
+				},
 				preferences: {
-					byAgent: {},
 					preferred: { aiProviderId: "anthropic", modelId: "claude-sonnet", variant: "high" },
-					variants: {},
+					byAgent: {
+						architect: { aiProviderId: "openai", modelId: "gpt-5" },
+					},
+					variants: { "architect/openai/gpt-5": "low" },
 					recent: [],
 					favorites: [],
 					autoFreeModels: true,
 				},
 			}),
 		});
-		const availableTool = await toolOf(withAvailable, START_AGENT_TOOL_ID);
-		await availableTool.implementation!.run(
-			availableTool.implementation!.input.parse({ prompt: "Check logs." }),
+		const fallthroughTool = toolOf(withFallthrough, START_AGENT_TOOL_ID);
+		await fallthroughTool.implementation!.run(
+			fallthroughTool.implementation!.input.parse({ prompt: "Check logs.", agent: "architect" }),
 			callerContext(),
 		);
-		expect(withAvailable.core.prompts[0]!.model).toEqual({
-			aiProviderId: "anthropic",
-			modelId: "claude-sonnet",
-			variant: "high",
+		expect(withFallthrough.core.prompts[0]!.model).toEqual({
+			aiProviderId: "openai",
+			modelId: "gpt-5",
+			variant: "low",
 		});
 
 		const withGone = await bootChatMain({
@@ -419,7 +445,7 @@ describe("kilo.chat/start_agent", () => {
 				},
 			}),
 		});
-		const goneTool = await toolOf(withGone, START_AGENT_TOOL_ID);
+		const goneTool = toolOf(withGone, START_AGENT_TOOL_ID);
 		await goneTool.implementation!.run(
 			goneTool.implementation!.input.parse({ prompt: "Check logs." }),
 			callerContext(),
@@ -427,100 +453,7 @@ describe("kilo.chat/start_agent", () => {
 		expect(withGone.core.prompts[0]!.model).toBeUndefined();
 	});
 
-	it("respects an explicit model, provider, and variant over the user's preferred model", async () => {
-		const booted = await bootChatMain({
-			chats: [chat("ses_caller", { workSessionId: "wses_1", workspaceId: "w-app" })],
-			workSessions: { workSessions: [workSession({ id: "wses_1", chatIds: ["ses_caller"] })] },
-			models: modelsState({
-				models: {
-					"anthropic/claude-sonnet": {
-						aiProviderId: "anthropic",
-						modelId: "claude-sonnet",
-						name: "Claude Sonnet",
-						variants: ["high"],
-						attachments: true,
-						reasoning: true,
-						free: false,
-						byok: false,
-					},
-					"openai/gpt-5.4": {
-						aiProviderId: "openai",
-						modelId: "gpt-5.4",
-						name: "GPT-5.4",
-						variants: ["low", "high"],
-						attachments: true,
-						reasoning: true,
-						free: false,
-						byok: false,
-					},
-				},
-				preferences: {
-					byAgent: {},
-					preferred: { aiProviderId: "anthropic", modelId: "claude-sonnet", variant: "high" },
-					variants: {},
-					recent: [],
-					favorites: [],
-					autoFreeModels: true,
-				},
-			}),
-		});
-		const contribution = await toolOf(booted, START_AGENT_TOOL_ID);
-		const input = contribution.implementation!.input.parse({
-			prompt: "Review the diff.",
-			model: "gpt 5.4",
-			variant: "low",
-		});
-
-		const result = await contribution.implementation!.run(input, callerContext());
-
-		expect(result).toEqual({
-			workSessionId: "wses_1",
-			paneId: expect.any(String),
-			chatId: "ses_created_1",
-			title: "Agent",
-			placement: "group",
-			model: {
-				aiProviderId: "openai",
-				modelId: "gpt-5.4",
-				name: "GPT-5.4",
-				variant: "low",
-			},
-		});
-		expect(booted.workSessions!.calls.createChat).toHaveBeenCalledWith(
-			expect.objectContaining({
-				id: "wses_1",
-				model: { aiProviderId: "openai", modelId: "gpt-5.4", variant: "low" },
-			}),
-		);
-		expect(booted.core.prompts[0]).toMatchObject({
-			chatId: "ses_created_1",
-			model: { aiProviderId: "openai", modelId: "gpt-5.4", variant: "low" },
-		});
-	});
-
-	it("rejects an unknown explicit model without creating a chat or opening a pane", async () => {
-		const booted = await bootChatMain({
-			chats: [chat("ses_caller", { workSessionId: "wses_1", workspaceId: "w-app" })],
-			workSessions: { workSessions: [workSession({ id: "wses_1", chatIds: ["ses_caller"] })] },
-			models: modelsState(),
-		});
-		const contribution = await toolOf(booted, START_AGENT_TOOL_ID);
-		const input = contribution.implementation!.input.parse({
-			prompt: "Review the diff.",
-			model: "does-not-exist",
-		});
-
-		booted.workSessions!.calls.open.mockClear();
-
-		await expect(contribution.implementation!.run(input, callerContext())).rejects.toThrow(
-			/No available model matched "does-not-exist"/i,
-		);
-		expect(booted.workSessions!.calls.createChat).not.toHaveBeenCalled();
-		expect(booted.workSessions!.calls.open).not.toHaveBeenCalled();
-		expect(booted.core.prompts).toEqual([]);
-	});
-
-	it("rejects calls from subagents and prevents agent-spawned chats from recursively spawning more", async () => {
+	it("fails closed for unpublished or subagent callers and prevents spawned chats from recursively spawning", async () => {
 		const booted = await bootChatMain({
 			chats: [
 				chat("ses_caller", { workSessionId: "wses_1", workspaceId: "w-app" }),
@@ -532,9 +465,12 @@ describe("kilo.chat/start_agent", () => {
 			],
 			workSessions: { workSessions: [workSession({ id: "wses_1", chatIds: ["ses_caller"] })] },
 		});
-		const contribution = await toolOf(booted, START_AGENT_TOOL_ID);
+		const contribution = toolOf(booted, START_AGENT_TOOL_ID);
 		const input = contribution.implementation!.input.parse({ prompt: "Help out." });
 
+		await expect(
+			contribution.implementation!.run(input, callerContext({ chatId: "ses_unpublished" })),
+		).rejects.toThrow(/not yet available/i);
 		await expect(
 			contribution.implementation!.run(input, callerContext({ chatId: "ses_subagent" })),
 		).rejects.toThrow(/subagent/i);
@@ -547,13 +483,38 @@ describe("kilo.chat/start_agent", () => {
 		).rejects.toThrow(/another agent/i);
 	});
 
-	it("cleans up the opened pane and created chat when prompting fails", async () => {
+	it("enforces the per-caller fan-out cap and frees slots when spawned chats are deleted", async () => {
+		const booted = await bootChatMain({
+			chats: [chat("ses_caller", { workSessionId: "wses_1", workspaceId: "w-app" })],
+			workSessions: { workSessions: [workSession({ id: "wses_1", chatIds: ["ses_caller"] })] },
+		});
+		const contribution = toolOf(booted, START_AGENT_TOOL_ID);
+		const input = contribution.implementation!.input.parse({ prompt: "Parallel task" });
+
+		const createdIds: string[] = [];
+		for (let i = 0; i < MAX_PEER_AGENTS_PER_CALLER; i++) {
+			const result = (await contribution.implementation!.run(input, callerContext())) as {
+				chatId: string;
+			};
+			createdIds.push(result.chatId);
+		}
+		await expect(contribution.implementation!.run(input, callerContext())).rejects.toThrow(
+			/at most/i,
+		);
+
+		booted.core.remove(createdIds[0]!);
+		await expect(contribution.implementation!.run(input, callerContext())).resolves.toMatchObject({
+			chatId: expect.any(String),
+		});
+	});
+
+	it("cleans up the opened pane and created chat when prompting fails, and keeps the recursion guard if delete fails", async () => {
 		const booted = await bootChatMain({
 			chats: [chat("ses_caller", { workSessionId: "wses_1", workspaceId: "w-app" })],
 			workSessions: { workSessions: [workSession({ id: "wses_1", chatIds: ["ses_caller"] })] },
 		});
 		booted.core.failPrompts = true;
-		const contribution = await toolOf(booted, START_AGENT_TOOL_ID);
+		const contribution = toolOf(booted, START_AGENT_TOOL_ID);
 		const input = contribution.implementation!.input.parse({ prompt: "Will fail" });
 
 		await expect(contribution.implementation!.run(input, callerContext())).rejects.toThrow(
@@ -563,11 +524,24 @@ describe("kilo.chat/start_agent", () => {
 			chatPaneObject("ses_caller"),
 		]);
 		expect(booted.core.deletes).toEqual(["ses_created_1"]);
+
+		// When Chats.delete fails during rollback, the orphaned chat remains guarded.
+		booted.core.failDeletes = true;
+		await expect(contribution.implementation!.run(input, callerContext())).rejects.toThrow(
+			"model unavailable",
+		);
+		booted.core.failPrompts = false;
+		await expect(
+			contribution.implementation!.run(input, callerContext({ chatId: "ses_created_2" })),
+		).rejects.toThrow(/another agent/i);
 	});
 
 	it("rejects missing caller context or unavailable services", async () => {
-		const booted = await bootChatMain({ workSessions: null });
-		const contribution = await toolOf(booted, START_AGENT_TOOL_ID);
+		const booted = await bootChatMain({
+			chats: [chat("ses_caller", { workSessionId: "wses_1", workspaceId: "w-app" })],
+			workSessions: null,
+		});
+		const contribution = toolOf(booted, START_AGENT_TOOL_ID);
 		const input = contribution.implementation!.input.parse({ prompt: "Hi" });
 
 		await expect(

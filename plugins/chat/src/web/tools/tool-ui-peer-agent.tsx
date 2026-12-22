@@ -13,9 +13,16 @@ import {
 import { useResolvedToolCallStatus } from "../interactions/PendingInteractionsContext";
 import type { ToolCallComponent } from "./tool-call";
 import { VerbObjectLabel } from "./tool-ui-activity-row";
-import { isCancelledToolStatus, ToolStatusIcon } from "./tool-ui-shared";
+import { isCancelledToolStatus, isTerminalToolError, ToolStatusIcon } from "./tool-ui-shared";
 
-const PeerAgentToolUIImpl: ToolCallComponent = ({ toolCallId, toolName, args, result, status }) => {
+const PeerAgentToolUIImpl: ToolCallComponent = ({
+	toolCallId,
+	toolName,
+	args,
+	result,
+	status,
+	isError,
+}) => {
 	const effectiveStatus = useResolvedToolCallStatus(status, toolCallId);
 	const panes = useDomainObject(Panes);
 	const parsedResult = readPeerAgentResult(result);
@@ -29,6 +36,26 @@ const PeerAgentToolUIImpl: ToolCallComponent = ({ toolCallId, toolName, args, re
 	const argTitle = isStart ? readStartAgentArgs(args)?.title : readOpenAgentArgs(args)?.title;
 	const label = parsedResult?.title ?? argTitle;
 	const isCancelled = isCancelledToolStatus(effectiveStatus);
+	const hasError = isTerminalToolError({ status: effectiveStatus, isError });
+	const displayStatus =
+		hasError && effectiveStatus?.type === "complete"
+			? ({ type: "incomplete", reason: "error" } as const)
+			: effectiveStatus;
+
+	const liveVerb = isStart ? "Starting agent tab" : "Opening agent tab";
+	const doneVerb = isCancelled
+		? isStart
+			? "Cancelled starting agent tab"
+			: "Cancelled opening agent tab"
+		: hasError
+			? isStart
+				? "Failed to start agent tab"
+				: "Failed to open agent tab"
+			: isStart
+				? "Started agent tab"
+				: "Opened agent tab";
+
+	const canFocus = paneExists && !hasError && !isCancelled && effectiveStatus?.type === "complete";
 
 	const focusPane = () => {
 		if (!panes || !parsedResult) return;
@@ -42,14 +69,14 @@ const PeerAgentToolUIImpl: ToolCallComponent = ({ toolCallId, toolName, args, re
 			className="text-muted-foreground flex items-center gap-2 py-0.5 text-sm"
 			data-qa-id="peer-agent-tool-row"
 		>
-			<ToolStatusIcon status={effectiveStatus} />
+			<ToolStatusIcon status={displayStatus} />
 			<VerbObjectLabel
-				liveVerb={isStart ? "Starting agent tab" : "Opening agent tab"}
-				doneVerb={isStart ? "Started agent tab" : "Opened agent tab"}
+				liveVerb={liveVerb}
+				doneVerb={doneVerb}
 				object={label}
-				status={effectiveStatus}
+				status={displayStatus}
 			/>
-			{paneExists && !isCancelled ? (
+			{canFocus ? (
 				<button
 					type="button"
 					onClick={focusPane}

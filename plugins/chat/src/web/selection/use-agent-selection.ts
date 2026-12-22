@@ -57,7 +57,6 @@ export function useAgentSelection(
 	catalog: KiloAgentCatalog | undefined,
 	threadId?: string,
 	chats?: ChatSelections,
-	initialDraftAgent?: string,
 ) {
 	const scope = threadId ?? DRAFT_SCOPE;
 	const isDraft = threadId === undefined;
@@ -66,7 +65,7 @@ export function useAgentSelection(
 	const [drafts] = useState(() => new SelectionRecords<AgentSelection>());
 	const store = isDraft ? drafts : chatAgents;
 	const selections = useSelectionRecords(store);
-	const defaultAgent = (isDraft && initialDraftAgent) || catalogDefaultAgent(catalog);
+	const defaultAgent = catalogDefaultAgent(catalog);
 	const selectedAgent = selectedAgentOf(selections[scope], isDraft, defaultAgent);
 	const selectedAgentRef = useLatestRef(selectedAgent);
 	const catalogRef = useLatestRef(catalog);
@@ -118,11 +117,7 @@ export function useAgentSelection(
 		const nextDefault = catalogDefaultAgent(catalogRef.current);
 		// An untouched draft hands over the default it showed; Kilo's record of the
 		// first prompt may still replace it, as it may a reset draft's.
-		const promoted: AgentSelection = draft?.dirty
-			? draft
-			: initialDraftAgent
-				? { agent: initialDraftAgent, dirty: true }
-				: { agent: nextDefault, dirty: false };
+		const promoted: AgentSelection = draft?.dirty ? draft : { agent: nextDefault, dirty: false };
 		chatAgents.update((current) => ({
 			...current,
 			[id]: promoted,

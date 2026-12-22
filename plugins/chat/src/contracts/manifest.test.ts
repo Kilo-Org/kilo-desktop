@@ -18,8 +18,6 @@ import {
 	COMPOSER_FOCUSED_KEY,
 	HTML_RENDER_TOOL_ID,
 	HTML_RENDER_TOOL_NAME,
-	LIST_MODELS_TOOL_ID,
-	LIST_MODELS_TOOL_NAME,
 	MEDIA_PANE_KIND,
 	OPEN_AGENT_TOOL_ID,
 	OPEN_AGENT_TOOL_NAME,
@@ -106,20 +104,13 @@ describe("kilo.chat manifest", () => {
 	it("names its desktop tools as Kilo calls them and sets peer-agent approval policies", () => {
 		expect(keys("kilo.core/tool")).toEqual([
 			`${CHAT_PLUGIN_ID}/${HTML_RENDER_TOOL_ID}`,
-			`${CHAT_PLUGIN_ID}/${LIST_MODELS_TOOL_ID}`,
 			`${CHAT_PLUGIN_ID}/${OPEN_AGENT_TOOL_ID}`,
 			`${CHAT_PLUGIN_ID}/${START_AGENT_TOOL_ID}`,
 		]);
 		expect(toolWireName(`${CHAT_PLUGIN_ID}/${HTML_RENDER_TOOL_ID}`)).toBe(HTML_RENDER_TOOL_NAME);
-		expect(toolWireName(`${CHAT_PLUGIN_ID}/${LIST_MODELS_TOOL_ID}`)).toBe(LIST_MODELS_TOOL_NAME);
 		expect(toolWireName(`${CHAT_PLUGIN_ID}/${OPEN_AGENT_TOOL_ID}`)).toBe(OPEN_AGENT_TOOL_NAME);
 		expect(toolWireName(`${CHAT_PLUGIN_ID}/${START_AGENT_TOOL_ID}`)).toBe(START_AGENT_TOOL_NAME);
 		const tools = contributions("kilo.core/tool");
-		expect(tools.find((entry) => entry.id === LIST_MODELS_TOOL_ID)).toMatchObject({
-			readOnly: true,
-			approval: "auto",
-			external: false,
-		});
 		expect(tools.find((entry) => entry.id === OPEN_AGENT_TOOL_ID)).toMatchObject({
 			approval: "auto",
 			external: false,

@@ -361,13 +361,6 @@
 					"external": false
 				},
 				{
-					"id": "list_models",
-					"title": "List available models",
-					"readOnly": true,
-					"approval": "auto",
-					"external": false
-				},
-				{
 					"id": "open_agent",
 					"title": "Open agent tab",
 					"approval": "auto",

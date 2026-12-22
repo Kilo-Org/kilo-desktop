@@ -2,17 +2,11 @@ import {
 	KILO_AI_PROVIDER_ID,
 	modelKey,
 	type ModelInfo,
+	type ModelRef,
 	type ModelsState,
 } from "@kilo-desktop/plugin-core/contracts";
 
-import {
-	LIST_MODELS_DEFAULT_LIMIT,
-	LIST_MODELS_MAX_LIMIT,
-	type ListedModel,
-	type ListModelsInput,
-	type ListModelsResult,
-	type ResolvedAgentModel,
-} from "../../contracts";
+import type { ResolvedAgentModel } from "../contracts";
 
 const SUGGESTION_LIMIT = 5;
 
@@ -21,13 +15,12 @@ function compact(value: string): string {
 }
 
 function tokenize(value: string): string[] {
-	const parts = value
+	return value
 		.toLowerCase()
 		.replace(/([a-z])([0-9])/g, "$1 $2")
 		.replace(/([0-9])([a-z])/g, "$1 $2")
 		.split(/[^a-z0-9]+/)
 		.filter(Boolean);
-	return parts;
 }
 
 function isConnected(state: ModelsState, info: ModelInfo): boolean {
@@ -99,29 +92,22 @@ function matchRank(info: ModelInfo, query: string): number | null {
 
 	const tokens = tokenize(trimmed);
 	if (tokens.length === 0) return null;
-	const haystack = `${fullKey} ${name}`;
 	const compactHaystack = `${compactKey}${compactName}`;
-	const haystackTokens = new Set(tokenize(haystack));
-	const allMatch = tokens.every(
-		(token) =>
-			haystackTokens.has(token) || haystack.includes(token) || compactHaystack.includes(token),
-	);
-	return allMatch ? 6 : null;
+	return tokens.every((token) => compactHaystack.includes(token)) ? 6 : null;
 }
 
 function preferenceSets(state: ModelsState, agent?: string) {
-	const byAgent = agent ? state.preferences.byAgent[agent] : undefined;
 	const preferred = state.preferences.preferred;
+	const byAgent = agent ? state.preferences.byAgent[agent] : undefined;
 	const preferredKey = preferred ? modelKey(preferred) : undefined;
 	const byAgentKey = byAgent ? modelKey(byAgent) : undefined;
-	const preferredProvider = byAgent?.aiProviderId ?? preferred?.aiProviderId;
+	const preferredProvider = preferred?.aiProviderId ?? byAgent?.aiProviderId;
 	const favorites = new Set(state.preferences.favorites.map(modelKey));
 	const recentIndex = new Map(state.preferences.recent.map((ref, index) => [modelKey(ref), index]));
 	return { preferredKey, byAgentKey, preferredProvider, favorites, recentIndex };
 }
 
 function compareModels(
-	state: ModelsState,
 	left: { readonly info: ModelInfo; readonly rank: number },
 	right: { readonly info: ModelInfo; readonly rank: number },
 	prefs: ReturnType<typeof preferenceSets>,
@@ -147,8 +133,8 @@ function modelPriority(
 	info: ModelInfo,
 	prefs: ReturnType<typeof preferenceSets>,
 ): number {
-	if (key === prefs.byAgentKey) return 0;
-	if (key === prefs.preferredKey) return 1;
+	if (key === prefs.preferredKey) return 0;
+	if (key === prefs.byAgentKey) return 1;
 	if (prefs.favorites.has(key)) return 2;
 	const recent = prefs.recentIndex.get(key);
 	if (recent !== undefined) return 10 + recent;
@@ -157,30 +143,20 @@ function modelPriority(
 	return 50;
 }
 
-function toListedModel(info: ModelInfo): ListedModel {
-	return {
-		model: modelKey(info),
-		aiProviderId: info.aiProviderId,
-		modelId: info.modelId,
-		name: info.name,
-		variants: [...info.variants],
-		reasoning: info.reasoning,
-		free: info.free,
-	};
-}
-
 function rememberedVariantFor(
 	state: ModelsState,
 	info: ModelInfo,
 	agent?: string,
 ): string | undefined {
 	const key = modelKey(info);
-	const byAgent = agent ? state.preferences.byAgent[agent] : undefined;
-	const rawVariant =
-		(agent ? state.preferences.variants[`${agent}/${key}`] : undefined) ??
-		(!byAgent && state.preferences.preferred && modelKey(state.preferences.preferred) === key
-			? state.preferences.preferred.variant
-			: undefined);
+	const agentVariant = agent
+		? state.preferences.variants[`${agent}/${key}`] || undefined
+		: undefined;
+	const preferredVariant =
+		state.preferences.preferred && modelKey(state.preferences.preferred) === key
+			? state.preferences.preferred.variant || undefined
+			: undefined;
+	const rawVariant = agentVariant ?? preferredVariant;
 	return rawVariant && info.variants.includes(rawVariant) ? rawVariant : undefined;
 }
 
@@ -198,46 +174,33 @@ function matchVariant(info: ModelInfo, requested: string): string {
 	);
 }
 
-/** Resolves the user's preferred available model for a newly started peer chat, if any. */
+/**
+ * Resolves the user's preferred available model for a newly started peer chat,
+ * matching `usePersistedModelSelection`'s precedence (`preferred` -> `byAgent[agent]`)
+ * with fall-through when an entry is missing or disconnected.
+ */
 export function preferredModelFor(
 	state: ModelsState | undefined,
 	agent?: string,
 ): ResolvedAgentModel | undefined {
 	if (!state?.ready || state.followingAccount) return undefined;
-	const byAgent = agent ? state.preferences.byAgent[agent] : undefined;
-	const candidate = byAgent ?? state.preferences.preferred;
-	if (!candidate) return undefined;
-	const info = state.models[modelKey(candidate)];
-	if (!info || !isConnected(state, info)) return undefined;
-	const variant = rememberedVariantFor(state, info, agent);
-	return {
-		aiProviderId: info.aiProviderId,
-		modelId: info.modelId,
-		name: info.name,
-		...(variant ? { variant } : {}),
-	};
-}
-
-/** Searches connected available models with lenient name/ID matching and user-preference ranking. */
-export function searchAvailableModels(
-	state: ModelsState | undefined,
-	options: ListModelsInput & { readonly agent?: string } = {},
-): ListModelsResult {
-	if (!state?.ready || state.followingAccount) {
-		return { ready: false, models: [], total: 0, truncated: false };
+	const candidates: ModelRef[] = [];
+	if (state.preferences.preferred) candidates.push(state.preferences.preferred);
+	if (agent && state.preferences.byAgent[agent]) {
+		candidates.push(state.preferences.byAgent[agent]);
 	}
-	const limit = Math.min(
-		LIST_MODELS_MAX_LIMIT,
-		Math.max(1, options.limit ?? LIST_MODELS_DEFAULT_LIMIT),
-	);
-	const ranked = rankMatchingModels(state, options);
-	const sliced = ranked.slice(0, limit).map(({ info }) => toListedModel(info));
-	return {
-		ready: true,
-		models: sliced,
-		total: ranked.length,
-		truncated: ranked.length > sliced.length,
-	};
+	for (const candidate of candidates) {
+		const info = state.models[modelKey(candidate)];
+		if (!info || !isConnected(state, info)) continue;
+		const variant = rememberedVariantFor(state, info, agent);
+		return {
+			aiProviderId: info.aiProviderId,
+			modelId: info.modelId,
+			name: info.name,
+			...(variant ? { variant } : {}),
+		};
+	}
+	return undefined;
 }
 
 function rankMatchingModels(
@@ -259,7 +222,7 @@ function rankMatchingModels(
 		if (rank === null) continue;
 		ranked.push({ info, rank });
 	}
-	ranked.sort((left, right) => compareModels(state, left, right, prefs));
+	ranked.sort((left, right) => compareModels(left, right, prefs));
 	return ranked;
 }
 
@@ -271,9 +234,9 @@ export interface ModelChoiceRequest {
 }
 
 /**
- * Resolves a model choice requested in an agent tool call against `kilo.core/models`.
- * When none of `model`, `provider`, or `variant` is specified, falls back to the
- * user's preferred available model (or undefined when none is set).
+ * Resolves an informal or explicit model choice requested in `start_agent`
+ * against `kilo.core/models`. Shared by main-process execution and the approval
+ * card preview so both always agree on the model, provider, and reasoning effort.
  */
 export function resolveAgentModel(
 	state: ModelsState | undefined,
@@ -297,7 +260,7 @@ export function resolveAgentModel(
 		const fallback = preferredModelFor(state, request.agent) ?? configuredFallback(state);
 		if (!fallback) {
 			throw new Error(
-				"No default model is configured to apply that reasoning effort. Specify a model or call desktop_chat_list_models.",
+				"No default model is configured to apply that reasoning effort. Specify a model name or ID.",
 			);
 		}
 		const info = state.models[modelKey(fallback)]!;
@@ -313,9 +276,11 @@ export function resolveAgentModel(
 	if (!modelQuery && providerQuery) {
 		const candidates = rankMatchingModels(state, { provider: providerQuery, agent: request.agent });
 		if (candidates.length === 0) {
-			throw new Error(
-				`No available models found for provider "${providerQuery}". Call desktop_chat_list_models to see connected providers.`,
-			);
+			const connected = Object.values(state.aiProviders)
+				.filter((provider) => provider.connected)
+				.map((provider) => provider.id);
+			const hint = connected.length > 0 ? ` Connected providers: ${connected.join(", ")}.` : "";
+			throw new Error(`No available models found for provider "${providerQuery}".${hint}`);
 		}
 		const providerId = candidates[0]!.info.aiProviderId;
 		const defaultId = state.defaults[providerId];
@@ -379,17 +344,13 @@ function findRequestedModel(
 				`No available model matched "${modelQuery}" for provider "${providerQuery}". Matching models on other providers: ${list}.`,
 			);
 		}
-		throw new Error(
-			`No available model matched "${modelQuery}" for provider "${providerQuery}". Call desktop_chat_list_models to inspect available models.`,
-		);
+		throw new Error(`No available model matched "${modelQuery}" for provider "${providerQuery}".`);
 	}
 
 	const sample = rankMatchingModels(state, { ...(agent ? { agent } : {}) })
 		.slice(0, SUGGESTION_LIMIT)
 		.map(({ info }) => `${modelKey(info)} (${info.name})`)
 		.join(", ");
-	const hint = sample
-		? ` Available examples: ${sample}. Call desktop_chat_list_models to search all available models.`
-		: " Call desktop_chat_list_models to search available models.";
+	const hint = sample ? ` Available examples: ${sample}.` : "";
 	throw new Error(`No available model matched "${modelQuery}".${hint}`);
 }

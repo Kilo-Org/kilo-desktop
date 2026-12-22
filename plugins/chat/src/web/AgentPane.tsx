@@ -428,8 +428,6 @@ export function ChatThread({
 			<ComposerContextProvider composer={composer}>
 				<ComposerSelectionProvider
 					draft={options.chatId === null}
-					workSessionId={composer.workSessionId}
-					paneId={paneId}
 					onSelection={(next) => {
 						selection.current = next;
 					}}

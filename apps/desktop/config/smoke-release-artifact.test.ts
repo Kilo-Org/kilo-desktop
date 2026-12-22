@@ -202,6 +202,27 @@ describe("Windows Authenticode batch result", () => {
 		).toThrow("Expected 2 Authenticode signature results; got 1.");
 	});
 
+	it("fails when a same-length result swaps in another file for an unsigned one", () => {
+		const stdout = JSON.stringify([
+			{ Path: ctypes, ...valid },
+			{ Path: ctypes, ...valid },
+		]);
+
+		expect(() =>
+			assertWindowsAuthenticodeBatchResult(appDirectory, [ctypes, rust], stdout),
+		).toThrow(
+			`${path.join("resources", "bridge", "_rust.pyd")}: Authenticode result 1 is malformed or for a different file.`,
+		);
+	});
+
+	it("fails on a result without a path instead of masking the error", () => {
+		const stdout = JSON.stringify([{ ...valid }]);
+
+		expect(() => assertWindowsAuthenticodeBatchResult(appDirectory, [ctypes], stdout)).toThrow(
+			"Authenticode result 0 is malformed or for a different file.",
+		);
+	});
+
 	it("names the unsigned file relative to the app directory", () => {
 		const stdout = JSON.stringify([
 			{ Path: ctypes, ...valid },

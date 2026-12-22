@@ -383,7 +383,8 @@ AzureSignTool signs in four places, all through `signWindowsFile`:
 
 Smart App Control blocks a launch or bridge startup when any of these is unsigned. The release
 smoke test checks the signatures of the app executable, the stub, `Squirrel.exe`, and all
-bundled `.pyd` files in the full nupkg.
+bundled PE `.pyd` files in the full nupkg, and fails if it finds no `.pyd` files (a missing
+conda bridge).
 
 Forge also accepts local/optional fallbacks:
 

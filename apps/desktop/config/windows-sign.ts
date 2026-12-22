@@ -149,23 +149,33 @@ export async function signWindowsFile(
 }
 
 /**
- * Recursively finds all Python native extension modules (`.pyd`) under `rootDirectory`,
- * returned in deterministic sorted order.
+ * Recursively finds the Python native extension modules (`.pyd`) under `rootDirectory`
+ * that are Windows PE binaries, returned in deterministic sorted order.
  *
  * `@electron/windows-sign` hardcodes `IS_PE_REGEX = /\.(exe|dll|sys|efi|scr|node)$/i`,
  * so `.pyd` files (which are Windows PE DLLs loaded via `LoadLibraryEx`) are skipped
  * during `@electron/packager` signing and blocked by Windows Smart App Control.
+ *
+ * Non-PE files are dropped here rather than in the signer: with a certificate,
+ * `@electron/windows-sign` hands an explicit file list straight to signtool, which
+ * fails on them, and the release smoke check must expect exactly the files signed.
  */
 export async function findWindowsPydFiles(rootDirectory: string): Promise<string[]> {
-	const entries = await readdir(rootDirectory, { withFileTypes: true });
+	const candidates = await findPydCandidates(rootDirectory);
+	const isPe = await Promise.all(candidates.map(isWindowsPortableExecutable));
+	return candidates.filter((_, index) => isPe[index]).sort((a, b) => a.localeCompare(b));
+}
+
+async function findPydCandidates(directory: string): Promise<string[]> {
+	const entries = await readdir(directory, { withFileTypes: true });
 	const nested = await Promise.all(
 		entries.map(async (entry) => {
-			const entryPath = path.join(rootDirectory, entry.name);
-			if (entry.isDirectory()) return findWindowsPydFiles(entryPath);
+			const entryPath = path.join(directory, entry.name);
+			if (entry.isDirectory()) return findPydCandidates(entryPath);
 			return entry.isFile() && entry.name.toLowerCase().endsWith(".pyd") ? [entryPath] : [];
 		}),
 	);
-	return nested.flat().sort((a, b) => a.localeCompare(b));
+	return nested.flat();
 }
 
 /**

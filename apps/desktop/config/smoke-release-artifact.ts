@@ -102,9 +102,16 @@ async function assertWindowsFileSigned(file: string): Promise<void> {
 	}
 }
 
+function isBatchSignatureFor(value: unknown, file: string): value is WindowsAuthenticodeSignature {
+	if (typeof value !== "object" || value === null) return false;
+	const { Path, Status, StatusMessage } = value as Record<string, unknown>;
+	return Path === file && typeof Status === "string" && typeof StatusMessage === "string";
+}
+
 /**
  * Checks the JSON that `windowsAuthenticodeBatchCheck` prints for `files`: one
- * accepted signature per file, so a file PowerShell silently skipped still fails.
+ * accepted signature per file, in request order (ForEach-Object preserves it), so
+ * a skipped, duplicated, or unrelated result cannot stand in for an unsigned file.
  */
 export function assertWindowsAuthenticodeBatchResult(
 	appDirectory: string,
@@ -117,21 +124,31 @@ export function assertWindowsAuthenticodeBatchResult(
 			`Expected ${files.length} Authenticode signature results; got ${Array.isArray(signatures) ? signatures.length : "a non-array"}.`,
 		);
 	}
-	for (const signature of signatures as Array<
-		WindowsAuthenticodeSignature & { readonly Path: string }
-	>) {
+	files.forEach((file, index) => {
+		const relative = path.relative(appDirectory, file);
+		const signature: unknown = signatures[index];
+		if (!isBatchSignatureFor(signature, file)) {
+			throw new Error(
+				`${relative}: Authenticode result ${index} is malformed or for a different file.`,
+			);
+		}
 		try {
 			assertWindowsAuthenticodeSignature(signature);
 		} catch (error) {
-			const relative = path.relative(appDirectory, signature.Path);
 			throw new Error(`${relative}: ${(error as Error).message}`, { cause: error });
 		}
-	}
+	});
 }
 
 async function assertWindowsPydFilesSigned(appDirectory: string): Promise<void> {
 	const pydFiles = await findWindowsPydFiles(appDirectory);
-	if (pydFiles.length === 0) return;
+	// Both Windows architectures ship the conda bridge, whose CPython carries .pyd
+	// modules, and packaging fails without it; none here means the payload is gone.
+	if (pydFiles.length === 0) {
+		throw new Error(
+			`No .pyd files found under ${appDirectory}; the bundled conda bridge is missing.`,
+		);
+	}
 	const check = windowsAuthenticodeBatchCheck(pydFiles);
 	const { stdout } = await execa(check.file, check.args, { input: check.input });
 	assertWindowsAuthenticodeBatchResult(appDirectory, pydFiles, stdout);

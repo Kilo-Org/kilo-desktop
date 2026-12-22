@@ -280,7 +280,7 @@ describe("windows signing helpers", () => {
 });
 
 describe("bundled .pyd signing", () => {
-	it("discovers nested .pyd files in deterministic order", async () => {
+	it("discovers nested PE .pyd files in deterministic order", async () => {
 		const root = await mkdtemp(path.join(os.tmpdir(), "kilo-windows-pyd-"));
 		temporaryDirectories.push(root);
 
@@ -298,6 +298,8 @@ describe("bundled .pyd signing", () => {
 		// Non-.pyd files must be ignored (already handled by @electron/windows-sign or non-PE).
 		await writeFile(path.join(dllsDir, "sqlite3.dll"), buildMinimalPE());
 		await writeFile(path.join(siteDir, "module.py"), "print('hi')\n");
+		// A non-PE .pyd can't be signed; signtool would fail on it in certificate mode.
+		await writeFile(path.join(siteDir, "_elf.pyd"), new Uint8Array([0x7f, 0x45, 0x4c, 0x46]));
 
 		const expected = [ctypesPyd, hashlibPyd, rustPyd].sort((a, b) => a.localeCompare(b));
 		expect(await findWindowsPydFiles(root)).toEqual(expected);

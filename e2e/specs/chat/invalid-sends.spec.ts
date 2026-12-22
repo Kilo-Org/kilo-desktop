@@ -2,7 +2,7 @@ import {
 	CUSTOM_MODEL_OPTION_ID,
 	CUSTOM_PROVIDER_ID,
 } from "../../pages/chat/chat-stub-provider-page.js";
-import { expect, test } from "../../fixtures/chat.js";
+import { test } from "../../fixtures/chat.js";
 import { chatInvalidSendsData as data } from "../../testdata/chat/invalid-sends.js";
 
 test.describe("Invalid and duplicate sends", () => {
@@ -30,9 +30,10 @@ test.describe("Invalid and duplicate sends", () => {
 
 		await chatComposerPage.typeMessage(data.whitespace);
 		await chatComposerPage.verifySendDisabled();
-		await chatComposerPage.verifyComposerKeepsDraft();
+		await chatComposerPage.verifyComposerKeepsDraft(data.whitespace);
 		await chatComposerPage.pressKey("Enter");
 		await chatComposerPage.verifySendDisabled();
+		await chatComposerPage.verifyComposerKeepsDraft(data.whitespace);
 		await chatComposerPage.verifyConversationOrder([data.selectedTurn]);
 
 		await chatComposerPage.typeMessage(data.validDraft);
@@ -43,20 +44,20 @@ test.describe("Invalid and duplicate sends", () => {
 	test("Enter pressed twice before the first turn completes sends one message and one request @packaged", async ({
 		chatComposerPage,
 		chatStubProviderPage,
-	}) => {
-		await chatComposerPage.sendWithDoubleEnter(data.duplicate.prompt);
-		await chatComposerPage.verifyChatStarted(data.duplicate.prompt);
+	}, testInfo) => {
+		const marker = `${data.duplicate.marker}-${testInfo.repeatEachIndex}-${testInfo.retry}`;
+		const prompt = data.duplicate.prompt.replace(data.duplicate.marker, marker);
+
+		await chatComposerPage.sendWithDoubleEnter(prompt);
+		await chatComposerPage.verifyChatStarted(prompt);
 		await chatComposerPage.verifyAssistantReplyVisible(data.duplicate.reply);
 		await chatComposerPage.verifyChatIdle();
 
-		await chatComposerPage.verifyConversationOrder([data.duplicate]);
+		await chatComposerPage.verifyConversationOrder([{ prompt, reply: data.duplicate.reply }]);
 		await chatComposerPage.verifySingleActiveChat();
 		await chatComposerPage.verifySessionTitled(data.title);
 		await chatComposerPage.verifySessionListedOnce(data.title);
 		await chatComposerPage.verifyQueueEmpty();
-		expect(
-			await chatStubProviderPage.readMatchingRequestCount(data.duplicate.marker),
-			"A second Enter on the cleared composer should not reach the model again",
-		).toBe(1);
+		await chatStubProviderPage.verifyMatchingRequestCount(marker, 1);
 	});
 });

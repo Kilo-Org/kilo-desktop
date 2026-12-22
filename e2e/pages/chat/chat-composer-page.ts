@@ -546,10 +546,13 @@ export class ChatComposerPage {
 		await this.pressKey("Enter");
 	}
 
-	/** The composer still holds a draft (whitespace included) that sending did not take. */
-	async verifyComposerKeepsDraft(): Promise<void> {
+	/**
+	 * The composer still holds `expected` exactly as typed, whitespace
+	 * included — raw `textContent` because `getText` trims it away.
+	 */
+	async verifyComposerKeepsDraft(expected: string): Promise<void> {
 		const draft = await this.messageInput().evaluate((element) => element.textContent ?? "");
-		expect(draft.length, "The composer should keep its whitespace draft").toBeGreaterThan(0);
+		expect(draft, "The composer should keep its whitespace draft").toBe(expected);
 	}
 
 	/** Nothing waits in the composer's queue shelf. */

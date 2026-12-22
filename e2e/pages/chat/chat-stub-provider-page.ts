@@ -111,12 +111,17 @@ export class ChatStubProviderPage {
 		}
 	}
 
-	/** How many captured requests carried `promptMarker` in their newest user message. */
-	async readMatchingRequestCount(promptMarker: string): Promise<number> {
-		const url = `${this.stubUrl()}${CHAT_COMPLETIONS_STUB_INTROSPECTION_PATH}?marker=${encodeURIComponent(promptMarker)}`;
-		const response = await getRequest(url);
-		const payload = (await response.json()) as { matchingRequestCount: number };
-		return payload.matchingRequestCount;
+	/** The stub captured exactly `expected` requests carrying `promptMarker` in their newest user message. */
+	async verifyMatchingRequestCount(promptMarker: string, expected: number): Promise<void> {
+		const payload = await this.getCapturedRequestAndErrors(
+			promptMarker,
+			(response) => response.matchingRequestCount >= expected,
+			(value) => `Chat completions stub never received ${expected} request(s) matching "${value}"`,
+		);
+		expect(
+			payload.matchingRequestCount,
+			`The stub should have captured ${expected} request(s) carrying "${promptMarker}"`,
+		).toBe(expected);
 	}
 
 	async waitForCapturedRequest(promptMarker: string): Promise<CapturedCompletionRequest> {

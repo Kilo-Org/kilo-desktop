@@ -159,8 +159,8 @@ test.describe("UTS managed sign-in failures", () => {
 		await utsAuthPage.verifySidebarSigningIn();
 		await utsAuth.verifyBody(
 			"authorize",
-			{ method: 0, flow: "device", reconnect: true },
-			"Reconnecting should ask the CLI for the managed reconnect",
+			{ method: 0, flow: "loopback", reconnect: true },
+			"Reconnecting should ask the CLI for the managed reconnect over loopback",
 		);
 
 		// A confirm in flight disables both controls, and a busy CLI keeps the panel.
@@ -227,8 +227,8 @@ test.describe("UTS managed sign-in failures", () => {
 		await utsAuthPage.clickRetry();
 		await utsAuth.verifyBody(
 			"authorize",
-			{ method: 0, flow: "device", reconnect: true },
-			"A terminal confirm error should retry as a reconnect",
+			{ method: 0, flow: "loopback", reconnect: true },
+			"A terminal confirm error should retry as a loopback reconnect",
 		);
 		await utsAuthPage.verifyConfirming();
 		await utsAuthPage.clickCancel();

@@ -99,7 +99,7 @@ export function OnboardingFrame({
 				data-qa-id="onboarding-overlay"
 				data-step={stepKey}
 				overlayClassName="bg-background supports-backdrop-filter:backdrop-blur-none data-open:animate-none!"
-				className="top-0 left-0 flex h-dvh w-screen max-w-none translate-x-0 translate-y-0 flex-col gap-0 rounded-none p-0 ring-0 data-open:animate-none! sm:max-w-none"
+				className="bg-background top-0 left-0 flex h-dvh w-screen max-w-none translate-x-0 translate-y-0 flex-col gap-0 rounded-none p-0 ring-0 data-open:animate-none! sm:max-w-none"
 			>
 				<MotionConfig reducedMotion="user">
 					<header

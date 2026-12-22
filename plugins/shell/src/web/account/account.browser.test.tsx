@@ -64,7 +64,7 @@ describe("onboarding sign-in", () => {
 				status: "waiting",
 				code: "ABCD-1234",
 				verificationUrl: "https://app.kilo.ai/device",
-				expiresIn: 900,
+				expiresAt: Date.now() + 900_000,
 			},
 		});
 
@@ -81,6 +81,38 @@ describe("onboarding sign-in", () => {
 		await page.getByTestId("kilo-account-login").click();
 
 		await vi.waitFor(() => expect(methods.signIn).toHaveBeenCalled());
+	});
+
+	it("offers sign-out recovery for an expired sign-in", async () => {
+		const { methods } = await openSignInStep({ ...SIGNED_OUT, signInExpired: true });
+
+		await expect.element(page.getByText("Your Kilo sign-in has expired")).toBeVisible();
+		await page.getByTestId("kilo-account-sign-out").click();
+		await vi.waitFor(() => expect(methods.signOut).toHaveBeenCalled());
+	});
+
+	it("offers sign-out retry while a durable revocation fence holds", async () => {
+		const { methods } = await openSignInStep({
+			...SIGNED_OUT,
+			signOutError: "Sign-out didn’t finish; retry",
+		});
+
+		await expect.element(page.getByText("Finish signing out of Kilo")).toBeVisible();
+		await page.getByTestId("kilo-account-signout-retry").click();
+		await vi.waitFor(() => expect(methods.signOut).toHaveBeenCalled());
+	});
+
+	it("offers sign-out retry instead of Continue when signOutError is set while still signed in", async () => {
+		const { methods } = await openSignInStep({
+			...SIGNED_IN,
+			signOutError: "Sign-out didn’t finish; retry",
+		});
+
+		await expect.element(page.getByText("Finish signing out of Kilo")).toBeVisible();
+		await expect.element(page.getByTestId("onboarding-signed-in")).not.toBeInTheDocument();
+		await expect.element(page.getByTestId("onboarding-continue")).not.toBeInTheDocument();
+		await page.getByTestId("kilo-account-signout-retry").click();
+		await vi.waitFor(() => expect(methods.signOut).toHaveBeenCalled());
 	});
 
 	it("continues once signed in", async () => {
@@ -120,7 +152,7 @@ describe("onboarding sign-in", () => {
 				status: "waiting",
 				code: "ABCD-1234",
 				verificationUrl: "https://app.kilo.ai/device",
-				expiresIn: 900,
+				expiresAt: Date.now() + 900_000,
 			},
 		});
 
@@ -158,6 +190,19 @@ describe("sidebar account", () => {
 		await page.getByTestId("sidebar-kilo-login").click();
 
 		await vi.waitFor(() => expect(methods.signIn).toHaveBeenCalled());
+		await vi.waitFor(() =>
+			expect(openSettings).toHaveBeenCalledWith({ section: "kilo.shell/account" }),
+		);
+	});
+
+	it("reconnects a previous Kilo sign-in from the sidebar", async () => {
+		const { methods, openSettings } = await renderSidebar({
+			account: { ...SIGNED_OUT, legacyAccount: true },
+		});
+
+		await page.getByTestId("sidebar-kilo-login").click();
+
+		await vi.waitFor(() => expect(methods.reconnect).toHaveBeenCalled());
 		await vi.waitFor(() =>
 			expect(openSettings).toHaveBeenCalledWith({ section: "kilo.shell/account" }),
 		);
@@ -205,5 +250,114 @@ describe("sidebar account", () => {
 		});
 
 		await expect.element(page.getByTestId("sidebar-kilo-login")).toBeVisible();
+	});
+
+	it("retries an unfinished sign-out from the sidebar", async () => {
+		const { methods, openSettings } = await renderSidebar({
+			account: { ...SIGNED_OUT, signOutError: "Sign-out didn’t finish; retry" },
+		});
+
+		const retry = page.getByTestId("sidebar-kilo-signout-retry");
+		await expect.element(retry).toHaveTextContent("Retry sign out");
+		await expect.element(page.getByTestId("sidebar-kilo-login")).not.toBeInTheDocument();
+		await retry.click();
+
+		await vi.waitFor(() => expect(methods.signOut).toHaveBeenCalled());
+		await vi.waitFor(() =>
+			expect(openSettings).toHaveBeenCalledWith({ section: "kilo.shell/account" }),
+		);
+		expect(methods.signIn).not.toHaveBeenCalled();
+		expect(methods.reconnect).not.toHaveBeenCalled();
+	});
+
+	it("surfaces required organization authorization in the sidebar and routes to Account settings", async () => {
+		const { openSettings } = await renderSidebar({
+			account: {
+				...SIGNED_IN,
+				profile: {
+					profile: {
+						email: "gjennings@kilocode.ai",
+						organizations: [{ id: "org-kilo", name: "Kilo", role: "member" }],
+						hasPersonalAccount: false,
+					},
+					balance: null,
+					kiloPass: null,
+					currentOrgId: null,
+					policyOrganization: true,
+					clientContext: {
+						status: "available",
+						organizations: [{ id: "org-kilo", managed: true }],
+						hasPersonalAccount: false,
+						lockedOrganizationId: null,
+					},
+				},
+			},
+		});
+
+		await expect.element(page.getByTestId("sidebar-kilo-org-required")).toBeVisible();
+		await page.getByTestId("sidebar-kilo-org-required").click();
+		await vi.waitFor(() =>
+			expect(openSettings).toHaveBeenCalledWith({ section: "kilo.shell/account" }),
+		);
+	});
+});
+
+describe("onboarding required organization gating", () => {
+	it("holds Continue in onboarding until a required organization is authorized", async () => {
+		const personalDisabled = {
+			profile: {
+				email: "gjennings@kilocode.ai",
+				name: "Greg Jennings",
+				organizations: [{ id: "org-kilo", name: "Kilo", role: "member" }],
+				hasPersonalAccount: false,
+			},
+			balance: null,
+			kiloPass: null,
+			currentOrgId: null,
+			policyOrganization: true as const,
+			clientContext: {
+				status: "available" as const,
+				organizations: [{ id: "org-kilo", managed: true }],
+				hasPersonalAccount: false,
+				lockedOrganizationId: null,
+			},
+		};
+		const app = await bootAccount({ account: { ...SIGNED_IN, profile: personalDisabled } });
+		const next = vi.fn();
+		renderOnboardingStep(app.host, "sign-in", next);
+
+		await expect.element(page.getByTestId("onboarding-org-required")).toBeVisible();
+		await expect.element(page.getByTestId("onboarding-continue")).not.toBeInTheDocument();
+		await page.getByTestId("kilo-account-org-authorize").click();
+		await vi.waitFor(() =>
+			expect(app.methods.selectOrganization).toHaveBeenCalledWith(
+				{ organizationId: "org-kilo" },
+				expect.anything(),
+			),
+		);
+
+		app.setAccount({
+			...SIGNED_IN,
+			profile: { ...personalDisabled, currentOrgId: "org-kilo", balance: { balance: 100 } },
+		});
+		await expect.element(page.getByTestId("onboarding-continue")).toBeVisible();
+		await page.getByTestId("onboarding-continue").click();
+		expect(next).toHaveBeenCalled();
+	});
+
+	it("holds Continue in onboarding when signed in but profile failed to load", async () => {
+		const app = await bootAccount({
+			account: {
+				...SIGNED_IN,
+				profile: null,
+				profileError: "Could not load your Kilo account",
+			},
+		});
+		renderOnboardingStep(app.host, "sign-in", vi.fn());
+
+		await expect.element(page.getByTestId("onboarding-profile-error")).toBeVisible();
+		await expect.element(page.getByTestId("onboarding-continue")).not.toBeInTheDocument();
+		await page.getByTestId("kilo-account-profile-retry").click();
+		await vi.waitFor(() => expect(app.methods.refresh).toHaveBeenCalled());
 	});
 });

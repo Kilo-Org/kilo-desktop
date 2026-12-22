@@ -48,6 +48,9 @@ async function createCondaSandbox(): Promise<CondaSandbox> {
 		path.join(root, "sort-c"),
 	] as const;
 	await seedEnvironment(envsDir, environmentsData.seededEnvName);
+	// A clone copies a prefix that already has conda-meta; cloning the empty seed keeps the clone
+	// spec's setup filesystem-only rather than a bridge create, so it leaves room in the test budget.
+	await seedEnvironment(envsDir, environmentsData.packageActions.cloneEnvName);
 	await seedPythonEnvironment(envsDir, environmentsData.pythonEnvName);
 	// One environment per directory: sorting by name (alpha, MIKE, zulu) and by
 	// location (sort-a, sort-b, sort-c) then produce different orders. MIKE is

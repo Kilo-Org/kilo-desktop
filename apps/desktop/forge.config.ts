@@ -6,6 +6,7 @@ import { FusesPlugin } from "@electron-forge/plugin-fuses";
 import { VitePlugin } from "@electron-forge/plugin-vite";
 import type { ForgeConfig } from "@electron-forge/shared-types";
 import { FuseV1Options, FuseVersion } from "@electron/fuses";
+import { sign as signWindowsFiles } from "@electron/windows-sign";
 import { execa } from "execa";
 
 import {
@@ -27,7 +28,7 @@ import {
 import { planWindowsSigning, resolveOsxNotarize, resolveOsxSign } from "./config/signing.js";
 import { stageWebRenderer } from "./config/stage-web-renderer.js";
 import { getWindowsPackagingTempDirectory } from "./config/windows-packaging-temp.js";
-import { signWindowsFile } from "./config/windows-sign.js";
+import { findWindowsPydFiles, signWindowsFile } from "./config/windows-sign.js";
 import { bundleVcRuntime, createVisualStudioRedistLocator } from "./config/windows-vc-runtime.js";
 import { pruneProductionDependencies } from "./config/prune-production-dependencies.js";
 import { assertNoShippedSource } from "./config/assert-no-shipped-source.js";
@@ -476,6 +477,18 @@ const config: ForgeConfig = {
 				// Each output copies into its own folder, but one at a time keeps failures readable.
 				// react-doctor-disable-next-line react-doctor/async-await-in-loop
 				await bundleVcRuntime(outputPath, locateDll);
+				if (windowsPlan.packager) {
+					// The packager's directory scan only matches .(exe|dll|sys|efi|scr|node), so
+					// the bridge's Python extension modules (.pyd) ship unsigned and Smart App
+					// Control blocks them. An explicit file list bypasses that filter and signs
+					// through the same hook or certificate as the packager.
+					// react-doctor-disable-next-line react-doctor/async-await-in-loop
+					const pydFiles = await findWindowsPydFiles(outputPath);
+					if (pydFiles.length > 0) {
+						// react-doctor-disable-next-line react-doctor/async-await-in-loop
+						await signWindowsFiles({ ...windowsPlan.packager, files: pydFiles });
+					}
+				}
 			}
 		},
 		postMake: async (_forgeConfig, makeResults) => {

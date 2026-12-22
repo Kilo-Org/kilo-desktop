@@ -1,9 +1,9 @@
-import { useState } from "react";
 import { ArrowUpRightIcon, CircleAlertIcon, RefreshCwIcon, ZapIcon } from "lucide-react";
 
 import { Alert, AlertDescription, AlertTitle } from "@kilo-desktop/ui/components/alert";
 import { Button, buttonVariants } from "@kilo-desktop/ui/components/button";
 import { ExternalLink } from "@kilo-desktop/ui/components/external-link";
+import { Progress } from "@kilo-desktop/ui/components/progress";
 import {
 	Select,
 	SelectContent,
@@ -12,13 +12,12 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@kilo-desktop/ui/components/select";
-import { Progress } from "@kilo-desktop/ui/components/progress";
 import { SkeletonText } from "@kilo-desktop/ui/components/skeleton";
 import { SummaryCard } from "@kilo-desktop/ui/components/summary-card";
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
 import { ButtonSkeleton } from "@kilo-desktop/ui/components/button-skeleton";
-import { DeviceAuthPanel } from "./DeviceAuthPanel";
+import { DeviceAuthPanel, OrganizationSwitchPanel } from "./DeviceAuthPanel";
 import { useKiloAccount, type KiloAccountView } from "../use-kilo-account";
 import { KiloSignInCard } from "./KiloSignInCard";
 import {
@@ -28,17 +27,16 @@ import {
 	formatRenewalDate,
 	isPersonalAccount,
 	KILO_CREDITS_URL,
-	KILO_PASS_URL,
 	organizationIdFromValue,
 	passUsagePercent,
-	PERSONAL_ORG_VALUE,
 	resolveCurrentOrgValue,
-	type OrgOption,
+	resolveOrganizationAccess,
+	sameOrganizationId,
 } from "../kilo-account";
-import type { AccountState, KiloProfile } from "@kilo-desktop/plugin-core/contracts";
+import type { KiloProfile } from "@kilo-desktop/plugin-core/contracts";
 
 /**
- * Kilo Gateway account body: device sign-in, profile, org, balance / Kilo Pass,
+ * Kilo Gateway account body: device sign-in, profile, balance / Kilo Pass,
  * and sign-out. Kept free of a settings PageShell so the Providers page can
  * reuse its authorization and recovery states without duplicating the flow.
  */
@@ -49,11 +47,6 @@ export function KiloGatewayAccountPanel({
 	showSignOut?: boolean;
 } = {}) {
 	const auth = useKiloAccount();
-
-	const orgOptions = auth.profile ? buildOrgOptions(auth.profile.profile) : [];
-	const currentOrgValue = auth.profile
-		? resolveCurrentOrgValue(auth.profile, orgOptions)
-		: undefined;
 
 	const copyText = auth.copyText;
 
@@ -96,7 +89,8 @@ export function KiloGatewayAccountPanel({
 						embedded
 						deviceAuth={auth.deviceSignIn}
 						onCancel={auth.cancelSignIn}
-						onRetry={auth.signIn}
+						onRetry={auth.deviceSignIn.reconnect ? auth.reconnect : auth.signIn}
+						onConfirm={auth.confirmSignIn}
 						onOpenBrowser={auth.openExternal}
 						onCopy={copyText}
 					/>
@@ -116,18 +110,19 @@ export function KiloGatewayAccountPanel({
 
 			{!showDeviceAuth && !signedIn && !profileFailed ? (
 				<div className="p-4">
-					<KiloSignInCard embedded expired={auth.signInExpired} onLogin={auth.signIn} />
+					<KiloSignInCard
+						embedded
+						expired={auth.signInExpired}
+						reconnect={auth.legacyAccount}
+						onLogin={auth.signIn}
+						onReconnect={auth.reconnect}
+						onSignOut={auth.signOut}
+					/>
 				</div>
 			) : null}
 
 			{signedIn && auth.profile ? (
-				<SignedInView
-					auth={auth}
-					profile={auth.profile}
-					orgOptions={orgOptions}
-					currentOrgValue={currentOrgValue}
-					showSignOut={showSignOut}
-				/>
+				<SignedInView auth={auth} profile={auth.profile} showSignOut={showSignOut} />
 			) : null}
 		</div>
 	);
@@ -175,36 +170,91 @@ export function KiloGatewayAccountLoadingState({
 function SignedInView({
 	auth,
 	profile,
-	orgOptions,
-	currentOrgValue,
 	showSignOut,
 }: {
 	auth: KiloAccountView;
 	profile: KiloProfile;
-	orgOptions: OrgOption[];
-	currentOrgValue: string | undefined;
 	showSignOut: boolean;
 }) {
-	const orgError = useDismissibleOrganizationError(
-		auth.organizationError,
-		auth.switchingOrganization,
-	);
 	const formattedBalance = profile.balance ? formatBalance(profile.balance.balance) : null;
 	const [balanceWhole, balanceCents] = formattedBalance ? formattedBalance.split(".") : [];
+	const orgOptions = buildOrgOptions(profile);
+	const currentOrgValue = resolveCurrentOrgValue(profile);
+	const orgAccess = resolveOrganizationAccess(profile);
+	const orgSwitch = auth.organizationSwitch;
+	const switchingOrg =
+		orgSwitch.status === "starting" ||
+		orgSwitch.status === "waiting" ||
+		orgSwitch.status === "finishing";
+	const lockedAlreadySelected =
+		profile.clientContext?.status === "available" &&
+		profile.clientContext.lockedOrganizationId !== null &&
+		sameOrganizationId(profile.currentOrgId, profile.clientContext.lockedOrganizationId);
 
 	return (
 		<>
-			{orgError ? (
-				<div className="px-4 py-3">
+			{orgSwitch.status !== "idle" ? (
+				<div className="p-4">
+					<OrganizationSwitchPanel
+						embedded
+						organizationSwitch={orgSwitch}
+						onCancel={auth.cancelOrganizationSwitch}
+						onRetry={auth.selectOrganization}
+						onDismiss={auth.dismissOrganizationError}
+						onOpenBrowser={auth.openExternal}
+						onCopy={auth.copyText}
+					/>
+				</div>
+			) : null}
+
+			{orgSwitch.status === "idle" && orgAccess.status === "needs_authorization" ? (
+				<div className="p-4" data-qa-id="kilo-account-org-required">
+					<Alert>
+						<CircleAlertIcon aria-hidden="true" />
+						<AlertTitle>Organization authorization required</AlertTitle>
+						<AlertDescription>
+							<p className="break-words">
+								{orgAccess.organizations.length === 1
+									? `Authorize ${orgAccess.organizations[0]!.name} to use Kilo Gateway models.`
+									: "Select and authorize an organization below to use Kilo Gateway models."}
+							</p>
+							{orgAccess.organizations.length === 1 ? (
+								<div className="mt-2 flex items-center gap-2">
+									<Button
+										type="button"
+										onClick={() => auth.selectOrganization(orgAccess.organizations[0]!.id)}
+										data-qa-id="kilo-account-org-authorize"
+									>
+										Authorize {orgAccess.organizations[0]!.name}
+									</Button>
+								</div>
+							) : null}
+						</AlertDescription>
+					</Alert>
+				</div>
+			) : null}
+
+			{orgAccess.status === "blocked" ? (
+				<div className="p-4" data-qa-id="kilo-account-org-blocked">
+					<Alert variant="destructive">
+						<CircleAlertIcon aria-hidden="true" />
+						<AlertTitle>Organization access blocked</AlertTitle>
+						<AlertDescription>
+							<p className="break-words">{orgAccess.message}</p>
+						</AlertDescription>
+					</Alert>
+				</div>
+			) : null}
+
+			{orgAccess.status === "context_unavailable" ? (
+				<div className="p-4" data-qa-id="kilo-account-org-context-error">
 					<AccountError
-						qa="kilo-account-org-error"
-						title="Could not switch organization"
-						message={orgError.message}
-						retrying={auth.switchingOrganization}
-						onRetry={() => auth.setOrganization(orgError.organizationId)}
-						retryQa="kilo-account-org-retry"
-						onDismiss={orgError.dismiss}
-						dismissQa="kilo-account-org-dismiss"
+						qa="kilo-account-org-context-alert"
+						title="Could not load organization access"
+						message={orgAccess.message}
+						retrying={auth.refreshing}
+						onRetry={auth.refresh}
+						retryQa="kilo-account-org-context-retry"
 					/>
 				</div>
 			) : null}
@@ -262,7 +312,7 @@ function SignedInView({
 
 			{orgOptions.length > 0 ? (
 				<div>
-					<SummaryCard.Row>
+					<SummaryCard.Row className="p-4">
 						<SummaryCard.Content>
 							<SummaryCard.Title>Organization</SummaryCard.Title>
 							<SummaryCard.Description>
@@ -273,14 +323,10 @@ function SignedInView({
 							<Select
 								items={orgOptions.map((o) => ({ value: o.value, label: o.label }))}
 								value={currentOrgValue}
-								disabled={auth.switchingOrganization}
+								disabled={switchingOrg || lockedAlreadySelected}
 								onValueChange={(next) => {
-									if (next == null) return;
-									const id = organizationIdFromValue(next);
-									const current =
-										currentOrgValue === PERSONAL_ORG_VALUE ? null : (currentOrgValue ?? null);
-									if (id === current) return;
-									auth.setOrganization(id);
+									if (next == null || sameOrganizationId(next, currentOrgValue)) return;
+									auth.selectOrganization(organizationIdFromValue(next));
 								}}
 							>
 								<SelectTrigger
@@ -290,7 +336,10 @@ function SignedInView({
 									className="w-52"
 								>
 									<SelectValue>
-										{(value) => orgOptions.find((o) => o.value === value)?.label ?? "Personal"}
+										{(value) =>
+											orgOptions.find((o) => sameOrganizationId(o.value, value))?.label ??
+											"Select organization"
+										}
 									</SelectValue>
 								</SelectTrigger>
 								<SelectContent>
@@ -320,57 +369,8 @@ function SignedInView({
 					<KiloPassUsage pass={profile.kiloPass} />
 				</div>
 			) : null}
-
-			{isPersonalAccount(profile) && !profile.kiloPass ? (
-				<div>
-					<SummaryCard.Row>
-						<SummaryCard.Content>
-							<SummaryCard.Title>Kilo Pass</SummaryCard.Title>
-							<SummaryCard.Description>
-								Monthly credits at a flat rate for heavy usage.
-							</SummaryCard.Description>
-						</SummaryCard.Content>
-						<SummaryCard.Actions>
-							<ExternalLink
-								href={KILO_PASS_URL}
-								onOpen={auth.openExternal}
-								className={buttonVariants({ variant: "secondary" })}
-								data-qa-id="kilo-account-get-pass"
-							>
-								Get Kilo Pass
-								<ArrowUpRightIcon data-icon="inline-end" />
-							</ExternalLink>
-						</SummaryCard.Actions>
-					</SummaryCard.Row>
-				</div>
-			) : null}
 		</>
 	);
-}
-
-type OrganizationError = NonNullable<AccountState["organizationError"]>;
-
-/**
- * The failed organization switch, until the person dismisses it. kilo.core
- * keeps the error until the next switch, so dismissing only hides it here;
- * the next switch shows whatever it ends with.
- */
-function useDismissibleOrganizationError(
-	error: AccountState["organizationError"],
-	switching: boolean,
-): (OrganizationError & { dismiss: () => void }) | null {
-	const [dismissed, setDismissed] = useState<OrganizationError | null>(null);
-	const [wasSwitching, setWasSwitching] = useState(switching);
-	if (switching !== wasSwitching) {
-		setWasSwitching(switching);
-		if (switching) setDismissed(null);
-	}
-	if (!error || (dismissed && sameOrganizationError(dismissed, error))) return null;
-	return { ...error, dismiss: () => setDismissed(error) };
-}
-
-function sameOrganizationError(a: OrganizationError, b: OrganizationError): boolean {
-	return a.message === b.message && a.organizationId === b.organizationId;
 }
 
 function ProfileLoadError({
@@ -406,8 +406,6 @@ function AccountError({
 	retrying,
 	onRetry,
 	retryQa,
-	onDismiss,
-	dismissQa,
 }: {
 	qa: string;
 	title: string;
@@ -415,8 +413,6 @@ function AccountError({
 	retrying: boolean;
 	onRetry: () => void;
 	retryQa: string;
-	onDismiss?: () => void;
-	dismissQa?: string;
 }) {
 	return (
 		<Alert variant="destructive" data-qa-id={qa}>
@@ -438,11 +434,6 @@ function AccountError({
 						/>
 						Try again
 					</Button>
-					{onDismiss && dismissQa ? (
-						<Button type="button" variant="ghost" onClick={onDismiss} data-qa-id={dismissQa}>
-							Dismiss
-						</Button>
-					) : null}
 				</div>
 			</AlertDescription>
 		</Alert>

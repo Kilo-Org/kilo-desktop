@@ -49,6 +49,14 @@ export class ReadingPage {
 		await expectElementToBeHidden(this.takeover(), { message: "Esc should leave Focus." });
 	}
 
+	async openReplyFromActionBar(reply: string): Promise<void> {
+		await click(this.readReplyButton());
+		await expectElementToBeVisible(this.takeover(), { message: "Read should open Reading Mode." });
+		await expectElementToContainText(this.focusContent(), reply, {
+			message: "Reading Mode should show the reply.",
+		});
+	}
+
 	/** Selects a reply paragraph (triple click) and saves it from the selection menu. */
 	async saveParagraph(text: string): Promise<void> {
 		await this.replyParagraph(text).click({ clickCount: 3 });

@@ -720,7 +720,6 @@ export class NotebookPage {
 
 	// --- Internals ---
 
-	/** Clicks a switch only if it is not already in `checked`, and waits for it to land. */
 	/** Adds a notebook to the open session from its header's + menu; returns the pane id. */
 	private async addNotebookPane(): Promise<string> {
 		const existing = await this.#paneTabIds();

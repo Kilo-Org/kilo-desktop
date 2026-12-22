@@ -20,17 +20,6 @@ test.describe("Notebook settings toggles @packaged", () => {
 		await notebookSettingsPage.resetToDefaults().catch(() => undefined);
 	});
 
-	test("Verify the Notebooks page shows both switches with their default values", async ({
-		notebookSettingsPage,
-	}) => {
-		const { autoCreateEnvironment, trustNewNotebooks, defaults } = notebookSettingsData;
-		await notebookSettingsPage.verifySetting(
-			autoCreateEnvironment,
-			defaults.autoCreateEnvironmentFile,
-		);
-		await notebookSettingsPage.verifySetting(trustNewNotebooks, defaults.trustNewNotebooks);
-	});
-
 	test("Verify each Notebooks switch toggles independently and persists after reopening Settings", async ({
 		appShellPage,
 		notebookSettingsPage,

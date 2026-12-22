@@ -58,6 +58,7 @@ export class NotebookSettingsControls {
 		});
 	}
 
+	/** Clicks a switch only if it is not already in `checked`, and waits for it to land. */
 	async setSetting(setting: NotebookSetting, checked: boolean): Promise<void> {
 		const toggle = this.settingsSwitch(setting.id);
 		await expectElementToBeVisible(toggle, `The page should offer "${setting.title}"`);

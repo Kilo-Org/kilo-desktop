@@ -310,6 +310,7 @@ export class AccountService {
 		if (this.#disposed || connection === this.#state.connection) return;
 		if (connection !== "connected") {
 			this.#pendingAutoOrgStart = false;
+			this.#storeRequiresSignOut = false;
 			this.#abandonSignIn();
 			this.#abandonOrganizationSwitch();
 			// A read already in flight must not publish an account after the server went away.
@@ -831,7 +832,7 @@ export class AccountService {
 		const current = () => attempt === this.#attempt;
 		/** An attempt whose callback reply was lost, kept cancellable for Try again. */
 		let unresolvedAttemptID: string | undefined;
-		this.#set({ deviceSignIn: { status: "initiating" } });
+		this.#set({ deviceSignIn: { status: "initiating" }, storeError: undefined });
 		try {
 			const { url, instructions, attemptID, expiresAt } = await client.authorize(
 				reconnect ? { reconnect: true } : undefined,
@@ -923,30 +924,53 @@ export class AccountService {
 				return { signedIn: false };
 			}
 			if (error instanceof ManagedAuthorizeFailed) {
+				const cancelHeldAttempt = () => {
+					const held = this.#attemptID;
+					if (held === undefined) return;
+					// Advance `#attempt` so `finally` leaves `held` owned by `#cancelLateAttempt`.
+					this.#abandonSignIn();
+					this.#cancelLateAttempt(client, held);
+				};
 				if (error.reason === "revocation_pending") {
+					this.#reads += 1;
+					this.#lastRead = undefined;
 					this.#set({ signOutError: SIGN_OUT_RETRY_MESSAGE, deviceSignIn: IDLE });
+					cancelHeldAttempt();
 					return { signedIn: false };
 				}
 				if (error.reason === "already_signed_in") {
-					await this.#read(client);
+					// Leave `"initiating"` before reading so a 401 `/kilo/profile` triggers `#markExpired()`.
+					this.#set({ deviceSignIn: { status: "finishing" } });
+					await this.#readAuthoritative(client, current);
 					if (!current()) return { signedIn: false };
-					if (this.#state.signedIn === true) {
+					if (
+						this.#enrollmentBlocked() ||
+						this.#state.storeError !== undefined ||
+						this.#state.signInExpired
+					) {
 						this.#set({ deviceSignIn: IDLE });
-						return { signedIn: true };
-					}
-					if (this.#enrollmentBlocked() || this.#state.storeError !== undefined) {
-						this.#set({ deviceSignIn: IDLE });
+						cancelHeldAttempt();
 						return { signedIn: false };
+					}
+					if (this.#state.signedIn === true && this.#state.signOutError === null) {
+						this.#set({ deviceSignIn: IDLE });
+						cancelHeldAttempt();
+						return { signedIn: true };
 					}
 				}
 				const storeError =
 					error.reason !== undefined ? accountStoreErrorForReason(error.reason) : undefined;
 				if (storeError?.canSignOut) {
+					this.#reads += 1;
+					this.#lastRead = undefined;
 					this.#storeRequiresSignOut = true;
 					this.#set({ storeError, deviceSignIn: IDLE });
+					cancelHeldAttempt();
 					return { signedIn: false };
 				}
 				if (storeError !== undefined) {
+					this.#reads += 1;
+					this.#lastRead = undefined;
 					this.#set({ storeError });
 				}
 			}
@@ -1255,8 +1279,8 @@ export class AccountService {
 		const observedStoreError =
 			managed.state === "failed" ? accountStoreErrorForReason(managed.reason) : undefined;
 		const storeRequiresSignOut =
-			observedStoreError?.canSignOut === true
-				? true
+			observedStoreError !== undefined
+				? observedStoreError.canSignOut
 				: confirmedOutcome
 					? false
 					: this.#storeRequiresSignOut;
@@ -1266,7 +1290,9 @@ export class AccountService {
 			(confirmedOutcome
 				? undefined
 				: storeRequiresSignOut
-					? (this.#state.storeError ?? accountStoreErrorForReason("store_inconsistent"))
+					? this.#state.storeError?.canSignOut
+						? this.#state.storeError
+						: accountStoreErrorForReason("store_inconsistent")
 					: undefined);
 		const pending = managed.state === "failed" && managed.reason === "revocation_pending";
 		// Clear the retry notice only on a confirmed signed-out CLI; a signed-in read proves credentials remain.

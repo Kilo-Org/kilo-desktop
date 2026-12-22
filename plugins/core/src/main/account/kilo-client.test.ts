@@ -333,6 +333,15 @@ describe("the Kilo account client's managed attempt bridge", () => {
 		expect((unknownErr as ManagedAuthorizeFailed).message).toBe(
 			"Kilo did not start the sign-in (HTTP 400).",
 		);
+
+		const serverError = createKiloAccountClient(
+			await listen([], {}, { authorize: { status: 500, body: { message: "boom" } } }),
+		);
+		const serverErr = await serverError.authorize().catch((error: unknown) => error);
+		expect(serverErr).toBeInstanceOf(ManagedAuthorizeFailed);
+		expect((serverErr as ManagedAuthorizeFailed).message).toBe(
+			"Kilo did not start the sign-in (HTTP 500).",
+		);
 	});
 
 	it("asks for the managed reconnect over loopback and uses the CLI's deadline", async () => {

@@ -210,9 +210,7 @@ export function createKiloAccountClient(connection: ServerConnection): KiloAccou
 				const message =
 					(reason !== undefined && Object.hasOwn(ACCOUNT_FAILURE_MESSAGES, reason)
 						? ACCOUNT_FAILURE_MESSAGES[reason]
-						: undefined) ??
-					wireMessage(body) ??
-					`Kilo did not start the sign-in (HTTP ${response.status}).`;
+						: undefined) ?? `Kilo did not start the sign-in (HTTP ${response.status}).`;
 				throw new ManagedAuthorizeFailed(reason, message);
 			}
 			const url = wireField(body, "url");
@@ -259,7 +257,7 @@ export function createKiloAccountClient(connection: ServerConnection): KiloAccou
 					throw new ManagedAttemptEnded(reason);
 				}
 				if (reason !== undefined && Object.hasOwn(ACCOUNT_FAILURE_MESSAGES, reason)) {
-					throw new Error(ACCOUNT_FAILURE_MESSAGES[reason]);
+					throw new ManagedAuthorizeFailed(reason, ACCOUNT_FAILURE_MESSAGES[reason]!);
 				}
 				throw new Error(`Kilo did not complete the sign-in (HTTP ${response.status}).`);
 			}

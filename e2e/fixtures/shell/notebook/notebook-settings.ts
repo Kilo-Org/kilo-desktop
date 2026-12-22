@@ -1,5 +1,5 @@
-import { NotebookSettingsPage } from "../../pages/shell/notebook-settings-page.js";
-import { test as shellTest } from "../shell.js";
+import { NotebookSettingsPage } from "../../../pages/shell/notebook/notebook-settings-page.js";
+import { test as shellTest } from "../../shell.js";
 
 export const test = shellTest.extend<{ notebookSettingsPage: NotebookSettingsPage }>({
 	// The switches persist in main; keep this page's changes out of the shared profile.

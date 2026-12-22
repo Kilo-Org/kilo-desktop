@@ -26,7 +26,7 @@
  *   runs kilo.shell's external AI apps spec (apps open in a terminal).
  *   kilo.browser's live in `e2e/specs/browser`, kilo.notebook's in
  *   `e2e/specs/notebook` (its Notebooks settings toggle specs live in
- *   `e2e/specs/shell`) and kilo.marketplace's in `e2e/specs/marketplace`.
+ *   `e2e/specs/shell/notebook`) and kilo.marketplace's in `e2e/specs/marketplace`.
  *   kilo.local-inference's live in `e2e/specs/local-inference`; it also runs
  *   the chat model selector spec (its model source) and the settings overview
  *   (its sign-in gated section).
@@ -150,8 +150,8 @@ const RELATED_SPECS: Readonly<Record<string, readonly string[]>> = {
 		specDirectory("e2e", "specs", "chat") + "welcome-shortcuts",
 		// Its sign-in gate's signed-out, fence and expired states are driven there.
 		specDirectory("e2e", "specs", "shell") + "uts-auth-signout-and-surfaces",
-		// The Notebooks settings switches are covered with the shell settings specs.
-		specDirectory("e2e", "specs", "shell") + "notebook-settings",
+		// The Notebooks settings switches are covered in the shell notebook specs.
+		specDirectory("e2e", "specs", "shell", "notebook"),
 		// The Notebooks page is one of the settings sections the overview opens signed out.
 		specDirectory("e2e", "specs", "shell") + "settings-overview",
 	],

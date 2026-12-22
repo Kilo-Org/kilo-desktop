@@ -1,10 +1,10 @@
-import { test } from "../../fixtures/shell/notebook-settings.js";
-import { SettingsPage } from "../../pages/shell/settings-page.js";
-import { notebookSettingsData } from "../../testdata/shell/notebook-settings.js";
+import { test } from "../../../fixtures/shell/notebook/notebook-settings.js";
+import { SettingsPage } from "../../../pages/shell/settings-page.js";
+import { notebookSettingsData } from "../../../testdata/shell/notebook/notebook-settings.js";
 
 const settingsPage = new SettingsPage();
 
-test.describe("Notebook settings @packaged", () => {
+test.describe("Notebook settings toggles @packaged", () => {
 	test.beforeEach(async ({ appShellPage, notebookSettingsPage }) => {
 		await appShellPage.verifyShellIsLoaded();
 		// The switches persist in main: reset them, then reload so each test starts from defaults.

@@ -168,7 +168,7 @@ export function createKiloAccountClient(connection: ServerConnection): KiloAccou
 			if (!parsed.success) throw new Error("Could not load your Kilo account");
 			return parsed.data;
 		},
-		async authorize(options) {
+		async authorize(options, signal) {
 			const requestAuthorize = async (flow: "loopback" | "device") => {
 				const response = await fetch(
 					endpoint(
@@ -189,9 +189,10 @@ export function createKiloAccountClient(connection: ServerConnection): KiloAccou
 				return { response, body };
 			};
 			// Prefer local browser loopback OAuth so desktop users never verify device codes.
-			// If the CLI cannot bind its local callback listener, fall back once to device flow.
+			// If the CLI cannot bind its local callback listener, fall back once to device flow
+			// unless the caller already cancelled this sign-in attempt.
 			let { response, body } = await requestAuthorize("loopback");
-			if (!response.ok) {
+			if (!response.ok && !signal?.aborted) {
 				const reason = managedReason(body);
 				if (reason === "unavailable" || reason === "browser_unavailable") {
 					({ response, body } = await requestAuthorize("device"));

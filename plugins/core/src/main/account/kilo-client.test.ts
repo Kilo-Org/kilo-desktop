@@ -258,6 +258,43 @@ describe("the Kilo account client's managed attempt bridge", () => {
 		expect(seen[0]?.body).toEqual({ method: 0, flow: "loopback" });
 	});
 
+	it("skips the device fallback when the caller cancels during a failing loopback authorize", async () => {
+		const seen: Seen[] = [];
+		const abort = new AbortController();
+		const server = createServer(async (request: IncomingMessage, response) => {
+			const chunks: Buffer[] = [];
+			for await (const chunk of request) chunks.push(chunk as Buffer);
+			const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as unknown;
+			seen.push({
+				method: request.method ?? "",
+				url: request.url ?? "",
+				authorization: request.headers.authorization,
+				body,
+			});
+			abort.abort();
+			response.setHeader("content-type", "application/json");
+			response.statusCode = 400;
+			response.end(JSON.stringify({ name: "BadRequest", data: { reason: "unavailable" } }));
+		});
+		servers.push(server);
+		await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+		const address = server.address() as AddressInfo;
+		const client = createKiloAccountClient({
+			baseUrl: `http://127.0.0.1:${address.port}`,
+			username: "kilo",
+			password: "server-password",
+			version: "7.10.0",
+			globalDirectory: "/home",
+			gatewayOrigin: "https://api.kilo.ai",
+		});
+
+		await expect(client.authorize(undefined, abort.signal)).rejects.toThrow(
+			"Kilo did not start the sign-in (HTTP 400).",
+		);
+		expect(seen).toHaveLength(1);
+		expect(seen[0]?.body).toEqual({ method: 0, flow: "loopback" });
+	});
+
 	it("asks for the managed reconnect over loopback and uses the CLI's deadline", async () => {
 		const seen: Seen[] = [];
 		const expiresAt = Date.now() + 300_000;

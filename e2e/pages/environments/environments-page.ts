@@ -109,6 +109,7 @@ export class EnvironmentsPage {
 		this.importDialog().getByRole("button", { name: "Cancel" });
 	private readonly importRemoveFileButton = () =>
 		this.importDialog().getByRole("button", { name: "Remove file" });
+	private readonly toastCloseButtons = () => getLocatorByRole("button", { name: "Close toast" });
 	private readonly sandboxLocationOption = () =>
 		getLocatorByRole("option").filter({ hasText: this.sandbox.envsDir });
 	private readonly searchInput = () => getLocatorByTestId("environments-search-input");
@@ -1054,7 +1055,7 @@ export class EnvironmentsPage {
 		await this.verifyEnvironmentListed(name);
 	}
 
-	/** A failed import shows its error toast and leaves the file re-staged for a retry. */
+	/** A failed import shows and dismisses its error toast, leaving the file re-staged for a retry. */
 	async verifyImportFailed(fileName: string): Promise<void> {
 		await expectElementToBeVisible(
 			getLocatorByText(`Could not create ${fileName}`, { exact: true }),
@@ -1067,6 +1068,19 @@ export class EnvironmentsPage {
 		await expectElementToBeEnabled(this.importSubmitButton(), {
 			message: "The dialog should re-stage the file so Import can be retried",
 		});
+		await this.dismissToastsIfVisible();
+	}
+
+	/**
+	 * Dismisses visible toasts. A failed job's toast never auto-dismisses (`duration: Infinity`)
+	 * and the worker shares one app, so it would stay on screen for later specs.
+	 */
+	async dismissToastsIfVisible(): Promise<void> {
+		const count = await this.toastCloseButtons().count();
+		for (let remaining = count; remaining > 0; remaining--) {
+			await click(this.toastCloseButtons().first());
+			await expect(this.toastCloseButtons()).toHaveCount(remaining - 1);
+		}
 	}
 
 	/** Closes the dialog when a test leaves it open, so the next test starts at the panel. */

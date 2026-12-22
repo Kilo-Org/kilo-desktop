@@ -293,33 +293,13 @@ describe("buildSessionRowModel", () => {
 		expect(model.canUnfold).toBe(false);
 	});
 
-	it("marks a session's chats closed when its panes are known and none shows them", () => {
-		const chats = {
-			c1: chat("c1", { title: "First", updatedAt: 3_000 }),
-			c2: chat("c2", { title: "Second", updatedAt: 2_000 }),
-		};
-
-		const model = buildSessionRowModel({
-			session: session({ chatIds: ["c1", "c2"] }),
-			workSessionPanes: sessionPanes([], null),
-			chats,
-			kinds: EMPTY_KINDS,
-			lastVisitedAt: 0,
-		});
-
-		expect(model.agents.map((agent) => [agent.chatId, agent.closed])).toEqual([
-			["c1", true],
-			["c2", true],
-		]);
-		expect(model.activityTiles.map((tile) => tile.closed)).toEqual([true, true]);
-		expect(model.foldedSummary).toEqual([{ text: "2 agents · none open", tone: "faint" }]);
-		expect(model.canUnfold).toBe(true);
-	});
-
-	it("lists closed chats after the open agents, leaving them out of the folded tiles and summary", () => {
+	it("omits closed chats even when they need attention", () => {
 		const chats = {
 			c1: chat("c1", { title: "Open one", updatedAt: 2_000 }),
-			c2: chat("c2", { title: "Closed one", updatedAt: 3_000 }),
+			c2: chat("c2", {
+				title: "Closed one",
+				activity: { status: "idle", pendingPermissionIds: ["p1"], pendingQuestionIds: [] },
+			}),
 		};
 
 		const model = buildSessionRowModel({
@@ -333,42 +313,13 @@ describe("buildSessionRowModel", () => {
 			lastVisitedAt: 0,
 		});
 
-		expect(model.agents.map((agent) => [agent.chatId, agent.closed])).toEqual([
-			["c1", false],
-			["c2", true],
-		]);
+		expect(model.agents.map((agent) => agent.title)).toEqual(["Open one"]);
 		expect(model.activityTiles.map((tile) => tile.key)).toEqual(["agent:p1"]);
 		expect(model.foldedSummary).toEqual([{ text: "Open one", tone: "faint" }]);
-		expect(model.canUnfold).toBe(true);
+		expect(model.canUnfold).toBe(false);
 	});
 
-	it("keeps a closed chat that needs attention in the folded tiles", () => {
-		const chats = {
-			c1: chat("c1", {
-				activity: {
-					status: "idle",
-					pendingPermissionIds: ["p1"],
-					pendingQuestionIds: [],
-				},
-			}),
-		};
-
-		const model = buildSessionRowModel({
-			session: session({ chatIds: ["c1"] }),
-			workSessionPanes: sessionPanes([], null),
-			chats,
-			kinds: EMPTY_KINDS,
-			lastVisitedAt: 0,
-		});
-
-		expect(model.activityTiles.map((tile) => [tile.kind, tile.closed])).toEqual([
-			["permission", false],
-		]);
-		expect(model.foldedSummary[0]?.tone).toBe("warning");
-		expect(model.canUnfold).toBe(true);
-	});
-
-	it("does not call chats closed before the session's panes are known", () => {
+	it("uses session chats until the session's panes are known", () => {
 		const model = buildSessionRowModel({
 			session: session({ chatIds: ["c1"] }),
 			workSessionPanes: undefined,
@@ -377,7 +328,7 @@ describe("buildSessionRowModel", () => {
 			lastVisitedAt: 0,
 		});
 
-		expect(model.agents.map((agent) => agent.closed)).toEqual([false]);
+		expect(model.agents.map((agent) => agent.id)).toEqual(["c1"]);
 	});
 
 	it("keeps subagents in spawn order while their states change", () => {
@@ -499,14 +450,14 @@ describe("buildSessionRowModel", () => {
 			lastVisitedAt: 2_000,
 		});
 
-		expect(model.agents.map((a) => [a.id, a.state, a.isDone, a.subtitle])).toEqual([
-			["c1", "idle", true, null],
-			["c2", "idle", true, null],
-			["c3", "unread", false, "All 38 tests passed"],
+		expect(model.agents.map((a) => [a.id, a.state, a.subtitle])).toEqual([
+			["c1", "idle", null],
+			["c2", "idle", null],
+			["c3", "unread", "All 38 tests passed"],
 		]);
 	});
 
-	it("unifies idle summaries around Ready and gates unfold on extra content", () => {
+	it("omits redundant idle summaries and keeps details for expandable sessions", () => {
 		const chats = {
 			c1: chat("c1", { title: "Greeting and light chat" }),
 			c2: chat("c2", { title: "Custom agent name" }),
@@ -519,8 +470,21 @@ describe("buildSessionRowModel", () => {
 			kinds: EMPTY_KINDS,
 			lastVisitedAt: 2_000,
 		});
-		expect(plain.foldedSummary).toEqual([{ text: "Ready", tone: "faint" }]);
+		expect(plain.foldedSummary).toEqual([]);
 		expect(plain.canUnfold).toBe(false);
+
+		const withClosedChat = buildSessionRowModel({
+			session: session({ title: "Greeting and light chat", chatIds: ["c1", "c2"] }),
+			workSessionPanes: sessionPanes(
+				[pane("p1", "kilo.chat/agent", { object: { type: "kilo.core/chat", id: "c1" } })],
+				"p1",
+			),
+			chats,
+			kinds: EMPTY_KINDS,
+			lastVisitedAt: 2_000,
+		});
+		expect(withClosedChat.foldedSummary).toEqual([]);
+		expect(withClosedChat.canUnfold).toBe(false);
 
 		const renamed = buildSessionRowModel({
 			session: session({ title: "Greeting and light chat", chatIds: ["c2"] }),
@@ -549,7 +513,7 @@ describe("buildSessionRowModel", () => {
 			kinds: EMPTY_KINDS,
 			lastVisitedAt: 2_000,
 		});
-		expect(withTabs.foldedSummary).toEqual([{ text: "Ready · 2 tabs", tone: "faint" }]);
+		expect(withTabs.foldedSummary).toEqual([{ text: "2 tabs", tone: "faint" }]);
 		expect(withTabs.canUnfold).toBe(true);
 
 		const multiIdle = buildSessionRowModel({
@@ -559,7 +523,7 @@ describe("buildSessionRowModel", () => {
 			kinds: EMPTY_KINDS,
 			lastVisitedAt: 2_000,
 		});
-		expect(multiIdle.foldedSummary).toEqual([{ text: "2 agents · Ready", tone: "faint" }]);
+		expect(multiIdle.foldedSummary).toEqual([{ text: "2 agents", tone: "faint" }]);
 		expect(multiIdle.canUnfold).toBe(true);
 
 		const withRunningTerminal = buildSessionRowModel({

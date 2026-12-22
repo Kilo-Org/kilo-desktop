@@ -27,7 +27,6 @@ export interface SessionSubagentItem {
 export interface SessionAgentItem {
 	readonly id: string;
 	readonly paneId?: string | undefined;
-	readonly chatId?: string | undefined;
 	readonly title: string;
 	readonly tileKind: ActivityTileKind;
 	readonly state: AgentVisualState;
@@ -35,10 +34,7 @@ export interface SessionAgentItem {
 	readonly subtitleTone: "warning" | "info" | "muted" | "faint" | "destructive";
 	readonly workingSince?: number | undefined;
 	readonly updatedAt?: number | undefined;
-	readonly isDone: boolean;
 	readonly subagents: readonly SessionSubagentItem[];
-	/** A chat of the session that no pane shows: listed so it can be reopened. */
-	readonly closed: boolean;
 }
 
 export interface SessionTabItem {
@@ -51,8 +47,6 @@ export interface SessionTabItem {
 export interface ActivityTileItem {
 	readonly key: string;
 	readonly kind: ActivityTileKind;
-	/** Stands for a closed chat: drawn dimmed. */
-	readonly closed?: boolean | undefined;
 }
 
 export const agentTileKey = (agent: Pick<SessionAgentItem, "id">) => `agent:${agent.id}`;
@@ -219,7 +213,6 @@ function buildAgentItem({
 	childrenByParent,
 	lastVisitedAt,
 	subagentPanesByChatId,
-	closed = false,
 }: {
 	pane?: Pane | undefined;
 	chat?: ChatSummary | undefined;
@@ -227,7 +220,6 @@ function buildAgentItem({
 	childrenByParent: ReadonlyMap<string, readonly ChatSummary[]>;
 	lastVisitedAt: number | undefined;
 	subagentPanesByChatId: ReadonlyMap<string, string>;
-	closed?: boolean;
 }): SessionAgentItem {
 	const chatId = chat?.id ?? (pane?.object?.type === "kilo.core/chat" ? pane.object.id : undefined);
 	const subagents = chatId
@@ -295,16 +287,10 @@ function buildAgentItem({
 	}
 
 	const rawTitle = chat?.title?.trim() || pane?.title?.trim() || DEFAULT_WORK_SESSION_TITLE;
-	const isDone =
-		state === "idle" &&
-		(activity?.completedAt !== undefined ||
-			activity?.lastSummary !== undefined ||
-			subagents.length > 0);
 
 	return {
 		id: pane?.id ?? chatId ?? rawTitle,
 		paneId: pane?.id,
-		chatId,
 		title: rawTitle,
 		tileKind,
 		state,
@@ -312,9 +298,7 @@ function buildAgentItem({
 		subtitleTone,
 		workingSince: activity?.workingSince,
 		updatedAt: chat?.updatedAt,
-		isDone,
 		subagents,
-		closed,
 	};
 }
 
@@ -348,7 +332,7 @@ function buildFoldedSummary(
 				},
 			];
 		}
-		return [];
+		return [{ text: "Empty session", tone: "faint" }];
 	}
 
 	if (agents.length === 1) {
@@ -393,7 +377,7 @@ function buildFoldedSummary(
 			];
 		}
 		if (totalSubagents > 0 || tabs.length > 0) {
-			const parts = ["Ready"];
+			const parts: string[] = [];
 			if (totalSubagents > 0) {
 				parts.push(`${totalSubagents} ${totalSubagents === 1 ? "subagent" : "subagents"}`);
 			}
@@ -406,7 +390,7 @@ function buildFoldedSummary(
 		if (trimmedAgentTitle && trimmedAgentTitle !== sessionTitle.trim()) {
 			return [{ text: trimmedAgentTitle, tone: "faint" }];
 		}
-		return [{ text: "Ready", tone: "faint" }];
+		return [];
 	}
 
 	// Multi-agent folded summary
@@ -487,7 +471,7 @@ function buildFoldedSummary(
 		];
 	}
 
-	return [{ text: `${agents.length} agents · Ready`, tone: "faint" }];
+	return [{ text: `${agents.length} agents`, tone: "faint" }];
 }
 
 /** The session's root chats (no parent), most recently updated first. */
@@ -546,10 +530,8 @@ export function buildSessionRowModel({
 	}
 
 	const agents: SessionAgentItem[] = [];
-	const shownChatIds = new Set<string>();
 	for (const pane of agentPanes) {
 		const chatId = pane.object?.type === "kilo.core/chat" ? pane.object.id : undefined;
-		if (chatId) shownChatIds.add(chatId);
 		const chat = chatId ? chats[chatId] : undefined;
 		agents.push(
 			buildAgentItem({
@@ -562,12 +544,9 @@ export function buildSessionRowModel({
 			}),
 		);
 	}
-	// With the session's panes known, its other root chats are closed. Before they are known
-	// (Panes not hydrated for the session yet), its chats stand in for the panes, as open.
-	const panesKnown = workSessionPanes !== undefined;
-	if (panesKnown || agentPanes.length === 0) {
+	// Only use chat history as a fallback until the session's panes have hydrated.
+	if (workSessionPanes === undefined) {
 		for (const chat of sessionRootChats(session, chats, resolvedIndex.rootChatsByWorkSession)) {
-			if (shownChatIds.has(chat.id)) continue;
 			agents.push(
 				buildAgentItem({
 					chat,
@@ -575,14 +554,10 @@ export function buildSessionRowModel({
 					childrenByParent: resolvedIndex.childrenByParent,
 					lastVisitedAt,
 					subagentPanesByChatId,
-					closed: panesKnown,
 				}),
 			);
 		}
 	}
-	// A closed chat that needs attention or is still working stays in the folded summary.
-	const liveAgents = agents.filter((agent) => !agent.closed || agent.state !== "idle");
-	const closedAgents = agents.filter((agent) => agent.closed && agent.state === "idle");
 
 	const tabs: SessionTabItem[] = otherPanes
 		.map((pane) => {
@@ -597,12 +572,10 @@ export function buildSessionRowModel({
 		})
 		.toSorted((left, right) => Number(right.isRunning) - Number(left.isRunning));
 
-	const tileAgents = liveAgents.length > 0 ? liveAgents : closedAgents;
 	const rawTiles: ActivityTileItem[] = [
-		...tileAgents.map((agent) => ({
+		...agents.map((agent) => ({
 			key: agentTileKey(agent),
 			kind: agent.tileKind,
-			closed: agent.closed && agent.state === "idle",
 		})),
 		...tabs
 			.filter((tab) => tab.isRunning && tab.isTerminal)
@@ -613,25 +586,13 @@ export function buildSessionRowModel({
 		(left, right) => TILE_PRIORITY[left.kind] - TILE_PRIORITY[right.kind],
 	);
 
-	const foldedSummary: FoldedSummarySegment[] =
-		agents.length === 0 && tabs.length === 0
-			? [{ text: "Empty session", tone: "faint" }]
-			: liveAgents.length === 0 && tabs.length === 0
-				? [
-						{
-							text: `${closedAgents.length} ${closedAgents.length === 1 ? "agent" : "agents"} · none open`,
-							tone: "faint",
-						},
-					]
-				: buildFoldedSummary(liveAgents, tabs, session.title);
 	const hasSubagents = agents.some((agent) => agent.subagents.length > 0);
-	const hasClosedAgents = agents.some((agent) => agent.closed);
 
 	return {
 		agents,
 		tabs,
 		activityTiles,
-		foldedSummary,
-		canUnfold: liveAgents.length > 1 || tabs.length > 0 || hasSubagents || hasClosedAgents,
+		foldedSummary: buildFoldedSummary(agents, tabs, session.title),
+		canUnfold: agents.length > 1 || tabs.length > 0 || hasSubagents,
 	};
 }

@@ -58,15 +58,14 @@ const TILE_Z_INDEX = ["z-4", "z-3", "z-2"] as const;
 const TILE_OFFSET = ["", "-ml-0.75", "-ml-0.75"] as const;
 
 /**
- * 18×18 rounded-square status tile for an agent or running terminal pane.
+ * 16×16 rounded-square status tile for an agent or running terminal pane.
  * Shape distinguishes pane-level items (rounded squares) from in-chat subagents (circles).
  */
 export const ActivityTile: FC<{
 	kind: ActivityTileKind;
 	activeSurface?: boolean | undefined;
 	stacked?: boolean | undefined;
-	className?: string | undefined;
-}> = ({ kind, activeSurface = false, stacked = false, className }) => {
+}> = ({ kind, activeSurface = false, stacked = false }) => {
 	const cutout = stacked ? "[box-shadow:0_0_0_1px_var(--sidebar)]" : undefined;
 
 	switch (kind) {
@@ -76,9 +75,8 @@ export const ActivityTile: FC<{
 					aria-hidden
 					data-tile-kind="permission"
 					className={cn(
-						"border-warning bg-warning-surface text-warning flex size-4.5 shrink-0 items-center justify-center rounded-[5px] border-[1.25px]",
+						"border-warning bg-warning-surface text-warning flex size-4 shrink-0 items-center justify-center rounded-[4px] border-[1.25px]",
 						cutout,
-						className,
 					)}
 				>
 					<ShieldAlertIcon className="size-[11px]" strokeWidth={2.3} />
@@ -90,9 +88,8 @@ export const ActivityTile: FC<{
 					aria-hidden
 					data-tile-kind="question"
 					className={cn(
-						"border-info bg-info-surface text-info flex size-4.5 shrink-0 items-center justify-center rounded-[5px] border-[1.25px]",
+						"border-info bg-info-surface text-info flex size-4 shrink-0 items-center justify-center rounded-[4px] border-[1.25px]",
 						cutout,
-						className,
 					)}
 				>
 					<svg width="11" height="11" viewBox="0 0 24 24" fill="none">
@@ -119,16 +116,15 @@ export const ActivityTile: FC<{
 					aria-hidden
 					data-tile-kind="working"
 					className={cn(
-						"text-foreground/85 relative flex size-4.5 shrink-0 items-center justify-center rounded-[5px]",
+						"text-foreground/85 relative flex size-4 shrink-0 items-center justify-center rounded-[4px]",
 						activeSurface ? "bg-state-selected-strong" : "bg-muted/70",
 						cutout,
-						className,
 					)}
 				>
 					<BotIcon className="size-[11px]" strokeWidth={2.2} />
 					<svg
-						width="18"
-						height="18"
+						width="16"
+						height="16"
 						viewBox="0 0 28 28"
 						fill="none"
 						className="pointer-events-none absolute inset-0"
@@ -162,9 +158,8 @@ export const ActivityTile: FC<{
 					aria-hidden
 					data-tile-kind="terminal-running"
 					className={cn(
-						"border-info/45 bg-muted/60 text-info flex size-4.5 shrink-0 items-center justify-center rounded-[5px] border-[1.25px]",
+						"border-info/45 bg-muted/60 text-info flex size-4 shrink-0 items-center justify-center rounded-[4px] border-[1.25px]",
 						cutout,
-						className,
 					)}
 				>
 					<TerminalIcon className="size-[11px]" strokeWidth={2.2} />
@@ -176,9 +171,8 @@ export const ActivityTile: FC<{
 					aria-hidden
 					data-tile-kind="unread"
 					className={cn(
-						"border-foreground/15 bg-muted/60 text-muted-foreground relative flex size-4.5 shrink-0 items-center justify-center rounded-[5px] border-[1.25px]",
+						"border-foreground/15 bg-muted/60 text-muted-foreground relative flex size-4 shrink-0 items-center justify-center rounded-[4px] border-[1.25px]",
 						cutout,
-						className,
 					)}
 				>
 					<BotIcon className="size-[11px]" strokeWidth={2.2} />
@@ -191,9 +185,8 @@ export const ActivityTile: FC<{
 					aria-hidden
 					data-tile-kind="error"
 					className={cn(
-						"border-destructive bg-destructive/15 text-destructive flex size-4.5 shrink-0 items-center justify-center rounded-[5px] border-[1.25px]",
+						"border-destructive bg-destructive/15 text-destructive flex size-4 shrink-0 items-center justify-center rounded-[4px] border-[1.25px]",
 						cutout,
-						className,
 					)}
 				>
 					<CircleAlertIcon className="size-[11px]" strokeWidth={2.3} />
@@ -205,9 +198,8 @@ export const ActivityTile: FC<{
 					aria-hidden
 					data-tile-kind="idle"
 					className={cn(
-						"border-foreground/15 bg-muted/40 text-muted-foreground/75 flex size-4.5 shrink-0 items-center justify-center rounded-[5px] border-[1.25px]",
+						"border-foreground/15 bg-muted/40 text-muted-foreground/75 flex size-4 shrink-0 items-center justify-center rounded-[4px] border-[1.25px]",
 						cutout,
-						className,
 					)}
 				>
 					<BotIcon className="size-[11px]" strokeWidth={2.2} />
@@ -224,15 +216,13 @@ export const ActivityTileStack: FC<{
 	tiles: readonly {
 		readonly key: string;
 		readonly kind: ActivityTileKind;
-		/** A closed chat's tile: dimmed, so it doesn't read as live work. */
-		readonly closed?: boolean | undefined;
 	}[];
 }> = ({ tiles }) => {
 	if (tiles.length === 0) return null;
 	if (tiles.length === 1) {
 		const only = tiles[0]!;
 		return (
-			<span data-flip-key={only.key} className={cn("flex shrink-0", only.closed && "opacity-50")}>
+			<span data-flip-key={only.key} className="flex shrink-0">
 				<ActivityTile kind={only.kind} />
 			</span>
 		);
@@ -247,16 +237,12 @@ export const ActivityTileStack: FC<{
 					data-flip-key={tile.key}
 					// Tiles tint with translucent fills; a solid backing keeps the tile behind from showing through the overlap.
 					className={cn(
-						"bg-sidebar relative flex shrink-0 rounded-[5px]",
+						"bg-sidebar relative flex shrink-0 rounded-[4px]",
 						TILE_Z_INDEX[index],
 						TILE_OFFSET[index],
 					)}
 				>
-					<ActivityTile
-						kind={tile.kind}
-						stacked
-						className={tile.closed ? "opacity-50" : undefined}
-					/>
+					<ActivityTile kind={tile.kind} stacked />
 				</span>
 			))}
 			{hidden.length > 0 ? (
@@ -264,7 +250,7 @@ export const ActivityTileStack: FC<{
 					aria-hidden
 					data-flip-key={STACK_OVERFLOW_FLIP_KEY}
 					data-flip-from={hidden[0]!.key}
-					className="border-foreground/15 bg-popover text-muted-foreground relative z-1 -ml-0.75 flex size-4.5 shrink-0 items-center justify-center rounded-[5px] border-[1.25px] text-[9px] leading-none font-semibold tabular-nums [box-shadow:0_0_0_1px_var(--sidebar)]"
+					className="border-foreground/15 bg-popover text-foreground/75 relative z-1 -ml-0.75 flex h-4 min-w-4 shrink-0 items-center justify-center rounded-[4px] border-[1.25px] text-[9px] leading-none font-semibold tabular-nums [box-shadow:0_0_0_1px_var(--sidebar)]"
 				>
 					+{hidden.length}
 				</span>

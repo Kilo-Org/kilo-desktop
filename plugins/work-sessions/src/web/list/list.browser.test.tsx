@@ -893,41 +893,39 @@ describe("section motion", () => {
 });
 
 describe("unfolded session rows", () => {
-	it("lists a session's closed chats and reopens one in its pane", async () => {
-		const agents = paneKindPlugin(
-			"test.agents",
-			[{ id: "agent", component: () => <div>Agent</div> }],
-			{
-				extensions: {
-					"kilo.work-sessions/opener": [
-						{ id: "chat", match: { type: "kilo.core/chat" }, pane: "test.agents/agent" },
-					],
-				},
-			},
-		);
+	it("removes an agent from the expanded list when its pane closes", async () => {
+		const panesPlugin = paneKindPlugin("test.panes", [
+			{ id: "agent", metadata: { layoutKind: "agent" } },
+			{ id: "files" },
+		]);
 		const { host } = await renderWorkSessions({
-			workSessions: [workSession("s1", { title: "Closed everything", chatIds: ["c1"] })],
+			workSessions: [workSession("s1", { title: "Planning", chatIds: ["c1"] })],
 			chats: [chat("c1", { status: "idle" }, { title: "Draft the RFC", workSessionId: "s1" })],
-			guests: [agents],
+			guests: [panesPlugin],
 		});
 		const panes = host.main.kernelSdk.domainObjects.get(Panes)!;
 		const opened = await panes.methods.open({
 			workSessionId: "s1",
-			kind: "test.agents/agent",
+			kind: "test.panes/agent",
 			object: { type: "kilo.core/chat", id: "c1" },
 		});
-		await panes.methods.close({ workSessionId: "s1", paneId: opened.id });
+		const files = await panes.methods.open({
+			workSessionId: "s1",
+			kind: "test.panes/files",
+			title: "RFC.md",
+		});
 
-		const item = row("Closed everything");
-		await expect.element(item.getByText("1 agent · none open")).toBeVisible();
+		const item = row("Planning");
 		await item.getByTestId("session-list-item-unfold").click();
-		await item.getByTestId("session-list-agent-row").getByText("Draft the RFC").click();
+		await expect.element(item.getByText("Draft the RFC")).toBeVisible();
 
-		await vi.waitFor(() =>
-			expect(panes.getState().byWorkSession.s1?.panes.map((shown) => shown.object?.id)).toEqual([
-				"c1",
-			]),
-		);
+		await panes.methods.close({ workSessionId: "s1", paneId: opened.id });
+		await expect.element(item.getByTestId("session-list-agent-row")).not.toBeInTheDocument();
+		await expect.element(item.getByText("RFC.md")).toBeVisible();
+
+		await panes.methods.close({ workSessionId: "s1", paneId: files.id });
+		await expect.element(item.getByText("Empty session")).toBeVisible();
+		await expect.element(item.getByTestId("session-list-item-unfold")).not.toBeInTheDocument();
 	});
 
 	it("shows an empty session as empty, without unfolding", async () => {
@@ -1080,7 +1078,7 @@ describe("unfolded session rows", () => {
 					{ status: "idle", lastError: { name: "APIError", message: "Timed out" } },
 					{ title: "worker (@general)", parentId: "c1", workSessionId: "s1" },
 				),
-				chat("c2", { status: "idle" }, { title: "Single agent row", workSessionId: "s2" }),
+				chat("c2", { status: "idle" }, { title: "Review changes", workSessionId: "s2" }),
 			],
 		});
 
@@ -1089,7 +1087,7 @@ describe("unfolded session rows", () => {
 			.element(row("With failed subagent").getByTestId("session-list-subagents-toggle"))
 			.toHaveTextContent("1 failed");
 
-		const singleStrip = row("Single agent row").getByText("Ready");
+		const singleStrip = row("Single agent row").getByText("Review changes");
 		await singleStrip.click({ modifiers: ["Meta"] });
 		expect(row("Single agent row").element().getAttribute("data-selected")).toBe("true");
 		expect(window().getState().activeWorkSessionId).not.toBe("s2");

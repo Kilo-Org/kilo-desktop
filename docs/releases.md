@@ -44,14 +44,15 @@ preferences, including the selected update track, follow a track switch. Electro
 lock is scoped to that directory, so Preview and Stable cannot run at the same time; launch with
 `--user-data-dir=<path>` for a separate copy. Chats and Kilo credentials live in the Kilo CLI's own
 data directory and were always shared. Saved data must stay readable by an older build: changes are
-additive, fields are never renamed or repurposed.
+additive, and fields are renamed or repurposed only by raising the data version (see Data version).
 
 Builds before the shared directory kept Preview's data in `Kilo Desktop Preview`. On first start, a
 Preview build adopts that folder as `Kilo Desktop` when it was used more recently (judged by the
 newest of `Local State`, `Preferences` and `preferences.json`): a `Kilo Desktop` it replaces is renamed to
 `Kilo Desktop (backup <timestamp>)`, and the old path becomes a link to the shared folder, because
 chats started without a workspace keep absolute folders inside it. Nothing is merged or deleted.
-The adoption is skipped while a running build holds either folder's lock, and a failed step
+The adoption is skipped while a running build holds either folder's lock, or when the shared folder
+holds data from a higher data version (see Data version), and a failed step
 is rolled back and retried on the next launch; until then, a launch where the step failed or the
 Preview profile was locked runs on the Preview profile, so a fresh shared profile never looks newer
 than it. Stable builds never adopt; a Preview user who
@@ -68,6 +69,34 @@ Profiles from before the Kilo rename (`Anaconda Agentic Desktop…`) are no long
 `Kilo Desktop` directories; they are left in place. Chat reads still recognize the pre-rename
 ownership key so existing sessions remain visible; newly created sessions write only
 `kilo-desktop` metadata.
+
+### Data version
+
+An older build can open data a newer build wrote: an older release can be installed over a newer
+one by hand, and Preview and Stable share data. Saved data therefore changes additively by default
+(new fields and files only). A change an older build can't read safely (a field renamed,
+repurposed or reformatted) raises `DATA_VERSION` in `apps/desktop/src/main/platform/dataVersion.ts`
+and adds a `DataMigration`, which backs up the files it changes to `backups/` in the data folder
+before migrating. A migration can't yet change `preferences.json`, `kernel/native-theme.json` or
+`kernel/user-plugins.json`: they are open before the upgrade runs, so the first one that needs to
+moves the upgrade ahead of them. The folder records the version in `data-version.json`. On launch, before anything
+opens the folder, a build whose data version is lower than the folder's refuses to start and offers
+the latest download instead. Builds released before the guard can't check, so the first raise
+should ship at least one Stable release after it. The Kilo CLI's own database (chats, sign-in) is
+outside the data folder and not covered.
+
+The scheme is one-way. A missing `data-version.json` counts as version 1 (fresh installs and data
+from builds before the guard), so `DATA_VERSION` never goes down and the file is never deleted or
+reset: either would make builds refuse their own data or skip the guard. Downgrades within one data
+version are unaffected; data is never converted down. A migration checks the data before changing
+it, so running it twice is harmless.
+
+Desktop's Kilo config ownership file (`.kilo-desktop-ownership.json`) follows the same rule. A
+build treats an ownership file with a higher version as read-only and reports changes to its
+entries as errors instead of rewriting it. Builds before this guard rewrite any other version as
+their own (4, or 5 from #455 on) and drop fields they don't know, so its version only
+goes up together with the data version; until then, new fields must be safe for those builds to
+drop.
 
 ## Distribution matrix
 

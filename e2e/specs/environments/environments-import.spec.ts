@@ -23,7 +23,7 @@ test.describe("Conda Environments import", () => {
 
 	test.afterEach(async ({ environmentsPage, settingsPage }) => {
 		await environmentsPage.dismissImportDialogIfOpen();
-		await environmentsPage.dismissImportFailureToastIfVisible(importFlow.fileName);
+		await environmentsPage.dismissImportErrorToastsIfVisible();
 		await settingsPage.returnToAppIfOpen();
 	});
 

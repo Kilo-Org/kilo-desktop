@@ -19,9 +19,9 @@ import {
 	getLocatorByRole,
 	getLocatorByTestId,
 	getLocatorByText,
-	getLocatorCount,
 	getPage,
 	getText,
+	isElementVisible,
 	pressPageKeyboard,
 } from "@anaconda/playwright-utils";
 import { expect, type ElectronApplication, type Locator } from "@playwright/test";
@@ -117,6 +117,9 @@ export class EnvironmentsPage {
 		getLocator("[data-sonner-toast]").filter({
 			has: getLocatorByText(title, { exact: true }),
 		});
+	// Failed-job toasts never auto-dismiss (`duration: Infinity`); Sonner marks them
+	// with data-type="error", which lets teardown clear any of them without a title.
+	private readonly errorToast = () => getLocator('[data-sonner-toast][data-type="error"]');
 	private readonly sandboxLocationOption = () =>
 		getLocatorByRole("option").filter({ hasText: this.sandbox.envsDir });
 	private readonly searchInput = () => getLocatorByTestId("environments-search-input");
@@ -1076,7 +1079,7 @@ export class EnvironmentsPage {
 		await expectElementToBeEnabled(this.importSubmitButton(), {
 			message: "The dialog should re-stage the file so Import can be retried",
 		});
-		await this.dismissImportFailureToastIfVisible(fileName);
+		await this.dismissImportErrorToastsIfVisible();
 	}
 
 	/** Asserts the titled toast is shown, closes that toast, and asserts it is gone. */
@@ -1091,16 +1094,20 @@ export class EnvironmentsPage {
 	}
 
 	/**
-	 * Closes a failed import's error toast if it is still shown. Its `duration: Infinity` means
-	 * it never auto-dismisses, and the worker shares one app, so a failed test must clean it up.
-	 * Scoped to that toast's title so auto-dismissing success toasts are never touched.
+	 * Dismisses any failed-job error toast still shown. Those never auto-dismiss and the worker
+	 * shares one app, so teardown must clear them regardless of the name in the title. The bounded
+	 * wait lets a toast triggered by a failing test render before probing; auto-dismissing success
+	 * toasts are never touched.
 	 */
-	async dismissImportFailureToastIfVisible(fileName: string): Promise<void> {
-		const toast = this.toastWithTitle(`Could not create ${fileName}`);
-		if ((await getLocatorCount(toast)) === 0) return;
-		await click(toast.getByRole("button", { name: "Close toast" }));
-		await expectElementToHaveCount(toast, 0, {
-			message: `The "Could not create ${fileName}" toast should be dismissed`,
+	async dismissImportErrorToastsIfVisible(): Promise<void> {
+		const errorToast = this.errorToast();
+		if (!(await isElementVisible(errorToast, { timeout: 500 }))) return;
+		await expectElementToHaveCount(errorToast, 1, {
+			message: "A failed import should leave one removable error toast",
+		});
+		await click(errorToast.getByRole("button", { name: "Close toast" }));
+		await expectElementToHaveCount(errorToast, 0, {
+			message: "The failed import's error toast should be dismissed",
 		});
 	}
 

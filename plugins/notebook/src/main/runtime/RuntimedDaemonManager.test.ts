@@ -127,6 +127,31 @@ describe("RuntimedDaemonManager", () => {
 		}
 	});
 
+	it("forwards configured spawnArgs and spawnEnv when spawning the bundled daemon", async () => {
+		const child = new FakeChild();
+		const spawn = vi.mocked(childProcesses.spawn).mockReturnValue(child.asChildProcess());
+		let probes = 0;
+		const manager = createManager({
+			binaryPath: "/resources/runtimed-nightly",
+			socketPath: "/tmp/runtimed-test.sock",
+			allowSpawn: true,
+			spawnArgs: ["run", "--conda-pool-size", "0"],
+			spawnEnv: { RUNTIMED_ENVIRONMENT_HOST_GRACE_SECS: "10" },
+			probe: async () => ++probes > 1,
+			sleep: async () => undefined,
+			now: () => 0,
+			pollIntervalMs: 10,
+			readyTimeoutMs: 100,
+		});
+		try {
+			expect(await manager.ensureAvailable()).toMatchObject({ status: "bundled" });
+			expect(spawn.mock.calls[0]?.[1]).toEqual(["run", "--conda-pool-size", "0"]);
+			expect(spawn.mock.calls[0]?.[2]?.env?.["RUNTIMED_ENVIRONMENT_HOST_GRACE_SECS"]).toBe("10");
+		} finally {
+			await manager.dispose();
+		}
+	});
+
 	it("never spawns for an explicit attach-only endpoint", async () => {
 		const spawnProcess = vi.fn();
 		const manager = createManager({
@@ -498,6 +523,56 @@ describe("RuntimedDaemonManager", () => {
 		} finally {
 			vi.useRealTimers();
 		}
+	});
+
+	it("reports readiness again after an automatic restart", async () => {
+		vi.useFakeTimers();
+		try {
+			let listening = false;
+			const ready: string[] = [];
+			const spawned: FakeChild[] = [];
+			const manager = createManager({
+				binaryPath: "/resources/runtimed-nightly",
+				probe: async () => listening,
+				spawnProcess: () => {
+					const next = new FakeChild();
+					spawned.push(next);
+					listening = true;
+					return next.asChildProcess();
+				},
+				onReady: (state) => ready.push(state.status),
+				sleep: async () => undefined,
+				now: () => 0,
+				readyTimeoutMs: 50,
+				pollIntervalMs: 1,
+			});
+
+			await manager.ensureAvailable();
+			expect(ready).toEqual(["bundled"]);
+			listening = false;
+			spawned[0]!.exit(1);
+			await vi.runAllTimersAsync();
+			expect(ready).toEqual(["bundled", "bundled"]);
+			await manager.dispose();
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it("announces an attached external daemon once, not on every ensure", async () => {
+		const ready: string[] = [];
+		const manager = createManager({
+			binaryPath: "/resources/runtimed-nightly",
+			probe: async () => true,
+			onReady: (state) => ready.push(state.status),
+		});
+
+		await manager.ensureAvailable();
+		await manager.ensureAvailable();
+		await manager.ensureAvailable();
+
+		expect(ready).toEqual(["external"]);
+		await manager.dispose();
 	});
 
 	it("returns the current state when already bundled or disposed", async () => {

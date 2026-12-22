@@ -4,11 +4,15 @@ import { z } from "zod";
 
 import { KernelError, type DomainObjectHandle } from "@kilo-desktop/kernel";
 import {
+	environmentNameSchema,
+	matchSpecSchema,
+} from "@kilo-desktop/plugin-environments/contracts";
+import {
 	defineTool,
 	type ToolCallContext,
 	type ToolImplementation,
 } from "@kilo-desktop/plugin-core/contracts";
-import type { Panes } from "@kilo-desktop/plugin-work-sessions/contracts";
+import type { Panes, WorkSessions } from "@kilo-desktop/plugin-work-sessions/contracts";
 
 import {
 	FILE_ENTITY,
@@ -16,6 +20,10 @@ import {
 	NOTEBOOK_PANE_METADATA,
 	notebookIdOf,
 } from "../contracts/index.js";
+import {
+	inspectWorkspaceEnvironment,
+	linkWorkspaceEnvironmentFile,
+} from "./environment/workspace-environment.js";
 import type { NotebookPanes } from "./notebook-panes.js";
 
 /**
@@ -35,7 +43,9 @@ const PANES_UNAVAILABLE = "Panes are unavailable. The sessions plugin may not be
 
 export interface NotebookToolsOptions {
 	readonly panes: () => DomainObjectHandle<typeof Panes> | null;
+	readonly workSessions?: () => DomainObjectHandle<typeof WorkSessions> | null;
 	readonly notebookPanes: NotebookPanes;
+	readonly homeDirectory?: string;
 }
 
 function callerWorkSession(context: ToolCallContext): string {
@@ -48,6 +58,19 @@ function requirePanes(options: NotebookToolsOptions): DomainObjectHandle<typeof 
 	if (!panes) throw new KernelError("UNAVAILABLE", PANES_UNAVAILABLE);
 	return panes;
 }
+
+const openInput = z.object({
+	conda_env_name: environmentNameSchema
+		.optional()
+		.describe(
+			"Optional name of a conda environment you created or selected via desktop_environments_conda_*. " +
+				"When provided and the workspace has no environment file yet, links <workspace>/environment.yml to this environment.",
+		),
+	conda_packages: z
+		.array(matchSpecSchema)
+		.optional()
+		.describe("Optional packages to declare in the linked environment.yml when creating it."),
+});
 
 const openFileInput = z.object({
 	path: z.string().min(1).describe("Absolute path of the .ipynb file to open."),
@@ -81,12 +104,30 @@ export function notebookTools(options: NotebookToolsOptions): Record<string, Too
 				"notebook_id (a bare UUID). " +
 				DESKTOP_NOTEBOOK_PANEL_POLICY +
 				" Call this instead of notebooks_create_notebook or notebooks_show_notebook. " +
+				"When preparing a conda environment first (e.g. via desktop_environments_conda_envs_create " +
+				"with ipykernel and requested packages), pass conda_env_name so the workspace links to it. " +
 				"After it returns, use notebooks_* tools only for cells, kernel, and save — pass the " +
 				"notebook_id unchanged. If connect fails immediately after open, retry with the same " +
 				"notebook_id (the panel iframe may still be finishing its handshake).",
-			input: z.object({}),
-			run: async (_input, context) => {
+			input: openInput,
+			run: async (input, context) => {
 				const workSessionId = callerWorkSession(context);
+				if (input.conda_env_name) {
+					const sessionDir = options
+						.workSessions?.()
+						?.getState()
+						.workSessions.find((session) => session.id === workSessionId)?.directory;
+					if (sessionDir) {
+						const inspected = await inspectWorkspaceEnvironment(sessionDir, options.homeDirectory);
+						if (inspected.kind === "none") {
+							await linkWorkspaceEnvironmentFile({
+								directory: sessionDir,
+								envName: input.conda_env_name,
+								...(input.conda_packages ? { packages: input.conda_packages } : {}),
+							});
+						}
+					}
+				}
 				const pane = await requirePanes(options).methods.open({
 					workSessionId,
 					kind: NOTEBOOK_PANE_KIND,

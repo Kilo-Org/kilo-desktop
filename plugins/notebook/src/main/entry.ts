@@ -54,11 +54,13 @@ import {
 	type PluginEntry,
 	type PluginSdk,
 } from "@kilo-desktop/kernel";
-import { ServerEnv, Tool } from "@kilo-desktop/plugin-core/contracts";
-import { Panes } from "@kilo-desktop/plugin-work-sessions/contracts";
+import { ChatConfigPoint, ServerEnv, Tool } from "@kilo-desktop/plugin-core/contracts";
+import { WorkspaceConda } from "@kilo-desktop/plugin-environments/contracts";
+import { Panes, WorkSessions } from "@kilo-desktop/plugin-work-sessions/contracts";
 
 import {
 	DEFAULT_NOTEBOOK_SETTINGS,
+	NOTEBOOK_CONDA_CHAT_CONFIG,
 	NOTEBOOK_HOST,
 	NOTEBOOK_HOST_PORT,
 	NOTEBOOK_PANE_KIND,
@@ -74,7 +76,7 @@ import {
 import { findRuntimedArtifact, NTERACT_RELEASE } from "../packaging/artifacts.js";
 import { resolveNotebookBundleRoot } from "./embedding/notebook-bundle-path.js";
 import { electronMainPort } from "./electron-port.js";
-import { WorkspaceEnvironment } from "./environment/workspace-environment.js";
+import { WorkspaceCondaCoordinator } from "./environment/workspace-conda-coordinator.js";
 import { importOriginNotebookData } from "./import-origin.js";
 import { NotebookPanes } from "./notebook-panes.js";
 import type {
@@ -83,6 +85,10 @@ import type {
 	NotebookHostPlatform,
 } from "./runtime/ElectronNotebookHostService.js";
 import { NewNotebookTrust, type TrustSession } from "./runtime/NewNotebookTrust.js";
+import {
+	NotebookEnvironmentHost,
+	type OpenEnvironmentHostRegistration,
+} from "./runtime/NotebookEnvironmentHost.js";
 import {
 	NotebookTelemetryPermission,
 	type OpenTelemetryRegistration,
@@ -100,6 +106,7 @@ export interface NotebookHostServiceLike {
 	openFile(path: string): Promise<NotebookOpenFileResult>;
 	save(notebookId: string): Promise<NotebookSaveResult>;
 	setDefaultSaveDirectory(notebookId: string, directory: string | null): void;
+	triggerKernelStart?(notebookId: string): boolean;
 	connect(
 		port: ElectronMainPort,
 		args: ElectronNotebookConnectionArgs,
@@ -122,6 +129,7 @@ export interface NotebookMainOptions {
 	/** Opens the extra peer "Trust new notebooks" holds per notebook. */
 	readonly openTrustSession?: (notebookId: string, socketPath: string) => Promise<TrustSession>;
 	readonly openTelemetryRegistration?: OpenTelemetryRegistration;
+	readonly openEnvironmentHostRegistration?: OpenEnvironmentHostRegistration;
 	/** Project-file discovery's home-directory boundary. */
 	readonly homeDirectory?: string;
 	/** Origin's storage folder, whose settings are taken over once. */
@@ -135,6 +143,14 @@ export interface NotebookMainOptions {
 const CLIPBOARD_WRITE_PERMISSION = "clipboard-sanitized-write";
 const ACTIVE_UNTRUSTED_CONTENT = "active-untrusted-content";
 const EXTERNAL_LINK_PROTOCOLS = new Set(["http:", "https:", "mailto:"]);
+
+const NOTEBOOK_CONDA_CHAT_INSTRUCTIONS =
+	"When the user wants a Python notebook with packages (e.g. pandas) and the workspace has no non-conda project file " +
+	"(pyproject.toml, pixi.toml, uv.lock, .venv, requirements.txt): prepare the conda environment FIRST via Kilo Desktop's " +
+	"desktop_environments_conda_envs_create (including ipykernel and the requested packages) or " +
+	"desktop_environments_conda_packages_install, then open the notebook with desktop_notebook_open(conda_env_name=...) so " +
+	"the workspace links environment.yml to that ready environment. Never use notebooks_dependencies or " +
+	"notebooks_run_cell(dependencies) for conda packages — those are only for uv/pixi notebooks.";
 
 const errorMessage = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
@@ -252,10 +268,11 @@ export function createNotebookMainEntry(options: NotebookMainOptions): PluginEnt
 			let panesHandle: DomainObjectHandle<typeof Panes> | null = null;
 
 			let notebooksCtx: DomainObjectContext<typeof Notebooks> | undefined;
+			const getCoordinator = (): WorkspaceCondaCoordinator => coordinator;
 			const notebooks = sdk.domainObjects.provide(Notebooks, (ctx) => {
 				notebooksCtx = ctx;
 				return {
-					initialState: { settings: DEFAULT_NOTEBOOK_SETTINGS, dirty: {} },
+					initialState: { settings: DEFAULT_NOTEBOOK_SETTINGS, dirty: {}, envHandover: {} },
 					methods: {
 						status: async () => (await ensureRuntime()).status(),
 						save: async ({ notebookId }) => (await ensureRuntime()).save(notebookId),
@@ -265,7 +282,21 @@ export function createNotebookMainEntry(options: NotebookMainOptions): PluginEnt
 							trust.refresh();
 							return next;
 						},
-						prepareEnvironment: (request) => workspaceEnvironment.prepare(request),
+						inspectEnvironment: (request) => getCoordinator().inspectEnvironment(request),
+						setupEnvironment: (request) =>
+							getCoordinator().setupEnvironment({
+								notebookId: request.notebookId,
+								workingDirectory: request.workingDirectory,
+								action: request.action,
+								...(request.envName !== undefined ? { envName: request.envName } : {}),
+								...(request.packages !== undefined ? { packages: request.packages } : {}),
+								...(request.channels !== undefined ? { channels: request.channels } : {}),
+							}),
+						addDefaultChannel: (request) => getCoordinator().addDefaultChannel(request),
+						dismissEnvironmentHandover: ({ notebookId }) => {
+							getCoordinator().dismiss(notebookId);
+						},
+						cancelEnvironmentSetup: (request) => getCoordinator().cancelEnvironmentSetup(request),
 						resolvePane: async ({ workSessionId, paneId }) => {
 							await notebookPanes.resolve(workSessionId, paneId);
 						},
@@ -286,12 +317,6 @@ export function createNotebookMainEntry(options: NotebookMainOptions): PluginEnt
 				);
 			}
 
-			const workspaceEnvironment = new WorkspaceEnvironment({
-				settings: () => settings.get(),
-				state: notebookState,
-				...(options.homeDirectory ? { homeDirectory: options.homeDirectory } : {}),
-			});
-
 			const reportTelemetryError = () =>
 				sdk.logger.warn("Notebook telemetry permission reconciliation failed.");
 			const telemetry = new NotebookTelemetryPermission({
@@ -300,6 +325,11 @@ export function createNotebookMainEntry(options: NotebookMainOptions): PluginEnt
 				readFeatureFlag: () =>
 					notebooksCtx!.domainObjects.get(KernelFlags)?.getState().flags[NOTEBOOK_TELEMETRY_FLAG]
 						?.value,
+			});
+			const environmentHost = new NotebookEnvironmentHost({
+				socketPath,
+				openRegistration: options.openEnvironmentHostRegistration ?? (async () => null),
+				logger: sdk.logger,
 			});
 			const trust = new NewNotebookTrust({
 				openNotebook: (notebookId) =>
@@ -374,18 +404,50 @@ export function createNotebookMainEntry(options: NotebookMainOptions): PluginEnt
 					...(explicitSocket ? { socketPath: explicitSocket } : {}),
 					runtimeChannel,
 					...(runtimedBinaryPath ? { runtimedBinaryPath } : {}),
+					daemonSpawnArgs: ["run", "--conda-pool-size", "0"],
+					daemonSpawnEnv: { RUNTIMED_ENVIRONMENT_HOST_GRACE_SECS: "10" },
 					onNotebookConnected: ({ notebookId, untitled }) => {
 						if (untitled) notebookState.markCreatedHere(notebookId);
 						if (notebookState.isCreatedHere(notebookId)) trust.track(notebookId);
 						void telemetry.setNotebookActive(notebookId, true).catch(reportTelemetryError);
+						void environmentHost.ensureRegistered().catch(() => undefined);
 					},
 					onNotebookDisconnected: (notebookId) => {
 						trust.untrack(notebookId);
+						coordinator.forget(notebookId);
 						setDirty(notebookId, false);
+						notebooks.update((state) => {
+							if (!(notebookId in state.envHandover)) return state;
+							const { [notebookId]: _removed, ...rest } = state.envHandover;
+							return { ...state, envHandover: rest };
+						});
 						void telemetry.setNotebookActive(notebookId, false).catch(reportTelemetryError);
+					},
+					onEnvironmentSetupRequested: (request) => {
+						void coordinator.handleHostSetupRequest(request);
+					},
+					onDaemonReady: () => {
+						// A restarted daemon has forgotten the lease; re-open it so it keeps
+						// deferring conda work to Kilo Desktop.
+						void environmentHost.refresh().catch((error: unknown) => {
+							sdk.logger.warn(
+								`Notebook environment-host re-registration failed: ${errorMessage(error)}`,
+							);
+						});
 					},
 				}));
 			};
+			const coordinator = new WorkspaceCondaCoordinator({
+				workspaceConda: () => notebooksCtx!.domainObjects.get(WorkspaceConda),
+				...(options.homeDirectory ? { homeDirectory: options.homeDirectory } : {}),
+				getState: (notebookId) => notebooks.state.envHandover[notebookId],
+				onStateChange: (notebookId, next) =>
+					notebooks.update((state) => ({
+						...state,
+						envHandover: { ...state.envHandover, [notebookId]: next },
+					})),
+				triggerKernelStart: (notebookId) => hostService?.triggerKernelStart?.(notebookId) ?? false,
+			});
 			const release = async () => {
 				const current = hostService;
 				hostService = undefined;
@@ -396,12 +458,16 @@ export function createNotebookMainEntry(options: NotebookMainOptions): PluginEnt
 				disposed = true;
 				stopped = true;
 				try {
-					await telemetry.dispose();
+					await environmentHost.dispose();
 				} finally {
 					try {
-						await trust.dispose();
+						await telemetry.dispose();
 					} finally {
-						await release();
+						try {
+							await trust.dispose();
+						} finally {
+							await release();
+						}
 					}
 				}
 			};
@@ -412,6 +478,8 @@ export function createNotebookMainEntry(options: NotebookMainOptions): PluginEnt
 
 			sdk.extensions.implement(KernelDaemon, "runtimed", {
 				start: async () => {
+					// `onDaemonReady` registers the environment-host lease, including after
+					// the daemon manager restarts its child on its own.
 					const state = await acquire().start();
 					if (state.status === "failed") throw new KernelError("UNAVAILABLE", state.reason);
 				},
@@ -446,10 +514,21 @@ export function createNotebookMainEntry(options: NotebookMainOptions): PluginEnt
 			});
 
 			for (const [id, tool] of Object.entries(
-				notebookTools({ panes: () => panesHandle, notebookPanes }),
+				notebookTools({
+					panes: () => panesHandle,
+					workSessions: () => notebooksCtx!.domainObjects.get(WorkSessions),
+					notebookPanes,
+					...(options.homeDirectory ? { homeDirectory: options.homeDirectory } : {}),
+				}),
 			)) {
 				sdk.extensions.implement(Tool, id, tool);
 			}
+
+			sdk.extensions.implement(ChatConfigPoint, NOTEBOOK_CONDA_CHAT_CONFIG, {
+				configure: () => ({
+					instructions: [NOTEBOOK_CONDA_CHAT_INSTRUCTIONS],
+				}),
+			});
 
 			sdk.extensions.implement(
 				ServerEnv,

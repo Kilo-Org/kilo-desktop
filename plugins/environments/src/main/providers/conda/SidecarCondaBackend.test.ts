@@ -494,6 +494,36 @@ describe("SidecarCondaBackend", () => {
 			);
 		});
 
+		it("forwards prefix, extraPackages, and channels when provided", async () => {
+			mockConnection.sendRequest.mockImplementation((method: string) => {
+				if (isHealthCheck(method)) return Promise.resolve({});
+				if (method === "conda.create_from_file") {
+					return Promise.resolve({ prefix: "/work/.conda", success: true });
+				}
+				return Promise.resolve({});
+			});
+
+			const backend = createBackend();
+			const result = await backend.createFromFile({
+				file: "/work/environment.yml",
+				prefix: "/work/.conda",
+				extraPackages: ["ipykernel"],
+				channels: ["defaults"],
+			});
+
+			expect(result).toEqual({ name: ".conda", prefix: "/work/.conda" });
+			expect(mockConnection.sendRequest).toHaveBeenCalledWith(
+				"conda.create_from_file",
+				{
+					file: "/work/environment.yml",
+					prefix: "/work/.conda",
+					extra_packages: ["ipykernel"],
+					channels: ["defaults"],
+				},
+				expect.anything(),
+			);
+		});
+
 		it("throws SOLVE_FAILED when the bridge reports success=false", async () => {
 			mockConnection.sendRequest.mockImplementation((method: string) => {
 				if (isHealthCheck(method)) return Promise.resolve({});

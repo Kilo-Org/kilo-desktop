@@ -64,6 +64,7 @@ import {
 	CondaRuntime as CondaRuntimeDomain,
 	ENVIRONMENTS_FLAG,
 	ENVIRONMENTS_SETTINGS_SECTION,
+	WorkspaceConda,
 	type CondaStatus,
 } from "../contracts/index";
 import { buildCondaCliPermissionRules, condaToolName } from "../shared/conda-permissions";
@@ -83,6 +84,7 @@ import {
 	type CondaBridge,
 } from "./providers/conda/SharedCondaBridge";
 import { CONDA_LOOKUP_INSTRUCTION, condaTools, POLICY_CARD_INSTRUCTION } from "./tools";
+import { createWorkspaceCondaService } from "./workspace-conda";
 
 export interface EnvironmentsMainOptions {
 	/** Finds the bundled bridge; defaults to the plugin's `resources/bridge` (or `BRIDGE_PAYLOAD`). */
@@ -127,13 +129,21 @@ function defaultResolveBridge(sdk: PluginSdk): BridgeLaunchInfo | null {
 
 /** A backend that acquires the bridge on each call, so a released bridge is replaced. */
 function bridgeBackend(bridge: CondaBridge): CondaBackend {
+	return lazyBridgeBackend(() => bridge);
+}
+
+/**
+ * A backend whose bridge is resolved per call: the workspace-conda domain object
+ * may be provided before the conda one has assigned its bridge.
+ */
+function lazyBridgeBackend(resolveBridge: () => CondaBridge): CondaBackend {
 	return new Proxy({} as CondaBackend, {
 		get:
 			(_target, method: string) =>
 			(...args: unknown[]) =>
-				(bridge.acquire() as unknown as Record<string, (...input: unknown[]) => unknown>)[method]!(
-					...args,
-				),
+				(resolveBridge().acquire() as unknown as Record<string, (...input: unknown[]) => unknown>)[
+					method
+				]!(...args),
 	});
 }
 
@@ -164,6 +174,8 @@ export function createEnvironmentsMainEntry(options: EnvironmentsMainOptions = {
 				: undefined;
 			let bridge!: CondaBridge;
 			let methods!: CondaMethods;
+			let condaQueue!: JobQueue;
+			let startBridgeFn!: () => Promise<void>;
 			const conda = sdk.domainObjects.provide(Conda, (ctx) => {
 				bridge = createBridge(
 					{ ...sdk, domainObjects: { ...sdk.domainObjects, ...ctx.domainObjects } },
@@ -178,6 +190,7 @@ export function createEnvironmentsMainEntry(options: EnvironmentsMainOptions = {
 					emit: (event) => ctx.emit("job-progress", event),
 					logger: ctx.logger,
 				});
+				condaQueue = queue;
 				ctx.onDispose(() => queue.dispose());
 				const service = createCondaService({
 					backend: bridgeBackend(bridge),
@@ -208,6 +221,7 @@ export function createEnvironmentsMainEntry(options: EnvironmentsMainOptions = {
 					// own chance, since the backend spawns a bridge on demand.
 					await daemons.methods.ensureStarted({ key: BRIDGE_DAEMON_KEY }).catch(() => undefined);
 				};
+				startBridgeFn = startBridge;
 
 				const assertReady = () => {
 					const status = ctx.state.status;
@@ -282,6 +296,25 @@ export function createEnvironmentsMainEntry(options: EnvironmentsMainOptions = {
 				return {
 					initialState: {},
 					methods: { ensureEnvironment: (input) => runtime.ensureEnvironment(input) },
+				};
+			});
+
+			sdk.domainObjects.provide(WorkspaceConda, (ctx) => {
+				const workspaceQueue = new JobQueue({
+					emit: (event) => ctx.emit("job-progress", event),
+					logger: ctx.logger,
+				});
+				ctx.onDispose(() => workspaceQueue.dispose());
+				const service = createWorkspaceCondaService({
+					backend: lazyBridgeBackend(() => bridge),
+					queue: workspaceQueue,
+					isAvailable: () => resolveLaunch() !== null,
+					ensureStarted: () => startBridgeFn(),
+					onMutation: () => condaQueue.clearReadCache("conda"),
+				});
+				return {
+					initialState: {},
+					methods: service,
 				};
 			});
 

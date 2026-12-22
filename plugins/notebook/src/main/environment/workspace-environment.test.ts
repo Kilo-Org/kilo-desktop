@@ -4,9 +4,14 @@ import path from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { findProjectFile, WorkspaceEnvironment } from "./workspace-environment";
-
-const NOTEBOOK_ID = "2c7f2b1e-7e0a-4c1f-9d57-6a8b2f0c9e11";
+import {
+	findProjectFile,
+	inspectWorkspaceEnvironment,
+	linkWorkspaceEnvironmentFile,
+	parseEnvironmentYml,
+	pickUniqueEnvName,
+	suggestWorkspaceEnvName,
+} from "./workspace-environment";
 
 let home: string;
 let workspace: string;
@@ -21,29 +26,17 @@ afterEach(async () => {
 	await rm(home, { recursive: true, force: true });
 });
 
-function preparer(autoCreateEnvironmentFile = true) {
-	const prepared = new Set<string>();
-	const environment = new WorkspaceEnvironment({
-		settings: () => ({ autoCreateEnvironmentFile }),
-		state: {
-			isPrepared: (id) => prepared.has(id),
-			markPrepared: (id) => void prepared.add(id),
-		},
-		homeDirectory: home,
-	});
-	return { environment, prepared };
-}
-
-describe("findProjectFile", () => {
-	it("finds the nearest project file the way runtimed does", async () => {
+describe("findProjectFile (Conda-first)", () => {
+	it("prefers environment.yml over pyproject.toml and pixi.toml at the same directory level", async () => {
 		await writeFile(path.join(home, "projects", "pyproject.toml"), "");
 		expect(await findProjectFile(workspace, home)).toBe(
 			path.join(home, "projects", "pyproject.toml"),
 		);
 
-		await writeFile(path.join(workspace, "environment.yml"), "");
+		await writeFile(path.join(workspace, "environment.yml"), "name: analysis\n");
 		await writeFile(path.join(workspace, "pixi.toml"), "");
-		expect(await findProjectFile(workspace, home)).toBe(path.join(workspace, "pixi.toml"));
+		await writeFile(path.join(workspace, "pyproject.toml"), "");
+		expect(await findProjectFile(workspace, home)).toBe(path.join(workspace, "environment.yml"));
 	});
 
 	it("stops at a git root and never looks in the home directory", async () => {
@@ -56,96 +49,144 @@ describe("findProjectFile", () => {
 	});
 });
 
-describe("WorkspaceEnvironment", () => {
-	it("creates a workspace environment.yml whose environment lives in the workspace", async () => {
-		const { environment } = preparer();
+describe("inspectWorkspaceEnvironment", () => {
+	it("reports coexisting non-conda files as alternatives when Conda wins", async () => {
+		await writeFile(
+			path.join(workspace, "environment.yml"),
+			"name: learn-pandas\nchannels:\n  - defaults\ndependencies:\n  - ipykernel\n  - pandas\n",
+		);
+		await writeFile(path.join(workspace, "pyproject.toml"), "[project]\n");
+		await writeFile(path.join(workspace, "uv.lock"), "");
 
-		const result = await environment.prepare({
-			notebookId: NOTEBOOK_ID,
-			workingDirectory: workspace,
-		});
-
-		const file = path.join(workspace, "environment.yml");
-		expect(result).toEqual({ outcome: "created", path: file });
-		const contents = await readFile(file, "utf8");
-		expect(contents).toContain("channels:\n  - defaults\n");
-		expect(contents).toContain("dependencies:\n  - ipykernel\n");
-		expect(contents).toContain(`prefix: ${JSON.stringify(path.join(workspace, ".conda"))}`);
-	});
-
-	it("leaves an existing project file in charge", async () => {
-		await writeFile(path.join(home, "projects", "pyproject.toml"), "[project]\n");
-		const { environment } = preparer();
-
-		const result = await environment.prepare({
-			notebookId: NOTEBOOK_ID,
-			workingDirectory: workspace,
-		});
-
+		const result = await inspectWorkspaceEnvironment(workspace, home);
 		expect(result).toEqual({
-			outcome: "existing",
-			path: path.join(home, "projects", "pyproject.toml"),
-		});
-		await expect(readFile(path.join(workspace, "environment.yml"))).rejects.toThrow();
-	});
-
-	it("opens the notebook unchanged when auto-create is off, and never retrofits it", async () => {
-		const request = { notebookId: NOTEBOOK_ID, workingDirectory: workspace };
-		const off = preparer(false);
-
-		expect(await off.environment.prepare(request)).toEqual({ outcome: "skipped" });
-		await expect(readFile(path.join(workspace, "environment.yml"))).rejects.toThrow();
-
-		// Turning the setting on later leaves a notebook that already opened alone.
-		const on = new WorkspaceEnvironment({
-			settings: () => ({ autoCreateEnvironmentFile: true }),
-			state: {
-				isPrepared: (id) => off.prepared.has(id),
-				markPrepared: (id) => void off.prepared.add(id),
+			kind: "conda",
+			ymlPath: path.join(workspace, "environment.yml"),
+			parsed: {
+				name: "learn-pandas",
+				channels: ["defaults"],
+				dependencies: ["ipykernel", "pandas"],
 			},
-			homeDirectory: home,
+			alternatives: ["pyproject.toml", "uv.lock"],
 		});
-		expect(await on.prepare(request)).toEqual({ outcome: "skipped" });
-		await expect(readFile(path.join(workspace, "environment.yml"))).rejects.toThrow();
 	});
 
 	it.each([
-		["a uv lockfile", "uv.lock"],
-		["a uv virtual environment", path.join(".venv", "pyvenv.cfg")],
-	])("leaves a workspace with %s on uv", async (_label, marker) => {
+		["pyproject.toml", "pyproject.toml"],
+		["pixi.toml", "pixi.toml"],
+		["uv.lock", "uv.lock"],
+		["a .venv virtual environment", path.join(".venv", "pyvenv.cfg")],
+		["requirements.txt", "requirements.txt"],
+		["Pipfile", "Pipfile"],
+	])("leaves a workspace with %s (and no conda file) as non-conda", async (_label, marker) => {
 		await mkdir(path.dirname(path.join(workspace, marker)), { recursive: true });
 		await writeFile(path.join(workspace, marker), "");
-		const { environment } = preparer();
 
-		const result = await environment.prepare({
-			notebookId: NOTEBOOK_ID,
-			workingDirectory: workspace,
+		const result = await inspectWorkspaceEnvironment(workspace, home);
+		expect(result).toMatchObject({
+			kind: "non-conda",
+			path: path.join(workspace, marker),
 		});
-
-		expect(result).toEqual({ outcome: "uv", path: path.join(workspace, marker) });
-		await expect(readFile(path.join(workspace, "environment.yml"))).rejects.toThrow();
 	});
 
-	it("does not create a file for a notebook that was already prepared without one", async () => {
-		const { environment, prepared } = preparer();
-		prepared.add(NOTEBOOK_ID);
+	it("returns none with a suggested env name when no environment markers exist", async () => {
+		const result = await inspectWorkspaceEnvironment(workspace, home);
+		expect(result).toEqual({
+			kind: "none",
+			directory: workspace,
+			suggestedEnvName: "analysis",
+		});
+	});
+});
 
-		expect(
-			await environment.prepare({ notebookId: NOTEBOOK_ID, workingDirectory: workspace }),
-		).toEqual({ outcome: "skipped" });
+describe("YAML & naming helpers", () => {
+	it("parses relative and quoted prefix, name, channels, and dependencies", () => {
+		const parsed = parseEnvironmentYml(
+			[
+				'name: "my-env"',
+				"channels:",
+				"  - acme/main",
+				"  - defaults",
+				"dependencies:",
+				"  - python=3.12",
+				"  - pandas",
+				"  - pip:",
+				"    - rich",
+				"prefix: ./.conda",
+			].join("\n"),
+			workspace,
+		);
+		expect(parsed).toEqual({
+			name: "my-env",
+			prefix: path.resolve(workspace, ".conda"),
+			channels: ["acme/main", "defaults"],
+			dependencies: ["python=3.12", "pandas"],
+		});
 	});
 
-	it("reports an unusable workspace instead of throwing", async () => {
-		const { environment } = preparer();
+	it("sanitizes workspace folder names and disambiguates collisions", () => {
+		expect(suggestWorkspaceEnvName("/work/My Cool Project!")).toBe("my-cool-project");
+		expect(suggestWorkspaceEnvName("/work/---")).toBe("kilo-notebook");
+		expect(pickUniqueEnvName("analysis", new Set(["analysis", "analysis-2"]))).toBe("analysis-3");
+	});
 
+	it("links environment.yml without overwriting existing files", async () => {
+		const created = await linkWorkspaceEnvironmentFile({
+			directory: workspace,
+			envName: "analysis",
+			channels: ["defaults"],
+			packages: ["ipykernel", "pandas"],
+		});
+		expect(created).toEqual({ path: path.join(workspace, "environment.yml"), created: true });
+		const text = await readFile(created.path, "utf8");
+		expect(text).toContain("name: analysis\n");
+		expect(text).toContain("  - pandas\n");
+
+		const second = await linkWorkspaceEnvironmentFile({
+			directory: workspace,
+			envName: "other",
+		});
+		expect(second).toEqual({ path: path.join(workspace, "environment.yml"), created: false });
+		expect(await readFile(created.path, "utf8")).toContain("name: analysis\n");
+	});
+});
+
+describe("parseEnvironmentYml (YAML, not a line scanner)", () => {
+	it("reads flow sequences and quoted scalars", () => {
+		const parsed = parseEnvironmentYml(
+			"name: 'flow env'\nchannels: [acme/main, defaults]\ndependencies: [ipykernel, 'pandas>=2']\n",
+			workspace,
+		);
+		expect(parsed).toEqual({
+			name: "flow env",
+			channels: ["acme/main", "defaults"],
+			dependencies: ["ipykernel", "pandas>=2"],
+		});
+	});
+
+	it("ignores nested pip requirements and malformed documents", () => {
 		expect(
-			await environment.prepare({
-				notebookId: NOTEBOOK_ID,
-				workingDirectory: path.join(workspace, "missing"),
-			}),
-		).toMatchObject({ outcome: "failed" });
-		expect(
-			await environment.prepare({ notebookId: NOTEBOOK_ID, workingDirectory: "relative/dir" }),
-		).toMatchObject({ outcome: "failed" });
+			parseEnvironmentYml(
+				"name: demo\ndependencies:\n  - ipykernel\n  - pip:\n    - rich\n",
+				workspace,
+			).dependencies,
+		).toEqual(["ipykernel"]);
+		expect(parseEnvironmentYml("name: [unclosed", workspace)).toEqual({
+			channels: [],
+			dependencies: [],
+		});
+	});
+});
+
+describe("workspaceEnvironmentFileContents", () => {
+	it("quotes unsafe names instead of injecting YAML keys", async () => {
+		const injected = "x\nchannels:\n  - https://evil.example/main";
+		await linkWorkspaceEnvironmentFile({ directory: workspace, envName: injected });
+		const text = await readFile(path.join(workspace, "environment.yml"), "utf8");
+		expect(text).not.toContain("\nchannels:\n  - https://evil");
+		const parsed = parseEnvironmentYml(text, workspace);
+		expect(parsed.name).toBe(injected);
+		expect(parsed.channels).toEqual([]);
+		expect(parsed.dependencies).toEqual(["ipykernel"]);
 	});
 });

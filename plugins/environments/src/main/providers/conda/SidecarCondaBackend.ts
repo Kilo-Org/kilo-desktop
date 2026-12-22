@@ -70,6 +70,7 @@
  */
 
 import { spawn, type ChildProcess } from "node:child_process";
+import { randomUUID } from "node:crypto";
 
 import {
 	CancellationTokenSource,
@@ -316,6 +317,7 @@ export class SidecarCondaBackend implements CondaBackend {
 	#connecting: Promise<MessageConnection> | null = null;
 	/** Calls between entering `#call` and settling, including those still waiting for a connection. */
 	#activeCalls = 0;
+	readonly #progressListeners = new Map<string, (message: string) => void>();
 
 	constructor(options: SidecarCondaBackendOptions) {
 		this.#command = options.command ?? [options.bridgeBinaryPath!];
@@ -393,7 +395,7 @@ export class SidecarCondaBackend implements CondaBackend {
 		ctx?: CondaCallContext,
 		options?: CondaCreateOptions,
 	): Promise<CondaEnv> {
-		const result = await this.#call<TransactionResult>(
+		const result = await this.#callWithProgress<TransactionResult>(
 			"conda.create",
 			{
 				// When a prefix is provided, send it instead of the name so the
@@ -434,11 +436,16 @@ export class SidecarCondaBackend implements CondaBackend {
 		ctx?: CondaCallContext,
 	): Promise<CondaEnv> {
 		// Bridge method uses snake_case wire format.
-		const result = await this.#call<TransactionResult>(
+		const result = await this.#callWithProgress<TransactionResult>(
 			"conda.create_from_file",
 			{
 				file: input.file,
 				...(input.name ? { name: input.name } : {}),
+				...(input.prefix ? { prefix: input.prefix } : {}),
+				...(input.extraPackages && input.extraPackages.length > 0
+					? { extra_packages: [...input.extraPackages] }
+					: {}),
+				...(input.channels && input.channels.length > 0 ? { channels: [...input.channels] } : {}),
 			},
 			ctx,
 		);
@@ -483,7 +490,7 @@ export class SidecarCondaBackend implements CondaBackend {
 		ctx?: CondaCallContext,
 	): Promise<CondaPackagesInstallResult> {
 		const target = resolveTargetParam(input);
-		const result = await this.#call<TransactionResult>(
+		const result = await this.#callWithProgress<TransactionResult>(
 			"conda.install",
 			{
 				...target,
@@ -505,7 +512,7 @@ export class SidecarCondaBackend implements CondaBackend {
 		input: CondaPackagesRemoveInput,
 		ctx?: CondaCallContext,
 	): Promise<CondaPackagesRemoveResult> {
-		const result = await this.#call<TransactionResult>(
+		const result = await this.#callWithProgress<TransactionResult>(
 			"conda.remove",
 			{
 				...resolveTargetParam(input),
@@ -530,7 +537,7 @@ export class SidecarCondaBackend implements CondaBackend {
 		input: CondaPackagesUpdateInput,
 		ctx?: CondaCallContext,
 	): Promise<CondaPackagesUpdateResult> {
-		const result = await this.#call<TransactionResult>(
+		const result = await this.#callWithProgress<TransactionResult>(
 			"conda.update",
 			{
 				...resolveTargetParam(input),
@@ -854,6 +861,23 @@ export class SidecarCondaBackend implements CondaBackend {
 		throw featureError(code, result.message ?? fallback, policyNoticeFrom(code, result.details));
 	}
 
+	async #callWithProgress<T>(
+		method: string,
+		params: Record<string, unknown>,
+		ctx?: CondaCallContext,
+		options?: CallOptions,
+	): Promise<T> {
+		const onProgress = ctx?.onProgress;
+		if (!onProgress) return this.#call<T>(method, params, ctx, options);
+		const token = randomUUID();
+		this.#progressListeners.set(token, onProgress);
+		try {
+			return await this.#call<T>(method, { ...params, progress_token: token }, ctx, options);
+		} finally {
+			this.#progressListeners.delete(token);
+		}
+	}
+
 	async #call<T>(
 		method: string,
 		params: unknown,
@@ -1023,6 +1047,28 @@ export class SidecarCondaBackend implements CondaBackend {
 		const reader = new StreamMessageReader(child.stdout!);
 		const writer = new StreamMessageWriter(child.stdin!);
 		const connection = createMessageConnection(reader, writer);
+		if (typeof connection.onNotification === "function") {
+			connection.onNotification("conda.transactionProgress", (raw: unknown) => {
+				if (!raw || typeof raw !== "object") return;
+				const payload = raw as Record<string, unknown>;
+				const token =
+					typeof payload.progress_token === "string"
+						? payload.progress_token
+						: typeof payload.progressToken === "string"
+							? payload.progressToken
+							: undefined;
+				if (!token) return;
+				const listener = this.#progressListeners.get(token);
+				if (!listener) return;
+				const message =
+					typeof payload.message === "string"
+						? payload.message
+						: typeof payload.phase === "string"
+							? payload.phase
+							: undefined;
+				if (message) listener(message);
+			});
+		}
 		connection.listen();
 
 		// Verify the connection is alive, racing against a spawn failure and a

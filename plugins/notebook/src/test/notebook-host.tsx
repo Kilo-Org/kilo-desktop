@@ -33,6 +33,7 @@ import {
 } from "@kilo-desktop/plugin-core/contracts";
 import shellManifest from "@kilo-desktop/plugin-shell/plugin.json";
 import {
+	Navigation,
 	SettingsSection,
 	SHELL_DEFINITIONS,
 	Theme,
@@ -109,10 +110,10 @@ export const SIGNED_IN: AccountState = {
 	profileError: null,
 	signInExpired: false,
 	deviceSignIn: { status: "idle" },
-	organizationError: null,
+	organizationSwitch: { status: "idle" },
 	refreshing: false,
-	switchingOrganization: false,
 	signOutError: null,
+	legacyAccount: false,
 };
 
 export const SIGNED_OUT: AccountState = { ...SIGNED_IN, signedIn: false };
@@ -146,6 +147,8 @@ export async function bootNotebookHost(options: NotebookHostOptions = {}) {
 	const sessions = createSessionsHost(options.panes ?? [notebookPane("pane_a")]);
 	const signIns: unknown[] = [];
 	const anacondaSignIns: unknown[] = [];
+	const signOuts: unknown[] = [];
+	const settingsOpened: (string | undefined)[] = [];
 	const openedPanes: { kind: string }[] = [];
 	let theme!: DomainObjectProvider<typeof Theme>;
 	let account: DomainObjectProvider<typeof KiloAccount> | undefined;
@@ -165,10 +168,32 @@ export async function bootNotebookHost(options: NotebookHostOptions = {}) {
 						signIns.push(true);
 						return { signedIn: false };
 					},
+					reconnect: () => ({ signedIn: false }),
+					confirmSignIn: unused,
 					cancelSignIn: unused,
-					signOut: unused,
+					selectOrganization: () => ({ switched: false }),
+					cancelOrganizationSwitch: unused,
+					dismissOrganizationError: unused,
+					signOut: () => {
+						signOuts.push(true);
+					},
 					refresh: unused,
-					setOrganization: unused,
+				},
+			}));
+		},
+	});
+	const shellMain: PluginEntry = definePlugin({
+		register(sdk) {
+			sdk.domainObjects.provide(Navigation, () => ({
+				initialState: { windows: {} },
+				methods: {
+					navigate: () => undefined,
+					openSettings: ({ section }) => void settingsOpened.push(section),
+					goHome: () => undefined,
+					openDialog: () => undefined,
+					openTakeover: () => undefined,
+					closeTakeover: () => undefined,
+					reportLocation: () => undefined,
 				},
 			}));
 		},
@@ -342,7 +367,7 @@ export async function bootNotebookHost(options: NotebookHostOptions = {}) {
 		main: [
 			{ ...core, entry: coreMain },
 			{ ...anaconda, entry: anacondaMain },
-			shell,
+			{ ...shell, entry: shellMain },
 			chat,
 			sessions.registration,
 			{
@@ -399,6 +424,8 @@ export async function bootNotebookHost(options: NotebookHostOptions = {}) {
 		sessions,
 		signIns,
 		anacondaSignIns,
+		signOuts,
+		settingsOpened,
 		openedPanes,
 		paneKind,
 		currentPane,

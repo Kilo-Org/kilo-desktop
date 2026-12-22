@@ -6,6 +6,8 @@ import {
 	KernelDaemons,
 	KernelDataCollection,
 	KernelError,
+	KernelFlags,
+	KERNEL_OWNER,
 	mainHost,
 	type DaemonContext,
 	type DomainObjectContext,
@@ -13,13 +15,16 @@ import {
 } from "@kilo-desktop/kernel";
 
 import {
+	CORE_PLUGIN_ID,
+	KiloConfigInspection,
 	KiloServer,
 	SERVER_CLIENT_PLUGINS,
 	SERVER_DAEMON_KEY,
 	type ServerConnection,
 	type ServerStatus,
 } from "../../contracts";
-import { onlyCallers } from "./callers";
+import { CONFIG_INSPECTION_PLUGINS, onlyCallers } from "./callers";
+import { inspectKiloConfig } from "./config-inspection";
 import { trackAiProviders, trackKiloExtensions, trackServerEnv } from "./contributions";
 import { ContributedEnvManager } from "./ContributedEnvManager";
 import { provideConversations, type KiloChatClient } from "./conversations";
@@ -60,6 +65,8 @@ export interface AgentServerManager {
 	setTelemetryEnabled(enabled: boolean): Promise<void>;
 	contributedEnvChangedSinceSpawn(): boolean;
 	webMcpEndpointChangedSinceSpawn(): boolean;
+	readonly lastSpawnedInlineConfigContent: string | undefined;
+	previewInlineConfigContent(): Promise<string>;
 	dispose(): void;
 }
 
@@ -99,6 +106,8 @@ export interface AgentLifecycle {
  * keeping the id keeps those entries ours.
  */
 const OWN_SOURCE_ID = MCP_ENTRY_SOURCE_ID;
+/** Kilo compacts at this share of the context unless the person set `compaction.threshold_percent`. */
+const DEFAULT_COMPACTION_THRESHOLD_PERCENT = 80;
 const SERVER = "server";
 
 function publicStatus(status: KiloServerStatus): ServerStatus {
@@ -110,6 +119,7 @@ function publicStatus(status: KiloServerStatus): ServerStatus {
 				status: "error",
 				message: status.message,
 				...(status.detail ? { detail: status.detail } : {}),
+				...(status.reason ? { reason: status.reason } : {}),
 			};
 		default:
 			return { status: status.status };
@@ -149,6 +159,12 @@ const errorMessage = (error: unknown) => (error instanceof Error ? error.message
  * stream that follows the server's status; `kilo.core/generation` uses the
  * same connection.
  *
+ * Once this computer has moved to Kilo v2, the Kilo v1 CLI refuses to start
+ * (exit code 78; the status says `reason: "moved-to-v2"`). That holds until
+ * the user goes back to v1, so neither the daemon's retries nor `connect`
+ * spawn it again; only `restart` (the user's Restart Kilo) or relaunching the
+ * app tries once more. Desktop never looks for Kilo v2's marker file itself.
+ *
  * `disposeInstance` releases the running server's instance for a directory
  * so a worktree can be removed (decision 54); a stopped server holds no
  * instance, so it does nothing then rather than starting one.
@@ -173,15 +189,17 @@ export async function activateAgent(
 	let restartTimer: ReturnType<typeof setTimeout> | undefined;
 	/** Bumped when the server daemon stops: a restart decided before then is void. */
 	let serverRun = 0;
+	/** Set while the Kilo v1 CLI refuses to run because this computer has moved to Kilo v2. */
+	let movedToV2: KernelError | undefined;
 
 	const restartIfNeeded = async () => {
 		const force = configRestartRequested;
 		configRestartRequested = false;
 		const run = serverRun;
-		if (disposed || (!server.isRunning && !server.isStarting)) return;
+		if (disposed || movedToV2 || (!server.isRunning && !server.isStarting)) return;
 		// A spawn in flight may have read the env before this change.
 		if (server.isStarting) await server.ensureRunning().catch(() => undefined);
-		if (disposed || run !== serverRun) return;
+		if (disposed || movedToV2 || run !== serverRun) return;
 		const stale =
 			server.contributedEnvChangedSinceSpawn() || server.webMcpEndpointChangedSinceSpawn();
 		if (!force && !stale) return;
@@ -256,15 +274,19 @@ export async function activateAgent(
 					if (gated) {
 						throw new KernelError("UNAVAILABLE", "The Kilo server isn't available yet.");
 					}
+					if (movedToV2) throw movedToV2;
 					const record = daemons()?.getState().daemons[SERVER_DAEMON_KEY];
 					if (record?.status === "failed" || record?.status === "stopped") {
 						await daemons()?.methods.restart({ key: SERVER_DAEMON_KEY });
+						if (movedToV2) throw movedToV2;
 					}
 					return server.ensureRunning();
 				},
 				restart: async () => {
 					await startupReady;
 					if (stopped || disposed) return;
+					// The user may have gone back to Kilo v1 since.
+					movedToV2 = undefined;
 					if (server.isRunning || server.isStarting) await server.restart();
 					else await daemons()?.methods.restart({ key: SERVER_DAEMON_KEY });
 				},
@@ -285,6 +307,16 @@ export async function activateAgent(
 			corsOrigins: sdk.domainObjects.get(KernelApp)?.getState().rendererOrigins ?? [],
 			installationId: consent()?.installationId,
 			onStatusChange: (next) => {
+				if (next.status === "error" && next.reason === "moved-to-v2") {
+					movedToV2 = new KernelError(
+						"BUSINESS",
+						next.message,
+						next.detail ? { detail: next.detail } : undefined,
+					);
+				} else if (next.status !== "stopped") {
+					// A new start (or its outcome) supersedes the last one; it latches again if it exits 78 too.
+					movedToV2 = undefined;
+				}
 				status.setState(publicStatus(next));
 				if (next.status === "error") daemonContext?.fail(new Error(next.message));
 			},
@@ -292,6 +324,49 @@ export async function activateAgent(
 		},
 		sdk,
 	);
+
+	const configInspectionOnly = onlyCallers(
+		CONFIG_INSPECTION_PLUGINS,
+		"Only the Config Explorer can inspect Kilo configuration.",
+	);
+	sdk.domainObjects.provide(KiloConfigInspection, (ctx) => ({
+		initialState: {},
+		methods: {
+			inspect: (input, caller) => {
+				configInspectionOnly(caller);
+				if (caller.process !== "main") {
+					throw new KernelError(
+						"PERMISSION_DENIED",
+						"Kilo config inspection must be called from the main process.",
+					);
+				}
+				const isInternalCaller =
+					caller.pluginId === CORE_PLUGIN_ID || caller.pluginId === KERNEL_OWNER;
+				if (!isInternalCaller) {
+					const developerFlag = ctx.domainObjects.get(KernelFlags)?.getState().flags.developer;
+					if (developerFlag?.value !== true) {
+						throw new KernelError(
+							"PERMISSION_DENIED",
+							"Kilo config inspection requires the developer flag.",
+						);
+					}
+				}
+				return inspectKiloConfig(input, {
+					sdk,
+					userConfigDirectory: options.userConfigDirectory,
+					kiloConfig,
+					serverStatus: () => publicStatus(server.status),
+					isServerRunning: () => server.isRunning,
+					readInlineConfig: async () => {
+						const live = server.lastSpawnedInlineConfigContent;
+						if (live !== undefined) return { source: "live", raw: live };
+						return { source: "preview", raw: await server.previewInlineConfigContent() };
+					},
+					conversations,
+				});
+			},
+		},
+	}));
 
 	const providers = trackAiProviders(sdk, {
 		kiloConfig,
@@ -343,6 +418,15 @@ export async function activateAgent(
 			await step("Disabling Kilo's suggest tool", () =>
 				kiloConfig.setPermissionEntry(OWN_SOURCE_ID, "suggest", "deny"),
 			);
+			// Before the spawn, so no restart: Kilo compacts before the context fills.
+			await step("Defaulting Kilo's compaction threshold", () =>
+				kiloConfig.setDefault(
+					OWN_SOURCE_ID,
+					"compaction",
+					"threshold_percent",
+					DEFAULT_COMPACTION_THRESHOLD_PERCENT,
+				),
+			);
 			if (stopped) return;
 			await step("Starting the agent tool gateway", () => gateway.start());
 			if (stopped) return;
@@ -365,6 +449,7 @@ export async function activateAgent(
 			context.progress("Starting Kilo…");
 			await startupReady;
 			if (stopped || context.signal.aborted) return;
+			if (movedToV2) throw movedToV2;
 			await server.ensureRunning();
 			if (stopped || context.signal.aborted) {
 				await server.stop();

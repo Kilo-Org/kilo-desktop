@@ -12,7 +12,7 @@ export type PaneContentMountRegistry = {
 	readonly attachTarget: (paneId: string, target: HTMLDivElement) => void;
 	/** Whether the pane still has a connected target, i.e. it was hidden, not removed. */
 	readonly hasLiveTarget: (paneId: string) => boolean;
-	readonly parkDescendants: (root: HTMLDivElement) => void;
+	readonly parkDescendants: (root: HTMLElement) => void;
 	readonly parkPanes: (paneIds: Iterable<string>) => void;
 	/** Moves the host into its pane's target, if one is connected, and reports it ready. */
 	readonly registerHost: (paneId: string, host: ContentHost) => void;

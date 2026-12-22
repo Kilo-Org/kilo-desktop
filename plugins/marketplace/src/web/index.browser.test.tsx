@@ -38,6 +38,7 @@ describe("kilo.marketplace's renderer entry", () => {
 				install: unused,
 				remove: unused,
 				authenticateMcp: unused,
+				reconnectMcp: unused,
 				checkCommands: unused,
 			},
 			webEntry: marketplaceWebEntry,

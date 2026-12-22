@@ -1,4 +1,5 @@
 import type {
+	PartState,
 	ToolCallMessagePartComponent,
 	ToolCallMessagePartProps,
 	Toolkit,
@@ -12,6 +13,7 @@ import { toolWireName } from "@kilo-desktop/plugin-core/contracts";
 import {
 	McpApp,
 	ToolRenderer,
+	type ToolCallStatus,
 	type ToolCategory,
 	type ToolRendererImplementation,
 } from "../../contracts";
@@ -19,7 +21,7 @@ import { useResolvedToolCallStatus } from "../interactions/PendingInteractionsCo
 import { setHostableMcpApps, type HostableMcpApp } from "../mcp-apps/mcp-app-registry";
 import { toToolCallProps, type ToolCallProps } from "./tool-call";
 import { setStandaloneToolCalls, type StandaloneToolCall } from "./standalone-tool-calls";
-import { setContributedToolCategories } from "./tool-categories";
+import { getMcpRendererLocalName, setContributedToolCategories } from "./tool-categories";
 import { ToolCallFallback } from "./tool-ui-inline";
 
 type RendererContribution = Contribution<typeof ToolRenderer>;
@@ -77,17 +79,67 @@ function partRenderer(Chain: ComponentType<ToolCallProps>): ToolCallMessagePartC
 	return memo(Part);
 }
 
+export type InlineToolCall = (call: ToolCallProps) => boolean;
+
 export interface ContributedTools {
 	readonly toolkit: Toolkit;
 	readonly categories: ReadonlyMap<string, ToolCategory>;
 	/** Which calls stand alone, by tool, as the tool's first renderer says (`isStandalone`). */
 	readonly standaloneCalls: ReadonlyMap<string, StandaloneToolCall>;
+	/** Renderers matched by local MCP tool name (after `{server}_`), used when no exact `tools` match exists. */
+	readonly mcpToolRenderers: ReadonlyMap<string, ToolCallMessagePartComponent>;
+	readonly mcpCategories: ReadonlyMap<string, ToolCategory>;
+	readonly mcpStandaloneCalls: ReadonlyMap<string, StandaloneToolCall>;
+	/** Per-call inline predicates by exact tool name (`inline: true` or `isInline`). */
+	readonly inlineCalls: ReadonlyMap<string, InlineToolCall>;
+	/** Per-call inline predicates by local MCP tool name (`inline: true` or `isInline`). */
+	readonly mcpInlineCalls: ReadonlyMap<string, InlineToolCall>;
+}
+
+const ALWAYS_TRUE: StandaloneToolCall = () => true;
+
+let contributedMcpRenderers: ReadonlyMap<string, ToolCallMessagePartComponent> = new Map();
+let contributedInlineCalls: ReadonlyMap<string, InlineToolCall> = new Map();
+let contributedMcpInlineCalls: ReadonlyMap<string, InlineToolCall> = new Map();
+let contributedExactTools: ReadonlySet<string> = new Set();
+
+/** Renderer contributed via `mcpTools` for a tool's local MCP name, when any. */
+export function getMcpToolRenderer(toolName: string): ToolCallMessagePartComponent | undefined {
+	const local = getMcpRendererLocalName(toolName);
+	return local ? contributedMcpRenderers.get(local) : undefined;
+}
+
+/** Whether a tool call's contributed renderer draws a self-describing row directly in an expanded activity group. */
+export function isInlineToolCallPart(part: PartState | undefined): boolean {
+	if (!part || part.type !== "tool-call") return false;
+	const isInline = contributedExactTools.has(part.toolName)
+		? contributedInlineCalls.get(part.toolName)
+		: (() => {
+				const local = getMcpRendererLocalName(part.toolName);
+				return local ? contributedMcpInlineCalls.get(local) : undefined;
+			})();
+	if (!isInline) return false;
+	try {
+		return isInline({
+			toolCallId: part.toolCallId,
+			toolName: part.toolName,
+			args: part.args,
+			argsText: part.argsText,
+			...(part.result === undefined ? {} : { result: part.result }),
+			...(part.isError === undefined ? {} : { isError: part.isError }),
+			status: part.status as ToolCallStatus,
+		});
+	} catch {
+		return false;
+	}
 }
 
 /** The transcript's render-only toolkit from `kilo.chat/tool-renderer` contributions. */
 export function buildToolkit(contributions: readonly RendererContribution[]): ContributedTools {
 	const byTool = new Map<string, RendererContribution[]>();
 	const categories = new Map<string, ToolCategory>();
+	const byMcpTool = new Map<string, RendererContribution[]>();
+	const mcpCategories = new Map<string, ToolCategory>();
 	for (const contribution of contributions) {
 		if (!contribution.implementation) continue;
 		for (const tool of contribution.metadata.tools.map(toolNameOf)) {
@@ -97,11 +149,19 @@ export function buildToolkit(contributions: readonly RendererContribution[]): Co
 			const category = contribution.metadata.category;
 			if (category && !categories.has(tool)) categories.set(tool, category);
 		}
+		for (const local of contribution.metadata.mcpTools) {
+			const chain = byMcpTool.get(local) ?? [];
+			chain.push(contribution);
+			byMcpTool.set(local, chain);
+			const category = contribution.metadata.category;
+			if (category && !mcpCategories.has(local)) mcpCategories.set(local, category);
+		}
 	}
 	// Execution stays on the server: these are backend tools with renderers
 	// only (not `externalTool()`, which needs the "use generative" compiler).
 	const toolkit: Toolkit = {};
 	const standaloneCalls = new Map<string, StandaloneToolCall>();
+	const inlineCalls = new Map<string, InlineToolCall>();
 	for (const [tool, chain] of byTool) {
 		const first = chain[0]!;
 		toolkit[tool] = {
@@ -111,13 +171,45 @@ export function buildToolkit(contributions: readonly RendererContribution[]): Co
 		};
 		const isStandalone = first.implementation?.isStandalone;
 		if (isStandalone) standaloneCalls.set(tool, isStandalone);
+		if (first.metadata.inline) {
+			inlineCalls.set(tool, ALWAYS_TRUE);
+		} else if (first.implementation?.isInline) {
+			inlineCalls.set(tool, first.implementation.isInline);
+		}
 	}
-	return { toolkit, categories, standaloneCalls };
+	const mcpToolRenderers = new Map<string, ToolCallMessagePartComponent>();
+	const mcpStandaloneCalls = new Map<string, StandaloneToolCall>();
+	const mcpInlineCalls = new Map<string, InlineToolCall>();
+	for (const [local, chain] of byMcpTool) {
+		const first = chain[0]!;
+		mcpToolRenderers.set(local, partRenderer(rendererChain(chain)));
+		if (first.metadata.standalone) {
+			mcpStandaloneCalls.set(local, ALWAYS_TRUE);
+		} else if (first.implementation?.isStandalone) {
+			mcpStandaloneCalls.set(local, first.implementation.isStandalone);
+		}
+		if (first.metadata.inline) {
+			mcpInlineCalls.set(local, ALWAYS_TRUE);
+		} else if (first.implementation?.isInline) {
+			mcpInlineCalls.set(local, first.implementation.isInline);
+		}
+	}
+	return {
+		toolkit,
+		categories,
+		standaloneCalls,
+		mcpToolRenderers,
+		mcpCategories,
+		mcpStandaloneCalls,
+		inlineCalls,
+		mcpInlineCalls,
+	};
 }
 
 /**
  * The window's tool renderers as the thread's toolkit. Contributed
- * categories, per-call standalone questions and MCP Apps are window-wide (pure grouping helpers and the
+ * categories, per-call standalone questions, local MCP tool renderers and MCP
+ * Apps are window-wide (pure grouping helpers, the fallback tool slot and the
  * patched projection read them), so they are published here too.
  */
 export function useContributedToolkit(): Toolkit {
@@ -126,14 +218,28 @@ export function useContributedToolkit(): Toolkit {
 	return publishToolkit(renderers, apps);
 }
 
-/** The toolkit, publishing its categories, standalone calls and hostable MCP Apps window-wide on the way. */
+/** The toolkit, publishing its categories, standalone calls, MCP renderers and hostable MCP Apps window-wide on the way. */
 function publishToolkit(
 	renderers: readonly RendererContribution[],
 	apps: readonly Contribution<typeof McpApp>[],
 ): Toolkit {
-	const { toolkit, categories, standaloneCalls } = buildToolkit(renderers);
-	setContributedToolCategories(categories);
-	setStandaloneToolCalls(standaloneCalls);
+	const {
+		toolkit,
+		categories,
+		standaloneCalls,
+		mcpToolRenderers,
+		mcpCategories,
+		mcpStandaloneCalls,
+		inlineCalls,
+		mcpInlineCalls,
+	} = buildToolkit(renderers);
+	const exactTools = new Set(Object.keys(toolkit));
+	contributedMcpRenderers = mcpToolRenderers;
+	contributedInlineCalls = inlineCalls;
+	contributedMcpInlineCalls = mcpInlineCalls;
+	contributedExactTools = exactTools;
+	setContributedToolCategories(categories, mcpCategories);
+	setStandaloneToolCalls(standaloneCalls, mcpStandaloneCalls, exactTools);
 	setHostableMcpApps(hostableMcpApps(apps));
 	return toolkit;
 }

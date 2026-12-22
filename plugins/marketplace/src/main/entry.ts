@@ -6,7 +6,7 @@ import {
 	type PluginEntry,
 } from "@kilo-desktop/kernel";
 import { KiloServer, McpServer } from "@kilo-desktop/plugin-core/contracts";
-import { Workspaces } from "@kilo-desktop/plugin-work-sessions/contracts";
+import { WorkSessions, Workspaces } from "@kilo-desktop/plugin-work-sessions/contracts";
 
 import { Marketplace } from "../contracts/index";
 import { createMarketplaceApi, type MarketplaceDependencies } from "./marketplace";
@@ -32,6 +32,7 @@ export function createMarketplaceMainEntry(options: MarketplaceMainOptions = {})
 						return server.methods.connect(undefined);
 					},
 					workspaces: () => ctx.domainObjects.get(Workspaces)?.getState().workspaces ?? null,
+					workSessions: () => ctx.domainObjects.get(WorkSessions)?.getState().workSessions ?? null,
 					desktopMcps: async () =>
 						ctx.extensions
 							.list(McpServer)

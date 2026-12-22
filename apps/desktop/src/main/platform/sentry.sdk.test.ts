@@ -44,7 +44,7 @@ import { initSentry } from "./sentry.js";
 const fakeKey = ["sk", "or", "v1", "FAKE0".repeat(6)].join("-");
 const fakeToken = `fake${"TOKEN0".repeat(4)}`;
 
-function startRealClient(): NodeClient {
+function startRealClient(config?: { forceTracing?: boolean }): NodeClient {
 	vi.stubEnv("VITE_SENTRY_DSN", "https://public@sentry.example.test/1");
 	vi.stubGlobal("RELEASE_TRACK", "stable");
 	vi.stubGlobal("SENTRY_RELEASE_NAME", "kilo-desktop@1.2.3");
@@ -55,11 +55,11 @@ function startRealClient(): NodeClient {
 	getCurrentScope().clearBreadcrumbs();
 	getIsolationScope().clearBreadcrumbs();
 	const options = captured.at(-1)!;
+	const { tracesSampler: _tracesSampler, ignoreSpans: _ignoreSpans, ...withoutTraceLock } = options;
 	const client = new NodeClient({
-		...options,
+		...(config?.forceTracing ? { ...withoutTraceLock, tracesSampleRate: 1 } : options),
 		dsn: options.dsn!,
 		transport: options.transport!,
-		tracesSampleRate: 1,
 		integrations: [spanStreamingIntegration()],
 		stackParser: defaultStackParser,
 	});
@@ -131,8 +131,17 @@ describe("Sentry envelope from the real SDK", () => {
 		expect(body).toContain(`${prefix} retry with Bearer [Filtered]`);
 	});
 
-	it("redacts credentials from streamed spans and transactions", async () => {
+	it("emits no streamed spans in packaged builds", async () => {
 		const client = startRealClient();
+
+		startSpan({ name: "GET https://api.example.test/v1/models" }, () => undefined);
+		await client.flush(2000);
+
+		expect(bodies).toEqual([]);
+	});
+
+	it("redacts credentials from streamed spans and transactions when tracing is enabled", async () => {
+		const client = startRealClient({ forceTracing: true });
 
 		startSpan(
 			{

@@ -1,4 +1,4 @@
-import { act, cleanup, render } from "@testing-library/react";
+import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
@@ -43,6 +43,17 @@ function renderToolbar() {
 	return page.elementLocator(baseElement);
 }
 
+// Vitest's browser locator wrapper advances fake timers by 50 ms on a real
+// interval while an async userEvent action is in flight, which races with
+// exact-millisecond delay assertions under coverage or slow CI runners.
+function hoverMouse(element: HTMLElement) {
+	act(() => {
+		fireEvent.pointerEnter(element, { pointerType: "mouse" });
+		fireEvent.mouseEnter(element);
+		fireEvent.mouseMove(element);
+	});
+}
+
 describe("Tooltip", () => {
 	it("waits for the shared delay on initial hover, then swaps immediately without animation", async () => {
 		// Park the pointer away from the p-8 toolbar and arm fake timers before mount
@@ -51,10 +62,10 @@ describe("Tooltip", () => {
 		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
 
 		const screen = renderToolbar();
-		const first = screen.getByTestId("first");
-		const second = screen.getByTestId("second");
+		const first = screen.getByTestId("first").element() as HTMLElement;
+		const second = screen.getByTestId("second").element() as HTMLElement;
 
-		await userEvent.hover(first);
+		hoverMouse(first);
 		act(() => {
 			vi.advanceTimersByTime(TOOLTIP_DELAY_MS - 1);
 		});
@@ -67,7 +78,10 @@ describe("Tooltip", () => {
 		expect(popups()[0]).toHaveTextContent("First tip ⌘1");
 		expect(popups()[0]).not.toHaveAttribute("data-instant");
 
-		await userEvent.hover(second);
+		act(() => {
+			fireEvent.mouseLeave(first, { relatedTarget: second });
+		});
+		hoverMouse(second);
 
 		const openPopups = popups().filter((node) => node.hasAttribute("data-open"));
 		expect(openPopups).toHaveLength(1);

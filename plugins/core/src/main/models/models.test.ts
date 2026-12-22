@@ -58,10 +58,10 @@ const SIGNED_OUT: AccountState = {
 	profileError: null,
 	signInExpired: false,
 	deviceSignIn: { status: "idle" },
-	organizationError: null,
+	organizationSwitch: { status: "idle" },
 	refreshing: false,
-	switchingOrganization: false,
 	signOutError: null,
+	legacyAccount: false,
 };
 
 function signedIn(currentOrgId: string | null): AccountState {
@@ -86,6 +86,8 @@ interface BootOptions extends Partial<ModelsOptions> {
 	readonly account?: AccountState;
 	/** Contributes `local-server` to `kilo.core/ai-provider` from acme.local. */
 	readonly localServer?: boolean;
+	/** The context windows acme.local's source states. */
+	readonly localContextWindows?: Readonly<Record<string, number>>;
 	/** Also boots a window's kernel linked to main. */
 	readonly withWindow?: boolean;
 }
@@ -133,10 +135,14 @@ async function bootModels(options: BootOptions = {}) {
 						initialState: initialAccount,
 						methods: {
 							signIn: () => ({ signedIn: true }),
+							reconnect: () => ({ signedIn: false }),
+							confirmSignIn: () => undefined,
 							cancelSignIn: () => undefined,
+							selectOrganization: () => ({ switched: false }),
+							cancelOrganizationSwitch: () => undefined,
+							dismissOrganizationError: () => undefined,
 							signOut: () => undefined,
 							refresh: () => undefined,
-							setOrganization: () => undefined,
 						},
 					}));
 				}
@@ -157,7 +163,10 @@ async function bootModels(options: BootOptions = {}) {
 		},
 		entry: definePlugin({
 			register(sdk) {
-				sdk.extensions.implement(AiProviderPoint, "local", { read: () => undefined });
+				const contextWindows = options.localContextWindows;
+				sdk.extensions.implement(AiProviderPoint, "local", {
+					read: () => (contextWindows ? { entry: {}, contextWindows } : undefined),
+				});
 			},
 		}),
 	});
@@ -630,6 +639,18 @@ describe("AI providers and models", () => {
 		await vi.waitFor(() => expect(models.getState().followingAccount).toBe(false));
 	});
 
+	it("re-reads models when accountVersion changes without changing signedIn or organizationId", async () => {
+		const base = signedIn("org-1");
+		const { models, setAccount, readsSettled } = await bootModels({
+			account: { ...base, profile: { ...base.profile!, accountVersion: "v-1" } },
+		});
+		await readsSettled(1);
+
+		setAccount({ ...base, profile: { ...base.profile!, accountVersion: "v-2" } });
+		await readsSettled(2);
+		await vi.waitFor(() => expect(models.getState().followingAccount).toBe(false));
+	});
+
 	it("marks plugin-contributed AI providers and follows contribution changes", async () => {
 		const fake = createFakeKiloClient({
 			list: { all: [kilo, local], connected: ["kilo", "local-server"] },
@@ -655,6 +676,21 @@ describe("AI providers and models", () => {
 		await readsSettled(3);
 		added.remove();
 		await readsSettled(4);
+	});
+
+	it("shows the context window a contributed AI provider states when Kilo lists none", async () => {
+		const fake = createFakeKiloClient({
+			list: { all: [kilo, local], connected: ["kilo", "local-server"] },
+		});
+		const { models } = await bootModels({
+			fake,
+			localServer: true,
+			localContextWindows: { qwen: 32_768 },
+		});
+
+		await vi.waitFor(() =>
+			expect(models.lookup("local-server/qwen")).toMatchObject({ contextWindow: 32_768 }),
+		);
 	});
 });
 

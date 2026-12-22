@@ -365,20 +365,19 @@ const ActionPopover: FC<
 			<TriggerContent id={id} trigger={{ ...trigger, busy: false }} />
 		</PopoverTrigger>
 	);
+	// The tooltip wrapper is always there, only disabled without a tooltip:
+	// adding or dropping it would remount the trigger, and a closing popover
+	// anchored to the old one flashes out of place.
 	return (
 		<Popover open={open} onOpenChange={setOpen}>
-			{trigger.tooltip ? (
-				<Tooltip disabled={open}>
-					<TooltipTrigger
-						render={trigger.disabled ? <span className="inline-flex min-w-0" /> : triggerNode}
-					>
-						{trigger.disabled ? triggerNode : undefined}
-					</TooltipTrigger>
-					<TooltipContent side="bottom">{trigger.tooltip}</TooltipContent>
-				</Tooltip>
-			) : (
-				triggerNode
-			)}
+			<Tooltip disabled={open || !trigger.tooltip}>
+				<TooltipTrigger
+					render={trigger.disabled ? <span className="inline-flex min-w-0" /> : triggerNode}
+				>
+					{trigger.disabled ? triggerNode : undefined}
+				</TooltipTrigger>
+				{trigger.tooltip ? <TooltipContent side="bottom">{trigger.tooltip}</TooltipContent> : null}
+			</Tooltip>
 			<Content {...context} open={open} close={() => setOpen(false)} />
 		</Popover>
 	);

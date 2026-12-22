@@ -58,7 +58,7 @@ import {
 import { applyPaneDrop, changesPanePlacement, type PaneDrop } from "./pane-drop";
 import type { PaneMoveRequests } from "./pane-moves";
 import { usePaneExpand } from "./pane-expand";
-import type { PaneIconOverride } from "./pane-kind-icon";
+import { PANE_KIND_ICON, type PaneIconOverride } from "./pane-kind-icon";
 import { PaneAddTab } from "./PaneAddTab";
 import { PaneColumnMount } from "./PaneColumnMount";
 import {
@@ -69,7 +69,13 @@ import {
 } from "./PaneContentMount";
 import { PaneHost } from "./PaneHost";
 import { PaneTabStrip, type PaneTabMenuTarget } from "./PaneTabStrip";
-import type { PaneStatus } from "../../contracts";
+import type {
+	PaneArrangementGroupBodyOptions,
+	PaneArrangementGroupTabStripOptions,
+	PaneArrangementImplementation,
+	PaneArrangementPaneInfo,
+	PaneStatus,
+} from "../../contracts";
 import type { CanvasPaneKind } from "../shared/pane-kinds";
 import { usePaneFrameFocus } from "./use-pane-frame-focus";
 
@@ -602,6 +608,8 @@ const PaneCanvasColumn: FC<{
 export interface PaneCanvasProps {
 	readonly layout: PaneLayout;
 	readonly arrangement: Arrangement;
+	/** Active `kilo.work-sessions/pane-arrangement` implementation, if contributed. */
+	readonly activeArrangement?: PaneArrangementImplementation;
 	readonly onLayoutChange: (layout: PaneLayout) => void;
 	readonly onSelectPane: (paneId: string) => void;
 	readonly kinds: readonly CanvasPaneKind[];
@@ -633,6 +641,7 @@ export interface PaneCanvasProps {
 export const PaneCanvas: FC<PaneCanvasProps> = ({
 	layout,
 	arrangement,
+	activeArrangement,
 	onLayoutChange,
 	onSelectPane,
 	onClosePane,
@@ -666,22 +675,46 @@ export const PaneCanvas: FC<PaneCanvasProps> = ({
 	const dockedLayout = withoutPoppedOutPanes(layout, poppedOutPaneIds);
 	const dockedPanes = flattenPanes(dockedLayout).filter((pane) => !poppedOutPaneIds?.has(pane.id));
 	const activeGroupId = findPaneGroup(dockedLayout, dockedLayout.activePaneId)?.id ?? "";
-	const paneExpand = usePaneExpand(arrangement, dockedLayout.groups.length, activeGroupId);
+	const paneExpand = usePaneExpand(
+		arrangement,
+		dockedLayout.groups.length,
+		activeGroupId,
+		Boolean(activeArrangement?.canExpandSinglePane),
+	);
+	const effectiveBuiltinArrangement = arrangement === "carousel" ? "carousel" : "tiles";
 	const columnWeights = new Map(
 		getPaneColumns(dockedLayout.groups, dockedLayout.sizes).map((column) => [
 			column.id,
 			column.width,
 		]),
 	);
-	const projection = projectLayout(dockedLayout, arrangement, FALLBACK_VIEWPORT_WIDTH);
+	const projection = projectLayout(
+		dockedLayout,
+		effectiveBuiltinArrangement,
+		FALLBACK_VIEWPORT_WIDTH,
+	);
 	const pinnedColumns =
-		arrangement === "carousel" ? projection.columns.filter((column) => column.pinned) : [];
+		effectiveBuiltinArrangement === "carousel"
+			? projection.columns.filter((column) => column.pinned)
+			: [];
 	const scrollingColumns =
-		arrangement === "carousel"
+		effectiveBuiltinArrangement === "carousel"
 			? projection.columns.filter((column) => !column.pinned)
 			: projection.columns;
 
 	usePaneFrameFocus(viewportRef, (paneId) => {
+		if (activeArrangement?.onFrameFocus) {
+			const rect = viewportRef.current?.getBoundingClientRect();
+			const next = activeArrangement.onFrameFocus(layout, paneId, {
+				width: rect?.width || FALLBACK_VIEWPORT_WIDTH,
+				height: rect?.height || 640,
+			});
+			if (next !== layout || layout.activePaneId !== paneId) {
+				onLayoutChange(next);
+				onSelectPane(paneId);
+			}
+			return;
+		}
 		if (layout.activePaneId === paneId) return;
 		onLayoutChange(setActivePane(layout, paneId));
 		onSelectPane(paneId);
@@ -763,8 +796,17 @@ export const PaneCanvas: FC<PaneCanvasProps> = ({
 
 	const onDrop = (drop: PaneDrop) => {
 		const current = layoutRef.current;
-		const next = applyPaneDrop(current, drop);
-		if (!changesPanePlacement(current, next)) return;
+		const applied = applyPaneDrop(current, drop);
+		if (!changesPanePlacement(current, applied)) return;
+		const next = activeArrangement?.onAfterDrop
+			? (() => {
+					const rect = viewportRef.current?.getBoundingClientRect();
+					return activeArrangement.onAfterDrop(applied, {
+						width: rect?.width || FALLBACK_VIEWPORT_WIDTH,
+						height: rect?.height || 640,
+					});
+				})()
+			: applied;
 		const currentLocations = paneMountLocations(current);
 		const nextLocations = paneMountLocations(next);
 		contentRegistry.parkPanes(
@@ -798,6 +840,16 @@ export const PaneCanvas: FC<PaneCanvasProps> = ({
 	);
 	useEffect(() => moveRequests?.subscribe(onMoveRequest), [moveRequests]);
 
+	const handleToggleExpand = (groupId: string, paneId: string) => {
+		if (paneExpand.expandedGroupId === groupId) {
+			paneExpand.setExpanded(false);
+			return;
+		}
+		onLayoutChange(setActivePane(layout, paneId));
+		onSelectPane(paneId);
+		paneExpand.setExpanded(true);
+	};
+
 	const renderColumn = (
 		column: ProjectedColumn,
 		index: number,
@@ -809,15 +861,16 @@ export const PaneCanvas: FC<PaneCanvasProps> = ({
 			column={column}
 			flexWeight={columnWeights.get(column.id) ?? column.width}
 			layout={layout}
-			arrangement={arrangement}
+			arrangement={effectiveBuiltinArrangement}
 			activeGroupId={activeGroupId}
 			{...(paneExpand.expandedGroupId ? { expandedGroupId: paneExpand.expandedGroupId } : {})}
 			showResize={
 				!paneExpand.isExpanded &&
-				(arrangement === "carousel" || (arrangement === "tiles" && index < siblings.length - 1))
+				(effectiveBuiltinArrangement === "carousel" ||
+					(effectiveBuiltinArrangement === "tiles" && index < siblings.length - 1))
 			}
 			flushResize={
-				arrangement === "carousel" &&
+				effectiveBuiltinArrangement === "carousel" &&
 				index === siblings.length - 1 &&
 				(!column.pinned || scrollingColumns.length === 0)
 			}
@@ -831,19 +884,11 @@ export const PaneCanvas: FC<PaneCanvasProps> = ({
 			{...(paneExpand.canExpand
 				? {
 						expanded: paneExpand.isExpanded,
-						onToggleExpand: (groupId: string, paneId: string) => {
-							if (paneExpand.expandedGroupId === groupId) {
-								paneExpand.setExpanded(false);
-								return;
-							}
-							onLayoutChange(setActivePane(layout, paneId));
-							onSelectPane(paneId);
-							paneExpand.setExpanded(true);
-						},
+						onToggleExpand: handleToggleExpand,
 					}
 				: {})}
 			onResize={(delta) => {
-				if (arrangement === "carousel") {
+				if (effectiveBuiltinArrangement === "carousel") {
 					onLayoutChange(carouselResize(layout, column, delta));
 					return;
 				}
@@ -900,12 +945,123 @@ export const PaneCanvas: FC<PaneCanvasProps> = ({
 		panRef.current = null;
 	};
 
+	const ArrangementComponent = activeArrangement?.component;
+
+	const renderGroupTabStrip = (
+		groupId: string,
+		options: PaneArrangementGroupTabStripOptions,
+	): ReactNode => {
+		const sourceGroup = findGroup(layout, groupId) ?? findGroup(dockedLayout, groupId);
+		if (!sourceGroup) return null;
+		const pane =
+			sourceGroup.tabs.find((tab) => tab.id === options.selectedPaneId) ?? sourceGroup.tabs[0]!;
+		return (
+			<PaneTabStrip
+				canDrop={canDrop}
+				groupId={sourceGroup.id}
+				panes={sourceGroup.tabs}
+				activePaneId={options.active ? pane.id : ""}
+				selectedPaneId={pane.id}
+				showPinned={options.showPinned ?? false}
+				pinned={sourceGroup.pinned}
+				{...(options.onPin ? { onPin: options.onPin } : {})}
+				{...(options.onGroupPointerDown ? { onGroupPointerDown: options.onGroupPointerDown } : {})}
+				{...(options.onDetachPane ? { onDetachPane: options.onDetachPane } : {})}
+				{...(poppedOutPaneIds ? { poppedOutPaneIds } : {})}
+				{...(onPopOutPane ? { onPopOut: onPopOutPane } : {})}
+				{...(onDockPoppedOutPane ? { onDockPoppedOut: onDockPoppedOutPane } : {})}
+				{...(paneTitleHint ? { titleHint: paneTitleHint } : {})}
+				{...(iconForPane ? { iconForPane } : {})}
+				{...(shortcutHints ? { shortcutHints } : {})}
+				{...(statusForPane ? { statusForPane } : {})}
+				{...(tabMenu ? { tabMenu } : {})}
+				onSelect={
+					options.onSelectPane ??
+					((paneId) => {
+						onLayoutChange(setActivePane(layout, paneId));
+						onSelectPane(paneId);
+					})
+				}
+				{...(options.onActivateGroup ? { onActivateGroup: options.onActivateGroup } : {})}
+				onDrop={onDrop}
+				{...(onClosePane ? { onClose: onClosePane } : {})}
+				{...(canClosePane ? { canClose: (tab: PaneDescriptor) => canClosePane(tab.id) } : {})}
+				trailing={<PaneAddTab kinds={kinds} onLaunch={(kind) => onLaunch(kind, sourceGroup.id)} />}
+			/>
+		);
+	};
+
+	const renderGroupBody = (
+		groupId: string,
+		options: PaneArrangementGroupBodyOptions,
+	): ReactNode => {
+		const sourceGroup = findGroup(layout, groupId) ?? findGroup(dockedLayout, groupId);
+		if (!sourceGroup) return null;
+		const pane =
+			sourceGroup.tabs.find((tab) => tab.id === options.selectedPaneId) ?? sourceGroup.tabs[0]!;
+		return (
+			<div
+				className={cn(
+					"group/pane-body group-data-active/island:border-ring relative min-h-0 min-w-0 flex-1 border-t-[0.5px] border-(--pane-hairline) transition-colors",
+					options.interacting && "pointer-events-none select-none",
+					options.hidden && "hidden",
+					options.className,
+				)}
+				hidden={options.hidden}
+				data-qa-id={`chat-pane-${pane.id}`}
+			>
+				<PaneHost kind={pane.kind} active={options.active} paneId={pane.id}>
+					{poppedOutPaneIds?.has(pane.id) ? (
+						<TabsContent value={pane.id} className="flex min-h-0 flex-col">
+							<PoppedOutPanePlaceholder
+								paneId={pane.id}
+								{...(onFocusPoppedOutPane ? { onFocus: onFocusPoppedOutPane } : {})}
+								{...(onDockPoppedOutPane ? { onDock: onDockPoppedOutPane } : {})}
+							/>
+						</TabsContent>
+					) : (
+						sourceGroup.tabs.map((tab) => {
+							if (poppedOutPaneIds?.has(tab.id)) return null;
+							const shown = tab.id === pane.id;
+							return (
+								<TabsContent
+									key={tab.id}
+									value={tab.id}
+									keepMounted
+									className="flex min-h-0 flex-1 flex-col overflow-hidden"
+									data-qa-id={shown ? `chat-pane-content-${tab.id}` : `chat-pane-parked-${tab.id}`}
+								>
+									<PaneContentTarget paneId={tab.id} registry={contentRegistry} />
+								</TabsContent>
+							);
+						})
+					)}
+				</PaneHost>
+			</div>
+		);
+	};
+
+	const getPaneInfo = (paneId: string): PaneArrangementPaneInfo | undefined => {
+		const descriptor = flattenPanes(layout).find((entry) => entry.id === paneId);
+		if (!descriptor) return undefined;
+		const override = iconForPane?.(paneId);
+		const status = statusForPane?.(paneId);
+		return {
+			title: descriptor.title,
+			kind: descriptor.kind,
+			...(status ? { status } : {}),
+			icon: override?.Icon ?? PANE_KIND_ICON[descriptor.kind],
+			...(override?.iconKey ? { iconKey: override.iconKey } : {}),
+		};
+	};
+
 	return (
 		<div
 			ref={viewportRef}
 			className="flex h-full min-h-0 w-full min-w-0 flex-1 flex-col gap-1"
 			data-qa-id="kilo-chat-pane-canvas"
-			data-arrangement={arrangement}
+			data-arrangement={ArrangementComponent ? arrangement : effectiveBuiltinArrangement}
+			data-drag-mode={activeArrangement?.dragMode ?? "columns"}
 			data-expanded={paneExpand.isExpanded ? "true" : "false"}
 		>
 			<div ref={(element) => contentRegistry.setParking(element)} className="hidden" aria-hidden />
@@ -914,60 +1070,90 @@ export const PaneCanvas: FC<PaneCanvasProps> = ({
 					{renderPane(pane.id)}
 				</PaneContentMount>
 			))}
-			<div
-				className={cn("flex min-h-0 min-w-0 flex-1", arrangement === "carousel" && "gap-1")}
-				onPointerDown={arrangement === "carousel" ? onTrackPointerDown : undefined}
-				onPointerMove={arrangement === "carousel" ? onTrackPointerMove : undefined}
-				onPointerUp={arrangement === "carousel" ? finishTrackPan : undefined}
-				onPointerCancel={arrangement === "carousel" ? finishTrackPan : undefined}
-			>
-				<div
-					ref={pinnedRef}
-					className={cn(
-						"flex h-full shrink-0 gap-1",
-						pinnedColumns.length === 0 && "hidden",
-						paneExpand.isExpanded &&
-							!pinnedColumns.some((column) =>
-								column.groups.some((group) => group.id === paneExpand.expandedGroupId),
-							) &&
-							"hidden",
-						paneExpand.isExpanded && "min-w-0 flex-1",
-					)}
-					data-qa-id="chat-pane-pinned"
+			{ArrangementComponent ? (
+				<ArrangementComponent
+					arrangement={arrangement}
+					layout={layout}
+					dockedLayout={dockedLayout}
+					activeGroupId={activeGroupId}
+					{...(paneExpand.expandedGroupId ? { expandedGroupId: paneExpand.expandedGroupId } : {})}
+					canExpand={paneExpand.canExpand}
+					{...(poppedOutPaneIds ? { poppedOutPaneIds } : {})}
+					onLayoutChange={onLayoutChange}
+					onSelectPane={onSelectPane}
+					onToggleExpand={handleToggleExpand}
+					onCollapseExpand={() => paneExpand.setExpanded(false)}
+					renderGroupTabStrip={renderGroupTabStrip}
+					renderGroupBody={renderGroupBody}
+					getPaneInfo={getPaneInfo}
+					parkPanes={contentRegistry.parkPanes}
+					parkDescendants={contentRegistry.parkDescendants}
 				/>
+			) : (
 				<div
-					ref={trackRef}
 					className={cn(
-						"flex min-h-0 min-w-0",
-						scrollingColumns.length === 0 && "hidden",
-						arrangement === "carousel"
-							? "scroll-fade-x flex-1 gap-1 [overflow-anchor:none] overflow-x-auto [--scroll-fade-reveal:1.5rem]"
-							: "flex-1",
-						arrangement === "tiles" && "gap-1",
-						paneExpand.isExpanded &&
-							!scrollingColumns.some((column) =>
-								column.groups.some((group) => group.id === paneExpand.expandedGroupId),
-							) &&
-							"hidden",
+						"flex min-h-0 min-w-0 flex-1",
+						effectiveBuiltinArrangement === "carousel" && "gap-1",
 					)}
-					data-qa-id={arrangement === "carousel" ? "chat-pane-carousel-track" : undefined}
-				/>
-				{projection.columns.map((column) => {
-					const pinned = arrangement === "carousel" && column.pinned;
-					const siblings = pinned ? pinnedColumns : scrollingColumns;
-					return (
-						<PaneColumnMount
-							key={column.id}
-							containerRef={pinned ? pinnedRef : trackRef}
-							order={siblings.indexOf(column)}
-							onReady={onColumnReady}
-							onBeforeRemove={contentRegistry.parkDescendants}
-						>
-							{renderColumn(column, siblings.indexOf(column), siblings)}
-						</PaneColumnMount>
-					);
-				})}
-			</div>
+					onPointerDown={
+						effectiveBuiltinArrangement === "carousel" ? onTrackPointerDown : undefined
+					}
+					onPointerMove={
+						effectiveBuiltinArrangement === "carousel" ? onTrackPointerMove : undefined
+					}
+					onPointerUp={effectiveBuiltinArrangement === "carousel" ? finishTrackPan : undefined}
+					onPointerCancel={effectiveBuiltinArrangement === "carousel" ? finishTrackPan : undefined}
+				>
+					<div
+						ref={pinnedRef}
+						className={cn(
+							"flex h-full shrink-0 gap-1",
+							pinnedColumns.length === 0 && "hidden",
+							paneExpand.isExpanded &&
+								!pinnedColumns.some((column) =>
+									column.groups.some((group) => group.id === paneExpand.expandedGroupId),
+								) &&
+								"hidden",
+							paneExpand.isExpanded && "min-w-0 flex-1",
+						)}
+						data-qa-id="chat-pane-pinned"
+					/>
+					<div
+						ref={trackRef}
+						className={cn(
+							"flex min-h-0 min-w-0",
+							scrollingColumns.length === 0 && "hidden",
+							effectiveBuiltinArrangement === "carousel"
+								? "scroll-fade-x flex-1 gap-1 [overflow-anchor:none] overflow-x-auto [--scroll-fade-reveal:1.5rem]"
+								: "flex-1",
+							effectiveBuiltinArrangement === "tiles" && "gap-1",
+							paneExpand.isExpanded &&
+								!scrollingColumns.some((column) =>
+									column.groups.some((group) => group.id === paneExpand.expandedGroupId),
+								) &&
+								"hidden",
+						)}
+						data-qa-id={
+							effectiveBuiltinArrangement === "carousel" ? "chat-pane-carousel-track" : undefined
+						}
+					/>
+					{projection.columns.map((column) => {
+						const pinned = effectiveBuiltinArrangement === "carousel" && column.pinned;
+						const siblings = pinned ? pinnedColumns : scrollingColumns;
+						return (
+							<PaneColumnMount
+								key={column.id}
+								containerRef={pinned ? pinnedRef : trackRef}
+								order={siblings.indexOf(column)}
+								onReady={onColumnReady}
+								onBeforeRemove={contentRegistry.parkDescendants}
+							>
+								{renderColumn(column, siblings.indexOf(column), siblings)}
+							</PaneColumnMount>
+						);
+					})}
+				</div>
+			)}
 		</div>
 	);
 };

@@ -23,7 +23,8 @@
 		"kilo.chat/permission-renderer": "optional",
 		"kilo.shell/navigation": "optional",
 		"kilo.shell/theme": "optional",
-		"kilo.shell/settings-section": "optional"
+		"kilo.shell/settings-section": "optional",
+		"kilo.shell/navigation": "optional"
 	},
 	"permissions": {
 		"host": ["dialogs", "os"],

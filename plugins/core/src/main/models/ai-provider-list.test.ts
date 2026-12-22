@@ -83,6 +83,59 @@ describe("mapAiProviderList", () => {
 		expect(modelsSchema.safeParse(models).success).toBe(true);
 	});
 
+	it("forwards input pricing, subtitle, and validated provider facts on ModelInfo", () => {
+		const { models } = mapAiProviderList({
+			list: {
+				all: [
+					provider("tinker", "api", {
+						name: "Tinker",
+						models: {
+							ckpt: model("ckpt", {
+								name: "pageling-1.3-small",
+								cost: { input: 0.3, output: 1.0 },
+								limit: { context: 262_144, output: 65_536 },
+								options: {
+									description: "Inkling 2 Small · Expires: Never · 2026-12-12",
+									subtitle: "Inkling 2 Small · Dec 12",
+									facts: [
+										{ label: "Base model", value: "Inkling 2 Small" },
+										{ label: "Adapter", value: "LoRA r=32" },
+										{ label: "base model", value: "duplicate-ignored" },
+										{ label: "   ", value: "ignored" },
+										"not-an-object",
+									],
+								},
+							}),
+							malformed: model("malformed", {
+								name: "Malformed options",
+								options: {
+									description: 42 as unknown as string,
+									subtitle: { bad: true } as unknown as string,
+								},
+							}),
+						},
+					}),
+				],
+				connected: ["tinker"],
+			},
+			config: {},
+			contributed: new Set(),
+		});
+
+		expect(models["tinker/ckpt"]).toMatchObject({
+			inputPricePerMillion: 0.3,
+			outputPricePerMillion: 1.0,
+			subtitle: "Inkling 2 Small · Dec 12",
+			facts: [
+				{ label: "Base model", value: "Inkling 2 Small" },
+				{ label: "Adapter", value: "LoRA r=32" },
+			],
+		});
+		expect(models["tinker/malformed"]?.description).toBeUndefined();
+		expect(models["tinker/malformed"]?.subtitle).toBeUndefined();
+		expect(modelsSchema.safeParse(models).success).toBe(true);
+	});
+
 	it("reads efforts from reasoning options when a model has no variants", () => {
 		const { models } = mapAiProviderList({
 			list: {
@@ -312,6 +365,28 @@ describe("mapAiProviderList", () => {
 		});
 		expect(models["acme/m"]).not.toHaveProperty("contextWindow");
 		expect(models["acme/m"]).not.toHaveProperty("maxOutputTokens");
+	});
+
+	it("shows the context window a contributed AI provider states for a model whose entry hides it from Kilo", () => {
+		const { models } = mapAiProviderList({
+			list: {
+				all: [
+					provider("local-server", "custom", {
+						models: {
+							hidden: model("hidden", { limit: { context: 0, output: 6553 } }),
+							shown: model("shown", { limit: { context: 8192, output: 1638 } }),
+						},
+					}),
+				],
+				connected: ["local-server"],
+			},
+			config: {},
+			contributed: new Set(["local-server"]),
+			contributedContextWindows: { "local-server": { hidden: 32_768, shown: 65_536 } },
+		});
+		expect(models["local-server/hidden"]?.contextWindow).toBe(32_768);
+		// What Kilo lists wins.
+		expect(models["local-server/shown"]?.contextWindow).toBe(8192);
 	});
 
 	it("maps provider auth methods, description, priority, and treats OAuth-backed custom source as disconnectable oauth", () => {

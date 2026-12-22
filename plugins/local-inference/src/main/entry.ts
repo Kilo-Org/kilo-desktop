@@ -69,18 +69,21 @@ import {
 	ROUTER_DAEMON_KEY,
 	type LocalModel,
 	type LocalModelsState,
+	type ModelCatalog,
 	type ModelCatalogAccess,
 	type ModelCatalogSource,
 	type ModelCatalogSummary,
 	type ModelLaunchRecipe,
 	type ModelServerState,
 } from "../contracts";
+import { lacksToolCalling } from "../shared/catalog/tool-calling";
 import { isAppManagedLlamaFlag, type LocalModelSettings } from "../shared/settings/model-settings";
 import { ModelCatalogService, type CatalogSourceEntry } from "./catalog/ModelCatalogService";
 import { ModelDownloadManager } from "./catalog/ModelDownloadManager";
 import { importOriginLocalInference, type OriginLocalInferenceStore } from "./import-origin";
 import { LocalInferenceService } from "./inference/LocalInferenceService";
 import { importAnacondaDesktopModels } from "./integrations/anaconda-desktop";
+import { requestContextLength } from "./integrations/kilo-provider-config";
 import { createKiloProvider } from "./kilo-provider";
 import { LocalModelRegistry } from "./models/LocalModelRegistry";
 import { allocateLoopbackPort } from "./runtime/allocatePort";
@@ -108,7 +111,12 @@ export interface LocalInferenceMainOptions {
 	readonly networkInterfaces?: ConstructorParameters<
 		typeof LocalInferenceService
 	>[0]["networkInterfaces"];
+	/** The clock for when models are added and catalogs were last read. */
+	readonly now?: () => number;
 }
+
+/** How long a catalog's tool-calling answers count as current before a background read. */
+const TOOL_CALLING_REFRESH_INTERVAL = 24 * 60 * 60 * 1000;
 
 const SIGN_IN_UNAVAILABLE = "Sign-in is unavailable.";
 
@@ -249,6 +257,11 @@ function withRecipeSampling(
 	return { ...recipe.sampling, ...settings };
 }
 
+function withoutCodingTools(settings: LocalModelSettings): LocalModelSettings {
+	const { includeKiloContext: _dropped, ...rest } = settings;
+	return rest;
+}
+
 /** llama.cpp from `LOCAL_LLAMA_SERVER_PATH`, else the `llama-runtime` contributions by priority. */
 function resolveExecutable(sdk: PluginSdk): Promise<string> {
 	const overridePath = process.env["LOCAL_LLAMA_SERVER_PATH"];
@@ -269,13 +282,17 @@ export function createLocalInferenceMainEntry(
 	options: LocalInferenceMainOptions = {},
 ): PluginEntry {
 	let runImport: (() => Promise<void>) | undefined;
+	let startRefreshing: (() => void) | undefined;
 	let teardown: (() => Promise<void>) | undefined;
 
 	return definePlugin({
 		async register(sdk) {
 			let activationStopped = false;
 			let disposed = false;
+			// Background catalog reads wait for start(), after imported models are in.
+			let refreshStarted = false;
 			runImport = undefined;
+			startRefreshing = undefined;
 			teardown = undefined;
 			const host = mainHost(sdk);
 			const storageDir = host.storage.dir;
@@ -292,7 +309,8 @@ export function createLocalInferenceMainEntry(
 					),
 				);
 			}
-			const registry = new LocalModelRegistry(store);
+			const now = options.now ?? Date.now;
+			const registry = new LocalModelRegistry(store, now);
 
 			let sync = () => {};
 			const ensureRouter = async () => {
@@ -319,7 +337,6 @@ export function createLocalInferenceMainEntry(
 			};
 			const router = (options.createRouter ?? ((o) => new LlamaRouterManager(o)))(routerOptions);
 			const modelFor = (modelId: string) => registry.list().find((model) => model.id === modelId);
-			const settingsFor = (modelId: string) => modelFor(modelId)?.settings;
 			const samplingFor = (modelId: string) => {
 				const model = modelFor(modelId);
 				return model
@@ -336,7 +353,20 @@ export function createLocalInferenceMainEntry(
 					await service.prepareModel(modelId);
 				},
 				getSamplingSettings: samplingFor,
-				getIncludeKiloContext: (modelId) => settingsFor(modelId)?.includeKiloContext,
+				getIncludeKiloContext: (modelId) => {
+					const model = modelFor(modelId);
+					if (model && modelLacksToolCalling(model)) return false;
+					return model?.settings?.includeKiloContext;
+				},
+				getContextLength: (modelId) => {
+					const model = modelFor(modelId);
+					if (!model) return undefined;
+					return requestContextLength(
+						withMaxContextLength(model),
+						launchRecipes.recipeFor(model),
+						service.serverSettings().llamaFlags ?? {},
+					);
+				},
 			};
 			const proxy = (options.createProxy ?? ((o) => new LocalChatProxy(o)))(proxyOptions);
 			const provider = createKiloProvider(() => router.apiKey);
@@ -347,6 +377,8 @@ export function createLocalInferenceMainEntry(
 				router,
 				proxy,
 				getKilo: () => provider.kilo,
+				launchRecipe: (model) => launchRecipes.recipeFor(model),
+				describeModel: (model) => withCodingToolsEnforced(withMaxContextLength(model)),
 				emit: () => sync(),
 				logger: sdk.logger,
 				startHalted: true,
@@ -354,18 +386,108 @@ export function createLocalInferenceMainEntry(
 			});
 			const usage = (options.usage ?? createLocalInferenceUsageCollector)();
 			const hardware = options.hardwareProfile ?? createHardwareProfileReader();
+			/** Installed models from the catalog `key` names (a ref without a source means the first). */
+			const installedFrom = (key: string) =>
+				registry
+					.list()
+					.filter(
+						(model) => model.catalog && catalogSources.resolve(model.catalog.source)?.key === key,
+					);
+			/**
+			 * Saves what a catalog read says about its installed models' tool
+			 * calling: a stated answer or unknown replaces the saved one; a model
+			 * the catalog no longer lists keeps its last answer. True when one changed.
+			 */
+			const saveToolCalling = (key: string, read: ModelCatalog): boolean => {
+				const entriesById = new Map(read.models.map((entry) => [entry.id, entry]));
+				const answers = new Map<string, boolean | undefined>();
+				for (const model of installedFrom(key)) {
+					const entry = entriesById.get(model.catalog!.modelId);
+					if (entry) answers.set(model.id, entry.capabilities.toolCalling);
+				}
+				return registry.recordCatalogToolCalling(key, answers);
+			};
+			/**
+			 * The maximum contexts in the last published models state (`sync`
+			 * records it), so a read that restores ones an invalidation cleared
+			 * still counts as a change.
+			 */
+			let publishedMaxContextLengths: string | undefined;
+			/**
+			 * Every catalog read (the settings page, the background refresh, a
+			 * download's artifact lookup) can change what Kilo's `limit` and the
+			 * router preset derive from it: a model's tool calling (see
+			 * `withCodingToolsEnforced`) or an older download's maximum context
+			 * (see `withMaxContextLength`). Only the newest read reaches here, so
+			 * overlapping reads never republish a stale snapshot.
+			 */
+			const onCatalogRead = (key: string, read: ModelCatalog) => {
+				const toolCallingChanged = saveToolCalling(key, read);
+				const maximaChanged = maxContextLengths() !== publishedMaxContextLengths;
+				if (!toolCallingChanged && !maximaChanged) return;
+				sync();
+				void service.reconcile().catch(() => undefined);
+			};
 			const catalog = new ModelCatalogService(
 				(key) => catalogSources.resolve(key),
 				() => hardware.read(),
+				onCatalogRead,
 			);
+			const refreshing = new Set<string>();
+			/**
+			 * Reads a catalog in the background, when signed in and it has
+			 * installed models, if it was never read or the last read is a day old.
+			 * A model still without an answer after a read waits for the next one:
+			 * some catalogs never state tool calling, and re-reading for them on
+			 * every start or catalog change would defeat the daily bound.
+			 */
+			const refreshToolCalling = (key?: string) => {
+				for (const summary of catalogSources.state()) {
+					if (key !== undefined && summary.source !== key) continue;
+					if (summary.access.status !== "signed-in" || refreshing.has(summary.source)) continue;
+					const checkedAt = registry.catalogCheckedAt(summary.source);
+					const stale =
+						checkedAt === undefined || now() - checkedAt >= TOOL_CALLING_REFRESH_INTERVAL;
+					if (!stale || installedFrom(summary.source).length === 0) continue;
+					refreshing.add(summary.source);
+					void catalog
+						.list(summary.source)
+						.catch((error) =>
+							sdk.logger.warn(
+								`Could not refresh local models' capabilities from ${summary.source}: ${errorMessage(error)}`,
+							),
+						)
+						.finally(() => refreshing.delete(summary.source));
+				}
+			};
 			const catalogSources = followCatalogs(sdk, (key) => {
 				catalog.invalidate(key);
 				sync();
+				if (refreshStarted) refreshToolCalling(key);
 			});
 			sdk.onDispose(() => catalogSources.dispose());
 			/** The catalog a request names, or the first; `key` is stable across catalog changes. */
 			const catalogFor = (input: { source?: string | undefined } | undefined) =>
 				catalogSources.resolve(input?.source);
+			/**
+			 * A catalog model that can't call tools never gets coding tools: its
+			 * catalog's cached entry, else the answer saved on it.
+			 */
+			function modelLacksToolCalling(model: LocalModel): boolean {
+				if (!model.catalog) return false;
+				return lacksToolCalling(
+					model,
+					catalog.cachedModel(model.catalog.source, model.catalog.modelId),
+				);
+			}
+			/**
+			 * A model that can't call tools as the router and Kilo's provider entry
+			 * see it: its prompt and tools replaced, as the proxy does.
+			 */
+			function withCodingToolsEnforced(model: LocalModel): LocalModel {
+				if (!modelLacksToolCalling(model)) return model;
+				return { ...model, settings: { ...model.settings, includeKiloContext: false } };
+			}
 			const withSource = <T extends { source?: string | undefined }>(input: T): T => {
 				if (input.source !== undefined) return input;
 				const first = catalogSources.resolve(undefined);
@@ -381,7 +503,25 @@ export function createLocalInferenceMainEntry(
 				logger: sdk.logger,
 			});
 
-			const withLaunchRecipe = (model: LocalModel): LocalModel => {
+			/**
+			 * The catalog's maximum context: recorded at download, else the
+			 * catalog's last snapshot (models downloaded before it was recorded).
+			 */
+			const withMaxContextLength = (model: LocalModel): LocalModel => {
+				const maxContextLength =
+					model.catalog?.contextWindowSize ??
+					(model.catalog
+						? catalog.cachedContextWindow(model.catalog.source, model.catalog.modelId)
+						: undefined);
+				return maxContextLength === undefined ? model : { ...model, maxContextLength };
+			};
+			const maxContextLengths = () =>
+				registry
+					.list()
+					.map((model) => `${model.id}=${withMaxContextLength(model).maxContextLength ?? ""}`)
+					.join("\n");
+			const withLaunchRecipe = (registered: LocalModel): LocalModel => {
+				const model = withMaxContextLength(registered);
 				const recipe = launchRecipes.recipeFor(model);
 				if (!recipe) return model;
 				const llamaFlags = Object.fromEntries(
@@ -395,7 +535,8 @@ export function createLocalInferenceMainEntry(
 					},
 				};
 			};
-			const listModelsWithRecipes = (): LocalModel[] => service.list().map(withLaunchRecipe);
+			const listed = withLaunchRecipe;
+			const listModelsWithRecipes = (): LocalModel[] => service.list().map(listed);
 			const modelsSnapshot = (): LocalModelsState => ({ models: listModelsWithRecipes() });
 			const serverSnapshot = (): ModelServerState => ({
 				status: service.status,
@@ -406,7 +547,7 @@ export function createLocalInferenceMainEntry(
 				initialState: modelsSnapshot(),
 				methods: {
 					listModels: () => listModelsWithRecipes(),
-					addModel: (input) => guarded(async () => withLaunchRecipe(await service.add(input))),
+					addModel: (input) => guarded(async () => listed(await service.add(input))),
 					removeModel: async ({ id, mode }) => {
 						const removed = await guarded(() => service.remove(id, mode));
 						if (!removed) throw new KernelError("NOT_FOUND", "Local model not found.");
@@ -415,7 +556,10 @@ export function createLocalInferenceMainEntry(
 					updateModel: ({ id, settings }) =>
 						guarded(async () => {
 							try {
-								return withLaunchRecipe(await service.update(id, settings));
+								const model = modelFor(id);
+								const allowed =
+									model && modelLacksToolCalling(model) ? withoutCodingTools(settings) : settings;
+								return listed(await service.update(id, allowed));
 							} catch (error) {
 								if (errorMessage(error) === "Local model not found.") {
 									throw new KernelError("NOT_FOUND", "Local model not found.");
@@ -476,6 +620,7 @@ export function createLocalInferenceMainEntry(
 				},
 			}));
 			sync = () => {
+				publishedMaxContextLengths = maxContextLengths();
 				models.setState(modelsSnapshot());
 				server.setState(serverSnapshot());
 			};
@@ -497,6 +642,11 @@ export function createLocalInferenceMainEntry(
 				} catch (error) {
 					sdk.logger.error(`Failed to import Anaconda Desktop models: ${errorMessage(error)}`);
 				}
+			};
+			startRefreshing = () => {
+				if (activationStopped) return;
+				refreshStarted = true;
+				refreshToolCalling();
 			};
 			const tools = localInferenceTools({
 				openSettings: async () => {
@@ -536,9 +686,11 @@ export function createLocalInferenceMainEntry(
 		},
 		async start() {
 			await runImport?.();
+			startRefreshing?.();
 		},
 		async stop() {
 			runImport = undefined;
+			startRefreshing = undefined;
 			const dispose = teardown;
 			teardown = undefined;
 			await dispose?.();

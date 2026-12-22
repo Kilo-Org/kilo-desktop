@@ -101,6 +101,7 @@ function explainOAuthFailure(error: unknown, fallback: string): never {
 interface AccountKey {
 	readonly signedIn: boolean | null;
 	readonly organizationId: string | null;
+	readonly accountVersion: string | null;
 }
 
 /** Who is signed in and in which organisation; an unread profile keeps the last organisation. */
@@ -108,6 +109,9 @@ function accountKey(state: AccountState, previous: AccountKey | undefined): Acco
 	return {
 		signedIn: state.signedIn,
 		organizationId: state.profile ? state.profile.currentOrgId : (previous?.organizationId ?? null),
+		accountVersion: state.profile
+			? (state.profile.accountVersion ?? null)
+			: (previous?.accountVersion ?? null),
 	};
 }
 
@@ -264,6 +268,15 @@ export async function activateModels(sdk: PluginSdk, options: ModelsOptions): Pr
 		);
 	}
 
+	function contributedContextWindows(): Record<string, Readonly<Record<string, number>>> {
+		const windows: Record<string, Readonly<Record<string, number>>> = {};
+		for (const contribution of sdk.extensions.list(AiProviderPoint)) {
+			const stated = contribution.implementation?.read()?.contextWindows;
+			if (stated) windows[contribution.metadata.aiProviderId] = stated;
+		}
+		return windows;
+	}
+
 	function assertManagedHere(aiProviderId: string): void {
 		if (aiProviderId === KILO_AI_PROVIDER_ID) {
 			throw new KernelError("BUSINESS", "Kilo's gateway is connected by signing in to Kilo.");
@@ -340,6 +353,7 @@ export async function activateModels(sdk: PluginSdk, options: ModelsOptions): Pr
 			list,
 			config,
 			contributed: contributedAiProviders(),
+			contributedContextWindows: contributedContextWindows(),
 			authMethods,
 		});
 		models.update(({ configuredModel: _previous, ...state }) => ({
@@ -377,7 +391,12 @@ export async function activateModels(sdk: PluginSdk, options: ModelsOptions): Pr
 				let key = accountKey(account.getState(), undefined);
 				account.subscribe((state) => {
 					const next = accountKey(state, key);
-					if (next.signedIn === key.signedIn && next.organizationId === key.organizationId) return;
+					if (
+						next.signedIn === key.signedIn &&
+						next.organizationId === key.organizationId &&
+						next.accountVersion === key.accountVersion
+					)
+						return;
 					key = next;
 					// Synchronously: see the design comment.
 					accountChanges += 1;

@@ -28,6 +28,8 @@ test.describe("kilo.core @smoke @packaged", () => {
 		await accountPage.waitForAccountSettled();
 		await accountPage.verifyKiloSignedInEmail();
 
+		await diagnosticsPage.setEnabledInSettings(true);
+		await appShellPage.leaveSettings();
 		await diagnosticsPage.open();
 		await diagnosticsPage.openIdentity();
 		await diagnosticsPage.verifyPrimaryIdentity(

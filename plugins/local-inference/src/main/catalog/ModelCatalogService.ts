@@ -4,6 +4,7 @@ import {
 	modelCatalogSchema,
 	type LocalInferenceHardwareProfile,
 	type ModelCatalog,
+	type ModelCatalogEntry,
 	type ModelCatalogFile,
 	type ModelCatalogSource,
 } from "../../contracts";
@@ -23,33 +24,83 @@ export interface CatalogSourceEntry {
  * Downloads never trust renderer-supplied metadata; every artifact is
  * resolved again against this module's validated snapshot of its catalog.
  * Who may read a catalog (and how) is the contribution's business; it calls
- * back (and the entry calls `invalidate`) when that changes. A request
+ * back (and the entry calls `invalidate`) when that changes; a read still in
+ * flight across an `invalidate` is discarded rather than cached. A request
  * without a `source` means the first (highest-priority) catalog.
  */
 export class ModelCatalogService {
 	readonly #resolveSource: (key: string | undefined) => CatalogSourceEntry | null;
 	readonly #readHardwareProfile: () => Promise<LocalInferenceHardwareProfile>;
 	readonly #cachedCatalogs = new Map<string, ModelCatalog>();
+	/** Each catalog's newest read or invalidation; only that read may cache. */
+	readonly #generations = new Map<string, number>();
+	/** Bumped when every snapshot is forgotten. */
+	#epoch = 0;
+
+	readonly #onRead: (key: string, catalog: ModelCatalog) => void;
 
 	constructor(
 		resolveSource: (key: string | undefined) => CatalogSourceEntry | null,
 		readHardwareProfile: () => Promise<LocalInferenceHardwareProfile>,
+		/** Runs after every successful read, e.g. to save installed models' capabilities. */
+		onRead: (key: string, catalog: ModelCatalog) => void = () => {},
 	) {
 		this.#resolveSource = resolveSource;
 		this.#readHardwareProfile = readHardwareProfile;
+		this.#onRead = onRead;
 	}
 
 	/** Forgets one catalog's snapshot (its account changed), or every snapshot. */
 	invalidate(key?: string): void {
-		if (key === undefined) this.#cachedCatalogs.clear();
-		else this.#cachedCatalogs.delete(key);
+		if (key === undefined) {
+			this.#cachedCatalogs.clear();
+			this.#epoch += 1;
+		} else {
+			this.#cachedCatalogs.delete(key);
+			this.#bumpGeneration(key);
+		}
 	}
 
+	/**
+	 * Reads overlap (a refetch under a new account while the last is in flight),
+	 * so only the newest read started since the last invalidation is cached and
+	 * reaches `onRead`: an older or invalidated one finishing last may have been
+	 * answered for the previous account, so it neither replaces the snapshot nor
+	 * saves its stale answers (and marks the catalog as checked).
+	 */
 	async list(sourceKey?: string): Promise<ModelCatalog> {
 		const { key, source } = this.#requireSource(sourceKey);
+		const generation = this.#bumpGeneration(key);
+		const epoch = this.#epoch;
 		const catalog = modelCatalogSchema.parse(await source.list());
-		this.#cachedCatalogs.set(key, catalog);
+		if (this.#generations.get(key) === generation && this.#epoch === epoch) {
+			this.#cachedCatalogs.set(key, catalog);
+			this.#onRead(key, catalog);
+		}
 		return catalog;
+	}
+
+	#bumpGeneration(key: string): number {
+		const generation = (this.#generations.get(key) ?? 0) + 1;
+		this.#generations.set(key, generation);
+		return generation;
+	}
+
+	/** A model from the snapshot of a catalog already read, or undefined; never reads it. */
+	cachedModel(sourceKey: string | undefined, modelId: string): ModelCatalogEntry | undefined {
+		const entry = this.#resolveSource(sourceKey);
+		return entry
+			? this.#cachedCatalogs.get(entry.key)?.models.find((model) => model.id === modelId)
+			: undefined;
+	}
+
+	/**
+	 * A catalog model's context window from the last snapshot read, without
+	 * fetching: undefined when that catalog wasn't read yet, or doesn't list one.
+	 */
+	cachedContextWindow(sourceKey: string | undefined, modelId: string): number | undefined {
+		const size = this.cachedModel(sourceKey, modelId)?.contextWindowSize;
+		return size && size > 0 ? size : undefined;
 	}
 
 	async resolveArtifact(identity: ModelDownloadIdentity): Promise<CatalogDownloadArtifact> {
@@ -80,7 +131,13 @@ export class ModelCatalogService {
 			quantizationId: resolved.quantization.id,
 			modelName: resolved.model.name,
 			publisher: resolved.model.publisher,
+			...(resolved.model.capabilities.toolCalling === undefined
+				? {}
+				: { toolCalling: resolved.model.capabilities.toolCalling }),
 			quantization: resolved.quantization.method,
+			...(resolved.model.contextWindowSize > 0
+				? { contextWindowSize: resolved.model.contextWindowSize }
+				: {}),
 			...(resolved.quantization.fileName ? { fileName: resolved.quantization.fileName } : {}),
 			sizeBytes: resolved.quantization.sizeBytes,
 			sha256: resolved.quantization.sha256,

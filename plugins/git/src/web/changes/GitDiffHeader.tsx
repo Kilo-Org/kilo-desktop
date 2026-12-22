@@ -8,9 +8,23 @@ import {
 
 import { Spinner } from "@kilo-desktop/ui/components/spinner";
 import { Button } from "@kilo-desktop/ui/components/button";
+import {
+	Select,
+	SelectContent,
+	SelectGroup,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "@kilo-desktop/ui/components/select";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@kilo-desktop/ui/components/tooltip";
 
+import type { DiffMode } from "../../contracts";
 import { DiffSettingsMenu } from "./DiffSettingsMenu";
+
+const DIFF_MODE_OPTIONS: ReadonlyArray<{ readonly value: DiffMode; readonly label: string }> = [
+	{ value: "uncommitted", label: "Uncommitted" },
+	{ value: "committed", label: "Committed" },
+];
 
 interface GitDiffHeaderProps {
 	readonly addedLines: number;
@@ -18,6 +32,8 @@ interface GitDiffHeaderProps {
 	readonly deletedLines: number;
 	readonly fileCount: number;
 	readonly loading: boolean;
+	readonly mode: DiffMode;
+	readonly onModeChange: (mode: DiffMode) => void;
 	readonly onToggleCollapseMode: () => void;
 	readonly onToggleTreeCollapsed: () => void;
 	/**
@@ -38,6 +54,8 @@ export function GitDiffHeader({
 	deletedLines,
 	fileCount,
 	loading,
+	mode,
+	onModeChange,
 	onToggleCollapseMode,
 	onToggleTreeCollapsed,
 	refreshError,
@@ -46,6 +64,36 @@ export function GitDiffHeader({
 	return (
 		<div className="flex h-10 shrink-0 items-center gap-2 px-2" data-qa-id="git-diff-header">
 			<div className="text-muted-foreground flex min-w-0 flex-1 items-center gap-2 overflow-hidden text-xs">
+				<Select
+					items={DIFF_MODE_OPTIONS}
+					value={mode}
+					onValueChange={(value) => {
+						if (value === "uncommitted" || value === "committed") onModeChange(value);
+					}}
+				>
+					<SelectTrigger
+						aria-label="Diff mode"
+						className="shrink-0"
+						data-qa-id="git-diff-mode-select"
+						size="sm"
+						variant="ghost"
+					>
+						<SelectValue />
+					</SelectTrigger>
+					<SelectContent>
+						<SelectGroup>
+							{DIFF_MODE_OPTIONS.map((option) => (
+								<SelectItem
+									key={option.value}
+									value={option.value}
+									data-qa-id={`git-diff-mode-${option.value}`}
+								>
+									{option.label}
+								</SelectItem>
+							))}
+						</SelectGroup>
+					</SelectContent>
+				</Select>
 				{refreshError != null ? (
 					<Tooltip>
 						<TooltipTrigger
@@ -78,9 +126,9 @@ export function GitDiffHeader({
 						<span className="text-success ml-2">+{addedLines}</span>
 						<span className="text-destructive ml-1">−{deletedLines}</span>
 					</span>
-				) : (
-					<span className="min-w-0 truncate">{loading ? "Loading changes…" : "Changes"}</span>
-				)}
+				) : loading ? (
+					<span className="min-w-0 truncate">Loading changes…</span>
+				) : null}
 				{loading ? <Spinner className="size-3.5 shrink-0" data-qa-id="git-diff-loading" /> : null}
 			</div>
 			<div className="flex shrink-0 items-center gap-1">

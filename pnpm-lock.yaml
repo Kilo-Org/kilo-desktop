@@ -1051,8 +1051,8 @@ importers:
         specifier: 0.22.4
         version: 0.22.4(react@19.3.1)
       '@lottiefiles/dotlottie-web':
-        specifier: 0.83.2
-        version: 0.83.2
+        specifier: 0.84.0
+        version: 0.84.0
       '@shadcn/react':
         specifier: ^0.3.1
         version: 0.3.1(@types/react@19.3.4)(react@19.3.1)
@@ -4086,10 +4086,6 @@ packages:
     engines: {node: '>=18.17.0', npm: '>=9.5.0'}
     peerDependencies:
       react: ^17 || ^18 || ^19
-
-  '@lottiefiles/dotlottie-web@0.83.2':
-    resolution: {integrity: sha512-MMI4RVcFtB5Vjv9mwbP8oWsSqy4N7GO2P+jwHVLo4GjbYAdR4Z7seK3rR7YefpcfayWrsQogaORMBzv6YFWntQ==}
-    engines: {node: '>=18.17.0', npm: '>=9.5.0'}
 
   '@lottiefiles/dotlottie-web@0.84.0':
     resolution: {integrity: sha512-SpJjhGKDuyNPlJynkwos7pnjqTO7qONLVuHFWAUm7VQ33M8RUQins7PMxEcsCoeFUFuPWhiQ5Aqca+hliDh6bg==}
@@ -11781,8 +11777,6 @@ snapshots:
     dependencies:
       '@lottiefiles/dotlottie-web': 0.84.0
       react: 19.3.1
-
-  '@lottiefiles/dotlottie-web@0.83.2': {}
 
   '@lottiefiles/dotlottie-web@0.84.0': {}
 

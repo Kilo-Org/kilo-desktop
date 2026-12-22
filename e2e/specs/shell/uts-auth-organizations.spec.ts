@@ -43,8 +43,8 @@ test.describe("UTS managed organization authorization", () => {
 		const orgStartGate = await orgStart;
 		await utsAuth.verifyBody(
 			"orgStart",
-			{ organizationId: UTS_ORG_ID, flow: "device" },
-			"Sign-in with personal access disabled should automatically request policy authorization for the sole organization",
+			{ organizationId: UTS_ORG_ID, flow: "auto" },
+			"Sign-in with personal access disabled should automatically request policy authorization with auto flow",
 		);
 		await orgStartGate.respond(200, {
 			status: "pending",

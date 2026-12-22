@@ -296,29 +296,32 @@ function ApproveInBrowser({
 			<div className="flex flex-col gap-1">
 				<span className="text-sm font-medium">Approve the sign-in in your browser</span>
 				<span className="text-muted-foreground text-sm">
-					Check that this code matches the one shown there.
+					{code
+						? "Check that this code matches the one shown there."
+						: "We opened a browser window for you. Finish signing in there to continue."}
 				</span>
 			</div>
 
-			<div className="bg-foreground/5 flex items-center justify-between gap-3 rounded-xl py-3 pr-2 pl-4">
-				<code
-					className="truncate text-2xl font-semibold tracking-[0.2em]"
-					data-qa-id="kilo-account-device-code"
-				>
-					{code ?? "————"}
-				</code>
-				<Button
-					type="button"
-					variant="ghost"
-					size="icon-sm"
-					aria-label="Copy code"
-					disabled={!code}
-					onClick={() => code && onCopy(code)}
-					data-qa-id="kilo-account-copy-code"
-				>
-					<CopyIcon />
-				</Button>
-			</div>
+			{code ? (
+				<div className="bg-foreground/5 flex items-center justify-between gap-3 rounded-xl py-3 pr-2 pl-4">
+					<code
+						className="truncate text-2xl font-semibold tracking-[0.2em]"
+						data-qa-id="kilo-account-device-code"
+					>
+						{code}
+					</code>
+					<Button
+						type="button"
+						variant="ghost"
+						size="icon-sm"
+						aria-label="Copy code"
+						onClick={() => onCopy(code)}
+						data-qa-id="kilo-account-copy-code"
+					>
+						<CopyIcon />
+					</Button>
+				</div>
+			) : null}
 
 			<span className="text-muted-foreground -mt-2 flex items-center gap-2 text-xs">
 				<Spinner className="size-3.5" />

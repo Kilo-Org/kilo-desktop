@@ -191,6 +191,37 @@ describe("Kilo account panel", () => {
 		await vi.waitFor(() => expect(methods.cancelSignIn).toHaveBeenCalled());
 	});
 
+	it("hides the confirmation code box during browser loopback sign-in", async () => {
+		const { methods, writeText, openExternal } = await openAccountPanel({
+			account: {
+				...SIGNED_OUT,
+				deviceSignIn: {
+					status: "waiting",
+					verificationUrl: "https://uts.kilo.ai/authorize?response_type=code&client_id=kilo-cli",
+				},
+			},
+		});
+
+		await expect.element(page.getByTestId("kilo-account-device-code")).not.toBeInTheDocument();
+		await expect.element(page.getByTestId("kilo-account-copy-code")).not.toBeInTheDocument();
+		await page.getByTestId("kilo-account-copy-url").click();
+		await vi.waitFor(() =>
+			expect(writeText).toHaveBeenCalledWith(
+				{ text: "https://uts.kilo.ai/authorize?response_type=code&client_id=kilo-cli" },
+				expect.anything(),
+			),
+		);
+		await page.getByTestId("kilo-account-open-browser").click();
+		await vi.waitFor(() =>
+			expect(openExternal).toHaveBeenCalledWith(
+				{ url: "https://uts.kilo.ai/authorize?response_type=code&client_id=kilo-cli" },
+				expect.anything(),
+			),
+		);
+		await page.getByTestId("kilo-account-cancel").click();
+		await vi.waitFor(() => expect(methods.cancelSignIn).toHaveBeenCalled());
+	});
+
 	it("continues the device deadline after the panel remounts", async () => {
 		const deadline = Date.now() + 90_000;
 		const app = await bootAccount({

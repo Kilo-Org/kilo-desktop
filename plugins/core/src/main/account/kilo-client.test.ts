@@ -173,25 +173,129 @@ describe("the Kilo account client's managed attempt bridge", () => {
 		await expect(client.profile()).rejects.toThrow(/^Could not load your Kilo account$/);
 	});
 
-	it("returns the attempt id the server sends", async () => {
+	it("requests loopback OAuth first and returns the attempt id the server sends", async () => {
 		const seen: Seen[] = [];
 		const client = createKiloAccountClient(
 			await listen(seen, {
-				url: "https://app.kilo.ai/device",
+				url: "https://uts.kilo.ai/authorize?response_type=code&client_id=kilo-cli",
 				method: "auto",
-				instructions: "",
+				instructions: "Open URL to sign in to your Kilo account.",
 				attemptID: "attempt-1",
 			}),
 		);
 
 		await expect(client.authorize()).resolves.toEqual({
-			url: "https://app.kilo.ai/device",
-			instructions: "",
+			url: "https://uts.kilo.ai/authorize?response_type=code&client_id=kilo-cli",
+			instructions: "Open URL to sign in to your Kilo account.",
 			attemptID: "attempt-1",
 		});
+		const authorize = seen.find((entry) => entry.url.startsWith("/provider/kilo/oauth/authorize"));
+		expect(authorize?.body).toEqual({ method: 0, flow: "loopback" });
 	});
 
-	it("asks for the managed reconnect and uses the CLI's deadline", async () => {
+	it("falls back to device flow when the CLI loopback listener is unavailable", async () => {
+		const seen: Seen[] = [];
+		const server = createServer(async (request: IncomingMessage, response) => {
+			const chunks: Buffer[] = [];
+			for await (const chunk of request) chunks.push(chunk as Buffer);
+			const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as {
+				method: number;
+				flow?: string;
+				reconnect?: boolean;
+			};
+			seen.push({
+				method: request.method ?? "",
+				url: request.url ?? "",
+				authorization: request.headers.authorization,
+				body,
+			});
+			response.setHeader("content-type", "application/json");
+			if (body.flow === "loopback") {
+				response.statusCode = 400;
+				response.end(JSON.stringify({ name: "BadRequest", data: { reason: "unavailable" } }));
+				return;
+			}
+			response.end(
+				JSON.stringify({
+					url: "https://app.kilo.ai/device",
+					method: "auto",
+					instructions: "Open URL and enter code: ABCD-1234",
+					attemptID: "attempt-fallback",
+				}),
+			);
+		});
+		servers.push(server);
+		await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+		const address = server.address() as AddressInfo;
+		const client = createKiloAccountClient({
+			baseUrl: `http://127.0.0.1:${address.port}`,
+			username: "kilo",
+			password: "server-password",
+			version: "7.10.0",
+			globalDirectory: "/home",
+			gatewayOrigin: "https://api.kilo.ai",
+		});
+
+		await expect(client.authorize({ reconnect: true })).resolves.toEqual({
+			url: "https://app.kilo.ai/device",
+			instructions: "Open URL and enter code: ABCD-1234",
+			attemptID: "attempt-fallback",
+		});
+		expect(seen.map((entry) => entry.body)).toEqual([
+			{ method: 0, flow: "loopback", reconnect: true },
+			{ method: 0, flow: "device", reconnect: true },
+		]);
+	});
+
+	it("does not fall back to device flow on rate limits or active sign-in conflicts", async () => {
+		const seen: Seen[] = [];
+		const client = createKiloAccountClient(
+			await listen(seen, {}, { authorize: { status: 429, body: { reason: "rate_limited" } } }),
+		);
+
+		await expect(client.authorize()).rejects.toBeInstanceOf(ManagedRateLimited);
+		expect(seen).toHaveLength(1);
+		expect(seen[0]?.body).toEqual({ method: 0, flow: "loopback" });
+	});
+
+	it("skips the device fallback when the caller cancels during a failing loopback authorize", async () => {
+		const seen: Seen[] = [];
+		const abort = new AbortController();
+		const server = createServer(async (request: IncomingMessage, response) => {
+			const chunks: Buffer[] = [];
+			for await (const chunk of request) chunks.push(chunk as Buffer);
+			const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as unknown;
+			seen.push({
+				method: request.method ?? "",
+				url: request.url ?? "",
+				authorization: request.headers.authorization,
+				body,
+			});
+			abort.abort();
+			response.setHeader("content-type", "application/json");
+			response.statusCode = 400;
+			response.end(JSON.stringify({ name: "BadRequest", data: { reason: "unavailable" } }));
+		});
+		servers.push(server);
+		await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+		const address = server.address() as AddressInfo;
+		const client = createKiloAccountClient({
+			baseUrl: `http://127.0.0.1:${address.port}`,
+			username: "kilo",
+			password: "server-password",
+			version: "7.10.0",
+			globalDirectory: "/home",
+			gatewayOrigin: "https://api.kilo.ai",
+		});
+
+		await expect(client.authorize(undefined, abort.signal)).rejects.toThrow(
+			"Kilo did not start the sign-in (HTTP 400).",
+		);
+		expect(seen).toHaveLength(1);
+		expect(seen[0]?.body).toEqual({ method: 0, flow: "loopback" });
+	});
+
+	it("asks for the managed reconnect over loopback and uses the CLI's deadline", async () => {
 		const seen: Seen[] = [];
 		const expiresAt = Date.now() + 300_000;
 		const client = createKiloAccountClient(
@@ -211,7 +315,7 @@ describe("the Kilo account client's managed attempt bridge", () => {
 			expiresAt,
 		});
 		const authorize = seen.find((entry) => entry.url.startsWith("/provider/kilo/oauth/authorize"));
-		expect(authorize?.body).toEqual({ method: 0, flow: "device", reconnect: true });
+		expect(authorize?.body).toEqual({ method: 0, flow: "loopback", reconnect: true });
 	});
 
 	it("returns the account a managed reconnect asks to confirm", async () => {
@@ -562,7 +666,7 @@ describe("the Kilo account client's policy-scoped profile and organization wire"
 		expect(seen[0]).toMatchObject({
 			method: "POST",
 			url: "/kilo/organization/start?directory=%2Fhome&scope=policy",
-			body: { organizationId: "org-kilo", flow: "device" },
+			body: { organizationId: "org-kilo", flow: "auto" },
 		});
 
 		await client.completeOrganization("org-att-1", new AbortController().signal);

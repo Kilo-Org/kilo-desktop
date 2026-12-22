@@ -103,8 +103,6 @@ import {
 } from "./assistant-working-indicator-mode";
 import { UserMessageAttachments } from "./attachment";
 import { ReplyTextSurface } from "../reading/reading-ui";
-import { ReadReplyButton } from "../reading/reply-focus";
-import { BookmarkButton } from "../saved/BookmarkButton";
 import { UserEditComposer } from "./user-edit-composer";
 import {
 	chatErrorHint,
@@ -773,13 +771,9 @@ const AssistantActionBar: FC<{ hidden: boolean }> = ({ hidden }) => {
 			)}
 		>
 			{hidden ? null : (
-				<>
-					<MessageActionPinProvider value={pin}>
-						<MessageActionSlotView slot="bar" />
-					</MessageActionPinProvider>
-					<BookmarkButton />
-					<ReadReplyButton />
-				</>
+				<MessageActionPinProvider value={pin}>
+					<MessageActionSlotView slot="bar" />
+				</MessageActionPinProvider>
 			)}
 			<AssistantMoreMenu />
 		</ActionBarPrimitive.Root>

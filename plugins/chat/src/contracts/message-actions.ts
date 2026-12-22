@@ -34,7 +34,7 @@ export interface MessageActionButton {
 	/** Accessible name; the contribution's title by default. */
 	readonly ariaLabel?: string;
 	/** For `bar`: the tooltip; the accessible name by default. */
-	readonly tooltip?: string;
+	readonly tooltip?: ReactNode;
 	/** For `more`: the item's text; the contribution's title by default. */
 	readonly label?: string;
 	readonly disabled?: boolean;

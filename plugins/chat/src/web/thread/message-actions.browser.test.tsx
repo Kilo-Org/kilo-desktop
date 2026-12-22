@@ -151,7 +151,7 @@ describe("the message-action point", () => {
 		}
 		await showChat(
 			actionsPlugin([
-				{ id: "read", title: "Read", implementation: { Button: Toggle } },
+				{ id: "read-aloud", title: "Read", implementation: { Button: Toggle } },
 				{
 					id: "gone",
 					title: "Gone",
@@ -173,7 +173,7 @@ describe("the message-action point", () => {
 		await showChat(
 			actionsPlugin([
 				{
-					id: "bookmark",
+					id: "reply-bookmark",
 					title: "Bookmark reply",
 					slot: "more",
 					implementation: {
@@ -260,12 +260,12 @@ describe("the message-action point", () => {
 		);
 	});
 
-	it("ships kilo.chat's Copy and Export through the point, ahead of other plugins' actions", async () => {
+	it("ships kilo.chat's Copy, Bookmark, Read and Export through the point, ahead of other plugins' actions", async () => {
 		await showChat(
 			actionsPlugin([
 				{ id: "save", title: "Save reply", priority: 500, implementation: { run: () => {} } },
 				{
-					id: "bookmark",
+					id: "reply-bookmark",
 					title: "Bookmark reply",
 					slot: "more",
 					priority: 500,
@@ -278,7 +278,12 @@ describe("the message-action point", () => {
 		const barActions = [...bar.querySelectorAll("[data-qa-id^='chat-message-action-']")].map(
 			(element) => element.getAttribute("data-qa-id"),
 		);
-		expect(barActions).toEqual(["chat-message-action-copy", "chat-message-action-save"]);
+		expect(barActions).toEqual([
+			"chat-message-action-copy",
+			"chat-message-action-bookmark",
+			"chat-message-action-read",
+			"chat-message-action-save",
+		]);
 
 		await page.getByRole("button", { name: "More" }).click();
 		await expect.element(page.getByRole("menuitem", { name: "Export as Markdown" })).toBeVisible();

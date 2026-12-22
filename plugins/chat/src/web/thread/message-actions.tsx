@@ -16,7 +16,6 @@ import {
 } from "../../contracts";
 import { useOptionalOpenCodeSession } from "../runtime/use-optional-opencode-runtime-extras";
 import { useChatMarkdownContext } from "./chat-markdown";
-import { TooltipIconButton } from "./tooltip-icon-button";
 
 type ActionContribution = Contribution<typeof MessageAction>;
 
@@ -96,42 +95,28 @@ const BarButton: FC<DrawProps> = ({ contribution, context, button }) => {
 		runAction(contribution, button, context, (command, args) =>
 			kernel.commands.execute(command, args),
 		);
-	if (!Icon) {
-		return (
-			<Tooltip disableHoverablePopup>
-				<TooltipTrigger
-					render={
-						<Button
-							variant="ghost"
-							size="xs"
-							aria-label={label}
-							aria-pressed={button.pressed}
-							disabled={button.disabled}
-							data-qa-id={`chat-message-action-${contribution.id}`}
-							className="aui-button-icon active:scale-90"
-							onClick={run}
-						/>
-					}
-				>
-					{label}
-				</TooltipTrigger>
-				<TooltipContent side="bottom" className="pointer-events-none">
-					{button.tooltip ?? label}
-				</TooltipContent>
-			</Tooltip>
-		);
-	}
 	return (
-		<TooltipIconButton
-			tooltip={button.tooltip ?? label}
-			aria-label={label}
-			aria-pressed={button.pressed}
-			disabled={button.disabled}
-			data-qa-id={`chat-message-action-${contribution.id}`}
-			onClick={run}
-		>
-			<Icon className="size-3.5" />
-		</TooltipIconButton>
+		<Tooltip disableHoverablePopup>
+			<TooltipTrigger
+				render={
+					<Button
+						variant="ghost"
+						size={Icon ? "icon-xs" : "xs"}
+						aria-label={label}
+						aria-pressed={button.pressed}
+						disabled={button.disabled}
+						data-qa-id={`chat-message-action-${contribution.id}`}
+						className="aui-button-icon active:scale-90"
+						onClick={run}
+					/>
+				}
+			>
+				{Icon ? <Icon className="size-3.5" /> : label}
+			</TooltipTrigger>
+			<TooltipContent side="bottom" className="pointer-events-none flex items-center gap-2">
+				{button.tooltip ?? label}
+			</TooltipContent>
+		</Tooltip>
 	);
 };
 

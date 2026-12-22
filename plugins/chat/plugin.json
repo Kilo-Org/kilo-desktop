@@ -357,6 +357,18 @@
 					"priority": 1000
 				},
 				{
+					"id": "bookmark",
+					"slot": "bar",
+					"title": "Bookmark chat",
+					"priority": 900
+				},
+				{
+					"id": "read",
+					"slot": "bar",
+					"title": "Read",
+					"priority": 800
+				},
+				{
 					"id": "export",
 					"slot": "more",
 					"title": "Export as Markdown",

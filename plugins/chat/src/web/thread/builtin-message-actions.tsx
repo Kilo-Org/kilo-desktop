@@ -10,6 +10,8 @@ import type {
 	MessageActionImplementation,
 	MessageActionStateProps,
 } from "../../contracts";
+import { ReadReplyButton } from "../reading/reply-focus";
+import { BookmarkButton } from "../saved/BookmarkButton";
 import { useShellCopyText } from "./use-shell-copy-text";
 
 const CopiedIcon: IconComponent = ({ className }) => (
@@ -64,11 +66,13 @@ function downloadMarkdown(content: string): void {
 }
 
 /**
- * kilo.chat's own `kilo.chat/message-action` contributions: Copy in the
- * reply's action bar and Export as Markdown in its More menu. Their manifest
- * priority keeps them ahead of other plugins' actions.
+ * kilo.chat's own `kilo.chat/message-action` contributions: Copy, Bookmark and
+ * Read in the reply's action bar, and Export as Markdown in its More menu.
+ * Their manifest priority keeps them ordered and ahead of other plugins' actions.
  */
 export const BUILTIN_MESSAGE_ACTIONS: Readonly<Record<string, MessageActionImplementation>> = {
 	copy: { Button: CopyButton },
+	bookmark: { Button: BookmarkButton },
+	read: { Button: ReadReplyButton },
 	export: { Button: ExportButton },
 };

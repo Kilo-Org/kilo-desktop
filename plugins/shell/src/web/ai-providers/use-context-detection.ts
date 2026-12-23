@@ -5,7 +5,9 @@ import { Models } from "@kilo-desktop/plugin-core/contracts";
 
 import {
 	isHttpUrl,
+	limitText,
 	serverConnection,
+	withDetectedContext,
 	type CustomProviderFormState,
 	type ModelRow,
 } from "./custom-provider";
@@ -14,8 +16,8 @@ type Connection = Pick<CustomProviderFormState, "baseURL" | "apiKey" | "headers"
 
 interface Detection {
 	readonly connection: Connection;
-	/** The row's context when the server was asked. */
-	readonly asked: number | undefined;
+	/** What the row's context field showed when the server was asked. */
+	readonly asked: string;
 	readonly status: "detecting" | "unknown";
 }
 
@@ -48,7 +50,8 @@ export function useContextDetection(input: {
 	const statusOf = (row: ModelRow): DetectionStatus => {
 		const detection = detections[row.rowID];
 		if (!detection || !sameConnection(detection.connection, form)) return "idle";
-		if (detection.status === "unknown" && row.contextWindow !== detection.asked) return "idle";
+		if (detection.status === "unknown" && limitText(row, "contextWindow") !== detection.asked)
+			return "idle";
 		return detection.status;
 	};
 
@@ -57,7 +60,10 @@ export function useContextDetection(input: {
 		const connection: Connection = form;
 		const mark = (status: Detection["status"], marked: readonly ModelRow[]) =>
 			Object.fromEntries(
-				marked.map((row) => [row.rowID, { connection, asked: row.contextWindow, status }]),
+				marked.map((row) => [
+					row.rowID,
+					{ connection, asked: limitText(row, "contextWindow"), status },
+				]),
 			);
 		setDetections((current) => ({ ...current, ...mark("detecting", rows) }));
 		const { contextWindows } = await models.methods
@@ -67,17 +73,15 @@ export function useContextDetection(input: {
 			})
 			.catch(() => ({ contextWindows: {} as Record<string, number> }));
 
-		const asked = new Map(rows.map((row) => [row.rowID, row.contextWindow]));
+		const asked = new Map(rows.map((row) => [row.rowID, limitText(row, "contextWindow")]));
 		updateForm((current) => {
 			if (!sameConnection(current, connection)) return current;
 			return {
 				...current,
 				models: current.models.map((row) => {
 					const detected = contextWindows[row.id];
-					const untouched = asked.has(row.rowID) && asked.get(row.rowID) === row.contextWindow;
-					return detected !== undefined && untouched
-						? { ...row, contextWindow: detected, detectedContextWindow: detected }
-						: row;
+					const untouched = asked.get(row.rowID) === limitText(row, "contextWindow");
+					return detected !== undefined && untouched ? withDetectedContext(row, detected) : row;
 				}),
 			};
 		});

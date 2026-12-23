@@ -1,6 +1,6 @@
 import { StrictMode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { page } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 
 import {
 	definePlugin,
@@ -71,7 +71,7 @@ const SAVED_VLLM: CustomAiProvider = {
 	name: "Local vLLM",
 	baseUrl: "http://127.0.0.1:8000/v1",
 	apiFormat: "openai-compatible",
-	models: [{ modelId: "qwen", name: "Qwen" }],
+	models: [{ modelId: "qwen", name: "Qwen", contextWindow: 32_768 }],
 };
 
 interface FakeModelsOptions {
@@ -580,7 +580,15 @@ describe("AiProviderList", () => {
 					name: "Local vLLM",
 					baseUrl: "http://127.0.0.1:9000/v1",
 					apiFormat: "openai-compatible",
-					models: [{ modelId: "qwen", name: "Qwen", reasoning: false, attachments: false }],
+					models: [
+						{
+							modelId: "qwen",
+							name: "Qwen",
+							reasoning: false,
+							attachments: false,
+							contextWindow: 32_768,
+						},
+					],
 				},
 				expect.anything(),
 			),
@@ -664,6 +672,7 @@ describe("AiProviderList", () => {
 		await screen.getByTestId("kilo-providers-custom-url").fill("http://127.0.0.1:8000/v1");
 		await screen.getByTestId("kilo-providers-custom-key").fill("sk-local");
 		await screen.getByTestId("kilo-providers-model-id-input").fill("qwen");
+		await screen.getByTestId("kilo-providers-model-context-input").fill("32768");
 		await screen.getByTestId("kilo-providers-custom-save").click();
 
 		await vi.waitFor(() =>
@@ -674,7 +683,15 @@ describe("AiProviderList", () => {
 					baseUrl: "http://127.0.0.1:8000/v1",
 					apiFormat: "openai-compatible",
 					apiKey: "sk-local",
-					models: [{ modelId: "qwen", name: "qwen", reasoning: false, attachments: false }],
+					models: [
+						{
+							modelId: "qwen",
+							name: "qwen",
+							reasoning: false,
+							attachments: false,
+							contextWindow: 32_768,
+						},
+					],
 				},
 				expect.anything(),
 			),
@@ -693,6 +710,7 @@ describe("AiProviderList", () => {
 		await screen.getByTestId("kilo-providers-custom-npm").click();
 		await screen.getByRole("option", { name: "Anthropic Messages" }).click();
 		await screen.getByTestId("kilo-providers-model-id-input").fill("claude");
+		await screen.getByTestId("kilo-providers-model-context-input").fill("32768");
 		await screen.getByTestId("kilo-providers-model-reasoning-input").click();
 		await screen.getByTestId("kilo-providers-add-model").click();
 		await screen.getByTestId("kilo-providers-model-images-all").click();
@@ -709,7 +727,15 @@ describe("AiProviderList", () => {
 				baseUrl: "https://proxy.example.com/v1",
 				apiFormat: "anthropic-messages",
 				headers: { "X-Team": "desktop" },
-				models: [{ modelId: "claude", name: "claude", reasoning: true, attachments: true }],
+				models: [
+					{
+						modelId: "claude",
+						name: "claude",
+						reasoning: true,
+						attachments: true,
+						contextWindow: 32_768,
+					},
+				],
 			}),
 		);
 	});
@@ -759,7 +785,7 @@ describe("AiProviderList", () => {
 		await screen.getByTestId("kilo-providers-add-model").click();
 		await expect.element(warning).toBeVisible();
 		await expect.element(warning).toMatchTextContent(/qwen/);
-		await expect.element(warning).toMatchTextContent(/won.t compact/);
+		await expect.element(warning).toMatchTextContent(/Context size needed/);
 
 		await screen.getByTestId("kilo-providers-model-context-0").fill("65536");
 		await expect.element(warning).not.toBeInTheDocument();
@@ -937,16 +963,100 @@ describe("AiProviderList", () => {
 		await expect.element(screen.getByTestId("kilo-providers-model-row-1")).toBeInTheDocument();
 	});
 
+	it("saves a model with only a context, leaving its max output to Kilo", async () => {
+		const { screen, methods } = await renderList();
+		await openCustomDialog(screen);
+		await screen.getByTestId("kilo-providers-custom-name").fill("Local llama");
+		await screen.getByTestId("kilo-providers-custom-url").fill("http://127.0.0.1:8080/v1");
+		await screen.getByTestId("kilo-providers-model-id-input").fill("qwen");
+		await screen.getByTestId("kilo-providers-model-context-input").fill("64K");
+		await screen.getByTestId("kilo-providers-add-model").click();
+		await expect.element(screen.getByTestId("kilo-providers-model-context-0")).toHaveValue("65536");
+		await screen.getByTestId("kilo-providers-custom-save").click();
+
+		await vi.waitFor(() => expect(methods.saveCustomAiProvider).toHaveBeenCalledOnce());
+		const model = methods.saveCustomAiProvider.mock.calls[0]?.[0]?.models[0];
+		expect(model).toMatchObject({ modelId: "qwen", contextWindow: 65_536 });
+		expect(model).not.toHaveProperty("maxOutputTokens");
+	});
+
+	it("doesn't save until every model has a context", async () => {
+		const { screen, methods } = await renderList(
+			savedWith(
+				{ modelId: "qwen", name: "Qwen", contextWindow: 65_536 },
+				{ modelId: "llama", name: "Llama", contextWindow: 8_192 },
+			),
+		);
+		methods.detectCustomModelContext.mockResolvedValue({ contextWindows: { llama: 16_384 } });
+		await screen.getByTestId("kilo-providers-toggle-vllm").click();
+		const editor = screen.getByTestId("kilo-providers-editor-vllm");
+		const context = editor.getByTestId("kilo-providers-model-context-1");
+		const save = editor.getByTestId("kilo-providers-custom-save");
+		const error = editor.getByText("Every model needs a context size before you can save");
+
+		await context.fill("");
+		await expect.element(context).not.toHaveAttribute("aria-invalid");
+		await save.click();
+		await expect.element(error).toBeVisible();
+		await expect.element(context).toHaveAttribute("aria-invalid", "true");
+		await expect
+			.element(editor.getByTestId("kilo-providers-model-context-0"))
+			.not.toHaveAttribute("aria-invalid");
+		expect(methods.saveCustomAiProvider).not.toHaveBeenCalled();
+
+		await editor.getByTestId("kilo-providers-detect-context-1").click();
+		await expect.element(context).toHaveValue("16384");
+		await expect.element(error).not.toBeInTheDocument();
+		await save.click();
+		await vi.waitFor(() => expect(methods.saveCustomAiProvider).toHaveBeenCalledOnce());
+	});
+
+	it("keeps a limit as typed and says what's wrong once its field is left", async () => {
+		const { screen, methods } = await renderList(savedWith({ modelId: "qwen", name: "Qwen" }));
+		await screen.getByTestId("kilo-providers-toggle-vllm").click();
+		const editor = screen.getByTestId("kilo-providers-editor-vllm");
+		const context = editor.getByTestId("kilo-providers-model-context-0");
+		const error = editor.getByText(
+			'Context for "qwen" must be a whole number from 256 to 1,048,576',
+		);
+
+		await context.fill("1.5");
+		await expect.element(context).not.toHaveAttribute("aria-invalid");
+		await editor.getByTestId("kilo-providers-model-output-0").click();
+		await expect.element(context).toHaveValue("1.5");
+		await expect.element(context).toHaveAttribute("aria-invalid", "true");
+		await expect.element(error).toBeVisible();
+
+		// Enter saves the form from the field itself.
+		await context.fill("65536k");
+		await userEvent.keyboard("{Enter}");
+		await expect.element(error).toBeVisible();
+		expect(methods.saveCustomAiProvider).not.toHaveBeenCalled();
+
+		await context.fill("64k");
+		await expect.element(error).not.toBeInTheDocument();
+		await userEvent.keyboard("{Enter}");
+		await vi.waitFor(() =>
+			expect(methods.saveCustomAiProvider.mock.calls[0]?.[0]?.models[0]).toMatchObject({
+				contextWindow: 65_536,
+			}),
+		);
+	});
+
 	it("rejects adding a model whose max output doesn't fit in its context", async () => {
 		const { screen } = await renderList();
 		await openCustomDialog(screen);
 		await screen.getByTestId("kilo-providers-model-id-input").fill("qwen");
 		await screen.getByTestId("kilo-providers-model-context-input").fill("65536");
-		await screen.getByTestId("kilo-providers-model-output-input").fill("65537");
+		await screen.getByTestId("kilo-providers-model-output-input").fill("32769");
 		await screen.getByTestId("kilo-providers-add-model").click();
 
 		await expect
-			.element(screen.getByText('Max output for "qwen" must be smaller than its context limit'))
+			.element(
+				screen.getByText(
+					'Max output for "qwen" must leave room for the conversation (at most half its context)',
+				),
+			)
 			.toBeVisible();
 		await expect.element(screen.getByTestId("kilo-providers-model-row-0")).not.toBeInTheDocument();
 		await expect
@@ -975,7 +1085,11 @@ describe("AiProviderList", () => {
 			.element(screen.getByTestId("kilo-providers-model-id-input"))
 			.not.toHaveAttribute("aria-invalid");
 		await expect
-			.element(screen.getByText('Max output for "qwen" must be smaller than its context limit'))
+			.element(
+				screen.getByText(
+					'Max output for "qwen" must leave room for the conversation (at most half its context)',
+				),
+			)
 			.toBeVisible();
 		expect(methods.saveCustomAiProvider).not.toHaveBeenCalled();
 	});
@@ -986,6 +1100,7 @@ describe("AiProviderList", () => {
 		await screen.getByTestId("kilo-providers-custom-name").fill("Anthropic");
 		await screen.getByTestId("kilo-providers-custom-url").fill("https://example.com/v1");
 		await screen.getByTestId("kilo-providers-model-id-input").fill("model");
+		await screen.getByTestId("kilo-providers-model-context-input").fill("32768");
 		await screen.getByTestId("kilo-providers-custom-save").click();
 
 		await vi.waitFor(() =>
@@ -1001,6 +1116,7 @@ describe("AiProviderList", () => {
 		await screen.getByTestId("kilo-providers-custom-name").fill("Local vLLM");
 		await screen.getByTestId("kilo-providers-custom-url").fill("http://127.0.0.1:8000/v1");
 		await screen.getByTestId("kilo-providers-model-id-input").fill("qwen");
+		await screen.getByTestId("kilo-providers-model-context-input").fill("32768");
 		await screen.getByTestId("kilo-providers-custom-advanced").click();
 		await screen.getByTestId("kilo-providers-header-key-input").fill("Authorization");
 		await screen.getByTestId("kilo-providers-custom-save").click();

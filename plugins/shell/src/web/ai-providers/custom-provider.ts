@@ -1,5 +1,6 @@
 import {
 	CUSTOM_AI_PROVIDER_API_FORMATS,
+	CUSTOM_MODEL_MAX_OUTPUT_SHARE,
 	customAiProviderSchema,
 	KILO_AI_PROVIDER_ID,
 	type CustomAiProvider,
@@ -43,6 +44,8 @@ export interface ModelRow {
 	readonly maxOutputTokens?: number | undefined;
 	/** The context size last read from the server; `contextWindow` follows it while they're equal. */
 	readonly detectedContextWindow?: number | undefined;
+	/** Text in a limit's field that wasn't read yet, or can't be. */
+	readonly typed?: { readonly [Field in LimitField]?: string | undefined } | undefined;
 }
 
 export interface CustomProviderFormState {
@@ -134,19 +137,77 @@ export function formFromCustomAiProvider(provider: CustomAiProvider): CustomProv
 	};
 }
 
+/** The limits a person may type, as the Local Model Server's settings take them. */
+const LIMIT_FIELDS = {
+	contextWindow: { name: "Context", min: 256, max: 1_048_576 },
+	maxOutputTokens: { name: "Max output", min: 1, max: 1_048_576 },
+} as const;
+export type LimitField = keyof typeof LIMIT_FIELDS;
+const LIMIT_FIELD_NAMES = Object.keys(LIMIT_FIELDS) as LimitField[];
+
 /**
- * A token limit typed into the form: a whole number, or thousands as context
- * sizes are named (`64k` is 65,536). Other characters are ignored, so a stray
- * one doesn't clear the field; undefined (no digits, or zero) leaves it unset.
+ * A typed token limit: a whole number, which may separate its thousands, or
+ * thousands as context sizes are named (`64k` is 65,536). Undefined for an
+ * empty field, which leaves the limit unset; null for anything else.
  */
-export function parseTokenLimit(text: string): number | undefined {
-	const tokens = Number(text.replace(/\D/g, "")) * (/\d\s*k/i.test(text) ? 1_024 : 1);
-	return tokens > 0 && Number.isSafeInteger(tokens) ? tokens : undefined;
+export function parseTokenLimit(text: string, field: LimitField): number | undefined | null {
+	if (!text.trim()) return undefined;
+	const match = /^(\d+|\d{1,3}(?:[,_ ]\d{3})+)\s*(k?)$/i.exec(text.trim());
+	if (!match) return null;
+	const tokens = Number(match[1]!.replace(/\D/g, "")) * (match[2] ? 1_024 : 1);
+	const { min, max } = LIMIT_FIELDS[field];
+	return tokens >= min && tokens <= max ? tokens : null;
 }
 
-/** Whether a model's context may be filled in from its server: unset, or still what it said. */
+export function withTypedLimit(model: ModelRow, field: LimitField, text: string): ModelRow {
+	return { ...model, typed: { ...model.typed, [field]: text } };
+}
+
+/** The model with what was typed read into its limits; text that isn't a limit stays typed. */
+export function readTypedLimits(model: ModelRow): ModelRow {
+	let read = model;
+	for (const field of LIMIT_FIELD_NAMES) {
+		const text = read.typed?.[field];
+		const limit = text === undefined ? null : parseTokenLimit(text, field);
+		if (limit !== null) {
+			read = { ...read, [field]: limit, typed: { ...read.typed, [field]: undefined } };
+		}
+	}
+	return read;
+}
+
+/** What's wrong with the text in a limit's field, or null. */
+export function typedLimitError(model: ModelRow, field: LimitField): string | null {
+	const text = model.typed?.[field];
+	if (text === undefined || parseTokenLimit(text, field) !== null) return null;
+	const { name, min, max } = LIMIT_FIELDS[field];
+	const id = model.id.trim();
+	const range = `${min.toLocaleString("en-US")} to ${max.toLocaleString("en-US")}`;
+	return `${name}${id ? ` for "${modelLabel(id)}"` : ""} must be a whole number from ${range}`;
+}
+
+export function hasTypedLimitError(model: ModelRow): boolean {
+	return LIMIT_FIELD_NAMES.some((field) => typedLimitError(model, field) !== null);
+}
+
+/** What a limit's field shows. */
+export function limitText(model: ModelRow, field: LimitField): string {
+	return model.typed?.[field] ?? model[field]?.toString() ?? "";
+}
+
+/** The model with the context size its server told. */
+export function withDetectedContext(model: ModelRow, detected: number): ModelRow {
+	return {
+		...model,
+		contextWindow: detected,
+		detectedContextWindow: detected,
+		typed: { ...model.typed, contextWindow: undefined },
+	};
+}
+
+/** Whether a model's context is unset or still what its server said. */
 export function followsServerContext(model: ModelRow): boolean {
-	if (!model.id.trim()) return false;
+	if (!model.id.trim() || model.typed?.contextWindow !== undefined) return false;
 	return !model.contextWindow || model.contextWindow === model.detectedContextWindow;
 }
 
@@ -170,23 +231,21 @@ export function modelLabel(id: string): string {
 	return label.trim() || id;
 }
 
-/** What's wrong with a model's limits: its max output must fit in its context. */
+/** What's wrong with a model's limits together: its max output must leave room for the conversation. */
 export function tokenLimitError(model: ModelRow): string | null {
 	const { contextWindow, maxOutputTokens } = model;
-	if (!contextWindow || !maxOutputTokens || maxOutputTokens < contextWindow) return null;
-	return `Max output for "${model.id.trim()}" must be smaller than its context limit`;
+	if (!contextWindow || !maxOutputTokens) return null;
+	if (maxOutputTokens <= contextWindow * CUSTOM_MODEL_MAX_OUTPUT_SHARE) return null;
+	return `Max output for "${modelLabel(model.id.trim())}" must leave room for the conversation (at most half its context)`;
 }
 
 /**
- * The models Kilo will know no context limit for. Kilo reads a missing limit
- * as 0, which turns its automatic compaction off, so a long session runs until
- * the server refuses the request.
+ * Whether a model's context is still to be filled in. The form requires one:
+ * Kilo reads a missing limit as 0, which turns its automatic compaction off,
+ * so a long session runs until the server refuses the request.
  */
-export function modelsWithoutContextLimit(models: readonly ModelRow[]): string[] {
-	return models
-		.map((model) => ({ id: model.id.trim(), contextWindow: model.contextWindow }))
-		.filter((model) => model.id && !model.contextWindow)
-		.map((model) => model.id);
+export function needsContext(model: ModelRow): boolean {
+	return Boolean(model.id.trim()) && !limitText(model, "contextWindow").trim();
 }
 
 export function isHttpUrl(value: string): boolean {

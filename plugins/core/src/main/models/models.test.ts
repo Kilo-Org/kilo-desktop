@@ -772,7 +772,7 @@ describe("AI provider mutations", () => {
 				llama: {
 					name: "Llama",
 					modalities: { input: ["text", "image"], output: ["text"] },
-					limit: { context: 32_000, output: 0 },
+					limit: { context: 32_000, output: 6_400 },
 				},
 			},
 		});
@@ -995,12 +995,15 @@ describe("custom AI providers' context limits", () => {
 		await bootModels({ fake, fetch: server.fetch });
 
 		await vi.waitFor(() =>
-			expect(savedLimit(fake)).toEqual({ name: "Qwen", limit: { context: 65_536, output: 0 } }),
+			expect(savedLimit(fake)).toEqual({
+				name: "Qwen",
+				limit: { context: 65_536, output: 13_107 },
+			}),
 		);
 		expect(authorizations(server.fetch)).toEqual(["Bearer sk-stored"]);
 		// Only the limit is written, so `{env:…}` headers stay as they are.
 		expect(fake.calls.update).toEqual([
-			{ provider: { llama: { models: { qwen: { limit: { context: 65_536, output: 0 } } } } } },
+			{ provider: { llama: { models: { qwen: { limit: { context: 65_536, output: 13_107 } } } } } },
 		]);
 	});
 
@@ -1018,7 +1021,9 @@ describe("custom AI providers' context limits", () => {
 		// Also after a restart of the app: which limits were detected is remembered.
 		server.context = 32_768;
 		await bootModels({ fake, fetch: server.fetch, storage });
-		await vi.waitFor(() => expect(savedLimit(fake)?.limit?.context).toBe(32_768));
+		await vi.waitFor(() =>
+			expect(savedLimit(fake)?.limit).toEqual({ context: 32_768, output: 6_553 }),
+		);
 	});
 
 	it("never changes a limit a person set", async () => {
@@ -1158,7 +1163,7 @@ describe("custom AI providers' context limits", () => {
 			provider({ contextWindow: 65_536, detectedContextWindow: 65_536 }),
 		);
 
-		expect(savedLimit(fake)).toEqual({ name: "Qwen", limit: { context: 65_536, output: 0 } });
+		expect(savedLimit(fake)).toEqual({ name: "Qwen", limit: { context: 65_536, output: 13_107 } });
 		const saved = await asShell.methods.customAiProvider({ aiProviderId: "llama" });
 		expect(saved?.models[0]).toMatchObject({
 			contextWindow: 65_536,

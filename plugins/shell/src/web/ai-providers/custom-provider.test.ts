@@ -6,7 +6,7 @@ import {
 	formFromCustomAiProvider,
 	generateProviderID,
 	modelLabel,
-	modelsWithoutContextLimit,
+	needsContext,
 	parseTokenLimit,
 	toCustomAiProvider,
 	validateHeaders,
@@ -135,13 +135,16 @@ describe("toCustomAiProvider", () => {
 		});
 	});
 
-	it("rejects a max output that doesn't fit in the model's context", () => {
+	it("rejects a max output over half the model's context", () => {
 		expect(
 			toCustomAiProvider(
-				{ ...FILLED, models: [row("qwen", { contextWindow: 4_096, maxOutputTokens: 4_096 })] },
+				{ ...FILLED, models: [row("qwen", { contextWindow: 4_096, maxOutputTokens: 2_049 })] },
 				{ aiProviderId: "vllm", apiKey: undefined },
 			),
-		).toEqual({ error: 'Max output for "qwen" must be smaller than its context limit' });
+		).toEqual({
+			error:
+				'Max output for "qwen" must leave room for the conversation (at most half its context)',
+		});
 	});
 
 	it("rejects what kilo.core's contract would", () => {
@@ -151,32 +154,39 @@ describe("toCustomAiProvider", () => {
 });
 
 describe("parseTokenLimit", () => {
-	it("reads a whole number of tokens, and nothing from an empty or zero field", () => {
-		expect(parseTokenLimit("65536")).toBe(65_536);
-		expect(parseTokenLimit(" 65,536 ")).toBe(65_536);
-		expect(parseTokenLimit("")).toBeUndefined();
-		expect(parseTokenLimit("0")).toBeUndefined();
-		expect(parseTokenLimit("abc")).toBeUndefined();
+	it.each([
+		["65536", 65_536],
+		[" 65,536 ", 65_536],
+		["32K", 32_768],
+		["128 k", 131_072],
+		["256", 256],
+		["1048576", 1_048_576],
+	])("reads %s", (text, tokens) => {
+		expect(parseTokenLimit(text, "contextWindow")).toBe(tokens);
 	});
 
-	it("reads thousands as context sizes are named, and ignores a stray character", () => {
-		expect(parseTokenLimit("64k")).toBe(65_536);
-		expect(parseTokenLimit("128 K")).toBe(131_072);
-		expect(parseTokenLimit("6553x")).toBe(6_553);
-		expect(parseTokenLimit("k")).toBeUndefined();
+	it("leaves an empty field unset", () => {
+		expect(parseTokenLimit("  ", "contextWindow")).toBeUndefined();
+	});
+
+	it.each(["1.5", "1,5", "abc", "6553x", "k", "-1", "0", "255", "1048577", "65536k"])(
+		"refuses %s as a context",
+		(text) => {
+			expect(parseTokenLimit(text, "contextWindow")).toBeNull();
+		},
+	);
+
+	it("takes a max output down to one token", () => {
+		expect(parseTokenLimit("1", "maxOutputTokens")).toBe(1);
+		expect(parseTokenLimit("0", "maxOutputTokens")).toBeNull();
 	});
 });
 
-describe("modelsWithoutContextLimit", () => {
-	it("names the models with no context limit, ignoring blank rows", () => {
-		expect(
-			modelsWithoutContextLimit([
-				row("qwen", { contextWindow: 32_768 }),
-				row("llama"),
-				row("mistral", { maxOutputTokens: 4_096 }),
-				row(" "),
-			]),
-		).toEqual(["llama", "mistral"]);
+describe("needsContext", () => {
+	it("asks for a context of every named model without one", () => {
+		const typed = { ...row("typed"), typed: { contextWindow: "64k" } };
+		const rows = [row("qwen", { contextWindow: 32_768 }), row("llama"), typed, row(" ")];
+		expect(rows.filter(needsContext).map((model) => model.id)).toEqual(["llama"]);
 	});
 });
 

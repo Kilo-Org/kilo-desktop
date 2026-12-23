@@ -7,7 +7,7 @@ import {
 	Trash2Icon,
 	TriangleAlertIcon,
 } from "lucide-react";
-import { useId, useState, type FormEvent, type ReactNode } from "react";
+import { useId, useState, type FormEvent, type ReactNode, type ChangeEvent } from "react";
 
 import { Alert, AlertDescription, AlertTitle } from "@kilo-desktop/ui/components/alert";
 import { Badge } from "@kilo-desktop/ui/components/badge";
@@ -74,8 +74,13 @@ import {
 	findDuplicate,
 	formFromCustomAiProvider,
 	generateProviderID,
-	modelsWithoutContextLimit,
-	parseTokenLimit,
+	needsContext,
+	hasTypedLimitError,
+	limitText,
+	readTypedLimits,
+	typedLimitError,
+	withTypedLimit,
+	type LimitField,
 	tokenLimitError,
 	toCustomAiProvider,
 	validateHeaders,
@@ -124,34 +129,11 @@ function emptyModel(): ModelRow {
 	return { rowID: crypto.randomUUID(), id: "", reasoning: false, supportsImages: false };
 }
 
-/** A model's context or output limit in tokens; empty leaves it unset. */
-function TokenLimitInput({
-	value,
-	label,
-	placeholder,
-	qaId,
-	invalid = false,
-	onChange,
-}: {
-	value: number | undefined;
-	label: string;
-	placeholder: string;
-	qaId: string;
-	invalid?: boolean;
-	onChange(value: number | undefined): void;
-}) {
-	return (
-		<Input
-			inputMode="numeric"
-			className="tabular-nums"
-			value={value ?? ""}
-			placeholder={placeholder}
-			aria-label={label}
-			aria-invalid={invalid || undefined}
-			onChange={(event) => onChange(parseTokenLimit(event.target.value))}
-			data-qa-id={qaId}
-		/>
-	);
+interface LimitInputProps {
+	value: string;
+	"aria-invalid": true | undefined;
+	onChange(event: ChangeEvent<HTMLInputElement>): void;
+	onBlur(): void;
 }
 
 /** A listed model's context limit, with a button that reads it from the server. */
@@ -160,14 +142,14 @@ function ModelContextInput({
 	index,
 	status,
 	canDetect,
-	onChange,
+	input,
 	onDetect,
 }: {
 	model: ModelRow;
 	index: number;
 	status: DetectionStatus;
 	canDetect: boolean;
-	onChange(value: number | undefined): void;
+	input: LimitInputProps;
 	onDetect(): void;
 }) {
 	const detecting = status === "detecting";
@@ -176,10 +158,9 @@ function ModelContextInput({
 			<InputGroupInput
 				inputMode="numeric"
 				className="tabular-nums"
-				value={model.contextWindow ?? ""}
 				placeholder="Unset"
 				aria-label={`Context limit for ${model.id}`}
-				onChange={(event) => onChange(parseTokenLimit(event.target.value))}
+				{...input}
 				data-qa-id={`kilo-providers-model-context-${index}`}
 			/>
 			<InputGroupAddon align="inline-end">
@@ -276,7 +257,7 @@ export function CustomProviderForm({
 	);
 	const [modelDraft, setModelDraft] = useState<ModelRow>(emptyModel);
 	const [modelDraftError, setModelDraftError] = useState<string | null>(null);
-	/** The row whose max output `modelDraftError` is about ("draft" for the add row). */
+	/** The row whose max output `modelDraftError` is about. */
 	const [oversizedOutputRow, setOversizedOutputRow] = useState<string | null>(null);
 	const showModelError = (error: string | null, outputRow: string | null = null) => {
 		setModelDraftError(error);
@@ -296,6 +277,37 @@ export function CustomProviderForm({
 		apiKey: apiKeyChanged ? form.apiKey.trim() : undefined,
 	};
 	const contextDetection = useContextDetection({ form, ...connectionInput, updateForm: setForm });
+
+	/** The limit field being typed in, which isn't judged until it is left. */
+	const [editingLimit, setEditingLimit] = useState<string | null>(null);
+	/** Set once saving was refused for a missing context, to mark the fields that need one. */
+	const [contextRequired, setContextRequired] = useState(false);
+	const lacksContext = (row: ModelRow) =>
+		needsContext(row) && contextDetection.statusOf(row) !== "detecting";
+	const limitInput = (
+		row: ModelRow,
+		field: LimitField,
+		update: (change: (current: ModelRow) => ModelRow) => void,
+	): LimitInputProps => {
+		const key = `${row.rowID}:${field}`;
+		const oversized = field === "maxOutputTokens" && oversizedOutputRow === row.rowID;
+		const unreadable = editingLimit !== key && typedLimitError(row, field) !== null;
+		const missing = field === "contextWindow" && contextRequired && lacksContext(row);
+		return {
+			value: limitText(row, field),
+			"aria-invalid": oversized || unreadable || missing || undefined,
+			onChange: (event) => {
+				const text = event.target.value;
+				setEditingLimit(key);
+				update((current) => withTypedLimit(current, field, text));
+				if (oversizedOutputRow === row.rowID) showModelError(null);
+			},
+			onBlur: () => {
+				setEditingLimit(null);
+				update(readTypedLimits);
+			},
+		};
+	};
 
 	const addServerModels = (modelIds: readonly string[]) => {
 		const listed = new Set(form.models.map((model) => model.id));
@@ -317,12 +329,16 @@ export function CustomProviderForm({
 			showModelError(`Model ID "${id}" is already added`);
 			return;
 		}
-		const limitError = tokenLimitError({ ...modelDraft, id });
-		if (limitError) {
-			showModelError(limitError, "draft");
+		const added = readTypedLimits({ ...modelDraft, id });
+		if (hasTypedLimitError(added)) {
+			setEditingLimit(null);
 			return;
 		}
-		const added = { ...modelDraft, id };
+		const limitError = tokenLimitError(added);
+		if (limitError) {
+			showModelError(limitError, added.rowID);
+			return;
+		}
 		setForm((current) => ({ ...current, models: [...current.models, added] }));
 		setModelDraft(emptyModel());
 		showModelError(null);
@@ -352,16 +368,23 @@ export function CustomProviderForm({
 		event.preventDefault();
 		const aiProviderId = existing?.aiProviderId ?? generateProviderID(form.name, blockedIds);
 		const pendingModel = modelDraft.id.trim() ? [{ ...modelDraft, id: modelDraft.id.trim() }] : [];
-		const models = [...form.models, ...pendingModel];
+		const models = [...form.models, ...pendingModel].map(readTypedLimits);
 		const model = findDuplicate(models.map((row) => row.id));
 		if (model) {
 			showModelError(`Model ID "${model}" is already added`);
 			return;
 		}
+		if (models.some(hasTypedLimitError)) {
+			setEditingLimit(null);
+			return;
+		}
+		if (models.some(needsContext)) {
+			setContextRequired(true);
+			return;
+		}
 		const oversized = models.find((row) => tokenLimitError(row) !== null);
 		if (oversized) {
-			const row = oversized.rowID === modelDraft.rowID ? "draft" : oversized.rowID;
-			showModelError(tokenLimitError(oversized), row);
+			showModelError(tokenLimitError(oversized), oversized.rowID);
 			return;
 		}
 		const pendingHeader =
@@ -388,6 +411,13 @@ export function CustomProviderForm({
 		void onSubmit(provider.value);
 	};
 
+	const changeModel = (rowID: string, change: (current: ModelRow) => ModelRow) => {
+		setForm((current) => ({
+			...current,
+			models: current.models.map((row) => (row.rowID === rowID ? change(row) : row)),
+		}));
+	};
+
 	const updateModel = (index: number, patch: Partial<ModelRow>) => {
 		setForm((current) => ({
 			...current,
@@ -404,11 +434,21 @@ export function CustomProviderForm({
 		}));
 	};
 
-	const draftModels = modelDraft.id.trim() ? [modelDraft] : [];
-	const withoutContextLimit = modelsWithoutContextLimit([
-		...form.models.filter((model) => contextDetection.statusOf(model) !== "detecting"),
-		...draftModels,
-	]).map(modelLabel);
+	const withoutContext = [...form.models, modelDraft]
+		.filter(lacksContext)
+		.map((row) => modelLabel(row.id.trim()));
+	const modelError =
+		modelDraftError ??
+		[...form.models, modelDraft]
+			.flatMap((row) =>
+				(["contextWindow", "maxOutputTokens"] as const).map((field) =>
+					editingLimit === `${row.rowID}:${field}` ? null : typedLimitError(row, field),
+				),
+			)
+			.find((message) => message !== null) ??
+		(contextRequired && withoutContext.length > 0
+			? "Every model needs a context size before you can save"
+			: null);
 
 	const allModelsSupportReasoning =
 		form.models.length > 0 && form.models.every((model) => model.reasoning);
@@ -590,7 +630,8 @@ export function CustomProviderForm({
 							<FieldDescription>
 								Load the models this endpoint offers, or add them by ID. Kilo reads each
 								model&apos;s context size from llama.cpp and vLLM servers and keeps it up to date
-								unless you change it.
+								unless you change it. Without a max output, Kilo reserves a fifth of the context for
+								replies, up to 32,000 tokens.
 							</FieldDescription>
 						</div>
 						<div className="border-border overflow-x-auto rounded-lg border">
@@ -672,24 +713,22 @@ export function CustomProviderForm({
 																index={index}
 																status={contextDetection.statusOf(model)}
 																canDetect={contextDetection.available}
-																onChange={(contextWindow) => {
-																	updateModel(index, { contextWindow });
-																	if (oversizedOutputRow === model.rowID) showModelError(null);
-																}}
+																input={limitInput(model, "contextWindow", (change) =>
+																	changeModel(model.rowID, change),
+																)}
 																onDetect={() => void contextDetection.detect([model])}
 															/>
 														</TableCell>
 														<TableCell>
-															<TokenLimitInput
-																value={model.maxOutputTokens}
-																label={`Max output for ${model.id}`}
-																placeholder="Unset"
-																qaId={`kilo-providers-model-output-${index}`}
-																invalid={oversizedOutputRow === model.rowID}
-																onChange={(maxOutputTokens) => {
-																	updateModel(index, { maxOutputTokens });
-																	if (oversizedOutputRow === model.rowID) showModelError(null);
-																}}
+															<Input
+																inputMode="numeric"
+																className="tabular-nums"
+																placeholder="Auto"
+																aria-label={`Max output for ${model.id}`}
+																{...limitInput(model, "maxOutputTokens", (change) =>
+																	changeModel(model.rowID, change),
+																)}
+																data-qa-id={`kilo-providers-model-output-${index}`}
 															/>
 														</TableCell>
 														<TableCell className={CHECKBOX_CELL}>
@@ -741,10 +780,7 @@ export function CustomProviderForm({
 										) : null}
 									</Table>
 								</div>
-								<Field
-									data-invalid={Boolean(modelDraftError)}
-									className="border-border gap-0 border-t"
-								>
+								<Field data-invalid={Boolean(modelError)} className="border-border gap-0 border-t">
 									<FieldLabel htmlFor={ids.modelId} className="sr-only">
 										Model ID
 									</FieldLabel>
@@ -770,28 +806,23 @@ export function CustomProviderForm({
 											/>
 										</div>
 										<div>
-											<TokenLimitInput
-												value={modelDraft.contextWindow}
-												label="Context limit for new model"
+											<Input
+												inputMode="numeric"
+												className="tabular-nums"
 												placeholder="e.g. 64K"
-												qaId="kilo-providers-model-context-input"
-												onChange={(contextWindow) => {
-													setModelDraft((current) => ({ ...current, contextWindow }));
-													if (oversizedOutputRow === "draft") showModelError(null);
-												}}
+												aria-label="Context limit for new model"
+												{...limitInput(modelDraft, "contextWindow", setModelDraft)}
+												data-qa-id="kilo-providers-model-context-input"
 											/>
 										</div>
 										<div>
-											<TokenLimitInput
-												value={modelDraft.maxOutputTokens}
-												label="Max output for new model"
-												placeholder="Optional"
-												qaId="kilo-providers-model-output-input"
-												invalid={oversizedOutputRow === "draft"}
-												onChange={(maxOutputTokens) => {
-													setModelDraft((current) => ({ ...current, maxOutputTokens }));
-													if (oversizedOutputRow === "draft") showModelError(null);
-												}}
+											<Input
+												inputMode="numeric"
+												className="tabular-nums"
+												placeholder="Auto"
+												aria-label="Max output for new model"
+												{...limitInput(modelDraft, "maxOutputTokens", setModelDraft)}
+												data-qa-id="kilo-providers-model-output-input"
 											/>
 										</div>
 										<div className="flex justify-center">
@@ -829,25 +860,25 @@ export function CustomProviderForm({
 											</Button>
 										</div>
 									</div>
-									{modelDraftError ? (
-										<FieldError className="px-2 pb-2.5">{modelDraftError}</FieldError>
+									{modelError ? (
+										<FieldError className="px-2 pb-2.5">{modelError}</FieldError>
 									) : null}
 								</Field>
 							</div>
 						</div>
-						{withoutContextLimit.length > 0 ? (
+						{withoutContext.length > 0 ? (
 							<Alert data-qa-id="kilo-providers-models-without-context">
 								<TriangleAlertIcon aria-hidden="true" className="text-warning" />
 								<AlertTitle>
-									No context limit for{" "}
-									{withoutContextLimit.length > 3
-										? `${withoutContextLimit.length} models`
-										: withoutContextLimit.join(", ")}
+									Context size needed for{" "}
+									{withoutContext.length > 3
+										? `${withoutContext.length} models`
+										: withoutContext.join(", ")}
 								</AlertTitle>
 								<AlertDescription className="text-xs">
-									Kilo won&apos;t compact these conversations in time, so a long session can stop
-									with an error once the server&apos;s limit is reached. Enter the context size the
-									server runs each model with (for llama.cpp, its{" "}
+									Kilo uses it to compact long conversations before the server&apos;s limit is
+									reached. Detect it from the server with the button in the Context field, or enter
+									the size the server runs the model with (for llama.cpp, its{" "}
 									<span className="whitespace-nowrap">--ctx-size</span>).
 								</AlertDescription>
 							</Alert>

@@ -193,6 +193,9 @@ export const CUSTOM_AI_PROVIDER_API_FORMATS = [
 ] as const;
 export type CustomAiProviderApiFormat = (typeof CUSTOM_AI_PROVIDER_API_FORMATS)[number];
 
+/** The most of a custom model's context its max output may take, leaving the rest to the conversation. */
+export const CUSTOM_MODEL_MAX_OUTPUT_SHARE = 0.5;
+
 export const customAiProviderSchema = z.object({
 	aiProviderId: aiProviderIdSchema,
 	name: z.string().trim().min(1).max(200),

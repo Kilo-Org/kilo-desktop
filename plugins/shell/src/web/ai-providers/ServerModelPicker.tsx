@@ -29,11 +29,23 @@ type Listing =
 	| { readonly status: "listed"; readonly modelIds: readonly string[] };
 
 /** Lists the models the form's server offers, to add the ones the person ticks. */
-export function ServerModelPicker({ disabled, ...props }: PickerProps & { disabled: boolean }) {
+export function ServerModelPicker({
+	disabled,
+	connection,
+	...props
+}: PickerProps & { disabled: boolean }) {
 	const [open, setOpen] = useState(false);
+	/** The form's connection when the picker was opened. */
+	const [asked, setAsked] = useState<ServerConnection | null>(null);
 	const [attempt, setAttempt] = useState(0);
 	return (
-		<Popover open={open} onOpenChange={setOpen}>
+		<Popover
+			open={open}
+			onOpenChange={(next) => {
+				if (next) setAsked(connection);
+				setOpen(next);
+			}}
+		>
 			<PopoverTrigger
 				render={
 					<Button
@@ -54,15 +66,18 @@ export function ServerModelPicker({ disabled, ...props }: PickerProps & { disabl
 				className="w-96 max-w-[calc(100vw-2rem)] gap-0 p-0"
 				data-qa-id="kilo-providers-server-models"
 			>
-				<PickerContent
-					key={attempt}
-					{...props}
-					onRetry={() => setAttempt((current) => current + 1)}
-					onAdd={(modelIds) => {
-						props.onAdd(modelIds);
-						setOpen(false);
-					}}
-				/>
+				{asked ? (
+					<PickerContent
+						key={attempt}
+						{...props}
+						connection={asked}
+						onRetry={() => setAttempt((current) => current + 1)}
+						onAdd={(modelIds) => {
+							props.onAdd(modelIds);
+							setOpen(false);
+						}}
+					/>
+				) : null}
 			</PopoverContent>
 		</Popover>
 	);
@@ -76,7 +91,6 @@ function PickerContent({
 	onRetry,
 }: PickerProps & { onRetry(): void }) {
 	const models = useDomainObject(Models);
-	const [asked] = useState(connection);
 	const [listing, setListing] = useState<Listing>({ status: "loading" });
 	const [query, setQuery] = useState("");
 	const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
@@ -85,7 +99,7 @@ function PickerContent({
 	useEffect(() => {
 		if (!listCustomModels) return;
 		let active = true;
-		listCustomModels(asked).then(
+		listCustomModels(connection).then(
 			({ modelIds }) => active && setListing({ status: "listed", modelIds }),
 			(error: unknown) =>
 				active &&
@@ -97,7 +111,7 @@ function PickerContent({
 		return () => {
 			active = false;
 		};
-	}, [listCustomModels, asked]);
+	}, [listCustomModels, connection]);
 
 	if (listing.status === "loading") {
 		return (

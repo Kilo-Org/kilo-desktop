@@ -1,7 +1,12 @@
 import type { KernelLogger } from "@kilo-desktop/kernel";
 
-import type { CustomAiProviderApiFormat } from "../../contracts";
-import { apiFormatOf, isCustomProviderPackage } from "./custom-ai-provider";
+import { CUSTOM_MODEL_MAX_OUTPUT_SHARE, type CustomAiProviderApiFormat } from "../../contracts";
+import {
+	apiFormatOf,
+	isCustomProviderPackage,
+	limitEntry,
+	savedLimits,
+} from "./custom-ai-provider";
 import type { DetectedContextLimits } from "./detected-context-limits";
 import type { KiloGlobalConfig, KiloModelsClient, KiloProviderList } from "./kilo-models-client";
 import { readServerContextLimits, type ServerContextOptions } from "./server-context-limits";
@@ -51,7 +56,7 @@ interface CustomProvider {
 	readonly apiFormat: CustomAiProviderApiFormat;
 	readonly baseUrl: string;
 	readonly headers: Readonly<Record<string, string>>;
-	/** Each model's saved limits; an unknown one is absent. */
+	/** Each model's limits as a person set or the server told them; an unset one is absent. */
 	readonly models: ReadonlyMap<string, { readonly context?: number; readonly output?: number }>;
 }
 
@@ -59,14 +64,6 @@ type LimitChanges = Readonly<Record<string, Readonly<Record<string, number>>>>;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
 	return !!value && typeof value === "object" && !Array.isArray(value);
-}
-
-function limitsOf(model: unknown): { context?: number; output?: number } {
-	const limit = isRecord(model) && isRecord(model.limit) ? model.limit : {};
-	const positive = (value: unknown) => (typeof value === "number" && value > 0 ? value : undefined);
-	const context = positive(limit.context);
-	const output = positive(limit.output);
-	return { ...(context ? { context } : {}), ...(output ? { output } : {}) };
 }
 
 function customProvider(entry: unknown): CustomProvider | undefined {
@@ -83,7 +80,7 @@ function customProvider(entry: unknown): CustomProvider | undefined {
 		models: new Map(
 			Object.entries(isRecord(entry.models) ? entry.models : {})
 				.filter(([, model]) => isRecord(model))
-				.map(([modelId, model]) => [modelId, limitsOf(model)]),
+				.map(([modelId, model]) => [modelId, savedLimits(model)]),
 		),
 	};
 }
@@ -138,9 +135,11 @@ export function createContextLimitSync(options: ContextLimitSyncOptions): Contex
 				const saved = now.models.get(modelId);
 				if (!saved || saved.context === context) return false;
 				if (!follows(aiProviderId, modelId, saved.context)) return false;
-				if (saved.output === undefined || saved.output < context) return true;
+				if (saved.output === undefined || saved.output <= context * CUSTOM_MODEL_MAX_OUTPUT_SHARE) {
+					return true;
+				}
 				logger.warn(
-					`Kept the context limit of ${aiProviderId}/${modelId}: its server's (${context}) doesn't fit its max output (${saved.output})`,
+					`Kept the context limit of ${aiProviderId}/${modelId}: its server's (${context}) leaves no room beside its max output (${saved.output})`,
 				);
 				return false;
 			}),
@@ -192,7 +191,7 @@ export function createContextLimitSync(options: ContextLimitSyncOptions): Contex
 				const saved = customProvider(config.provider?.[aiProviderId]);
 				const models = Object.entries(limits).map(([modelId, context]) => [
 					modelId,
-					{ limit: { context, output: saved?.models.get(modelId)?.output ?? 0 } },
+					{ limit: limitEntry(context, saved?.models.get(modelId)?.output) },
 				]);
 				return [aiProviderId, { models: Object.fromEntries(models) }];
 			}),

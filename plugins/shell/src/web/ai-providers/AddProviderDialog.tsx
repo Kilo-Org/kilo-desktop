@@ -109,7 +109,10 @@ export function AddProviderDialog({
 	const updateSearch = (next: string) => {
 		const nextSearching = next.trim().length > 0;
 		if (nextSearching && !isSearching && bodyRef.current) {
-			setLockedBodyHeight(bodyRef.current.getBoundingClientRect().height);
+			const computedHeight = Number.parseFloat(getComputedStyle(bodyRef.current).height);
+			setLockedBodyHeight(
+				Number.isFinite(computedHeight) ? computedHeight : bodyRef.current.offsetHeight,
+			);
 		} else if (!nextSearching && lockedBodyHeight !== null) {
 			setLockedBodyHeight(null);
 		}

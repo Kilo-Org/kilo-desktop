@@ -20,6 +20,7 @@ import { chatChromeStubReplies, chatChromeStubTitles } from "./testdata/chat/chr
 import { chatFileMentionStubReplies } from "./testdata/chat/file-mentions.js";
 import { chatFirstSendFailureStubErrors } from "./testdata/chat/first-send-failures.js";
 import {
+	chatInvalidSendsStubGates,
 	chatInvalidSendsStubReplies,
 	chatInvalidSendsStubTitles,
 } from "./testdata/chat/invalid-sends.js";
@@ -82,6 +83,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
 		CHAT_COMPLETION_ERRORS,
 		sessionNegativeStubHolds,
 		sessionEdgeStubApprovals,
+		chatInvalidSendsStubGates,
 	);
 	process.env[CHAT_COMPLETIONS_STUB_URL_ENV] = chatCompletions.url;
 	const teardown = async () => {

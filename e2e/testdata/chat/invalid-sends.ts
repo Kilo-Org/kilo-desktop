@@ -26,3 +26,6 @@ export const chatInvalidSendsStubReplies: Record<string, string> = {
 export const chatInvalidSendsStubTitles: Record<string, string> = {
 	[chatInvalidSendsData.duplicate.marker]: chatInvalidSendsData.title,
 };
+
+/** Markers whose reply the stub holds at its gate until the spec releases it. */
+export const chatInvalidSendsStubGates: readonly string[] = [chatInvalidSendsData.duplicate.marker];

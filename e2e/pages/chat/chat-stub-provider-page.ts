@@ -1,7 +1,7 @@
 import { expect } from "@playwright/test";
 import { click, fill, getLocatorByTestId, isElementVisible } from "@anaconda/playwright-utils";
 import { getPage } from "@anaconda/playwright-utils/page-utils";
-import { getRequest } from "@anaconda/playwright-utils/api-utils";
+import { getRequest, postRequest } from "@anaconda/playwright-utils/api-utils";
 
 import { AiProvidersPage } from "../shell/ai-providers-page.js";
 import {
@@ -122,6 +122,13 @@ export class ChatStubProviderPage {
 			payload.matchingRequestCount,
 			`The stub should have captured ${expected} request(s) carrying "${promptMarker}"`,
 		).toBe(expected);
+	}
+
+	/** Releases the gated reply waiting on `promptMarker`, letting its turn finish. */
+	async releaseGatedReply(promptMarker: string): Promise<void> {
+		const url = `${this.stubUrl()}${CHAT_COMPLETIONS_STUB_INTROSPECTION_PATH}?release=${encodeURIComponent(promptMarker)}`;
+		const response = await postRequest(url);
+		expect(response.ok(), `Releasing the gate for "${promptMarker}" should succeed`).toBe(true);
 	}
 
 	async waitForCapturedRequest(promptMarker: string): Promise<CapturedCompletionRequest> {

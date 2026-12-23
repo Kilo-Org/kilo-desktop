@@ -562,6 +562,16 @@ export class ChatComposerPage {
 		});
 	}
 
+	/** The chat is mid-turn: Stop generating shows and Send is gone. */
+	async verifyChatWorking(): Promise<void> {
+		await expectElementToBeVisible(this.stopButton(), {
+			message: "Stop generating should show while the turn runs",
+		});
+		await expectElementToBeHidden(this.sendButton(), {
+			message: "Send should hide while the turn runs",
+		});
+	}
+
 	/** The chat is idle: Send is back and Stop generating is gone, so another turn can start. */
 	async verifyChatIdle(): Promise<void> {
 		await expectElementToBeVisible(this.sendButton(), { message: "Send should return when idle" });

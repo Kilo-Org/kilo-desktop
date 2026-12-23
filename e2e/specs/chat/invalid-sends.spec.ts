@@ -50,6 +50,9 @@ test.describe("Invalid and duplicate sends", () => {
 
 		await chatComposerPage.sendWithDoubleEnter(prompt);
 		await chatComposerPage.verifyChatStarted(prompt);
+		await chatStubProviderPage.waitForCapturedRequest(marker);
+		await chatComposerPage.verifyChatWorking();
+		await chatStubProviderPage.releaseGatedReply(marker);
 		await chatComposerPage.verifyAssistantReplyVisible(data.duplicate.reply);
 		await chatComposerPage.verifyChatIdle();
 

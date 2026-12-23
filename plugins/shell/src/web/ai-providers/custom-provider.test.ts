@@ -5,16 +5,29 @@ import {
 	findDuplicate,
 	formFromCustomAiProvider,
 	generateProviderID,
+	modelLabel,
+	needsContext,
+	parseTokenLimit,
 	toCustomAiProvider,
 	validateHeaders,
 	type CustomProviderFormState,
 } from "./custom-provider";
 
-const row = (id: string, patch: { reasoning?: boolean; supportsImages?: boolean } = {}) => ({
+const row = (
+	id: string,
+	patch: {
+		reasoning?: boolean;
+		supportsImages?: boolean;
+		contextWindow?: number;
+		maxOutputTokens?: number;
+	} = {},
+) => ({
 	rowID: id,
 	id,
 	reasoning: patch.reasoning ?? false,
 	supportsImages: patch.supportsImages ?? false,
+	...(patch.contextWindow ? { contextWindow: patch.contextWindow } : {}),
+	...(patch.maxOutputTokens ? { maxOutputTokens: patch.maxOutputTokens } : {}),
 });
 
 const FILLED: CustomProviderFormState = {
@@ -111,9 +124,69 @@ describe("toCustomAiProvider", () => {
 		).toEqual({ error });
 	});
 
+	it("saves the context and output limits entered", () => {
+		const result = toCustomAiProvider(
+			{ ...FILLED, models: [row("qwen", { contextWindow: 65_536, maxOutputTokens: 8_192 })] },
+			{ aiProviderId: "vllm", apiKey: undefined },
+		);
+		expect("value" in result && result.value.models[0]).toMatchObject({
+			contextWindow: 65_536,
+			maxOutputTokens: 8_192,
+		});
+	});
+
+	it("rejects a max output over half the model's context", () => {
+		expect(
+			toCustomAiProvider(
+				{ ...FILLED, models: [row("qwen", { contextWindow: 4_096, maxOutputTokens: 2_049 })] },
+				{ aiProviderId: "vllm", apiKey: undefined },
+			),
+		).toEqual({
+			error:
+				'Max output for "qwen" must leave room for the conversation (at most half its context)',
+		});
+	});
+
 	it("rejects what kilo.core's contract would", () => {
 		const result = toCustomAiProvider(FILLED, { aiProviderId: "Bad ID", apiKey: undefined });
 		expect(result).toHaveProperty("error");
+	});
+});
+
+describe("parseTokenLimit", () => {
+	it.each([
+		["65536", 65_536],
+		[" 65,536 ", 65_536],
+		["32K", 32_768],
+		["128 k", 131_072],
+		["256", 256],
+		["1048576", 1_048_576],
+	])("reads %s", (text, tokens) => {
+		expect(parseTokenLimit(text, "contextWindow")).toBe(tokens);
+	});
+
+	it("leaves an empty field unset", () => {
+		expect(parseTokenLimit("  ", "contextWindow")).toBeUndefined();
+	});
+
+	it.each(["1.5", "1,5", "abc", "6553x", "k", "-1", "0", "255", "1048577", "65536k"])(
+		"refuses %s as a context",
+		(text) => {
+			expect(parseTokenLimit(text, "contextWindow")).toBeNull();
+		},
+	);
+
+	it("takes a max output down to one token", () => {
+		expect(parseTokenLimit("1", "maxOutputTokens")).toBe(1);
+		expect(parseTokenLimit("0", "maxOutputTokens")).toBeNull();
+	});
+});
+
+describe("needsContext", () => {
+	it("asks for a context of every named model without one", () => {
+		const typed = { ...row("typed"), typed: { contextWindow: "64k" } };
+		const rows = [row("qwen", { contextWindow: 32_768 }), row("llama"), typed, row(" ")];
+		expect(rows.filter(needsContext).map((model) => model.id)).toEqual(["llama"]);
 	});
 });
 
@@ -165,4 +238,23 @@ describe("formFromCustomAiProvider", () => {
 			},
 		]);
 	});
+});
+
+describe("modelLabel", () => {
+	it.each([
+		["/Users/me/My Models/gemma-3-4b-it_q4_k_m_2cf33195a03e5c43.gguf", "gemma-3-4b-it (Q4_K_M)"],
+		["/models/Qwen3-8B-Q8_0.gguf", "Qwen3-8B (Q8_0)"],
+		["C:\\models\\llama.F16.gguf", "llama (F16)"],
+		["/models/big-Q4_K_M-00001-of-00003.gguf", "big (Q4_K_M)"],
+		["/models/custom.gguf", "custom"],
+	])("names the model file %s", (id, label) => {
+		expect(modelLabel(id)).toBe(label);
+	});
+
+	it.each(["gemma", "org/gemma-3-4b-q4_k_m", "deadbeef_2cf33195a03e5c43"])(
+		"keeps the server's own name %s",
+		(id) => {
+			expect(modelLabel(id)).toBe(id);
+		},
+	);
 });

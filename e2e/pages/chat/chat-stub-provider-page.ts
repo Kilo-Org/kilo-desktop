@@ -35,6 +35,8 @@ export class ChatStubProviderPage {
 	private readonly nameInput = () => getLocatorByTestId("kilo-providers-custom-name");
 	private readonly urlInput = () => getLocatorByTestId("kilo-providers-custom-url");
 	private readonly modelIdInput = () => getLocatorByTestId("kilo-providers-model-id-input");
+	private readonly modelContextInput = () =>
+		getLocatorByTestId("kilo-providers-model-context-input");
 	private readonly modelImagesCheckbox = () =>
 		getLocatorByTestId("kilo-providers-model-images-input");
 	private readonly addModelButton = () => getLocatorByTestId("kilo-providers-add-model");
@@ -69,6 +71,7 @@ export class ChatStubProviderPage {
 		await fill(this.nameInput(), CUSTOM_PROVIDER_NAME);
 		await fill(this.urlInput(), this.stubUrl());
 		await fill(this.modelIdInput(), CUSTOM_MODEL_ID);
+		await fill(this.modelContextInput(), "200000");
 		await click(this.modelImagesCheckbox());
 		await click(this.addModelButton());
 		await click(this.saveButton());

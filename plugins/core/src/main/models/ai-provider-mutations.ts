@@ -6,6 +6,7 @@ import type { AiProviderOAuthAuthorization, customAiProviderSchema } from "../..
 import {
 	fromKiloProviderEntry,
 	isCustomProviderPackage,
+	MASKED_API_KEY,
 	resolveApiKeyChange,
 	toKiloProviderEntry,
 	withCustomProviderDeletions,
@@ -70,22 +71,32 @@ export async function completeAiProviderOAuth(
 	);
 }
 
-/** Removes the stored key, and the provider's config entry when it is a custom one. */
+/**
+ * Removes the stored key, and the provider's config entry when it is a custom
+ * one. `onWritten` is as for `saveCustomAiProvider`.
+ */
 export async function disconnectAiProvider(
 	client: KiloModelsClient,
 	aiProviderId: string,
+	onWritten?: () => void,
 ): Promise<void> {
 	const config = await client.readGlobalConfig();
 	const entry = config.provider?.[aiProviderId];
 	const custom = isRecord(entry) && isCustomProviderPackage(entry.npm);
 	await client.removeApiKey(aiProviderId);
 	if (custom) await client.updateGlobalConfig({ provider: { [aiProviderId]: null } });
+	onWritten?.();
 	await client.disposeInstances();
 }
 
+/**
+ * `onWritten` runs as soon as the config is written, before Kilo reloads: what
+ * is kept about the saved provider must match it even when reloading fails.
+ */
 export async function saveCustomAiProvider(
 	client: KiloModelsClient,
 	provider: CustomAiProviderInput,
+	onWritten?: () => void,
 ): Promise<void> {
 	const id = provider.aiProviderId;
 	const config = await client.readGlobalConfig();
@@ -99,6 +110,7 @@ export async function saveCustomAiProvider(
 	await client.updateGlobalConfig({
 		provider: { [id]: withCustomProviderDeletions(existing, entry.value) },
 	});
+	onWritten?.();
 	await client.disposeInstances();
 }
 
@@ -110,4 +122,47 @@ export async function readCustomAiProvider(
 	const [config, list] = await Promise.all([client.readGlobalConfig(), client.listAiProviders()]);
 	const hasStoredKey = Boolean(list.all.find((provider) => provider.id === aiProviderId)?.key);
 	return fromKiloProviderEntry(aiProviderId, config.provider?.[aiProviderId], hasStoredKey);
+}
+
+interface CustomServerCredentials {
+	readonly apiKey?: string | undefined;
+	readonly headers?: Readonly<Record<string, string>> | undefined;
+}
+
+/**
+ * The key and headers to ask a custom provider's server with: the ones given,
+ * and the stored key when none is. What was saved for one server only goes to
+ * that server, so a base URL being edited never receives another's secrets: a
+ * header with a saved value is left out there, under whatever name.
+ */
+export async function customServerCredentials(
+	client: KiloModelsClient,
+	input: CustomServerCredentials & { readonly aiProviderId: string; readonly baseUrl: string },
+): Promise<CustomServerCredentials> {
+	const keepsKey = input.apiKey === undefined || input.apiKey === MASKED_API_KEY;
+	const typedKey = keepsKey ? undefined : input.apiKey?.trim() || undefined;
+	const config = await client.readGlobalConfig();
+	const entry = config.provider?.[input.aiProviderId];
+	const saved = isRecord(entry) && isRecord(entry.options) ? entry.options : {};
+
+	if (!sameOrigin(saved.baseURL, input.baseUrl)) {
+		const savedValues = new Set(
+			Object.values(isRecord(saved.headers) ? saved.headers : {}).map((value) =>
+				String(value).trim(),
+			),
+		);
+		const typedHeaders = Object.entries(input.headers ?? {}).filter(
+			([, value]) => !savedValues.has(value.trim()),
+		);
+		return { apiKey: typedKey, headers: Object.fromEntries(typedHeaders) };
+	}
+	if (!keepsKey) return { apiKey: typedKey, headers: input.headers };
+	const list = await client.listAiProviders();
+	const storedKey = list.all.find((provider) => provider.id === input.aiProviderId)?.key;
+	return { apiKey: storedKey || undefined, headers: input.headers };
+}
+
+function sameOrigin(savedUrl: unknown, url: string): boolean {
+	if (typeof savedUrl !== "string" || !URL.canParse(savedUrl) || !URL.canParse(url)) return false;
+	return new URL(savedUrl).origin === new URL(url).origin;
 }

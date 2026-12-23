@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import { customAiProviderSchema } from "../../contracts";
+
 import {
 	fromKiloProviderEntry,
 	isCustomProviderPackage,
@@ -7,6 +9,7 @@ import {
 	sanitizeKiloProviderEntry,
 	toKiloProviderEntry,
 	withCustomProviderDeletions,
+	savedLimits,
 } from "./custom-ai-provider";
 
 describe("isCustomProviderPackage", () => {
@@ -130,7 +133,7 @@ describe("toKiloProviderEntry", () => {
 						modalities: { input: ["text", "image"], output: ["text"] },
 						limit: { context: 128_000, output: 8_000 },
 					},
-					small: { name: "Small", limit: { context: 4_096, output: 0 } },
+					small: { name: "Small", limit: { context: 4_096, output: 819 } },
 				},
 			},
 		});
@@ -303,5 +306,43 @@ describe("withCustomProviderDeletions", () => {
 			options: { baseURL: "https://example.com/v1", headers: { Authorization: "Bearer secret" } },
 		};
 		expect(withCustomProviderDeletions(existing, next).options.headers).toBeNull();
+	});
+});
+
+describe("limits of a model with only a context", () => {
+	const saved = (contextWindow: number, maxOutputTokens?: number) => {
+		const result = toKiloProviderEntry(
+			customAiProviderSchema.parse({
+				aiProviderId: "vllm",
+				name: "vLLM",
+				baseUrl: "http://127.0.0.1:8000/v1",
+				models: [
+					{
+						modelId: "m",
+						name: "M",
+						contextWindow,
+						...(maxOutputTokens ? { maxOutputTokens } : {}),
+					},
+				],
+			}),
+			undefined,
+		);
+		if ("error" in result) throw new Error(result.error);
+		return result.value;
+	};
+
+	it.each([
+		[32_768, 6_553],
+		[65_536, 13_107],
+		[262_144, 32_000],
+	])("reserves part of a context of %i for the reply", (context, output) => {
+		const entry = saved(context);
+		expect(entry.models.m?.limit).toEqual({ context, output });
+	});
+
+	it("keeps a max output a person set", () => {
+		const entry = saved(65_536, 8_192);
+		expect(entry.models.m?.limit).toEqual({ context: 65_536, output: 8_192 });
+		expect(savedLimits(entry.models.m)).toEqual({ context: 65_536, output: 8_192 });
 	});
 });

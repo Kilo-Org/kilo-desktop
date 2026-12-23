@@ -2,11 +2,14 @@ import {
 	ChevronDownIcon,
 	ExternalLinkIcon,
 	PlusIcon,
+	RefreshCwIcon,
 	RotateCcwIcon,
 	Trash2Icon,
+	TriangleAlertIcon,
 } from "lucide-react";
-import { useId, useState, type FormEvent, type ReactNode } from "react";
+import { useId, useState, type FormEvent, type ReactNode, type ChangeEvent } from "react";
 
+import { Alert, AlertDescription, AlertTitle } from "@kilo-desktop/ui/components/alert";
 import { Badge } from "@kilo-desktop/ui/components/badge";
 import {
 	Table,
@@ -40,6 +43,13 @@ import {
 	FieldSet,
 } from "@kilo-desktop/ui/components/field";
 import { Input } from "@kilo-desktop/ui/components/input";
+import {
+	InputGroup,
+	InputGroupAddon,
+	InputGroupButton,
+	InputGroupInput,
+} from "@kilo-desktop/ui/components/input-group";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@kilo-desktop/ui/components/tooltip";
 import { Separator } from "@kilo-desktop/ui/components/separator";
 import { Checkbox } from "@kilo-desktop/ui/components/checkbox";
 import {
@@ -64,17 +74,33 @@ import {
 	findDuplicate,
 	formFromCustomAiProvider,
 	generateProviderID,
+	needsContext,
+	hasTypedLimitError,
+	limitText,
+	readTypedLimits,
+	typedLimitError,
+	withTypedLimit,
+	type LimitField,
+	tokenLimitError,
 	toCustomAiProvider,
 	validateHeaders,
+	followsServerContext,
+	modelLabel,
+	serverConnection,
 	type CustomProviderFormState,
 	type HeaderRow,
 	type ModelRow,
 } from "./custom-provider";
+import { ServerModelPicker } from "./ServerModelPicker";
+import { useContextDetection, type DetectionStatus } from "./use-context-detection";
 
 /** Same docs deep-link as Kilo VS Code / Cursor custom provider UI. */
 const CUSTOM_PROVIDER_DOCS_URL = "https://kilo.ai/docs/ai-providers#custom-provider";
+/** The add row under the models table: the table's column widths and cell padding, so they line up. */
 const MODEL_ROW_LAYOUT =
-	"grid min-w-0 grid-cols-[minmax(8rem,1fr)_5.5rem_5.5rem_3.5rem] items-center gap-2";
+	"grid min-w-0 grid-cols-[minmax(0,1fr)_7.5rem_6rem_5.5rem_5.5rem_5rem] items-center py-2.5 *:min-w-0 *:px-2";
+/** Centres a checkbox under its header, undoing the table's own checkbox padding. */
+const CHECKBOX_CELL = "[&:has([role=checkbox])]:pr-2";
 const HEADER_ROW_LAYOUT =
 	"grid min-w-0 grid-cols-[minmax(8rem,1fr)_minmax(10rem,1.5fr)_3.5rem] items-center gap-2";
 
@@ -97,10 +123,104 @@ type CustomProviderFormProps = {
 };
 
 export const EMBEDDED_CUSTOM_PROVIDER_CONTENT_CLASS_NAME =
-	"max-h-[min(48rem,calc(100dvh-4rem))] grid-rows-[auto_minmax(0,1fr)_auto] gap-0 overflow-hidden p-0";
+	"sm:max-w-2xl max-h-[min(48rem,calc(100dvh-4rem))] grid-rows-[auto_minmax(0,1fr)_auto] gap-0 overflow-hidden p-0";
 
 function emptyModel(): ModelRow {
 	return { rowID: crypto.randomUUID(), id: "", reasoning: false, supportsImages: false };
+}
+
+interface LimitInputProps {
+	value: string;
+	"aria-invalid": true | undefined;
+	onChange(event: ChangeEvent<HTMLInputElement>): void;
+	onBlur(): void;
+}
+
+/** A listed model's context limit, with a button that reads it from the server. */
+function ModelContextInput({
+	model,
+	index,
+	status,
+	canDetect,
+	input,
+	onDetect,
+}: {
+	model: ModelRow;
+	index: number;
+	status: DetectionStatus;
+	canDetect: boolean;
+	input: LimitInputProps;
+	onDetect(): void;
+}) {
+	const detecting = status === "detecting";
+	return (
+		<InputGroup>
+			<InputGroupInput
+				inputMode="numeric"
+				className="tabular-nums"
+				placeholder="Unset"
+				aria-label={`Context limit for ${model.id}`}
+				{...input}
+				data-qa-id={`kilo-providers-model-context-${index}`}
+			/>
+			<InputGroupAddon align="inline-end">
+				<Tooltip>
+					<TooltipTrigger
+						render={
+							<InputGroupButton
+								size="icon-xs"
+								aria-label={`Auto detect context for ${model.id}`}
+								// Not `disabled`, which would dim the whole field.
+								aria-disabled={detecting || !canDetect || undefined}
+								className="aria-disabled:opacity-50"
+								onClick={() => {
+									if (!detecting && canDetect) onDetect();
+								}}
+								data-qa-id={`kilo-providers-detect-context-${index}`}
+							/>
+						}
+					>
+						{detecting ? <Spinner aria-hidden="true" /> : <RefreshCwIcon />}
+					</TooltipTrigger>
+					<TooltipContent>
+						{canDetect ? "Auto detect context" : "Enter the base URL to detect the context"}
+					</TooltipContent>
+				</Tooltip>
+			</InputGroupAddon>
+		</InputGroup>
+	);
+}
+
+/** Where a listed model's context came from, or that the server didn't tell it. */
+function ModelContextNote({
+	model,
+	index,
+	status,
+}: {
+	model: ModelRow;
+	index: number;
+	status: DetectionStatus;
+}) {
+	if (status === "unknown") {
+		return (
+			<p
+				className="text-warning truncate text-xs"
+				title="The server didn't tell this model's context size"
+				data-qa-id={`kilo-providers-model-context-unknown-${index}`}
+			>
+				Context not detected
+			</p>
+		);
+	}
+	if (!model.contextWindow || !followsServerContext(model)) return null;
+	return (
+		<p
+			className="text-muted-foreground truncate text-xs"
+			data-qa-id={`kilo-providers-model-context-detected-${index}`}
+		>
+			Context from server
+		</p>
+	);
 }
 
 function emptyHeader(): HeaderRow {
@@ -137,6 +257,12 @@ export function CustomProviderForm({
 	);
 	const [modelDraft, setModelDraft] = useState<ModelRow>(emptyModel);
 	const [modelDraftError, setModelDraftError] = useState<string | null>(null);
+	/** The row whose max output `modelDraftError` is about. */
+	const [oversizedOutputRow, setOversizedOutputRow] = useState<string | null>(null);
+	const showModelError = (error: string | null, outputRow: string | null = null) => {
+		setModelDraftError(error);
+		setOversizedOutputRow(outputRow);
+	};
 	const [headerDraft, setHeaderDraft] = useState<HeaderRow>(emptyHeader);
 	const [headerDraftError, setHeaderDraftError] = useState<string | null>(null);
 	const [localError, setLocalError] = useState<string | null>(null);
@@ -146,23 +272,77 @@ export function CustomProviderForm({
 	);
 	const formError = localError ?? error;
 	const apiKeyRemovalPending = editing && apiKeyChanged && !form.apiKey.trim();
+	const connectionInput = {
+		aiProviderId: existing?.aiProviderId,
+		apiKey: apiKeyChanged ? form.apiKey.trim() : undefined,
+	};
+	const contextDetection = useContextDetection({ form, ...connectionInput, updateForm: setForm });
+
+	/** The limit field being typed in, which isn't judged until it is left. */
+	const [editingLimit, setEditingLimit] = useState<string | null>(null);
+	/** Set once saving was refused for a missing context, to mark the fields that need one. */
+	const [contextRequired, setContextRequired] = useState(false);
+	const lacksContext = (row: ModelRow) =>
+		needsContext(row) && contextDetection.statusOf(row) !== "detecting";
+	const limitInput = (
+		row: ModelRow,
+		field: LimitField,
+		update: (change: (current: ModelRow) => ModelRow) => void,
+	): LimitInputProps => {
+		const key = `${row.rowID}:${field}`;
+		const oversized = field === "maxOutputTokens" && oversizedOutputRow === row.rowID;
+		const unreadable = editingLimit !== key && typedLimitError(row, field) !== null;
+		const missing = field === "contextWindow" && contextRequired && lacksContext(row);
+		return {
+			value: limitText(row, field),
+			"aria-invalid": oversized || unreadable || missing || undefined,
+			onChange: (event) => {
+				const text = event.target.value;
+				setEditingLimit(key);
+				update((current) => withTypedLimit(current, field, text));
+				if (oversizedOutputRow === row.rowID) showModelError(null);
+			},
+			onBlur: () => {
+				setEditingLimit(null);
+				update(readTypedLimits);
+			},
+		};
+	};
+
+	const addServerModels = (modelIds: readonly string[]) => {
+		const listed = new Set(form.models.map((model) => model.id));
+		const added = modelIds
+			.filter((id) => !listed.has(id))
+			.map((id): ModelRow => ({ ...emptyModel(), id }));
+		setForm((current) => ({ ...current, models: [...current.models, ...added] }));
+		showModelError(null);
+		void contextDetection.detect(added);
+	};
 
 	const addModel = () => {
 		const id = modelDraft.id.trim();
 		if (!id) {
-			setModelDraftError("Enter a model ID");
+			showModelError("Enter a model ID");
 			return;
 		}
 		if (form.models.some((model) => model.id === id)) {
-			setModelDraftError(`Model ID "${id}" is already added`);
+			showModelError(`Model ID "${id}" is already added`);
 			return;
 		}
-		setForm((current) => ({
-			...current,
-			models: [...current.models, { ...modelDraft, id }],
-		}));
+		const added = readTypedLimits({ ...modelDraft, id });
+		if (hasTypedLimitError(added)) {
+			setEditingLimit(null);
+			return;
+		}
+		const limitError = tokenLimitError(added);
+		if (limitError) {
+			showModelError(limitError, added.rowID);
+			return;
+		}
+		setForm((current) => ({ ...current, models: [...current.models, added] }));
 		setModelDraft(emptyModel());
-		setModelDraftError(null);
+		showModelError(null);
+		if (!added.contextWindow) void contextDetection.detect([added]);
 	};
 
 	const addHeader = () => {
@@ -188,10 +368,23 @@ export function CustomProviderForm({
 		event.preventDefault();
 		const aiProviderId = existing?.aiProviderId ?? generateProviderID(form.name, blockedIds);
 		const pendingModel = modelDraft.id.trim() ? [{ ...modelDraft, id: modelDraft.id.trim() }] : [];
-		const models = [...form.models, ...pendingModel];
+		const models = [...form.models, ...pendingModel].map(readTypedLimits);
 		const model = findDuplicate(models.map((row) => row.id));
 		if (model) {
-			setModelDraftError(`Model ID "${model}" is already added`);
+			showModelError(`Model ID "${model}" is already added`);
+			return;
+		}
+		if (models.some(hasTypedLimitError)) {
+			setEditingLimit(null);
+			return;
+		}
+		if (models.some(needsContext)) {
+			setContextRequired(true);
+			return;
+		}
+		const oversized = models.find((row) => tokenLimitError(row) !== null);
+		if (oversized) {
+			showModelError(tokenLimitError(oversized), oversized.rowID);
 			return;
 		}
 		const pendingHeader =
@@ -218,6 +411,13 @@ export function CustomProviderForm({
 		void onSubmit(provider.value);
 	};
 
+	const changeModel = (rowID: string, change: (current: ModelRow) => ModelRow) => {
+		setForm((current) => ({
+			...current,
+			models: current.models.map((row) => (row.rowID === rowID ? change(row) : row)),
+		}));
+	};
+
 	const updateModel = (index: number, patch: Partial<ModelRow>) => {
 		setForm((current) => ({
 			...current,
@@ -233,6 +433,22 @@ export function CustomProviderForm({
 			models: current.models.map((row) => ({ ...row, ...patch })),
 		}));
 	};
+
+	const withoutContext = [...form.models, modelDraft]
+		.filter(lacksContext)
+		.map((row) => modelLabel(row.id.trim()));
+	const modelError =
+		modelDraftError ??
+		[...form.models, modelDraft]
+			.flatMap((row) =>
+				(["contextWindow", "maxOutputTokens"] as const).map((field) =>
+					editingLimit === `${row.rowID}:${field}` ? null : typedLimitError(row, field),
+				),
+			)
+			.find((message) => message !== null) ??
+		(contextRequired && withoutContext.length > 0
+			? "Every model needs a context size before you can save"
+			: null);
 
 	const allModelsSupportReasoning =
 		form.models.length > 0 && form.models.every((model) => model.reasoning);
@@ -398,168 +614,275 @@ export function CustomProviderForm({
 
 					<Separator />
 
-					<FieldSet className="gap-3">
+					<FieldSet className="min-w-0 gap-3">
 						<div className="flex flex-col gap-1">
-							<FieldLegend variant="label" className="mb-0">
-								Models
-							</FieldLegend>
-							<FieldDescription>Add each model ID exposed by this endpoint.</FieldDescription>
-						</div>
-						<div className="border-border overflow-hidden rounded-lg border">
-							<div className="scroll-fade-y max-h-60 overflow-y-auto">
-								<Table className="table-fixed" aria-label="Models">
-									<TableHeader>
-										<TableRow>
-											<TableHead scope="col">Model ID</TableHead>
-											<TableHead scope="col" className="w-[5.5rem] text-center">
-												Reasoning
-											</TableHead>
-											<TableHead scope="col" className="w-[5.5rem] text-center">
-												Images
-											</TableHead>
-											<TableHead scope="col" className="w-14">
-												<span className="sr-only">Actions</span>
-											</TableHead>
-										</TableRow>
-									</TableHeader>
-									{form.models.length > 0 ? (
-										<TableBody>
-											<TableRow>
-												<TableCell className="text-muted-foreground font-medium">
-													All models
-												</TableCell>
-												<TableCell className="text-center">
-													<Checkbox
-														checked={allModelsSupportReasoning}
-														onCheckedChange={(checked) => updateAllModels({ reasoning: checked })}
-														aria-label="Toggle reasoning support for all models"
-														data-qa-id="kilo-providers-model-reasoning-all"
-													/>
-												</TableCell>
-												<TableCell className="text-center">
-													<Checkbox
-														checked={allModelsSupportImages}
-														onCheckedChange={(checked) =>
-															updateAllModels({ supportsImages: checked })
-														}
-														aria-label="Toggle image input support for all models"
-														data-qa-id="kilo-providers-model-images-all"
-													/>
-												</TableCell>
-												<TableCell />
-											</TableRow>
-											{form.models.map((model, index) => (
-												<TableRow
-													key={model.rowID}
-													data-qa-id={`kilo-providers-model-row-${index}`}
-												>
-													<TableCell className="truncate font-mono">{model.id}</TableCell>
-													<TableCell className="text-center">
-														<Checkbox
-															checked={model.reasoning}
-															onCheckedChange={(checked) =>
-																updateModel(index, { reasoning: checked })
-															}
-															aria-label={`Reasoning support for ${model.id}`}
-															data-qa-id={`kilo-providers-model-reasoning-${index}`}
-														/>
-													</TableCell>
-													<TableCell className="text-center">
-														<Checkbox
-															checked={model.supportsImages}
-															onCheckedChange={(checked) =>
-																updateModel(index, { supportsImages: checked })
-															}
-															aria-label={`Image input support for ${model.id}`}
-															data-qa-id={`kilo-providers-model-images-${index}`}
-														/>
-													</TableCell>
-													<TableCell className="text-center">
-														<Button
-															type="button"
-															variant="ghost"
-															size="icon-xs"
-															aria-label={`Remove ${model.id}`}
-															onClick={() =>
-																setForm((current) => ({
-																	...current,
-																	models: current.models.filter(
-																		(_, rowIndex) => rowIndex !== index,
-																	),
-																}))
-															}
-															data-qa-id={`kilo-providers-model-remove-${index}`}
-														>
-															<Trash2Icon />
-														</Button>
-													</TableCell>
-												</TableRow>
-											))}
-										</TableBody>
-									) : null}
-								</Table>
+							<div className="flex items-center justify-between gap-3">
+								<FieldLegend variant="label" className="mb-0">
+									Models
+								</FieldLegend>
+								<ServerModelPicker
+									disabled={!contextDetection.available}
+									connection={serverConnection(form, connectionInput)}
+									addedIds={form.models.map((model) => model.id)}
+									onAdd={addServerModels}
+								/>
 							</div>
-							<Field
-								data-invalid={Boolean(modelDraftError)}
-								className="border-border border-t p-2.5"
-							>
-								<FieldLabel htmlFor={ids.modelId} className="sr-only">
-									Model ID
-								</FieldLabel>
-								<div className={MODEL_ROW_LAYOUT}>
-									<Input
-										id={ids.modelId}
-										className="min-w-40 flex-1"
-										placeholder="e.g. gpt-4.1"
-										value={modelDraft.id}
-										aria-invalid={Boolean(modelDraftError) || undefined}
-										onChange={(event) => {
-											setModelDraft((current) => ({ ...current, id: event.target.value }));
-											setModelDraftError(null);
-										}}
-										onKeyDown={(event) => {
-											if (event.key !== "Enter") return;
-											event.preventDefault();
-											addModel();
-										}}
-										data-qa-id="kilo-providers-model-id-input"
-									/>
-									<div className="flex justify-center">
-										<Checkbox
-											checked={modelDraft.reasoning}
-											onCheckedChange={(checked) =>
-												setModelDraft((current) => ({ ...current, reasoning: checked }))
-											}
-											aria-label="Reasoning support for new model"
-											data-qa-id="kilo-providers-model-reasoning-input"
-										/>
-									</div>
-									<div className="flex justify-center">
-										<Checkbox
-											checked={modelDraft.supportsImages}
-											onCheckedChange={(checked) =>
-												setModelDraft((current) => ({ ...current, supportsImages: checked }))
-											}
-											aria-label="Image input support for new model"
-											data-qa-id="kilo-providers-model-images-input"
-										/>
-									</div>
-									<Button
-										type="button"
-										variant="outline"
-										size="sm"
-										className="w-full"
-										disabled={!modelDraft.id.trim()}
-										onClick={addModel}
-										data-qa-id="kilo-providers-add-model"
-									>
-										<PlusIcon data-icon="inline-start" />
-										Add
-									</Button>
-								</div>
-								{modelDraftError ? <FieldError>{modelDraftError}</FieldError> : null}
-							</Field>
+							<FieldDescription>
+								Load the models this endpoint offers, or add them by ID. Kilo reads each
+								model&apos;s context size from llama.cpp and vLLM servers and keeps it up to date
+								unless you change it. Without a max output, Kilo reserves a fifth of the context for
+								replies, up to 32,000 tokens.
+							</FieldDescription>
 						</div>
+						<div className="border-border overflow-x-auto rounded-lg border">
+							<div className="min-w-[38rem]">
+								<div className="scroll-fade-y max-h-60 overflow-y-auto">
+									<Table className="table-fixed" aria-label="Models">
+										<TableHeader>
+											<TableRow>
+												<TableHead scope="col">Model ID</TableHead>
+												<TableHead scope="col" className="w-[7.5rem]">
+													Context
+												</TableHead>
+												<TableHead scope="col" className="w-24">
+													Max output
+												</TableHead>
+												<TableHead scope="col" className="w-[5.5rem] text-center">
+													Reasoning
+												</TableHead>
+												<TableHead scope="col" className="w-[5.5rem] text-center">
+													Images
+												</TableHead>
+												<TableHead scope="col" className="w-20">
+													<span className="sr-only">Actions</span>
+												</TableHead>
+											</TableRow>
+										</TableHeader>
+										{form.models.length > 0 ? (
+											<TableBody>
+												<TableRow>
+													<TableCell className="text-muted-foreground font-medium">
+														All models
+													</TableCell>
+													<TableCell />
+													<TableCell />
+													<TableCell className={CHECKBOX_CELL}>
+														<div className="flex justify-center">
+															<Checkbox
+																checked={allModelsSupportReasoning}
+																onCheckedChange={(checked) =>
+																	updateAllModels({ reasoning: checked })
+																}
+																aria-label="Toggle reasoning support for all models"
+																data-qa-id="kilo-providers-model-reasoning-all"
+															/>
+														</div>
+													</TableCell>
+													<TableCell className={CHECKBOX_CELL}>
+														<div className="flex justify-center">
+															<Checkbox
+																checked={allModelsSupportImages}
+																onCheckedChange={(checked) =>
+																	updateAllModels({ supportsImages: checked })
+																}
+																aria-label="Toggle image input support for all models"
+																data-qa-id="kilo-providers-model-images-all"
+															/>
+														</div>
+													</TableCell>
+													<TableCell />
+												</TableRow>
+												{form.models.map((model, index) => (
+													<TableRow
+														key={model.rowID}
+														data-qa-id={`kilo-providers-model-row-${index}`}
+													>
+														<TableCell>
+															<p className="truncate font-mono" title={model.id}>
+																{modelLabel(model.id)}
+															</p>
+															<ModelContextNote
+																model={model}
+																index={index}
+																status={contextDetection.statusOf(model)}
+															/>
+														</TableCell>
+														<TableCell>
+															<ModelContextInput
+																model={model}
+																index={index}
+																status={contextDetection.statusOf(model)}
+																canDetect={contextDetection.available}
+																input={limitInput(model, "contextWindow", (change) =>
+																	changeModel(model.rowID, change),
+																)}
+																onDetect={() => void contextDetection.detect([model])}
+															/>
+														</TableCell>
+														<TableCell>
+															<Input
+																inputMode="numeric"
+																className="tabular-nums"
+																placeholder="Auto"
+																aria-label={`Max output for ${model.id}`}
+																{...limitInput(model, "maxOutputTokens", (change) =>
+																	changeModel(model.rowID, change),
+																)}
+																data-qa-id={`kilo-providers-model-output-${index}`}
+															/>
+														</TableCell>
+														<TableCell className={CHECKBOX_CELL}>
+															<div className="flex justify-center">
+																<Checkbox
+																	checked={model.reasoning}
+																	onCheckedChange={(checked) =>
+																		updateModel(index, { reasoning: checked })
+																	}
+																	aria-label={`Reasoning support for ${model.id}`}
+																	data-qa-id={`kilo-providers-model-reasoning-${index}`}
+																/>
+															</div>
+														</TableCell>
+														<TableCell className={CHECKBOX_CELL}>
+															<div className="flex justify-center">
+																<Checkbox
+																	checked={model.supportsImages}
+																	onCheckedChange={(checked) =>
+																		updateModel(index, { supportsImages: checked })
+																	}
+																	aria-label={`Image input support for ${model.id}`}
+																	data-qa-id={`kilo-providers-model-images-${index}`}
+																/>
+															</div>
+														</TableCell>
+														<TableCell className="text-center">
+															<Button
+																type="button"
+																variant="ghost"
+																size="icon-xs"
+																aria-label={`Remove ${model.id}`}
+																onClick={() =>
+																	setForm((current) => ({
+																		...current,
+																		models: current.models.filter(
+																			(_, rowIndex) => rowIndex !== index,
+																		),
+																	}))
+																}
+																data-qa-id={`kilo-providers-model-remove-${index}`}
+															>
+																<Trash2Icon />
+															</Button>
+														</TableCell>
+													</TableRow>
+												))}
+											</TableBody>
+										) : null}
+									</Table>
+								</div>
+								<Field data-invalid={Boolean(modelError)} className="border-border gap-0 border-t">
+									<FieldLabel htmlFor={ids.modelId} className="sr-only">
+										Model ID
+									</FieldLabel>
+									<div className={MODEL_ROW_LAYOUT}>
+										<div>
+											<Input
+												id={ids.modelId}
+												placeholder="e.g. gpt-4.1"
+												value={modelDraft.id}
+												aria-invalid={
+													(Boolean(modelDraftError) && !oversizedOutputRow) || undefined
+												}
+												onChange={(event) => {
+													setModelDraft((current) => ({ ...current, id: event.target.value }));
+													showModelError(null);
+												}}
+												onKeyDown={(event) => {
+													if (event.key !== "Enter") return;
+													event.preventDefault();
+													addModel();
+												}}
+												data-qa-id="kilo-providers-model-id-input"
+											/>
+										</div>
+										<div>
+											<Input
+												inputMode="numeric"
+												className="tabular-nums"
+												placeholder="e.g. 64K"
+												aria-label="Context limit for new model"
+												{...limitInput(modelDraft, "contextWindow", setModelDraft)}
+												data-qa-id="kilo-providers-model-context-input"
+											/>
+										</div>
+										<div>
+											<Input
+												inputMode="numeric"
+												className="tabular-nums"
+												placeholder="Auto"
+												aria-label="Max output for new model"
+												{...limitInput(modelDraft, "maxOutputTokens", setModelDraft)}
+												data-qa-id="kilo-providers-model-output-input"
+											/>
+										</div>
+										<div className="flex justify-center">
+											<Checkbox
+												checked={modelDraft.reasoning}
+												onCheckedChange={(checked) =>
+													setModelDraft((current) => ({ ...current, reasoning: checked }))
+												}
+												aria-label="Reasoning support for new model"
+												data-qa-id="kilo-providers-model-reasoning-input"
+											/>
+										</div>
+										<div className="flex justify-center">
+											<Checkbox
+												checked={modelDraft.supportsImages}
+												onCheckedChange={(checked) =>
+													setModelDraft((current) => ({ ...current, supportsImages: checked }))
+												}
+												aria-label="Image input support for new model"
+												data-qa-id="kilo-providers-model-images-input"
+											/>
+										</div>
+										<div>
+											<Button
+												type="button"
+												variant="outline"
+												size="sm"
+												className="w-full"
+												disabled={!modelDraft.id.trim()}
+												onClick={addModel}
+												data-qa-id="kilo-providers-add-model"
+											>
+												<PlusIcon data-icon="inline-start" />
+												Add
+											</Button>
+										</div>
+									</div>
+									{modelError ? (
+										<FieldError className="px-2 pb-2.5">{modelError}</FieldError>
+									) : null}
+								</Field>
+							</div>
+						</div>
+						{withoutContext.length > 0 ? (
+							<Alert data-qa-id="kilo-providers-models-without-context">
+								<TriangleAlertIcon aria-hidden="true" className="text-warning" />
+								<AlertTitle>
+									Context size needed for{" "}
+									{withoutContext.length > 3
+										? `${withoutContext.length} models`
+										: withoutContext.join(", ")}
+								</AlertTitle>
+								<AlertDescription className="text-xs">
+									Kilo uses it to compact long conversations before the server&apos;s limit is
+									reached. Detect it from the server with the button in the Context field, or enter
+									the size the server runs the model with (for llama.cpp, its{" "}
+									<span className="whitespace-nowrap">--ctx-size</span>).
+								</AlertDescription>
+							</Alert>
+						) : null}
 					</FieldSet>
 
 					<Collapsible open={advancedOpen} onOpenChange={setAdvancedOpen}>

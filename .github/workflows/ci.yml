@@ -35,7 +35,7 @@ env:
 # only restores.
 jobs:
   lint-format:
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: blacksmith-4vcpu-ubuntu-2404-arm
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -50,7 +50,7 @@ jobs:
   # declared dependencies for every plugin, then each one is copied with
   # `pnpm deploy` into a temporary folder and type-checked there.
   plugin-isolation:
-    runs-on: blacksmith-2vcpu-ubuntu-2404
+    runs-on: blacksmith-2vcpu-ubuntu-2404-arm
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -63,7 +63,7 @@ jobs:
       - run: pnpm check:plugin-isolation --build all
 
   typecheck:
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: blacksmith-4vcpu-ubuntu-2404-arm
     timeout-minutes: 15
     steps:
       # Depth 2: a PR checks out its merge commit, whose first parent (HEAD^1)
@@ -101,7 +101,7 @@ jobs:
       fail-fast: false
       matrix:
         shard: [1, 2, 3]
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: blacksmith-4vcpu-ubuntu-2404-arm
     timeout-minutes: 25
     concurrency:
       group: test-linux-${{ matrix.shard }}-${{ github.ref }}
@@ -208,7 +208,7 @@ jobs:
   # zero shards and skip PR e2e; the merge queue still runs everything.
   e2e-plan:
     if: github.event_name == 'pull_request'
-    runs-on: blacksmith-2vcpu-ubuntu-2404
+    runs-on: blacksmith-2vcpu-ubuntu-2404-arm
     timeout-minutes: 5
     outputs:
       grep: ${{ steps.plan.outputs.grep }}
@@ -312,7 +312,7 @@ jobs:
   e2e-merge-report:
     if: always() && github.event_name == 'merge_group'
     needs: e2e-merge
-    runs-on: blacksmith-2vcpu-ubuntu-2404
+    runs-on: blacksmith-2vcpu-ubuntu-2404-arm
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -367,7 +367,7 @@ jobs:
     name: Check
     if: always()
     needs: [lint-format, plugin-isolation, typecheck, test-linux, test, e2e-plan, e2e-pr, e2e-merge]
-    runs-on: blacksmith-2vcpu-ubuntu-2404
+    runs-on: blacksmith-2vcpu-ubuntu-2404-arm
     timeout-minutes: 5
     steps:
       - name: Require every job to pass

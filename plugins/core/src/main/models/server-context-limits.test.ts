@@ -71,6 +71,39 @@ describe("readServerContextLimits", () => {
 		).resolves.toEqual({ "org/loaded:Q4": 32_768 });
 	});
 
+	it("asks a router about a few models at a time", async () => {
+		const modelIds = Array.from({ length: 50 }, (_, index) => `m${index}`);
+		let active = 0;
+		let most = 0;
+		const fetch = vi.fn<typeof globalThis.fetch>(async (input) => {
+			if (!String(input).includes("?")) return Response.json(ROUTER);
+			most = Math.max(most, ++active);
+			await new Promise((resolve) => setImmediate(resolve));
+			active--;
+			return Response.json(props(8_192));
+		});
+
+		const found = await readServerContextLimits({ baseUrl: "http://host/v1", modelIds }, { fetch });
+
+		expect(Object.keys(found)).toEqual(modelIds);
+		expect(most).toBe(4);
+	});
+
+	it("stops asking a router that no longer answers, keeping what it told", async () => {
+		const modelIds = Array.from({ length: 50 }, (_, index) => `m${index}`);
+		const fetch = vi.fn<typeof globalThis.fetch>(async (input) => {
+			const model = new URL(String(input)).searchParams.get("model");
+			if (model === null) return Response.json(ROUTER);
+			if (model === "m0") return Response.json(props(8_192));
+			throw new TypeError("fetch failed");
+		});
+
+		await expect(
+			readServerContextLimits({ baseUrl: "http://host/v1", modelIds }, { fetch }),
+		).resolves.toEqual({ m0: 8_192 });
+		expect(fetch.mock.calls.length).toBeLessThan(10);
+	});
+
 	it("sends the key and headers, filling in environment variables and dropping unset ones", async () => {
 		const fetch = serverFetch({ "/props": () => Response.json(props(4_096)) });
 		await readServerContextLimits(

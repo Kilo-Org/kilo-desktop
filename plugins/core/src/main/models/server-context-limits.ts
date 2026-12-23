@@ -27,6 +27,8 @@ export interface ServerContextRequest extends CustomServer {
 
 export type ServerContextOptions = ServerRequestOptions;
 
+const ROUTER_CONCURRENCY = 4;
+
 function contextOf(props: Record<string, unknown> | undefined | null): number | undefined {
 	const settings = props?.default_generation_settings;
 	const context = isRecord(settings) ? settings.n_ctx : undefined;
@@ -58,22 +60,46 @@ export async function readServerContextLimits(
 
 	const server = await readProps();
 	if (server === null) return {};
-	const contextFor = server
-		? server.role === "router"
-			? async (modelId: string) =>
-					contextOf(await readProps(`?model=${encodeURIComponent(modelId)}&autoload=false`))
-			: async () => contextOf(server)
-		: await listedContexts(request, options);
-	const found = await Promise.all(
-		request.modelIds.map(async (modelId) => [modelId, await contextFor(modelId)] as const),
-	);
+	if (server?.role === "router") {
+		return readRouterContexts(request.modelIds, (modelId) =>
+			readProps(`?model=${encodeURIComponent(modelId)}&autoload=false`),
+		);
+	}
+	const contextFor = server ? () => contextOf(server) : await listedContexts(request, options);
 	return Object.fromEntries(
-		found.filter((entry): entry is [string, number] => entry[1] !== undefined),
+		request.modelIds.flatMap((modelId) => {
+			const context = contextFor(modelId);
+			return context === undefined ? [] : [[modelId, context] as const];
+		}),
 	);
+}
+
+/**
+ * Asks about a few models at a time: a request's timeout starts when it is
+ * made, so ones queued behind many others would time out unsent. One that
+ * gets no answer ends it, or a router that hangs would take its timeout for
+ * every model.
+ */
+async function readRouterContexts(
+	modelIds: readonly string[],
+	readModel: (modelId: string) => Promise<Record<string, unknown> | undefined | null>,
+): Promise<Record<string, number>> {
+	const found: Record<string, number> = {};
+	const waiting = [...modelIds];
+	const askInTurn = async () => {
+		for (let modelId = waiting.shift(); modelId !== undefined; modelId = waiting.shift()) {
+			const props = await readModel(modelId);
+			if (props === null) waiting.length = 0;
+			const context = contextOf(props);
+			if (context !== undefined) found[modelId] = context;
+		}
+	};
+	await Promise.all(Array.from({ length: ROUTER_CONCURRENCY }, askInTurn));
+	return found;
 }
 
 async function listedContexts(request: ServerContextRequest, options: ServerContextOptions) {
 	const listed = await listServerModels(request, options).catch(() => []);
 	const contexts = new Map(listed.map((model) => [model.id, model.contextWindow]));
-	return async (modelId: string) => contexts.get(modelId);
+	return (modelId: string) => contexts.get(modelId);
 }

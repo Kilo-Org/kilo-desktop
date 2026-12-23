@@ -211,6 +211,12 @@ export const customAiProviderSchema = z.object({
 				attachments: z.boolean().optional(),
 				contextWindow: z.number().int().positive().optional(),
 				maxOutputTokens: z.number().int().positive().optional(),
+				/**
+				 * The context size last read from the provider's server. While
+				 * `contextWindow` equals it, kilo.core keeps following the server;
+				 * any other `contextWindow` is the person's and is left alone.
+				 */
+				detectedContextWindow: z.number().int().positive().optional(),
 			}),
 		)
 		.min(1),
@@ -308,6 +314,32 @@ export const Models = defineDomainObject({
 		customAiProvider: method(
 			z.object({ aiProviderId: aiProviderIdSchema }),
 			customAiProviderSchema.nullable(),
+		),
+		/**
+		 * The context size a custom provider's server runs each model with, by
+		 * model id, without the models it doesn't tell one for (llama.cpp and
+		 * vLLM do). For a saved provider, omit `apiKey` to use its stored key,
+		 * which only goes to the server it was saved for.
+		 */
+		detectCustomModelContext: method(
+			customAiProviderSchema
+				.pick({ baseUrl: true, apiFormat: true, apiKey: true, headers: true })
+				.extend({
+					aiProviderId: aiProviderIdSchema.optional(),
+					modelIds: z.array(z.string().trim().min(1)).max(1_000),
+				}),
+			z.object({ contextWindows: z.record(z.string(), z.number().int().positive()) }),
+		),
+		/**
+		 * The ids of the models a custom provider's server offers. The key is
+		 * as for `detectCustomModelContext`. Fails with what to fix when the
+		 * server can't be reached, refuses, or has no model list.
+		 */
+		listCustomModels: method(
+			customAiProviderSchema
+				.pick({ baseUrl: true, apiFormat: true, apiKey: true, headers: true })
+				.extend({ aiProviderId: aiProviderIdSchema.optional() }),
+			z.object({ modelIds: z.array(z.string().min(1)) }),
 		),
 		/** Which of these environment variables are set. */
 		presentEnv: method(

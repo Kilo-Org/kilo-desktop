@@ -6,6 +6,7 @@ import type { AiProviderOAuthAuthorization, customAiProviderSchema } from "../..
 import {
 	fromKiloProviderEntry,
 	isCustomProviderPackage,
+	MASKED_API_KEY,
 	resolveApiKeyChange,
 	toKiloProviderEntry,
 	withCustomProviderDeletions,
@@ -110,4 +111,32 @@ export async function readCustomAiProvider(
 	const [config, list] = await Promise.all([client.readGlobalConfig(), client.listAiProviders()]);
 	const hasStoredKey = Boolean(list.all.find((provider) => provider.id === aiProviderId)?.key);
 	return fromKiloProviderEntry(aiProviderId, config.provider?.[aiProviderId], hasStoredKey);
+}
+
+/**
+ * The key to ask a custom provider's server with: the one given, else the
+ * stored one, but only for the server it was saved for, so a base URL being
+ * edited never receives another server's key.
+ */
+export async function customAiProviderKey(
+	client: KiloModelsClient,
+	input: {
+		readonly aiProviderId?: string | undefined;
+		readonly baseUrl: string;
+		readonly apiKey?: string | undefined;
+	},
+): Promise<string | undefined> {
+	if (input.apiKey !== undefined && input.apiKey !== MASKED_API_KEY) {
+		return input.apiKey.trim() || undefined;
+	}
+	const id = input.aiProviderId;
+	if (id === undefined) return undefined;
+	const [config, list] = await Promise.all([client.readGlobalConfig(), client.listAiProviders()]);
+	const entry = config.provider?.[id];
+	const options = isRecord(entry) && isRecord(entry.options) ? entry.options : {};
+	const savedUrl = typeof options.baseURL === "string" ? options.baseURL : "";
+	if (!URL.canParse(savedUrl) || new URL(savedUrl).origin !== new URL(input.baseUrl).origin) {
+		return undefined;
+	}
+	return list.all.find((provider) => provider.id === id)?.key || undefined;
 }

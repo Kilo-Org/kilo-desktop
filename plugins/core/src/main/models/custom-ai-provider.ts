@@ -29,7 +29,7 @@ const API_FORMAT_PACKAGES: Readonly<Record<CustomAiProviderApiFormat, CustomProv
 	"anthropic-messages": "@ai-sdk/anthropic",
 };
 
-function apiFormatOf(npm: CustomProviderPackage): CustomAiProviderApiFormat {
+export function apiFormatOf(npm: CustomProviderPackage): CustomAiProviderApiFormat {
 	const entry = Object.entries(API_FORMAT_PACKAGES).find(([, value]) => value === npm);
 	return entry![0] as CustomAiProviderApiFormat;
 }

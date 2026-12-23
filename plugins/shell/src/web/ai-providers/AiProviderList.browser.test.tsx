@@ -200,6 +200,25 @@ function fakeCore(options: FakeModelsOptions) {
 			return saved[aiProviderId] ?? null;
 		}),
 		presentEnv: vi.fn(async ({ names }: { names: string[] }) => ({ names })),
+		detectCustomModelContext: vi.fn(
+			async (_input: {
+				aiProviderId?: string | undefined;
+				baseUrl: string;
+				apiKey?: string | undefined;
+				headers?: Record<string, string> | undefined;
+				modelIds: string[];
+			}): Promise<{ contextWindows: Record<string, number> }> => ({ contextWindows: {} }),
+		),
+		listCustomModels: vi.fn(
+			async (_input: {
+				aiProviderId?: string | undefined;
+				baseUrl: string;
+				apiKey?: string | undefined;
+			}): Promise<{ modelIds: string[] }> => {
+				await guard("listCustomModels");
+				return { modelIds: [] };
+			},
+		),
 	};
 
 	const openExternal = vi.fn((_url: string) => true);
@@ -744,6 +763,178 @@ describe("AiProviderList", () => {
 
 		await screen.getByTestId("kilo-providers-model-context-0").fill("65536");
 		await expect.element(warning).not.toBeInTheDocument();
+	});
+
+	it("fills in the context size the server runs a model with when it is added", async () => {
+		const { screen, methods } = await renderList();
+		methods.detectCustomModelContext.mockResolvedValue({ contextWindows: { qwen: 65_536 } });
+		await openCustomDialog(screen);
+		await screen.getByTestId("kilo-providers-custom-name").fill("Local llama");
+		await screen.getByTestId("kilo-providers-custom-url").fill("http://127.0.0.1:8080/v1");
+		await screen.getByTestId("kilo-providers-custom-key").fill("sk-local");
+		await screen.getByTestId("kilo-providers-model-id-input").fill("qwen");
+		await screen.getByTestId("kilo-providers-add-model").click();
+
+		await expect.element(screen.getByTestId("kilo-providers-model-context-0")).toHaveValue("65536");
+		await expect
+			.element(screen.getByTestId("kilo-providers-model-context-detected-0"))
+			.toHaveTextContent("Context from server");
+		await expect
+			.element(screen.getByTestId("kilo-providers-models-without-context"))
+			.not.toBeInTheDocument();
+		expect(methods.detectCustomModelContext.mock.calls[0]?.[0]).toEqual({
+			apiFormat: "openai-compatible",
+			baseUrl: "http://127.0.0.1:8080/v1",
+			apiKey: "sk-local",
+			modelIds: ["qwen"],
+		});
+
+		await screen.getByTestId("kilo-providers-custom-save").click();
+		await vi.waitFor(() =>
+			expect(methods.saveCustomAiProvider.mock.calls[0]?.[0]?.models[0]).toMatchObject({
+				contextWindow: 65_536,
+				detectedContextWindow: 65_536,
+			}),
+		);
+	});
+
+	const savedWith = (...models: CustomAiProvider["models"]) => ({
+		aiProviders: aiProviders([], [VLLM]),
+		saved: { vllm: { ...SAVED_VLLM, models } },
+	});
+
+	it("detects one model's context from its row, leaving the others alone", async () => {
+		const { screen, methods } = await renderList(
+			savedWith(
+				{ modelId: "qwen", name: "Qwen", contextWindow: 65_536, detectedContextWindow: 65_536 },
+				{ modelId: "llama", name: "Llama", contextWindow: 10_000 },
+			),
+		);
+		methods.detectCustomModelContext.mockResolvedValue({
+			contextWindows: { qwen: 32_768, llama: 32_768 },
+		});
+		await screen.getByTestId("kilo-providers-toggle-vllm").click();
+		const editor = screen.getByTestId("kilo-providers-editor-vllm");
+		await editor.getByTestId("kilo-providers-model-context-0").fill("40k");
+		await expect
+			.element(editor.getByTestId("kilo-providers-model-context-detected-0"))
+			.not.toBeInTheDocument();
+
+		await editor.getByTestId("kilo-providers-detect-context-1").click();
+
+		// Asking for a row replaces what was typed there.
+		await expect.element(editor.getByTestId("kilo-providers-model-context-1")).toHaveValue("32768");
+		await expect
+			.element(editor.getByTestId("kilo-providers-model-context-detected-1"))
+			.toBeInTheDocument();
+		await expect.element(editor.getByTestId("kilo-providers-model-context-0")).toHaveValue("40960");
+		// The stored key is kilo.core's to use: the form only names the provider.
+		expect(methods.detectCustomModelContext).toHaveBeenCalledOnce();
+		expect(methods.detectCustomModelContext.mock.calls[0]?.[0]).toMatchObject({
+			aiProviderId: "vllm",
+			baseUrl: "http://127.0.0.1:8000/v1",
+			modelIds: ["llama"],
+		});
+		expect(methods.detectCustomModelContext.mock.calls[0]?.[0]).not.toHaveProperty("apiKey");
+	});
+
+	it("says on the row when the server didn't tell its context, until one is typed", async () => {
+		const { screen } = await renderList(savedWith({ modelId: "qwen", name: "Qwen" }));
+		await screen.getByTestId("kilo-providers-toggle-vllm").click();
+		const editor = screen.getByTestId("kilo-providers-editor-vllm");
+		await editor.getByTestId("kilo-providers-detect-context-0").click();
+
+		const unknown = editor.getByTestId("kilo-providers-model-context-unknown-0");
+		await expect.element(unknown).toBeInTheDocument();
+		await editor.getByTestId("kilo-providers-model-context-0").fill("64k");
+		await expect.element(unknown).not.toBeInTheDocument();
+	});
+
+	it("ignores a context size that arrives after the server's URL was changed", async () => {
+		const { screen, methods } = await renderList();
+		let answer!: (result: { contextWindows: Record<string, number> }) => void;
+		methods.detectCustomModelContext.mockImplementationOnce(
+			() => new Promise((resolve) => (answer = resolve)),
+		);
+		methods.detectCustomModelContext.mockResolvedValueOnce({ contextWindows: { qwen: 8_192 } });
+		await openCustomDialog(screen);
+		await screen.getByTestId("kilo-providers-custom-url").fill("http://127.0.0.1:8000/v1");
+		await screen.getByTestId("kilo-providers-model-id-input").fill("qwen");
+		await screen.getByTestId("kilo-providers-add-model").click();
+		const detect = screen.getByTestId("kilo-providers-detect-context-0");
+		await expect.element(detect).toHaveAttribute("aria-disabled", "true");
+
+		await screen.getByTestId("kilo-providers-custom-url").fill("http://127.0.0.1:9000/v1");
+		await expect.element(detect).not.toHaveAttribute("aria-disabled");
+		answer({ contextWindows: { qwen: 65_536 } });
+		await detect.click();
+
+		await expect.element(screen.getByTestId("kilo-providers-model-context-0")).toHaveValue("8192");
+	});
+
+	it("adds the models picked from the server's list, each with its own context", async () => {
+		const file = "/models/gemma-3-4b.gguf";
+		const { screen, methods } = await renderList(
+			savedWith({ modelId: "qwen", name: "Qwen", contextWindow: 10_000 }),
+		);
+		methods.listCustomModels.mockResolvedValue({ modelIds: ["qwen", file, "org/llama", "phi"] });
+		methods.detectCustomModelContext.mockResolvedValue({
+			contextWindows: { [file]: 131_072, "org/llama": 32_768 },
+		});
+		await screen.getByTestId("kilo-providers-toggle-vllm").click();
+		const editor = screen.getByTestId("kilo-providers-editor-vllm");
+		await editor.getByTestId("kilo-providers-load-models").click();
+
+		await expect
+			.element(screen.getByTestId("kilo-providers-server-model-qwen"))
+			.toHaveAttribute("aria-disabled", "true");
+		await screen.getByTestId("kilo-providers-server-models-search").fill("LLAMA");
+		await expect
+			.element(screen.getByTestId("kilo-providers-server-model-phi"))
+			.not.toBeInTheDocument();
+		await screen.getByTestId("kilo-providers-server-model-org/llama").click();
+		await screen.getByTestId("kilo-providers-server-models-search").fill("");
+		await screen.getByTestId(`kilo-providers-server-model-${file}`).click();
+		await screen.getByTestId("kilo-providers-server-models-add").click();
+
+		await expect
+			.element(editor.getByTestId("kilo-providers-model-context-1"))
+			.toHaveValue("131072");
+		await expect.element(editor.getByTestId("kilo-providers-model-context-2")).toHaveValue("32768");
+		await expect
+			.element(editor.getByTestId("kilo-providers-model-row-1"))
+			.toMatchTextContent(/^gemma-3-4b/);
+		await expect.element(editor.getByTestId("kilo-providers-model-row-3")).not.toBeInTheDocument();
+		await editor.getByTestId("kilo-providers-custom-save").click();
+		await vi.waitFor(() =>
+			expect(methods.saveCustomAiProvider.mock.calls[0]?.[0]?.models).toMatchObject([
+				{ modelId: "qwen", contextWindow: 10_000 },
+				{ modelId: file, name: "gemma-3-4b", detectedContextWindow: 131_072 },
+				{ modelId: "org/llama", name: "org/llama", detectedContextWindow: 32_768 },
+			]),
+		);
+	});
+
+	it("says why the server's models couldn't be loaded, and tries again", async () => {
+		const { screen, methods, failNext } = await renderList();
+		failNext(
+			"listCustomModels",
+			new KernelError("UNAVAILABLE", "Can't reach http://127.0.0.1/v1."),
+		);
+		await openCustomDialog(screen);
+		const load = screen.getByTestId("kilo-providers-load-models");
+		await expect.element(load).toBeDisabled();
+		await screen.getByTestId("kilo-providers-custom-url").fill("http://127.0.0.1/v1");
+		await load.click();
+		await expect
+			.element(screen.getByTestId("kilo-providers-server-models-error"))
+			.toHaveTextContent("Can't reach http://127.0.0.1/v1.");
+
+		methods.listCustomModels.mockResolvedValue({ modelIds: ["a", "b"] });
+		await screen.getByTestId("kilo-providers-server-models-retry").click();
+		await screen.getByTestId("kilo-providers-server-models-all").click();
+		await screen.getByTestId("kilo-providers-server-models-add").click();
+		await expect.element(screen.getByTestId("kilo-providers-model-row-1")).toBeInTheDocument();
 	});
 
 	it("rejects adding a model whose max output doesn't fit in its context", async () => {

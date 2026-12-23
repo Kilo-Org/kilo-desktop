@@ -9,12 +9,14 @@ import {
 
 import {
 	AiProviderPoint,
+	Chats,
 	CORE_PLUGIN_ID,
 	KILO_AI_PROVIDER_ID,
 	KiloAccount,
 	KiloServer,
 	Models,
 	type AccountState,
+	type CustomAiProvider,
 	type ModelsState,
 } from "../../contracts";
 import { mapAiProviderList } from "./ai-provider-list";
@@ -22,14 +24,19 @@ import {
 	authorizeAiProviderOAuth,
 	completeAiProviderOAuth,
 	connectAiProvider,
+	customAiProviderKey,
 	disconnectAiProvider,
 	readCustomAiProvider,
 	saveCustomAiProvider,
 } from "./ai-provider-mutations";
+import { createContextLimitSync } from "./context-limit-sync";
+import { openDetectedContextLimits } from "./detected-context-limits";
 import { fetchGatewayModelDetails, GATEWAY_CATALOG_FRESH_MS } from "./gateway-catalog";
 import type { CreateKiloModelsClient, KiloModelsClient } from "./kilo-models-client";
 import { openModelPreferences, type SavedPreferenceSources } from "./preferences";
 import { presentEnvNames } from "./present-env";
+import { readServerContextLimits } from "./server-context-limits";
+import { listServerModels } from "./server-models";
 
 /**
  * The `kilo.core/models` domain object: every model the app can use, with
@@ -59,6 +66,12 @@ import { presentEnvNames } from "./present-env";
  * the main kernel. Kilo's gateway and plugin-contributed AI providers are
  * managed elsewhere (the account, the contributing plugin) and refused too.
  *
+ * A custom AI provider's context limits can come from its server: the form
+ * asks for them (`detectCustomModelContext`), and after every read
+ * `context-limit-sync.ts` brings the saved ones up to date. Which limits came
+ * from a server is kept in kv (`detected-context-limits.ts`), so one a person
+ * typed is never replaced.
+ *
  * Preferences live in kilo.core's kv (see `preferences.ts`); the gateway
  * catalog is public presentation data, read on demand and shared by every
  * window, with concurrent refreshes sharing one read.
@@ -67,11 +80,11 @@ import { presentEnvNames } from "./present-env";
 export interface ModelsOptions {
 	/** A client for the running Kilo server's model API. */
 	readonly createClient: CreateKiloModelsClient;
-	/** Reads Kilo's public gateway catalog. */
+	/** Reads Kilo's public gateway catalog, and custom AI providers' servers. */
 	readonly fetch: typeof globalThis.fetch;
 	/** The predecessors' saved preferences, adopted once. */
 	readonly savedPreferences?: SavedPreferenceSources;
-	/** The environment `presentEnv` checks. */
+	/** The environment `presentEnv` checks and custom providers' headers refer to. */
 	readonly env?: NodeJS.ProcessEnv;
 	readonly now?: () => number;
 	/** Wait before reading an empty AI provider list again. */
@@ -111,6 +124,17 @@ function accountKey(state: AccountState, previous: AccountKey | undefined): Acco
 	};
 }
 
+/** The limits a saved provider took from its server, by model id. */
+function limitsFromServer(provider: CustomAiProvider): Record<string, number> {
+	return Object.fromEntries(
+		provider.models.flatMap(({ modelId, contextWindow, detectedContextWindow }) =>
+			contextWindow !== undefined && contextWindow === detectedContextWindow
+				? [[modelId, contextWindow] as const]
+				: [],
+		),
+	);
+}
+
 export async function activateModels(sdk: PluginSdk, options: ModelsOptions): Promise<void> {
 	const now = options.now ?? Date.now;
 	const emptyListRetryMs = options.emptyListRetryMs ?? 1_000;
@@ -119,6 +143,17 @@ export async function activateModels(sdk: PluginSdk, options: ModelsOptions): Pr
 		options.savedPreferences ?? {},
 		sdk.logger,
 	);
+	const detectedLimits = openDetectedContextLimits(mainHost(sdk).storage);
+	const contextLimits = createContextLimitSync({
+		fetch: options.fetch,
+		env: options.env,
+		detected: detectedLimits,
+		logger: sdk.logger,
+		managedElsewhere: (aiProviderId) =>
+			aiProviderId === KILO_AI_PROVIDER_ID || contributedAiProviders().has(aiProviderId),
+		chatsWorking,
+		reread: () => readAiProviders(false),
+	});
 
 	let gatewayRead: Promise<void> | undefined;
 	let reading: Promise<void> | undefined;
@@ -139,6 +174,7 @@ export async function activateModels(sdk: PluginSdk, options: ModelsOptions): Pr
 	};
 	sdk.onDispose(() => {
 		clearTimeout(emptyListTimer);
+		contextLimits.dispose();
 		for (const controller of oauthControllers.values()) controller.abort();
 		oauthControllers.clear();
 	});
@@ -221,7 +257,10 @@ export async function activateModels(sdk: PluginSdk, options: ModelsOptions): Pr
 					assertCredentialCaller(caller);
 					assertManagedHere(aiProviderId);
 					abortOAuth(aiProviderId);
-					await mutate((client) => disconnectAiProvider(client, aiProviderId));
+					await mutate(async (client) => {
+						await disconnectAiProvider(client, aiProviderId);
+						detectedLimits.replace(aiProviderId, {});
+					});
 				},
 				saveCustomAiProvider: async (provider, caller) => {
 					assertCredentialCaller(caller);
@@ -233,11 +272,33 @@ export async function activateModels(sdk: PluginSdk, options: ModelsOptions): Pr
 							`"${provider.aiProviderId}" is already an AI provider; choose another id.`,
 						);
 					}
-					await mutate((client) => saveCustomAiProvider(client, provider));
+					await mutate(async (client) => {
+						await saveCustomAiProvider(client, provider);
+						detectedLimits.replace(provider.aiProviderId, limitsFromServer(provider));
+					});
 				},
 				customAiProvider: async ({ aiProviderId }, caller) => {
 					assertCredentialCaller(caller);
-					return readCustomAiProvider(await connectClient(), aiProviderId);
+					const provider = await readCustomAiProvider(await connectClient(), aiProviderId);
+					return provider && withDetectedLimits(provider);
+				},
+				detectCustomModelContext: async (input, caller) => {
+					assertCredentialCaller(caller);
+					const apiKey = await customAiProviderKeyFor(input);
+					const contextWindows = await readServerContextLimits(
+						{ ...input, apiKey },
+						{ fetch: options.fetch, env: options.env },
+					);
+					return { contextWindows };
+				},
+				listCustomModels: async (input, caller) => {
+					assertCredentialCaller(caller);
+					const apiKey = await customAiProviderKeyFor(input);
+					const models = await listServerModels(
+						{ ...input, apiKey },
+						{ fetch: options.fetch, env: options.env },
+					);
+					return { modelIds: models.map((model) => model.id) };
 				},
 				presentEnv: ({ names }, caller) => {
 					assertCredentialCaller(caller);
@@ -248,6 +309,7 @@ export async function activateModels(sdk: PluginSdk, options: ModelsOptions): Pr
 				followServer(ctx);
 				followAccount(ctx);
 				followAiProviderContributions(ctx);
+				followChats(ctx);
 			},
 		};
 	});
@@ -271,6 +333,28 @@ export async function activateModels(sdk: PluginSdk, options: ModelsOptions): Pr
 			if (stated) windows[contribution.metadata.aiProviderId] = stated;
 		}
 		return windows;
+	}
+
+	function withDetectedLimits(provider: CustomAiProvider): CustomAiProvider {
+		return {
+			...provider,
+			models: provider.models.map((model) => {
+				const detectedContextWindow = detectedLimits.get(provider.aiProviderId, model.modelId);
+				return detectedContextWindow !== undefined && detectedContextWindow === model.contextWindow
+					? { ...model, detectedContextWindow }
+					: model;
+			}),
+		};
+	}
+
+	/** Only a saved provider's stored key needs the Kilo server. */
+	async function customAiProviderKeyFor(input: {
+		readonly aiProviderId?: string | undefined;
+		readonly baseUrl: string;
+		readonly apiKey?: string | undefined;
+	}): Promise<string | undefined> {
+		if (input.aiProviderId === undefined) return input.apiKey?.trim() || undefined;
+		return customAiProviderKey(await connectClient(), input);
 	}
 
 	function assertManagedHere(aiProviderId: string): void {
@@ -358,6 +442,7 @@ export async function activateModels(sdk: PluginSdk, options: ModelsOptions): Pr
 			followingAccount: state.followingAccount && forAccount !== accountChanges,
 			...mapped,
 		}));
+		contextLimits.check({ client, list, config });
 	}
 
 	function readAutomatically(): void {
@@ -393,6 +478,26 @@ export async function activateModels(sdk: PluginSdk, options: ModelsOptions): Pr
 					accountChanges += 1;
 					models.update((current) => ({ ...current, followingAccount: true }));
 					readAutomatically();
+				});
+			},
+			removed() {},
+		});
+	}
+
+	/** Unknown while the chats are still being read, which counts as working. */
+	function chatsWorking(): boolean {
+		const chats = modelsCtx?.domainObjects.get(Chats)?.getState();
+		if (!chats) return false;
+		return (
+			!chats.ready || Object.values(chats.chats).some((chat) => chat.activity.status !== "idle")
+		);
+	}
+
+	function followChats(ctx: DomainObjectContext<typeof Models>): void {
+		ctx.domainObjects.track(Chats, {
+			added(chats) {
+				chats.subscribe(() => {
+					if (!chatsWorking()) contextLimits.chatsIdle();
 				});
 			},
 			removed() {},

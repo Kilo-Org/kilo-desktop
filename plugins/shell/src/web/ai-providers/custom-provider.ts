@@ -41,6 +41,8 @@ export interface ModelRow {
 	readonly name?: string;
 	readonly contextWindow?: number | undefined;
 	readonly maxOutputTokens?: number | undefined;
+	/** The context size last read from the server; `contextWindow` follows it while they're equal. */
+	readonly detectedContextWindow?: number | undefined;
 }
 
 export interface CustomProviderFormState {
@@ -125,19 +127,47 @@ export function formFromCustomAiProvider(provider: CustomAiProvider): CustomProv
 			supportsImages: model.attachments === true,
 			...(model.contextWindow ? { contextWindow: model.contextWindow } : {}),
 			...(model.maxOutputTokens ? { maxOutputTokens: model.maxOutputTokens } : {}),
+			...(model.detectedContextWindow
+				? { detectedContextWindow: model.detectedContextWindow }
+				: {}),
 		})),
 	};
 }
 
 /**
- * A token limit typed into the form: a whole number, digit separators
- * allowed; undefined for an empty or zero field, which leaves the limit unset.
+ * A token limit typed into the form: a whole number, or thousands as context
+ * sizes are named (`64k` is 65,536). Other characters are ignored, so a stray
+ * one doesn't clear the field; undefined (no digits, or zero) leaves it unset.
  */
 export function parseTokenLimit(text: string): number | undefined {
-	const digits = text.replace(/[\s,._]/g, "");
-	if (!/^\d+$/.test(digits)) return undefined;
-	const tokens = Number(digits);
+	const tokens = Number(text.replace(/\D/g, "")) * (/\d\s*k/i.test(text) ? 1_024 : 1);
 	return tokens > 0 && Number.isSafeInteger(tokens) ? tokens : undefined;
+}
+
+/** Whether a model's context may be filled in from its server: unset, or still what it said. */
+export function followsServerContext(model: ModelRow): boolean {
+	if (!model.id.trim()) return false;
+	return !model.contextWindow || model.contextWindow === model.detectedContextWindow;
+}
+
+/** The id Kilo's own downloads end in (`<model>_<quantization>_<id>.gguf`). */
+const DOWNLOAD_ID = /_[0-9a-f]{16}$/;
+const SHARD = /-\d{5}-of-\d{5}$/;
+const QUANTIZATION = /[-_.](i?q\d+(?:_[a-z0-9]+)*|bf16|f16|f32)$/i;
+
+/**
+ * A model id as shown. llama.cpp names a model started without an alias by
+ * its file's path, shown as the model and its quantization: `gemma-3-4b-it
+ * (Q4_K_M)`. Any other id is the server's own name and stays as it is.
+ */
+export function modelLabel(id: string): string {
+	if (!/^(\/|[a-z]:\\)/i.test(id)) return id;
+	const file = (id.split(/[\\/]/).at(-1) ?? "")
+		.replace(/\.gguf$/i, "")
+		.replace(SHARD, "")
+		.replace(DOWNLOAD_ID, "");
+	const label = file.replace(QUANTIZATION, (_, name: string) => ` (${name.toUpperCase()})`);
+	return label.trim() || id;
 }
 
 /** What's wrong with a model's limits: its max output must fit in its context. */
@@ -159,13 +189,42 @@ export function modelsWithoutContextLimit(models: readonly ModelRow[]): string[]
 		.map((model) => model.id);
 }
 
-function isHttpUrl(value: string): boolean {
+export function isHttpUrl(value: string): boolean {
 	try {
 		const url = new URL(value);
 		return url.protocol === "http:" || url.protocol === "https:";
 	} catch {
 		return false;
 	}
+}
+
+/** The filled-in header rows as the contract takes them; undefined when there are none. */
+export function headerRecord(rows: readonly HeaderRow[]): Record<string, string> | undefined {
+	const entries = rows
+		.map((row) => [row.key.trim(), row.value.trim()] as const)
+		.filter(([key, value]) => key && value);
+	return entries.length > 0 ? Object.fromEntries(entries) : undefined;
+}
+
+/** How to ask kilo.core about the form's server, as `kilo.core/models` takes it. */
+export type ServerConnection = Pick<CustomAiProvider, "baseUrl" | "apiFormat" | "headers"> & {
+	readonly apiKey?: string;
+	readonly aiProviderId?: string;
+};
+
+/** `apiKey` as the contract reads it: undefined uses the saved provider's stored key. */
+export function serverConnection(
+	form: CustomProviderFormState,
+	input: { readonly aiProviderId: string | undefined; readonly apiKey: string | undefined },
+): ServerConnection {
+	const headers = headerRecord(form.headers);
+	return {
+		baseUrl: form.baseURL.trim(),
+		apiFormat: form.apiFormat,
+		...(input.aiProviderId === undefined ? {} : { aiProviderId: input.aiProviderId }),
+		...(input.apiKey === undefined ? {} : { apiKey: input.apiKey }),
+		...(headers ? { headers } : {}),
+	};
 }
 
 /**
@@ -185,25 +244,24 @@ export function toCustomAiProvider(
 	if (models.length === 0) return { error: "At least one model is required" };
 	const limitError = models.map(tokenLimitError).find((error) => error !== null);
 	if (limitError) return { error: limitError };
-	const headers = Object.fromEntries(
-		form.headers
-			.map((row) => [row.key.trim(), row.value.trim()] as const)
-			.filter(([key, value]) => key && value),
-	);
+	const headers = headerRecord(form.headers);
 	const provider: CustomAiProvider = {
 		aiProviderId: input.aiProviderId,
 		name,
 		baseUrl,
 		apiFormat: form.apiFormat,
 		...(input.apiKey !== undefined ? { apiKey: input.apiKey } : {}),
-		...(Object.keys(headers).length > 0 ? { headers } : {}),
+		...(headers ? { headers } : {}),
 		models: models.map((model) => ({
 			modelId: model.id.trim(),
-			name: model.name ?? model.id.trim(),
+			name: model.name ?? modelLabel(model.id.trim()),
 			reasoning: model.reasoning,
 			attachments: model.supportsImages,
 			...(model.contextWindow ? { contextWindow: model.contextWindow } : {}),
 			...(model.maxOutputTokens ? { maxOutputTokens: model.maxOutputTokens } : {}),
+			...(model.contextWindow && model.contextWindow === model.detectedContextWindow
+				? { detectedContextWindow: model.detectedContextWindow }
+				: {}),
 		})),
 	};
 	const parsed = customAiProviderSchema.safeParse(provider);

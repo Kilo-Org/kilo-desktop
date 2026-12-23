@@ -16,11 +16,13 @@ import {
 import manifest from "../../../plugin.json";
 import {
 	AiProviderPoint,
+	Chats,
 	CORE_DEFINITIONS,
 	KiloAccount,
 	KiloServer,
 	Models,
 	type AccountState,
+	type ChatStatus,
 	type ServerConnection,
 } from "../../contracts";
 import { GATEWAY_CATALOG_FRESH_MS } from "./gateway-catalog";
@@ -77,6 +79,30 @@ function signedIn(currentOrgId: string | null): AccountState {
 	};
 }
 
+type ChatsState = Parameters<DomainObjectProvider<typeof Chats>["setState"]>[0];
+
+function chatsState(status: ChatStatus, ready = true): ChatsState {
+	return {
+		ready,
+		declinedSignInTools: [],
+		chats: {
+			ses_1: {
+				id: "ses_1",
+				title: "Chat",
+				directory: "/w",
+				parentId: null,
+				workSessionId: null,
+				workspaceId: null,
+				worktreeBranch: null,
+				workspaceFolders: [],
+				createdAt: 1,
+				updatedAt: 1,
+				activity: { status, pendingPermissionIds: [], pendingQuestionIds: [] },
+			},
+		},
+	};
+}
+
 interface BootOptions extends Partial<ModelsOptions> {
 	readonly storage?: ReturnType<typeof createMemoryStorage>;
 	readonly fake?: FakeKiloClient;
@@ -84,6 +110,8 @@ interface BootOptions extends Partial<ModelsOptions> {
 	/** Leaves kilo.core/server unprovided. */
 	readonly withoutServer?: boolean;
 	readonly account?: AccountState;
+	/** Provides kilo.core/chats with this state; without it there are no chats. */
+	readonly chats?: ChatsState;
 	/** Contributes `local-server` to `kilo.core/ai-provider` from acme.local. */
 	readonly localServer?: boolean;
 	/** The context windows acme.local's source states. */
@@ -99,6 +127,7 @@ async function bootModels(options: BootOptions = {}) {
 	const connections: ServerConnection[] = [];
 	let server: DomainObjectProvider<typeof KiloServer> | undefined;
 	let account: DomainObjectProvider<typeof KiloAccount> | undefined;
+	let chats: DomainObjectProvider<typeof Chats> | undefined;
 	const createClient = vi.fn((connection: ServerConnection) => {
 		connections.push(connection);
 		return fake.client;
@@ -139,6 +168,31 @@ async function bootModels(options: BootOptions = {}) {
 							signOut: () => undefined,
 							refresh: () => undefined,
 							setOrganization: () => undefined,
+						},
+					}));
+				}
+				if (options.chats) {
+					const initialChats = options.chats;
+					const unused = () => {
+						throw new Error("not used here");
+					};
+					chats = sdk.domainObjects.provide(Chats, () => ({
+						initialState: initialChats,
+						methods: {
+							create: unused,
+							setWorktreeBranch: unused,
+							fork: unused,
+							chatConfig: unused,
+							rename: unused,
+							delete: unused,
+							prompt: unused,
+							abort: unused,
+							setArchived: unused,
+							permissionRequests: unused,
+							replyPermission: unused,
+							replyQuestion: unused,
+							rejectQuestion: unused,
+							declineSignInTools: unused,
 						},
 					}));
 				}
@@ -197,6 +251,7 @@ async function bootModels(options: BootOptions = {}) {
 		connections,
 		setServerStatus: (status: "stopped" | "starting" | "ready") => server!.setState({ status }),
 		setAccount: (state: AccountState) => account!.setState(state),
+		setChats: (state: ChatsState) => chats!.setState(state),
 		/** Resolves once the models were read `count` times in total. */
 		readsSettled: (count: number) =>
 			vi.waitFor(() => {
@@ -788,6 +843,12 @@ describe("AI provider mutations", () => {
 			() => asOther.methods.saveCustomAiProvider(custom),
 			() => asOther.methods.customAiProvider({ aiProviderId: "vllm" }),
 			() => asOther.methods.presentEnv({ names: ["HOME"] }),
+			() => asOther.methods.listCustomModels({ baseUrl: "http://127.0.0.1:8080/v1" }),
+			() =>
+				asOther.methods.detectCustomModelContext({
+					baseUrl: "http://127.0.0.1:8080/v1",
+					modelIds: ["m"],
+				}),
 		]) {
 			await expect(call()).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
 		}
@@ -882,5 +943,280 @@ describe("AI provider mutations", () => {
 		await expect(
 			asShell.methods.presentEnv({ names: ["AWS_REGION", "AWS_PROFILE", "GROQ_API_KEY"] }),
 		).resolves.toEqual({ names: ["AWS_PROFILE"] });
+	});
+});
+
+describe("custom AI providers' context limits", () => {
+	const LLAMA_URL = "http://127.0.0.1:8080/v1";
+
+	/** A llama.cpp server whose context size the test can change; null while it is down. */
+	function llamaServer(initial: number | null) {
+		const server = { context: initial };
+		const fetch = vi.fn<typeof globalThis.fetch>(async () => {
+			if (server.context === null) throw new TypeError("fetch failed");
+			return Response.json({ default_generation_settings: { n_ctx: server.context } });
+		});
+		return Object.assign(server, { fetch });
+	}
+
+	const entry = (limit?: { context: number; output: number }) => ({
+		npm: "@ai-sdk/openai-compatible",
+		name: "Llama",
+		options: { baseURL: LLAMA_URL },
+		models: { qwen: { name: "Qwen", ...(limit ? { limit } : {}) } },
+	});
+	const provider = (model: { contextWindow?: number; detectedContextWindow?: number } = {}) => ({
+		aiProviderId: "llama",
+		name: "Llama",
+		baseUrl: LLAMA_URL,
+		models: [{ modelId: "qwen", name: "Qwen", ...model }],
+	});
+	const llama: KiloProvider = {
+		id: "llama",
+		name: "Llama",
+		source: "config",
+		key: "sk-stored",
+		models: { qwen: { id: "qwen", name: "Qwen" } },
+	};
+	const listed = { all: [kilo, llama], connected: ["kilo", "llama"] };
+	const fakeWith = (saved?: ReturnType<typeof entry>) =>
+		createFakeKiloClient({
+			list: listed,
+			...(saved ? { config: { provider: { llama: saved } } } : {}),
+		});
+	const savedLimit = (fake: FakeKiloClient) =>
+		(fake.config.provider?.llama as ReturnType<typeof entry> | undefined)?.models.qwen;
+	const authorizations = (fetch: ReturnType<typeof llamaServer>["fetch"]) =>
+		fetch.mock.calls.map(([, init]) => new Headers(init?.headers).get("authorization"));
+
+	it("fills in a missing limit from the server, with the stored key", async () => {
+		const server = llamaServer(65_536);
+		const fake = fakeWith(entry());
+		await bootModels({ fake, fetch: server.fetch });
+
+		await vi.waitFor(() =>
+			expect(savedLimit(fake)).toEqual({ name: "Qwen", limit: { context: 65_536, output: 0 } }),
+		);
+		expect(authorizations(server.fetch)).toEqual(["Bearer sk-stored"]);
+		// Only the limit is written, so `{env:…}` headers stay as they are.
+		expect(fake.calls.update).toEqual([
+			{ provider: { llama: { models: { qwen: { limit: { context: 65_536, output: 0 } } } } } },
+		]);
+	});
+
+	it("follows the server when it restarts with another size, writing only changes", async () => {
+		const server = llamaServer(65_536);
+		const fake = fakeWith(entry());
+		const { models, storage } = await bootModels({ fake, fetch: server.fetch });
+		await vi.waitFor(() => expect(savedLimit(fake)?.limit?.context).toBe(65_536));
+		await vi.waitFor(() => expect(fake.calls.list).toBe(2));
+
+		await models.methods.refresh(undefined);
+		await vi.waitFor(() => expect(server.fetch).toHaveBeenCalledTimes(2));
+		expect(fake.calls.update).toHaveLength(1);
+
+		// Also after a restart of the app: which limits were detected is remembered.
+		server.context = 32_768;
+		await bootModels({ fake, fetch: server.fetch, storage });
+		await vi.waitFor(() => expect(savedLimit(fake)?.limit?.context).toBe(32_768));
+	});
+
+	it("never changes a limit a person set", async () => {
+		const server = llamaServer(32_768);
+		const fake = fakeWith(entry({ context: 40_000, output: 0 }));
+		const { models, asShell } = await bootModels({ fake, fetch: server.fetch });
+		await models.methods.refresh(undefined);
+		// Typing over a detected limit makes it theirs too.
+		await asShell.methods.saveCustomAiProvider(
+			provider({ contextWindow: 50_000, detectedContextWindow: 32_768 }),
+		);
+		await models.methods.refresh(undefined);
+
+		expect(savedLimit(fake)?.limit?.context).toBe(50_000);
+		expect(server.fetch).not.toHaveBeenCalled();
+	});
+
+	it("keeps an edit made while the server was being asked", async () => {
+		const fake = fakeWith(entry());
+		let answer!: (response: Response) => void;
+		const fetch = vi.fn<typeof globalThis.fetch>(
+			() => new Promise((resolve) => (answer = resolve)),
+		);
+		const { asShell } = await bootModels({ fake, fetch });
+		await vi.waitFor(() => expect(fetch).toHaveBeenCalledOnce());
+
+		await asShell.methods.saveCustomAiProvider(provider({ contextWindow: 10_000 }));
+		const reads = fake.calls.list;
+		answer(Response.json({ default_generation_settings: { n_ctx: 65_536 } }));
+		await asShell.methods.connectAiProvider({ aiProviderId: "openai", apiKey: "k" });
+		await vi.waitFor(() => expect(fake.calls.list).toBeGreaterThan(reads));
+
+		expect(savedLimit(fake)?.limit?.context).toBe(10_000);
+	});
+
+	it("waits for running chats before changing Kilo's config", async () => {
+		const server = llamaServer(65_536);
+		const fake = fakeWith(entry());
+		const { models, setChats } = await bootModels({
+			fake,
+			fetch: server.fetch,
+			chats: chatsState("busy"),
+		});
+		await vi.waitFor(() => expect(server.fetch).toHaveBeenCalledTimes(1));
+		// Runs don't overlap, so the server being asked again means the first one finished.
+		await models.methods.refresh(undefined);
+		await vi.waitFor(() => expect(server.fetch).toHaveBeenCalledTimes(2));
+		expect(fake.calls.update).toEqual([]);
+
+		setChats(chatsState("idle"));
+
+		await vi.waitFor(() => expect(savedLimit(fake)?.limit?.context).toBe(65_536));
+		expect(fake.calls.update).toHaveLength(1);
+	});
+
+	it("waits for the chats to be read before changing Kilo's config", async () => {
+		const server = llamaServer(65_536);
+		const fake = fakeWith(entry());
+		const { models, setChats } = await bootModels({
+			fake,
+			fetch: server.fetch,
+			chats: chatsState("idle", false),
+		});
+		await vi.waitFor(() => expect(server.fetch).toHaveBeenCalledTimes(1));
+		await models.methods.refresh(undefined);
+		await vi.waitFor(() => expect(server.fetch).toHaveBeenCalledTimes(2));
+		expect(fake.calls.update).toEqual([]);
+
+		setChats(chatsState("idle"));
+		await vi.waitFor(() => expect(savedLimit(fake)?.limit?.context).toBe(65_536));
+	});
+
+	it("leaves the limit alone when the server is down or its context can't fit the max output", async () => {
+		const server = llamaServer(null);
+		const fake = fakeWith({
+			...entry(),
+			models: { qwen: { name: "Qwen", limit: { context: 0, output: 8_192 } } },
+		});
+		const { models } = await bootModels({ fake, fetch: server.fetch });
+		await vi.waitFor(() => expect(server.fetch).toHaveBeenCalledTimes(1));
+		server.context = 4_096;
+		await models.methods.refresh(undefined);
+		await vi.waitFor(() => expect(server.fetch).toHaveBeenCalledTimes(2));
+		server.context = 16_384;
+		await models.methods.refresh(undefined);
+
+		await vi.waitFor(() =>
+			expect(savedLimit(fake)?.limit).toEqual({ context: 16_384, output: 8_192 }),
+		);
+		expect(fake.calls.update).toHaveLength(1);
+	});
+
+	it("writes once even when Kilo keeps showing the old limit, and survives a failed write", async () => {
+		const server = llamaServer(65_536);
+		const fake = fakeWith(entry());
+		const update = vi
+			.spyOn(fake.client, "updateGlobalConfig")
+			.mockRejectedValueOnce(new Error("read-only"))
+			.mockResolvedValue(undefined);
+		const { models, readsSettled } = await bootModels({ fake, fetch: server.fetch });
+		await vi.waitFor(() => expect(update).toHaveBeenCalledTimes(1));
+
+		await models.methods.refresh(undefined);
+		await vi.waitFor(() => expect(update).toHaveBeenCalledTimes(2));
+		await readsSettled(3);
+		expect(update).toHaveBeenCalledTimes(2);
+	});
+
+	it("asks nothing of AI providers a plugin manages", async () => {
+		const server = llamaServer(65_536);
+		const fake = createFakeKiloClient({
+			list: { all: [kilo, local], connected: ["kilo", "local-server"] },
+			config: { provider: { "local-server": entry() } },
+		});
+		const { models } = await bootModels({
+			fake,
+			fetch: server.fetch,
+			localServer: true,
+			serverStatus: "stopped",
+		});
+		await models.methods.refresh(undefined);
+		expect(server.fetch).not.toHaveBeenCalled();
+	});
+
+	it("tells the form what the server runs with, and which saved limits came from it", async () => {
+		const server = llamaServer(65_536);
+		const { asShell, fake } = await bootModels({ fetch: server.fetch });
+
+		await expect(
+			asShell.methods.detectCustomModelContext({
+				baseUrl: LLAMA_URL,
+				apiKey: "sk-typed",
+				modelIds: ["qwen"],
+			}),
+		).resolves.toEqual({ contextWindows: { qwen: 65_536 } });
+		await asShell.methods.saveCustomAiProvider(
+			provider({ contextWindow: 65_536, detectedContextWindow: 65_536 }),
+		);
+
+		expect(savedLimit(fake)).toEqual({ name: "Qwen", limit: { context: 65_536, output: 0 } });
+		const saved = await asShell.methods.customAiProvider({ aiProviderId: "llama" });
+		expect(saved?.models[0]).toMatchObject({
+			contextWindow: 65_536,
+			detectedContextWindow: 65_536,
+		});
+
+		await asShell.methods.disconnectAiProvider({ aiProviderId: "llama" });
+		await asShell.methods.saveCustomAiProvider(provider({ contextWindow: 65_536 }));
+		const readded = await asShell.methods.customAiProvider({ aiProviderId: "llama" });
+		expect(readded?.models[0]).not.toHaveProperty("detectedContextWindow");
+	});
+
+	it("lists the models a saved provider's server offers, with its stored key", async () => {
+		const fetch = vi.fn<typeof globalThis.fetch>(async () =>
+			Response.json({ data: [{ id: "qwen" }, { id: "gemma" }] }),
+		);
+		const { asShell } = await bootModels({
+			fake: fakeWith(entry({ context: 1_000, output: 0 })),
+			fetch,
+		});
+
+		await expect(
+			asShell.methods.listCustomModels({ aiProviderId: "llama", baseUrl: LLAMA_URL }),
+		).resolves.toEqual({ modelIds: ["qwen", "gemma"] });
+		expect(authorizations(fetch)).toEqual(["Bearer sk-stored"]);
+	});
+
+	it("tells the form why a server's models can't be listed", async () => {
+		const { asShell } = await bootModels({ fetch: llamaServer(null).fetch });
+		await expect(
+			asShell.methods.listCustomModels({ baseUrl: "http://127.0.0.1/8080/v1" }),
+		).rejects.toThrow(/Can't reach http:\/\/127\.0\.0\.1\/8080\/v1/);
+	});
+
+	it("sends a stored key only to the server it was saved for", async () => {
+		const server = llamaServer(65_536);
+		const { asShell } = await bootModels({
+			fake: fakeWith(entry({ context: 1_000, output: 0 })),
+			fetch: server.fetch,
+		});
+		const detect = (baseUrl: string, apiKey?: string) =>
+			asShell.methods.detectCustomModelContext({
+				aiProviderId: "llama",
+				baseUrl,
+				modelIds: ["qwen"],
+				...(apiKey === undefined ? {} : { apiKey }),
+			});
+
+		await detect(LLAMA_URL);
+		await detect(LLAMA_URL, "********");
+		await detect("http://elsewhere.example/v1");
+		await detect(LLAMA_URL, "");
+
+		expect(authorizations(server.fetch)).toEqual([
+			"Bearer sk-stored",
+			"Bearer sk-stored",
+			null,
+			null,
+		]);
 	});
 });

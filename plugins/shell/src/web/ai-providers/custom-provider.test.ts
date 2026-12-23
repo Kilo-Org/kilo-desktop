@@ -5,6 +5,7 @@ import {
 	findDuplicate,
 	formFromCustomAiProvider,
 	generateProviderID,
+	modelLabel,
 	modelsWithoutContextLimit,
 	parseTokenLimit,
 	toCustomAiProvider,
@@ -157,6 +158,13 @@ describe("parseTokenLimit", () => {
 		expect(parseTokenLimit("0")).toBeUndefined();
 		expect(parseTokenLimit("abc")).toBeUndefined();
 	});
+
+	it("reads thousands as context sizes are named, and ignores a stray character", () => {
+		expect(parseTokenLimit("64k")).toBe(65_536);
+		expect(parseTokenLimit("128 K")).toBe(131_072);
+		expect(parseTokenLimit("6553x")).toBe(6_553);
+		expect(parseTokenLimit("k")).toBeUndefined();
+	});
 });
 
 describe("modelsWithoutContextLimit", () => {
@@ -220,4 +228,23 @@ describe("formFromCustomAiProvider", () => {
 			},
 		]);
 	});
+});
+
+describe("modelLabel", () => {
+	it.each([
+		["/Users/me/My Models/gemma-3-4b-it_q4_k_m_2cf33195a03e5c43.gguf", "gemma-3-4b-it (Q4_K_M)"],
+		["/models/Qwen3-8B-Q8_0.gguf", "Qwen3-8B (Q8_0)"],
+		["C:\\models\\llama.F16.gguf", "llama (F16)"],
+		["/models/big-Q4_K_M-00001-of-00003.gguf", "big (Q4_K_M)"],
+		["/models/custom.gguf", "custom"],
+	])("names the model file %s", (id, label) => {
+		expect(modelLabel(id)).toBe(label);
+	});
+
+	it.each(["gemma", "org/gemma-3-4b-q4_k_m", "deadbeef_2cf33195a03e5c43"])(
+		"keeps the server's own name %s",
+		(id) => {
+			expect(modelLabel(id)).toBe(id);
+		},
+	);
 });

@@ -65,8 +65,8 @@ export const workSessionSchema = z.object({
 	/** The chat whose agent created the work session (`open_work_session`); absent when a person did. */
 	createdByChatId: z.string().optional(),
 	/**
-	 * Its chats that another chat's agent started (`start_agent`), by chat id,
-	 * with the chat that started each. Saved, so an agent-started chat still
+	 * Its chats that another chat's agent started (`start_agent`) and their
+	 * forks, by chat id, with the chat that started each. Saved, so an agent-started chat still
 	 * can't start more after a restart.
 	 */
 	agentStartedChats: z.record(z.string(), z.string()).optional(),
@@ -182,7 +182,8 @@ export const WorkSessions = defineDomainObject({
 		/**
 		 * Forks one of the work session's chats at a user message
 		 * (`kilo.core/chats` `fork`): a new chat in the same work session and
-		 * directory, listed in it before this resolves. `NOT_FOUND` when the
+		 * directory, listed in it before this resolves. A fork of an
+		 * agent-started chat counts as agent-started. `NOT_FOUND` when the
 		 * chat isn't the work session's.
 		 */
 		forkChat: method(

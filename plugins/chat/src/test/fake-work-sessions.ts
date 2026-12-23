@@ -236,6 +236,13 @@ export function fakeWorkSessionsMain(options: FakeWorkSessionsMainOptions = {}) 
 					const chats = sdk.domainObjects.get(Chats);
 					if (!chats) throw new KernelError("UNAVAILABLE", "kilo.core's chats are not available.");
 					const chat = await chats.methods.fork({ id: chatId, messageId });
+					const startedBy = owner.agentStartedChats?.[chatId];
+					if (startedBy) {
+						const current = workSessions.state.workSessions.find((entry) => entry.id === id);
+						change(id, {
+							agentStartedChats: { ...current?.agentStartedChats, [chat.id]: startedBy },
+						});
+					}
 					attachChat(chat);
 					return chat;
 				},

@@ -115,22 +115,7 @@ export function activateWorkSessions(sdk: PluginSdk, options: WorkSessionsOption
 						...(model ? { model } : {}),
 						...(title ? { title } : {}),
 					});
-					if (startedByChatId) {
-						try {
-							registry.change(id, {
-								agentStartedChats: {
-									...requireWorkSession(id).agentStartedChats,
-									[chat.id]: startedByChatId,
-								},
-							});
-						} catch (error) {
-							// The caller never learns the chat's id, so only this can delete it.
-							await chats.write("delete a chat that couldn't be recorded", (current) =>
-								current.methods.delete({ id: chat.id }),
-							);
-							throw error;
-						}
-					}
+					if (startedByChatId) await recordAgentStarted(id, chat.id, startedByChatId);
 					chats.apply(chat);
 					return chat;
 				},
@@ -146,7 +131,9 @@ export function activateWorkSessions(sdk: PluginSdk, options: WorkSessionsOption
 					if (!handle) {
 						throw new KernelError("UNAVAILABLE", "Chats are unavailable — Kilo is not running.");
 					}
+					const startedByChatId = workSession.agentStartedChats?.[chatId];
 					const chat = await handle.methods.fork({ id: chatId, messageId });
+					if (startedByChatId) await recordAgentStarted(id, chat.id, startedByChatId);
 					chats.apply(chat);
 					return chat;
 				},
@@ -207,6 +194,23 @@ export function activateWorkSessions(sdk: PluginSdk, options: WorkSessionsOption
 		const workSession = registry.find(id);
 		if (!workSession) throw new KernelError("NOT_FOUND", "Session not found.");
 		return workSession;
+	}
+	/** Marks a new chat as agent-started, or deletes it: unmarked, it could start more agents. */
+	async function recordAgentStarted(id: string, chatId: string, startedByChatId: string) {
+		try {
+			registry.change(id, {
+				agentStartedChats: {
+					...requireWorkSession(id).agentStartedChats,
+					[chatId]: startedByChatId,
+				},
+			});
+		} catch (error) {
+			// The caller never learns the chat's id, so only this can delete it.
+			await chats.write("delete a chat that couldn't be recorded", (handle) =>
+				handle.methods.delete({ id: chatId }),
+			);
+			throw error;
+		}
 	}
 	function workspaceFolders(workspaceId: string | null) {
 		if (!workspaceId) return [];

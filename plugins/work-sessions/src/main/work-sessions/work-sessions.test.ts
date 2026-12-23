@@ -259,6 +259,45 @@ describe("forking chats", () => {
 		expect(byId(id)?.chatIds).toEqual([source.id, fork.id]);
 	});
 
+	it("keeps a fork of an agent-started chat marked as one, but not a fork of a person's", async () => {
+		const storage = storageWithWorkspaces();
+		const { workSessions, byId } = await boot({ storage });
+		const { id } = await workSessions.methods.create({ workspaceId: "w1" });
+		const started = await workSessions.methods.createChat({ id, startedByChatId: "ses_caller" });
+		const byPerson = await workSessions.methods.createChat({ id });
+		await vi.waitFor(() => expect(byId(id)?.chatIds).toEqual([started.id, byPerson.id]));
+
+		const fork = await workSessions.methods.forkChat({
+			id,
+			chatId: started.id,
+			messageId: "msg_2",
+		});
+		await workSessions.methods.forkChat({ id, chatId: byPerson.id, messageId: "msg_2" });
+
+		const marked = { [started.id]: "ses_caller", [fork.id]: "ses_caller" };
+		expect(byId(id)?.agentStartedChats).toEqual(marked);
+		const restarted = await boot({ storage });
+		expect(restarted.byId(id)?.agentStartedChats).toEqual(marked);
+	});
+
+	it("deletes a fork of an agent-started chat whose session was removed while it was made", async () => {
+		const { workSessions, core, byId } = await boot();
+		const { id } = await workSessions.methods.create({ workspaceId: "w1" });
+		const started = await workSessions.methods.createChat({ id, startedByChatId: "ses_caller" });
+		await vi.waitFor(() => expect(byId(id)?.chatIds).toEqual([started.id]));
+
+		const forking = workSessions.methods.forkChat({
+			id,
+			chatId: started.id,
+			messageId: "msg_2",
+		});
+		const removing = workSessions.methods.remove({ id });
+
+		await expect(forking).rejects.toMatchObject({ code: "NOT_FOUND" });
+		await removing;
+		expect(core.deleted.toSorted()).toEqual([started.id, "ses_fork_1"].toSorted());
+	});
+
 	it("refuses a chat that isn't in the work session, without forking it", async () => {
 		const { workSessions, core } = await boot();
 		const { id } = await workSessions.methods.create({ workspaceId: "w1" });

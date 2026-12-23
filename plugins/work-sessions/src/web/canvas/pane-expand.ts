@@ -2,12 +2,17 @@ import { useState } from "react";
 
 import type { Arrangement } from "@kilo-desktop/pane-layout";
 
-export function canExpandPane(paneCount: number) {
-	return paneCount > 1;
+export function canExpandPane(paneCount: number, canExpandSinglePane = false) {
+	return canExpandSinglePane ? paneCount > 0 : paneCount > 1;
 }
 
-export function usePaneExpand(arrangement: Arrangement, paneCount: number, activeGroupId: string) {
-	const canExpand = canExpandPane(paneCount);
+export function usePaneExpand(
+	arrangement: Arrangement,
+	paneCount: number,
+	activeGroupId: string,
+	canExpandSinglePane = false,
+) {
+	const canExpand = canExpandPane(paneCount, canExpandSinglePane);
 	const [state, setState] = useState<{ arrangement: Arrangement; expanded: boolean }>({
 		arrangement,
 		expanded: false,

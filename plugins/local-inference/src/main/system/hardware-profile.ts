@@ -1,4 +1,4 @@
-import si, { type Systeminformation } from "systeminformation";
+import { cpu, gpu, mem, system } from "systeminformation";
 
 import type { LocalInferenceHardwareProfile } from "../../contracts";
 import {
@@ -12,11 +12,17 @@ const MEBIBYTE = 1024 ** 2;
 const GIBIBYTE = 1024 ** 3;
 const DEFAULT_SYSTEM_MEMORY_BANDWIDTH_GBPS = 50;
 
+// systeminformation 6 exposes its data types only through function signatures.
+type SystemData = Awaited<ReturnType<typeof system>>;
+type CpuData = Awaited<ReturnType<typeof cpu>>;
+type MemData = Awaited<ReturnType<typeof mem>>;
+type GpuData = Awaited<ReturnType<typeof gpu>>[number];
+
 interface HardwareSnapshots {
-	readonly system?: Pick<Systeminformation.SystemData, "manufacturer" | "model">;
-	readonly cpu: Pick<Systeminformation.CpuData, "brand" | "manufacturer">;
-	readonly memory: Pick<Systeminformation.MemData, "total">;
-	readonly graphics: Pick<Systeminformation.GraphicsData, "controllers">;
+	readonly system?: Pick<SystemData, "manufacturer" | "model">;
+	readonly cpu: Pick<CpuData, "brand" | "manufacturer">;
+	readonly memory: Pick<MemData, "total">;
+	readonly gpus: readonly GpuData[];
 }
 
 export interface HardwareProfileReader {
@@ -27,7 +33,7 @@ interface HardwareProfileReaderOptions {
 	readonly platform?: NodeJS.Platform;
 	readonly readSnapshots?: () => Promise<HardwareSnapshots>;
 }
-function controllerMemoryBytes(controller: Systeminformation.GraphicsControllerData): number {
+function controllerMemoryBytes(controller: GpuData): number {
 	const mebibytes =
 		typeof controller.memoryTotal === "number" && controller.memoryTotal > 0
 			? controller.memoryTotal
@@ -123,7 +129,7 @@ export function hardwareProfileFromSnapshots(
 		};
 	}
 
-	const candidates = snapshots.graphics.controllers.flatMap((controller) => {
+	const candidates = snapshots.gpus.flatMap((controller) => {
 		const name = controller.model || controller.name || `${controller.vendor} GPU`;
 		const candidate = graphicsCandidate(
 			name,
@@ -182,13 +188,13 @@ export function hardwareProfileFromSnapshots(
 }
 
 async function readHardwareSnapshots(): Promise<HardwareSnapshots> {
-	const [system, cpu, memory, graphics] = await Promise.all([
-		si.system().catch(() => ({ manufacturer: "", model: "" })),
-		si.cpu(),
-		si.mem(),
-		si.graphics().catch(() => ({ controllers: [], displays: [] })),
+	const [systemData, cpuData, memory, gpus] = await Promise.all([
+		system().catch(() => ({ manufacturer: "", model: "" })),
+		cpu(),
+		mem(),
+		gpu().catch(() => []),
 	]);
-	return { system, cpu, memory, graphics };
+	return { system: systemData, cpu: cpuData, memory, gpus };
 }
 
 /**

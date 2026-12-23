@@ -485,6 +485,88 @@ describe("the tool-renderer point", () => {
 			expect(expectPresent('[data-qa-id="acme-framed"]').textContent).toMatch(/make|Build/),
 		);
 	});
+
+	it("matches mcpTools across MCP server aliases inside the folded activity group", async () => {
+		function ReadPage({ toolName, result }: ToolRendererProps) {
+			return (
+				<p data-qa-id={`acme-mcp-${toolName}`}>
+					{toolName}:{String(result)}
+				</p>
+			);
+		}
+		const mcpPlugin = contributor(
+			{
+				"kilo.chat/tool-renderer": [{ id: "read-page", mcpTools: ["read_page"] }],
+			},
+			{
+				web: {
+					register(sdk) {
+						sdk.extensions.implement(ToolRenderer, "read-page", { component: ReadPage });
+					},
+				},
+			},
+		);
+
+		await showChat(
+			chatWith([
+				toolPart("pages_read_page", { output: "Focus" }, "call_pages"),
+				toolPart("pagesdev_read_page", { output: "Plan" }, "call_pagesdev"),
+				reply("Done."),
+			]),
+			{ plugins: [mcpPlugin] },
+		);
+
+		await expandAll();
+		await expect
+			.element(page.getByTestId("acme-mcp-pages_read_page"))
+			.toHaveTextContent("pages_read_page:Focus");
+		await expect
+			.element(page.getByTestId("acme-mcp-pagesdev_read_page"))
+			.toHaveTextContent("pagesdev_read_page:Plan");
+	});
+
+	it("renders inline mcpTools rows directly inside the activity group without an extra subgroup fold", async () => {
+		function InlinePage({ toolName, result }: ToolRendererProps) {
+			return (
+				<p data-qa-id={`acme-inline-${toolName}`}>
+					{toolName}:{String(result)}
+				</p>
+			);
+		}
+		const inlinePlugin = contributor(
+			{
+				"kilo.chat/tool-renderer": [
+					{ id: "inline-page", mcpTools: ["create_page", "edit_page"], inline: true },
+				],
+			},
+			{
+				web: {
+					register(sdk) {
+						sdk.extensions.implement(ToolRenderer, "inline-page", { component: InlinePage });
+					},
+				},
+			},
+		);
+
+		await showChat(
+			chatWith([
+				toolPart("pages_create_page", { output: "Starters" }, "call_create"),
+				toolPart("pages_edit_page", { output: "Starters" }, "call_edit"),
+				reply("Done."),
+			]),
+			{ plugins: [inlinePlugin] },
+		);
+
+		// Open only the outer turn fold and the activity group — NO nested subgroup disclosure click.
+		await expandUntil([turnWork, button(/tools? used/i)], () => {
+			expect(expectPresent('[data-qa-id="acme-inline-pages_create_page"]').textContent).toBe(
+				"pages_create_page:Starters",
+			);
+			expect(expectPresent('[data-qa-id="acme-inline-pages_edit_page"]').textContent).toBe(
+				"pages_edit_page:Starters",
+			);
+		});
+	});
 });
 
 describe("the mcp-app point", () => {

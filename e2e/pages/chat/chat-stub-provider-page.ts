@@ -175,6 +175,22 @@ export class ChatStubProviderPage {
 		).toEqual([...expectedByteLengths].sort((a, b) => a - b));
 	}
 
+	/** The request whose newest user message carries `promptMarker` answers `prompt` itself and carried `history` along. */
+	async verifyCapturedTurn(
+		promptMarker: string,
+		prompt: string,
+		history: readonly string[],
+	): Promise<void> {
+		const captured = await this.waitForCapturedRequest(promptMarker);
+		expect(
+			captured.lastUserPromptText.startsWith(prompt),
+			`"${promptMarker}" should answer its own prompt, not an earlier turn's`,
+		).toBe(true);
+		for (const text of history) {
+			expect(captured.promptText, `"${promptMarker}" should include "${text}"`).toContain(text);
+		}
+	}
+
 	/** The request carrying `promptMarker` assembled text that includes `expectedText`. */
 	async verifyCapturedPromptContains(promptMarker: string, expectedText: string): Promise<void> {
 		const captured = await this.waitForCapturedRequest(promptMarker);

@@ -113,6 +113,11 @@
 			"description": "How calls to a tool look in the chat transcript."
 		},
 		{
+			"id": "message-action",
+			"kind": "additive",
+			"description": "A button or More-menu item on an agent reply."
+		},
+		{
 			"id": "mcp-app",
 			"kind": "additive",
 			"description": "An interactive MCP App widget shown for a tool's calls."
@@ -344,6 +349,32 @@
 					"priority": 200
 				}
 			],
+			"kilo.chat/message-action": [
+				{
+					"id": "copy",
+					"slot": "bar",
+					"title": "Copy",
+					"priority": 1000
+				},
+				{
+					"id": "bookmark",
+					"slot": "bar",
+					"title": "Bookmark chat",
+					"priority": 900
+				},
+				{
+					"id": "read",
+					"slot": "bar",
+					"title": "Read",
+					"priority": 800
+				},
+				{
+					"id": "export",
+					"slot": "more",
+					"title": "Export as Markdown",
+					"priority": 1000
+				}
+			],
 			"kilo.chat/client-slash-command": [
 				{
 					"id": "compact",
@@ -358,6 +389,18 @@
 					"id": "html_render",
 					"title": "Show HTML page",
 					"readOnly": true,
+					"external": false
+				},
+				{
+					"id": "open_agent",
+					"title": "Open agent tab",
+					"approval": "auto",
+					"external": false
+				},
+				{
+					"id": "start_agent",
+					"title": "Start agent tab",
+					"approval": "ask",
 					"external": false
 				}
 			],
@@ -432,6 +475,16 @@
 					"tools": ["plan_exit"],
 					"standalone": true,
 					"category": "planning"
+				},
+				{
+					"id": "peer-agent",
+					"tools": ["kilo.chat/open_agent", "kilo.chat/start_agent"]
+				}
+			],
+			"kilo.chat/permission-renderer": [
+				{
+					"id": "start-agent",
+					"tools": ["kilo.chat/start_agent"]
 				}
 			],
 			"kilo.shell/takeover": [

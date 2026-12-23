@@ -81,8 +81,10 @@ export class ElectronApp {
 		return this.electronApp.getPath(name);
 	}
 
-	requestSingleInstanceLock(): boolean {
-		return this.electronApp.requestSingleInstanceLock();
+	requestSingleInstanceLock(additionalData?: Record<string, unknown>): boolean {
+		return additionalData === undefined
+			? this.electronApp.requestSingleInstanceLock()
+			: this.electronApp.requestSingleInstanceLock(additionalData);
 	}
 
 	setIdentity(identity: AppIdentity): void {

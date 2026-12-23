@@ -8,7 +8,12 @@ import {
 	type ConfigInspectionSnapshot,
 	type InspectConfigInput,
 } from "@kilo-desktop/plugin-core/contracts";
-import { contributor, renderShell, type GuestPlugin } from "@kilo-desktop/plugin-shell/testing";
+import { developer as developerPlugin } from "@kilo-desktop/plugin-developer/testing";
+import {
+	expectSettingTargets,
+	renderShell,
+	type GuestPlugin,
+} from "@kilo-desktop/plugin-shell/testing";
 import {
 	WORK_SESSIONS_DEFINITIONS,
 	Workspaces,
@@ -29,18 +34,6 @@ const configExplorerPlugin: GuestPlugin = {
 	main: configExplorerMainEntry,
 	web: configExplorerWebEntry,
 };
-
-const developerCategory = contributor("kilo.developer", {
-	"kernel/flag": [{ id: "developer", description: "Developer tools.", default: false }],
-	"kilo.shell/settings-category": [
-		{
-			id: "developer",
-			title: "Developer",
-			priority: 500,
-			when: { all: ["kernel/flag:developer"] },
-		},
-	],
-});
 
 function makeSnapshot(input?: InspectConfigInput): ConfigInspectionSnapshot {
 	const hasProject = Boolean(input?.directory);
@@ -125,6 +118,83 @@ function makeSnapshot(input?: InspectConfigInput): ConfigInspectionSnapshot {
 				undefined,
 				2,
 			),
+		},
+		liveConfig: {
+			status: "loaded",
+			config: {
+				mcp: {
+					desktop: {
+						type: "remote",
+						url: "http://127.0.0.1:54321/mcp",
+						headers: { Authorization: "[REDACTED]" },
+					},
+				},
+				agent: {
+					reviewer: {
+						permission: { edit: "deny" },
+					},
+				},
+				indexing: { kilo: { baseUrl: "https://api.kilo.ai" } },
+				plugin: ["@kilocode/kilo-indexing", "file:///app/kilo-plugins/caller-context.js"],
+				model: "anthropic/claude-sonnet-4-5",
+			},
+			rawRedacted: JSON.stringify(
+				{
+					plugin: ["@kilocode/kilo-indexing", "file:///app/kilo-plugins/caller-context.js"],
+					model: "anthropic/claude-sonnet-4-5",
+				},
+				undefined,
+				2,
+			),
+		},
+		agents: {
+			status: "loaded",
+			agents: [
+				{
+					name: "code",
+					displayName: "Code",
+					mode: "primary",
+					native: true,
+					permission: [
+						{ permission: "*", pattern: "*", action: "allow" },
+						{ permission: "suggest", pattern: "*", action: "allow" },
+						{ permission: "bash", pattern: "*", action: "allow" },
+						{
+							permission: "desktop_environments_conda_envs_create",
+							pattern: "*",
+							action: "allow",
+						},
+						{ permission: "suggest", pattern: "*", action: "deny" },
+						{ permission: "bash*", pattern: "tar *", action: "ask" },
+						{ permission: "bash*", pattern: "unzip *", action: "ask" },
+					],
+				},
+				{
+					name: "plan",
+					displayName: "Plan",
+					mode: "primary",
+					native: true,
+					permission: [
+						{ permission: "*", pattern: "*", action: "allow" },
+						{ permission: "read", pattern: "*", action: "allow" },
+						{ permission: "grep", pattern: "*", action: "allow" },
+						{ permission: "glob", pattern: "*", action: "allow" },
+						{ permission: "bash", pattern: "*", action: "allow" },
+						{
+							permission: "desktop_environments_conda_envs_create",
+							pattern: "*",
+							action: "allow",
+						},
+						{ permission: "suggest", pattern: "*", action: "deny" },
+						{ permission: "bash*", pattern: "tar *", action: "ask" },
+						{ permission: "bash*", pattern: "unzip *", action: "ask" },
+						// Built-in plan overrides after top-level L2-L5 config
+						{ permission: "*", pattern: "*", action: "deny" },
+						{ permission: "edit", pattern: "*", action: "deny" },
+						{ permission: "edit", pattern: ".kilo/plans/*.md", action: "allow" },
+					],
+				},
+			],
 		},
 		sessionPermission: hasChat
 			? {
@@ -287,11 +357,7 @@ async function bootExplorer(options: BootOptions = {}) {
 		},
 	};
 
-	const guests = [
-		developerCategory,
-		configExplorerPlugin,
-		...(includeCore ? [workspacesStub] : []),
-	];
+	const guests = [developerPlugin, configExplorerPlugin, ...(includeCore ? [workspacesStub] : [])];
 	const host = await renderShell(guests, { flags: { developer }, core: registerCore });
 
 	host.main.kernelSdk.domainObjects.provide(KernelOs, () => ({
@@ -325,25 +391,25 @@ describe("kilo.config-explorer", () => {
 		const { host } = await bootExplorer({ developer: false });
 		await page.getByTestId("nav-settings").click();
 		await expect.element(page.getByTestId("settings-section-nav")).toBeVisible();
-		await expect
-			.element(page.getByTestId("settings-section-config-explorer"))
-			.not.toBeInTheDocument();
+		await expect.element(page.getByTestId("settings-section-tools")).not.toBeInTheDocument();
 		await expect.element(page.getByTestId(RAIL_ICON)).not.toBeInTheDocument();
 		expect(host.main.pluginState("kilo.config-explorer")).toBe("inactive");
 	});
 
-	it("stays hidden from the right sidebar until toggled on in Settings → Developer → Config Explorer", async () => {
-		await bootExplorer();
+	it("stays hidden from the right sidebar until toggled on in Settings → Developer → Tools", async () => {
+		const { host } = await bootExplorer();
 		await expect.element(page.getByTestId(RAIL_ICON)).not.toBeInTheDocument();
 
 		await page.getByTestId("nav-settings").click();
-		await page.getByTestId("settings-section-config-explorer").click();
-		await expect.element(page.getByTestId("config-explorer-settings")).toBeVisible();
+		await page.getByTestId("settings-section-tools").click();
+		await expect.element(page.getByTestId("config-explorer-tool-row")).toBeVisible();
 		await page.getByTestId("config-explorer-visible-toggle").click();
 		await expect
 			.element(page.getByTestId("config-explorer-visible-toggle"))
 			.toHaveAttribute("aria-checked", "true");
 		await expect.element(page.getByTestId(RAIL_ICON)).toBeVisible();
+
+		await expectSettingTargets(host.renderer, "kilo.config-explorer");
 	});
 
 	it("renders the unified layer chips, provenance permissions, trace evaluator, config tab, and raw layers in the right sidebar", async () => {
@@ -521,5 +587,101 @@ describe("kilo.config-explorer", () => {
 		await expect
 			.element(page.getByTestId("config-explorer-layer-waterfall"))
 			.not.toBeInTheDocument();
+	});
+
+	it("surfaces built-in agent overrides in L6, collapses large shadowed lists, and traces them when switching to plan", async () => {
+		await bootExplorer();
+		await openConfigExplorerPanel();
+
+		await page.getByTestId("config-explorer-agent-select").click();
+		await page.getByRole("option", { name: "plan" }).click();
+
+		await expect
+			.element(page.getByTestId("config-explorer-layer-agent"))
+			.toHaveAttribute("data-layer-status", "active");
+
+		// Large shadowed list on `* : * -> deny` collapses behind a toggle button
+		await page.getByTestId("config-explorer-layer-agent").click();
+		await expect.element(page.getByTestId("config-explorer-shadowed-toggle")).toBeVisible();
+		await page.getByTestId("config-explorer-shadowed-toggle").click();
+		await expect.element(page.getByTestId("config-explorer-shadowed-list")).toBeVisible();
+
+		// Trace evaluates `edit` on source code as L6 deny, and plan markdown as L6 allow
+		await page.getByTestId("config-explorer-tab-trace").click();
+		await page.getByTestId("config-explorer-trace-permission-input").fill("edit");
+		await page.getByTestId("config-explorer-trace-pattern-input").fill("src/app.ts");
+		await expect
+			.element(page.getByTestId("config-explorer-trace-winner-action"))
+			.toHaveTextContent("deny");
+		await expect
+			.element(page.getByTestId("config-explorer-trace-winner-layer"))
+			.toHaveTextContent("L6 Agent");
+
+		await page.getByTestId("config-explorer-trace-pattern-input").fill(".kilo/plans/design.md");
+		await expect
+			.element(page.getByTestId("config-explorer-trace-winner-action"))
+			.toHaveTextContent("allow");
+		await expect
+			.element(page.getByTestId("config-explorer-trace-winner-layer"))
+			.toHaveTextContent("L6 Agent");
+	});
+
+	it("reconciles Config tab with live GET /config, flags disk drift, and renders effective server JSON in Raw layers", async () => {
+		await bootExplorer({
+			inspect: async (input) => {
+				const base = makeSnapshot(input);
+				return {
+					...base,
+					userGlobal: {
+						...base.userGlobal,
+						config: {
+							...base.userGlobal.config,
+							// Disk edited after server started -> drift against liveConfig.model
+							model: "anthropic/claude-opus-4-6",
+						},
+					},
+				};
+			},
+		});
+		await openConfigExplorerPanel();
+
+		await page.getByTestId("config-explorer-tab-config").click();
+		// Built-in plugin surfaced from GET /config alongside Desktop L5 plugin
+		await expect.element(page.getByText("@kilocode/kilo-indexing")).toBeVisible();
+		// Drift badge appears on model when disk model differs from running server's GET /config
+		const modelSection = page.getByTestId("config-explorer-section-model");
+		await expect
+			.element(modelSection.getByTestId("config-explorer-drift-badge"))
+			.toHaveTextContent("Server ≠ disk");
+		await expect.element(modelSection.getByText('"anthropic/claude-sonnet-4-5"')).toBeVisible();
+		await expect.element(modelSection.getByTestId("config-explorer-disk-diff")).toBeVisible();
+
+		// Raw layers tab shows the live redacted GET /config card
+		await page.getByTestId("config-explorer-tab-raw").click();
+		await expect.element(page.getByTestId("config-explorer-raw-live-config")).toBeVisible();
+	});
+
+	it("surfaces liveConfig.error in Raw layers when GET /config is unavailable", async () => {
+		await bootExplorer({
+			inspect: async (input) => ({
+				...makeSnapshot(input),
+				liveConfig: {
+					status: "unavailable",
+					config: null,
+					rawRedacted: null,
+					error: "GET /config timed out",
+				},
+			}),
+		});
+		await openConfigExplorerPanel();
+
+		await page.getByTestId("config-explorer-tab-raw").click();
+		await expect
+			.element(
+				page
+					.getByTestId("config-explorer-raw-live-config-error")
+					.getByText("GET /config timed out"),
+			)
+			.toBeVisible();
 	});
 });

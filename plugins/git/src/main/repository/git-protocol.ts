@@ -4,9 +4,15 @@ import { isAbsolute } from "node:path";
 import { Readable } from "node:stream";
 
 import { KernelError } from "@kilo-desktop/kernel";
-import { GitPatchTooLargeError, type GitPatchFile } from "@kilo-desktop/git-client";
+import { GitNoCommonAncestorError, GitPatchTooLargeError } from "@kilo-desktop/git-client";
 
-import { PATCH_BYTE_LENGTH_HEADER } from "../../contracts";
+import {
+	DIFF_BASE_REF_HEADER,
+	diffModeSchema,
+	PATCH_BYTE_LENGTH_HEADER,
+	type DiffMode,
+} from "../../contracts";
+import { GitDiffBaseError, type GitServicePatchResult } from "./git-service";
 
 /**
  * The service slice the protocol handler needs; `GitService` satisfies it.
@@ -15,8 +21,9 @@ import { PATCH_BYTE_LENGTH_HEADER } from "../../contracts";
 export interface GitProtocolService {
 	createPatch(options: {
 		readonly cwd: string;
+		readonly mode?: DiffMode;
 		readonly unlimited?: boolean;
-	}): Promise<GitPatchFile | null>;
+	}): Promise<GitServicePatchResult | null>;
 	/** Remove a patch file created by {@link GitProtocolService.createPatch}. */
 	releasePatch(patchPath: string): Promise<void>;
 }
@@ -116,10 +123,27 @@ export function createGitProtocolHandler(
 		if (unlimitedParam !== null && unlimitedParam !== "1") {
 			return createTextResponse('`unlimited` must be "1" when present.', 400, corsOrigin);
 		}
+		const modeParam = requestUrl.searchParams.get("mode");
+		let mode: DiffMode = "uncommitted";
+		if (modeParam !== null) {
+			const parsed = diffModeSchema.safeParse(modeParam);
+			if (!parsed.success) {
+				return createTextResponse(
+					'`mode` must be "uncommitted" or "committed" when present.',
+					400,
+					corsOrigin,
+				);
+			}
+			mode = parsed.data;
+		}
 
-		let patch: GitPatchFile | null;
+		let patch: GitServicePatchResult | null;
 		try {
-			patch = await options.service.createPatch({ cwd, unlimited: unlimitedParam === "1" });
+			patch = await options.service.createPatch({
+				cwd,
+				mode,
+				unlimited: unlimitedParam === "1",
+			});
 		} catch (error) {
 			if (error instanceof KernelError) {
 				// A VALIDATION KernelError is the service refusing this cwd
@@ -131,6 +155,9 @@ export function createGitProtocolHandler(
 					error.code === "VALIDATION" ? 403 : 503,
 					corsOrigin,
 				);
+			}
+			if (error instanceof GitDiffBaseError || error instanceof GitNoCommonAncestorError) {
+				return createTextResponse(error.message, 422, corsOrigin);
 			}
 			if (error instanceof GitPatchTooLargeError) {
 				// The app shell is a different origin, so a custom header
@@ -147,12 +174,19 @@ export function createGitProtocolHandler(
 		}
 
 		const releasePatch = () => options.service.releasePatch(patch.patchPath).catch(() => undefined);
+		const baseRefHeaders: Record<string, string> =
+			patch.baseRef !== undefined
+				? {
+						[DIFF_BASE_REF_HEADER]: encodeURIComponent(patch.baseRef),
+						"Access-Control-Expose-Headers": DIFF_BASE_REF_HEADER,
+					}
+				: {};
 
-		// An empty working tree is a valid state: 200 with an empty body lets
-		// the viewer render its "no changes" state instead of an error.
+		// An empty working tree or identical branch tip is a valid state: 200 with
+		// an empty body lets the viewer render its "no changes" state instead of an error.
 		if (patch.byteLength === 0) {
 			await releasePatch();
-			return createTextResponse("", 200, corsOrigin);
+			return createTextResponse("", 200, corsOrigin, baseRefHeaders);
 		}
 
 		try {
@@ -165,6 +199,7 @@ export function createGitProtocolHandler(
 					"Content-Type": "text/plain; charset=utf-8",
 					"Cache-Control": "no-store",
 					...(corsOrigin ? { "Access-Control-Allow-Origin": corsOrigin } : {}),
+					...baseRefHeaders,
 				},
 			});
 		} catch {

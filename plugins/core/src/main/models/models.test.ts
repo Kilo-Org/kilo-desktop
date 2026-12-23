@@ -60,10 +60,10 @@ const SIGNED_OUT: AccountState = {
 	profileError: null,
 	signInExpired: false,
 	deviceSignIn: { status: "idle" },
-	organizationError: null,
+	organizationSwitch: { status: "idle" },
 	refreshing: false,
-	switchingOrganization: false,
 	signOutError: null,
+	legacyAccount: false,
 };
 
 function signedIn(currentOrgId: string | null): AccountState {
@@ -164,10 +164,14 @@ async function bootModels(options: BootOptions = {}) {
 						initialState: initialAccount,
 						methods: {
 							signIn: () => ({ signedIn: true }),
+							reconnect: () => ({ signedIn: false }),
+							confirmSignIn: () => undefined,
 							cancelSignIn: () => undefined,
+							selectOrganization: () => ({ switched: false }),
+							cancelOrganizationSwitch: () => undefined,
+							dismissOrganizationError: () => undefined,
 							signOut: () => undefined,
 							refresh: () => undefined,
-							setOrganization: () => undefined,
 						},
 					}));
 				}
@@ -687,6 +691,18 @@ describe("AI providers and models", () => {
 		expect(models.getState().followingAccount).toBe(true);
 
 		openSecond();
+		await vi.waitFor(() => expect(models.getState().followingAccount).toBe(false));
+	});
+
+	it("re-reads models when accountVersion changes without changing signedIn or organizationId", async () => {
+		const base = signedIn("org-1");
+		const { models, setAccount, readsSettled } = await bootModels({
+			account: { ...base, profile: { ...base.profile!, accountVersion: "v-1" } },
+		});
+		await readsSettled(1);
+
+		setAccount({ ...base, profile: { ...base.profile!, accountVersion: "v-2" } });
+		await readsSettled(2);
 		await vi.waitFor(() => expect(models.getState().followingAccount).toBe(false));
 	});
 

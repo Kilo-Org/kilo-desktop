@@ -10,7 +10,7 @@ import {
 /** Diagnostics in the shell's right sidebar (kilo.developer). */
 export class DiagnosticsPage {
 	private readonly developerGroup = () => getLocatorByTestId("settings-group-developer");
-	private readonly settingsSection = () => getLocatorByTestId("settings-section-diagnostics");
+	private readonly settingsSection = () => getLocatorByTestId("settings-section-tools");
 	private readonly visibleToggle = () => getLocatorByTestId("diagnostics-visible-toggle");
 	private readonly railIcon = () =>
 		getLocatorByTestId("right-sidebar-panel-kilo.developer/diagnostics");
@@ -26,7 +26,7 @@ export class DiagnosticsPage {
 		);
 	}
 
-	/** Toggles Diagnostics from Settings → Developer → Diagnostics. Open Settings first. */
+	/** Toggles Diagnostics from Settings → Developer → Tools. Open Settings first. */
 	async setEnabledInSettings(enabled: boolean): Promise<void> {
 		await expectElementToBeVisible(
 			this.developerGroup(),
@@ -35,7 +35,7 @@ export class DiagnosticsPage {
 		await click(this.settingsSection());
 		await expectElementToBeVisible(
 			this.visibleToggle(),
-			"Settings → Developer → Diagnostics should offer the visibility switch",
+			"Settings → Developer → Tools should offer the Diagnostics visibility switch",
 		);
 		const target = String(enabled);
 		const current = await this.visibleToggle().getAttribute("aria-checked");

@@ -1,5 +1,6 @@
 import { execFile as execFileCallback } from "node:child_process";
-import { open } from "node:fs/promises";
+import { open, readdir } from "node:fs/promises";
+import path from "node:path";
 import { promisify } from "node:util";
 
 const execFile = promisify(execFileCallback);
@@ -102,7 +103,7 @@ export async function hasExistingAuthenticodeSignature(filePath: string): Promis
  * Callers must only invoke this when Azure signing mode is selected; missing credentials fail hard.
  *
  * Skips:
- * - `.node` files that lack the MZ PE magic header (non-Windows native modules)
+ * - `.node` and `.pyd` files that lack the MZ PE magic header (non-Windows native modules)
  * - Binaries that already carry an Authenticode signature (e.g. vendored
  *   tcl86t.dll / tk86t.dll from the bridge payload)
  */
@@ -116,7 +117,11 @@ export async function signWindowsFile(
 	if (!vaultUri || !certName) {
 		throw new Error("Azure Windows signing requires AZURE_KEY_VAULT_URI and AZURE_CERT_NAME.");
 	}
-	if (filePath.toLowerCase().endsWith(".node") && !(await isWindowsPortableExecutable(filePath))) {
+	const lowerPath = filePath.toLowerCase();
+	if (
+		(lowerPath.endsWith(".node") || lowerPath.endsWith(".pyd")) &&
+		!(await isWindowsPortableExecutable(filePath))
+	) {
 		console.log(`Skipping non-Windows native module: ${filePath}`);
 		return;
 	}
@@ -141,6 +146,36 @@ export async function signWindowsFile(
 	if (stdout?.trim()) {
 		console.log(stdout);
 	}
+}
+
+/**
+ * Recursively finds the Python native extension modules (`.pyd`) under `rootDirectory`
+ * that are Windows PE binaries, returned in deterministic sorted order.
+ *
+ * `@electron/windows-sign` hardcodes `IS_PE_REGEX = /\.(exe|dll|sys|efi|scr|node)$/i`,
+ * so `.pyd` files (which are Windows PE DLLs loaded via `LoadLibraryEx`) are skipped
+ * during `@electron/packager` signing and blocked by Windows Smart App Control.
+ *
+ * Non-PE files are dropped here rather than in the signer: with a certificate,
+ * `@electron/windows-sign` hands an explicit file list straight to signtool, which
+ * fails on them, and the release smoke check must expect exactly the files signed.
+ */
+export async function findWindowsPydFiles(rootDirectory: string): Promise<string[]> {
+	const candidates = await findPydCandidates(rootDirectory);
+	const isPe = await Promise.all(candidates.map(isWindowsPortableExecutable));
+	return candidates.filter((_, index) => isPe[index]).sort((a, b) => a.localeCompare(b));
+}
+
+async function findPydCandidates(directory: string): Promise<string[]> {
+	const entries = await readdir(directory, { withFileTypes: true });
+	const nested = await Promise.all(
+		entries.map(async (entry) => {
+			const entryPath = path.join(directory, entry.name);
+			if (entry.isDirectory()) return findPydCandidates(entryPath);
+			return entry.isFile() && entry.name.toLowerCase().endsWith(".pyd") ? [entryPath] : [];
+		}),
+	);
+	return nested.flat();
 }
 
 /**

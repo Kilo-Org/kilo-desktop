@@ -1,3 +1,4 @@
+import { readdir } from "node:fs/promises";
 import path from "node:path";
 
 import {
@@ -8,21 +9,27 @@ import {
 	expectElementToBeVisible,
 	expectElementToContainText,
 	expectElementToHaveAttribute,
+	expectElementToHaveCount,
 	expectElementToHaveText,
 	expectElementToHaveValue,
 	expectElementValueToBeEmpty,
 	expectElementValueNotToBeEmpty,
 	fill,
+	getLocator,
 	getLocatorByRole,
 	getLocatorByTestId,
 	getLocatorByText,
+	getPage,
 	getText,
 	isElementVisible,
 	pressPageKeyboard,
 } from "@anaconda/playwright-utils";
-import type { Locator } from "@playwright/test";
+import { expect, type ElectronApplication, type Locator } from "@playwright/test";
 
 import { type CondaSandbox, environmentsData } from "../../testdata/environments.js";
+
+/** Slack past the 2s budget granted to read the observer once it stops or shows the row. */
+const LOAD_RESULT_GRACE_MS = 5_000;
 
 /**
  * The Conda Environments settings page body (kilo.environments) in the packaged app. Opening the
@@ -67,6 +74,18 @@ export class EnvironmentsPage {
 		this.rowAt(prefix).getByTestId("environments-conda-row-open");
 	private readonly rowDeleteMenuItem = () => getLocatorByTestId("environments-row-delete");
 	private readonly deleteConfirmButton = () => getLocatorByTestId("environments-delete-submit");
+	private readonly rowCloneMenuItem = () => getLocatorByTestId("environments-row-clone");
+	private readonly cloneDialog = () => getLocatorByTestId("environments-clone-dialog");
+	private readonly cloneNameInput = () => getLocatorByTestId("environments-clone-name");
+	private readonly cloneSubmit = () => getLocatorByTestId("environments-clone-submit");
+	private readonly cloneCancel = () => this.cloneDialog().getByRole("button", { name: "Cancel" });
+	private readonly cloneClose = () => this.cloneDialog().getByRole("button", { name: "Close" });
+	// The name field's inline error (the dialog has no dedicated test id for it).
+	private readonly cloneNameError = () =>
+		this.cloneNameInput().locator(
+			"xpath=ancestor::*[@data-slot='field'][1]//*[@data-slot='field-error']",
+		);
+	private readonly clonedPrefix = (newName: string) => path.join(this.sandbox.envsDir, newName);
 	private readonly controls = () => getLocatorByTestId("environments-controls");
 	private readonly newEnvironmentMenu = () => getLocatorByTestId("environments-new-menu");
 	private readonly createMenuItem = () => getLocatorByTestId("environments-create-item");
@@ -80,6 +99,27 @@ export class EnvironmentsPage {
 	private readonly createPrefixError = () => getLocatorByTestId("environments-create-prefix-error");
 	private readonly createCancelButton = () =>
 		this.createDialog().getByRole("button", { name: "Cancel" });
+	private readonly importMenuItem = () => getLocatorByTestId("environments-import-item");
+	private readonly importDialog = () => getLocatorByTestId("environments-import-dialog");
+	private readonly importDropzone = () => getLocatorByTestId("environments-import-dropzone");
+	private readonly importBrowseButton = () => getLocatorByTestId("environments-import-browse");
+	private readonly importFileDisplay = () => getLocatorByTestId("environments-import-file-display");
+	private readonly importFilePreview = () => getLocatorByTestId("environments-import-file-preview");
+	private readonly importPolicyNote = () => getLocatorByTestId("environments-import-policy-note");
+	private readonly importNameInput = () => getLocatorByTestId("environments-import-name");
+	private readonly importSubmitButton = () => getLocatorByTestId("environments-import-submit");
+	private readonly importCancelButton = () =>
+		this.importDialog().getByRole("button", { name: "Cancel" });
+	private readonly importRemoveFileButton = () =>
+		this.importDialog().getByRole("button", { name: "Remove file" });
+	// Sonner's toast <li> has no role or test id; find the one carrying a title.
+	private readonly toastWithTitle = (title: string) =>
+		getLocator("[data-sonner-toast]").filter({
+			has: getLocatorByText(title, { exact: true }),
+		});
+	// Failed-job toasts never auto-dismiss (`duration: Infinity`); Sonner marks them
+	// with data-type="error", which lets teardown clear any of them without a title.
+	private readonly errorToast = () => getLocator('[data-sonner-toast][data-type="error"]');
 	private readonly sandboxLocationOption = () =>
 		getLocatorByRole("option").filter({ hasText: this.sandbox.envsDir });
 	private readonly searchInput = () => getLocatorByTestId("environments-search-input");
@@ -139,7 +179,10 @@ export class EnvironmentsPage {
 	private readonly removePackageConfirm = () =>
 		getLocatorByTestId("environments-conda-remove-pkg-confirm-btn");
 
-	constructor(private readonly sandbox: CondaSandbox) {}
+	constructor(
+		private readonly sandbox: CondaSandbox,
+		private readonly electronApp: ElectronApplication,
+	) {}
 
 	/**
 	 * Waits past sign-in and the bridge's warm-up within one `settledTimeoutMs` budget, and fails
@@ -161,6 +204,107 @@ export class EnvironmentsPage {
 			timeout: remaining(),
 		});
 		await this.throwIfShown(this.loadError(), "Conda Environments failed to load");
+	}
+
+	/**
+	 * Arms an in-renderer observer that times the page's own render of the list, from the section
+	 * entry's activation to the first frame showing `name`'s row. Arm it while a different section
+	 * is shown, then call `openSectionAgainAndVerifyListLoadWithin` to navigate in. The click
+	 * listener fires before the router re-renders (never in the previous section's paint), and the
+	 * end frame only exists once the freshly mounted panel has painted the seeded row. The loop
+	 * stops after `environmentsData.settledTimeoutMs` so a row that never paints cannot keep
+	 * polling the worker-shared app.
+	 */
+	async armEnvironmentListLoadObserver(name: string): Promise<void> {
+		const expectedPrefix = path.join(this.sandbox.envsDir, name);
+		await getPage().evaluate(
+			({ expectedPrefix, maxWaitMs }) => {
+				type Record = {
+					startedAt: number | null;
+					shownAt: number | null;
+					rafId: number | null;
+					onClick: ((event: Event) => void) | null;
+				};
+				const target = window as unknown as { __envListLoad?: Record };
+				// Re-arming must not leave the previous loop or listener running.
+				const previous = target.__envListLoad;
+				if (previous?.rafId != null) cancelAnimationFrame(previous.rafId);
+				if (previous?.onClick) {
+					document.removeEventListener("click", previous.onClick, true);
+				}
+				const record: Record = { startedAt: null, shownAt: null, rafId: null, onClick: null };
+				target.__envListLoad = record;
+				// Capture phase, before the router handles the click: this is the section entry's
+				// activation, so the click round trip is never charged to the budget.
+				const onClick = (event: Event): void => {
+					const entry = (event.target as Element | null)?.closest(
+						'[data-qa-id="settings-section-environments"]',
+					);
+					if (entry) record.startedAt ??= performance.now();
+				};
+				document.addEventListener("click", onClick, true);
+				record.onClick = onClick;
+				const visible = (node: Element): boolean => {
+					const rect = node.getBoundingClientRect();
+					const style = getComputedStyle(node);
+					return rect.width > 0 && rect.height > 0 && style.visibility !== "hidden";
+				};
+				// Static test ids: evaluating in the page has no locator helpers, so these mirror the
+				// row/prefix ids used by the page object.
+				const hasRow = (): boolean =>
+					Array.from(document.querySelectorAll('[data-qa-id="environments-conda-row"]')).some(
+						(row) =>
+							visible(row) &&
+							Array.from(row.querySelectorAll('[data-qa-id="environments-conda-prefix"]')).some(
+								(prefixNode) => prefixNode.textContent === expectedPrefix,
+							),
+					);
+				// Bound the loop so a row that never appears (or a page error) does not poll the
+				// worker-shared app forever; the caller reads the recorded timestamps to stop waiting.
+				const giveUpAt = performance.now() + maxWaitMs;
+				const tick = (): void => {
+					if (record.startedAt !== null && hasRow()) {
+						record.shownAt = performance.now();
+						record.rafId = null;
+						return;
+					}
+					if (performance.now() > giveUpAt) {
+						record.rafId = null;
+						return;
+					}
+					record.rafId = requestAnimationFrame(tick);
+				};
+				record.rafId = requestAnimationFrame(tick);
+			},
+			{ expectedPrefix, maxWaitMs: environmentsData.settledTimeoutMs },
+		);
+	}
+
+	/**
+	 * Opens the Environments section again and fails unless the observer saw the seeded row within
+	 * `budgetMs` of the section entry's activation. Prefers the page's own load error over a
+	 * generic timeout, and stops at the budget plus a short grace.
+	 */
+	async openSectionAgainAndVerifyListLoadWithin(budgetMs: number): Promise<void> {
+		await click(getLocatorByTestId("settings-section-environments"));
+		await this.verifyEnvironmentListLoadWithin(budgetMs);
+	}
+
+	/** Fails unless the armed observer saw the seeded row within `budgetMs` of the section click. */
+	private async verifyEnvironmentListLoadWithin(budgetMs: number): Promise<void> {
+		const result = await this.readLoadObservation(budgetMs);
+		await this.throwIfShown(this.loadError(), "Conda Environments failed to load");
+		if (result.startedAt === null || result.shownAt === null) {
+			throw new Error(
+				`The environment list did not render within ${budgetMs}ms of opening the section`,
+			);
+		}
+		const elapsed = result.shownAt - result.startedAt;
+		if (elapsed > budgetMs) {
+			throw new Error(
+				`The environment list took ${Math.round(elapsed)}ms, over the ${budgetMs}ms budget`,
+			);
+		}
 	}
 
 	/** The page states that the bridge payload is missing instead of rendering blank. */
@@ -231,6 +375,132 @@ export class EnvironmentsPage {
 			message: `Deleting "${name}" should remove its row`,
 			// The list invalidates only after the bridge's delete transaction finishes.
 			timeout: environmentsData.deleteTimeoutMs,
+		});
+	}
+
+	/** Opens the Clone dialog from the named environment's row menu. */
+	async openCloneDialog(sourceName: string): Promise<void> {
+		const prefix = path.join(this.sandbox.envsDir, sourceName);
+		await click(this.rowActions(prefix));
+		await click(this.rowCloneMenuItem());
+		await expectElementToBeVisible(this.cloneDialog(), "The Clone dialog should open");
+	}
+
+	/** Replaces the prefilled clone name. */
+	async typeCloneName(name: string): Promise<void> {
+		await fill(this.cloneNameInput(), name);
+	}
+
+	/** Submits the Clone dialog. */
+	async submitClone(): Promise<void> {
+		await click(this.cloneSubmit());
+	}
+
+	/** Cancels the Clone dialog and checks it closes. */
+	async cancelCloneDialog(): Promise<void> {
+		await click(this.cloneCancel());
+		await expectElementToBeHidden(this.cloneDialog(), "Cancel should close the Clone dialog");
+	}
+
+	/** Dismisses the Clone dialog via its close (X) button. */
+	async closeCloneDialog(): Promise<void> {
+		await click(this.cloneClose());
+		await expectElementToBeHidden(
+			this.cloneDialog(),
+			"The close button should dismiss the Clone dialog",
+		);
+	}
+
+	/** Submitting an invalid name shows the name rule and keeps the dialog open. */
+	async verifyCloneNameRejected(message: string): Promise<void> {
+		await expectElementToContainText(this.cloneNameError(), message, {
+			message: `The Clone dialog should reject the name: "${message}"`,
+		});
+		await expectElementToBeVisible(
+			this.cloneDialog(),
+			"The Clone dialog should stay open while the name is invalid",
+		);
+	}
+
+	/**
+	 * Closes the Clone dialog, but not only safely: nothing may start a clone. Absence on screen
+	 * proves nothing, since a copy started by mistake lands late (the bridge copies asynchronously),
+	 * so this watches the sandbox's environment registry on disk — where any clone would have to
+	 * appear — for the whole `cloneTimeoutMs` window. It fails the instant the name shows up, and
+	 * only succeeds once the full window has passed with it still absent; a read error fails too
+	 * rather than reading as "no clone".
+	 */
+	async verifyNoEnvironmentCloned(name: string): Promise<void> {
+		const deadline = Date.now() + environmentsData.cloneTimeoutMs;
+		await expect(async () => {
+			const names = await readdir(this.sandbox.envsDir);
+			if (names.includes(name)) throw new Error(`Dismissing the Clone dialog created "${name}"`);
+			// The window is only over once the whole budget has elapsed with the name still absent.
+			if (Date.now() < deadline) throw new Error("still watching the registry");
+		}).toPass({ intervals: [250, 500, 1_000], timeout: environmentsData.cloneTimeoutMs + 5_000 });
+	}
+
+	/** Reads the observer armed by `armEnvironmentListLoadObserver` once it stops or shows the row. */
+	private readLoadObservation(
+		budgetMs: number,
+	): Promise<{ startedAt: number | null; shownAt: number | null }> {
+		const timeout = budgetMs + LOAD_RESULT_GRACE_MS;
+
+		return getPage().evaluate(
+			async ({ timeout }) => {
+				const record = (
+					window as unknown as {
+						__envListLoad?: {
+							startedAt: number | null;
+							shownAt: number | null;
+							rafId: number | null;
+						};
+					}
+				).__envListLoad;
+				const giveUpAt = performance.now() + timeout;
+				while (performance.now() < giveUpAt) {
+					if (!record || record.shownAt !== null || record.rafId === null) {
+						return { startedAt: record?.startedAt ?? null, shownAt: record?.shownAt ?? null };
+					}
+					await new Promise((resolve) => requestAnimationFrame(() => resolve(undefined)));
+				}
+				return { startedAt: record?.startedAt ?? null, shownAt: record?.shownAt ?? null };
+			},
+			{ timeout },
+		);
+	}
+
+	/** Clones an environment through its row menu, renaming the copy to `newName`. */
+	async cloneEnvironment(sourceName: string, newName: string): Promise<void> {
+		await this.openCloneDialog(sourceName);
+		await this.typeCloneName(newName);
+		await this.submitClone();
+	}
+
+	/**
+	 * The clone closes the dialog and appears in the list under its new name, once the bridge
+	 * finishes copying. A bridge failure keeps the dialog open with an inline error (still
+	 * "visible"), so this settles on either outcome and reports the error text.
+	 */
+	async verifyEnvironmentCloned(newName: string): Promise<void> {
+		const prefix = this.clonedPrefix(newName);
+		const dialog = this.cloneDialog();
+		const failure = getLocatorByTestId("environments-clone-error");
+		await expect(async () => {
+			const dialogClosed = !(await dialog.isVisible());
+			const errorShown = await failure.isVisible();
+			if (!dialogClosed && !errorShown) {
+				throw new Error("The Clone dialog is still open without an inline error");
+			}
+		}).toPass({ timeout: environmentsData.cloneTimeoutMs, intervals: [250, 500, 1_000] });
+		await this.throwIfShown(failure, `Cloning "${newName}" failed`);
+		await expectElementToBeVisible(this.rowAt(prefix), {
+			message: `The cloned environment at "${prefix}" should be listed`,
+			// The list invalidates only after the bridge's clone transaction finishes.
+			timeout: environmentsData.cloneTimeoutMs,
+		});
+		await expectElementToHaveText(this.rowName(prefix), newName, {
+			message: `The cloned environment at "${prefix}" should be named "${newName}"`,
 		});
 	}
 
@@ -323,7 +593,7 @@ export class EnvironmentsPage {
 	private async deselectChannelIfOffered(channel: string): Promise<void> {
 		const option = this.channelOption(channel);
 		// Probe only: the chooser offers product channels only when conda reports them.
-		if (!(await isElementVisible(option, { timeout: 0 }))) return;
+		if (!(await option.isVisible())) return;
 		await expectElementToHaveAttribute(option, "aria-checked", "true", {
 			message: `The ${channel} channel should start selected when offered`,
 		});
@@ -460,7 +730,7 @@ export class EnvironmentsPage {
 	/** Closes the toolbar menu if a test left it open, so Settings can be dismissed. */
 	async dismissSortMenuIfOpen(): Promise<void> {
 		// Probe only: no sort menu is open.
-		if (!(await isElementVisible(this.sortByMenuItem(), { timeout: 0 }))) return;
+		if (!(await this.sortByMenuItem().isVisible())) return;
 		await this.closeSortMenu();
 	}
 
@@ -608,22 +878,253 @@ export class EnvironmentsPage {
 		);
 	}
 
-	/** Closes the popup when a test leaves it open, so the next test starts at the panel. */
+	/**
+	 * Closes the popup when a test leaves it open, so the next test starts at the panel. The footer
+	 * Cancel is disabled while a create is pending, so this uses the dialog's enabled Close button:
+	 * it calls `handleOpenChange`, which moves a pending create to the background.
+	 */
 	async dismissCreateDialogIfOpen(): Promise<void> {
 		// Probe only: skip cleanup when no popup is open.
-		if (!(await isElementVisible(this.createDialog(), { timeout: 0 }))) return;
-		// The first Escape closes an open location list; a second closes the dialog if it remains.
-		await pressPageKeyboard("Escape");
-		// Probe only: Escape may already have closed the popup.
-		if (await isElementVisible(this.createDialog(), { timeout: 0 })) {
-			await pressPageKeyboard("Escape");
-		}
+		if (!(await this.createDialog().isVisible())) return;
+		await click(this.createDialog().getByRole("button", { name: "Close" }));
 		await expectElementToBeHidden(this.createDialog(), "The popup should close between tests");
+	}
+
+	/**
+	 * Closes the Clone dialog when a test leaves it open, so the next test starts at the panel. The
+	 * footer Cancel is disabled while a clone job is pending (which is exactly what a stuck clone
+	 * looks like), so this uses the Close button, which stays enabled.
+	 */
+	async dismissCloneDialogIfOpen(): Promise<void> {
+		// Probe only: skip cleanup when no dialog is open.
+		if (!(await this.cloneDialog().isVisible())) return;
+		await click(this.cloneDialog().getByRole("button", { name: "Close" }));
+		await expectElementToBeHidden(
+			this.cloneDialog(),
+			"The Clone dialog should close between tests",
+		);
+	}
+
+	/**
+	 * Opens Import from file from the New environment menu. Its drop zone,
+	 * Browse control, and disabled Import prove the dialog is ready for a file.
+	 */
+	async openImportDialog(): Promise<void> {
+		await click(this.newEnvironmentMenu());
+		await click(this.importMenuItem());
+		await expectElementToBeVisible(
+			this.importDialog(),
+			"Import file should open the Import from file dialog",
+		);
+		await expectElementToBeVisible(
+			this.importDropzone(),
+			"The dialog should show the file drop zone before a file is selected",
+		);
+		await expectElementToBeVisible(this.importBrowseButton(), "The drop zone should offer Browse");
+		await expectElementToBeDisabled(this.importSubmitButton(), {
+			message: "Import should stay disabled until a file is selected",
+		});
+	}
+
+	/**
+	 * Clicks Browse after stubbing Electron's native open dialog in main to
+	 * return `filePath` (`null` cancels). The packaged app cannot drive the OS
+	 * file chooser, so the stub stands in for it; it is restored when the
+	 * environmentsPage fixture tears down.
+	 */
+	async browseImportFile(filePath: string | null): Promise<void> {
+		const before = await this.importPickerCalls();
+		await this.electronApp.evaluate(({ dialog }, pickedPath) => {
+			type Globals = typeof globalThis & {
+				__environmentsImportOriginalShowOpenDialog?: typeof dialog.showOpenDialog;
+				__environmentsImportPickerPath?: string | null;
+				__environmentsImportPickerCalls?: number;
+			};
+			const globals = globalThis as Globals;
+			globals.__environmentsImportOriginalShowOpenDialog ??= dialog.showOpenDialog;
+			globals.__environmentsImportPickerPath = pickedPath;
+			(dialog as { showOpenDialog: typeof dialog.showOpenDialog }).showOpenDialog = async () => {
+				globals.__environmentsImportPickerCalls =
+					(globals.__environmentsImportPickerCalls ?? 0) + 1;
+				const selectedPath = globals.__environmentsImportPickerPath ?? null;
+				return selectedPath
+					? { canceled: false, filePaths: [selectedPath], bookmarks: [] }
+					: { canceled: true, filePaths: [], bookmarks: [] };
+			};
+		}, filePath);
+		await click(this.importBrowseButton());
+		await expect
+			.poll(() => this.importPickerCalls(), {
+				message: "Browse should ask main to open the native file picker",
+			})
+			.toBeGreaterThan(before);
+	}
+
+	private async importPickerCalls(): Promise<number> {
+		return this.electronApp.evaluate(() => {
+			type Globals = typeof globalThis & { __environmentsImportPickerCalls?: number };
+			return (globalThis as Globals).__environmentsImportPickerCalls ?? 0;
+		});
+	}
+
+	/** Restores Electron's native open dialog after a test stubbed it. */
+	async restoreNativeFilePicker(): Promise<void> {
+		await this.electronApp.evaluate(({ dialog }) => {
+			type Globals = typeof globalThis & {
+				__environmentsImportOriginalShowOpenDialog?: typeof dialog.showOpenDialog;
+				__environmentsImportPickerPath?: string | null;
+				__environmentsImportPickerCalls?: number;
+			};
+			const globals = globalThis as Globals;
+			if (globals.__environmentsImportOriginalShowOpenDialog) {
+				(dialog as { showOpenDialog: typeof dialog.showOpenDialog }).showOpenDialog =
+					globals.__environmentsImportOriginalShowOpenDialog;
+				delete globals.__environmentsImportOriginalShowOpenDialog;
+			}
+			delete globals.__environmentsImportPickerPath;
+			delete globals.__environmentsImportPickerCalls;
+		});
+	}
+
+	/** The picked file is listed with its YAML preview, policy note and extracted name. */
+	async verifyImportFileSelected(options: {
+		fileName: string;
+		name: string;
+		yaml: string;
+	}): Promise<void> {
+		await expectElementToBeVisible(
+			this.importFileDisplay(),
+			"The selected environment file should replace the drop zone",
+		);
+		await expectElementToContainText(this.importFileDisplay(), options.fileName, {
+			message: `The file display should name "${options.fileName}"`,
+		});
+		await expectElementToBeVisible(
+			this.importFilePreview(),
+			"The dialog should preview the selected YAML file",
+		);
+		await expectElementToContainText(this.importFilePreview(), options.yaml.trim(), {
+			message: "The YAML preview should show the file's contents",
+		});
+		await expectElementToBeVisible(
+			this.importPolicyNote(),
+			"The dialog should explain what the organization's package policy does not cover",
+		);
+		await this.verifyImportName(options.name);
+	}
+
+	/** The name override field holds `name`, typically extracted from the file. */
+	async verifyImportName(name: string): Promise<void> {
+		await expectElementToHaveValue(this.importNameInput(), name, {
+			message: `The name override should hold "${name}"`,
+		});
+	}
+
+	/** Replaces the name extracted from the file with `name`. */
+	async setImportName(name: string): Promise<void> {
+		await fill(this.importNameInput(), name);
+	}
+
+	async submitImport(): Promise<void> {
+		await click(this.importSubmitButton());
+	}
+
+	async verifyImportValidationError(message: string): Promise<void> {
+		await expectElementToBeVisible(this.importDialog().getByText(message, { exact: true }), {
+			message: `The dialog should show the validation error "${message}"`,
+		});
+	}
+
+	/** No file is selected: the drop zone is shown and Import stays disabled. */
+	async verifyImportDropzone(): Promise<void> {
+		await expectElementToBeVisible(
+			this.importDropzone(),
+			"The dialog should show the file drop zone when no file is selected",
+		);
+		await expectElementToBeDisabled(this.importSubmitButton(), {
+			message: "Import should stay disabled while no file is selected",
+		});
+	}
+
+	async removeImportFile(): Promise<void> {
+		await click(this.importRemoveFileButton());
+		await this.verifyImportDropzone();
+	}
+
+	async cancelImportDialog(): Promise<void> {
+		await click(this.importCancelButton());
+		await expectElementToBeHidden(this.importDialog(), "Cancel should close the import dialog");
+	}
+
+	/** The import finished: the dialog closed, its toast cleared, and the environment is listed. */
+	async verifyImportSucceeded(name: string): Promise<void> {
+		await expectElementToBeHidden(this.importDialog(), {
+			message: `Importing "${name}" should close the dialog once the environment is created`,
+			timeout: environmentsData.createTimeoutMs,
+		});
+		await this.assertAndDismissToast(`${name} created`);
+		await this.verifyEnvironmentListed(name);
+	}
+
+	/** A failed import shows and dismisses its error toast, leaving the file re-staged for a retry. */
+	async verifyImportFailed(fileName: string): Promise<void> {
+		await expectElementToBeVisible(
+			getLocatorByText(`Could not create ${fileName}`, { exact: true }),
+			{ message: `A failed import should show a "Could not create ${fileName}" error toast` },
+		);
+		await expectElementToBeVisible(
+			this.importDialog(),
+			"A failed import should keep the dialog open for a retry",
+		);
+		await expectElementToBeEnabled(this.importSubmitButton(), {
+			message: "The dialog should re-stage the file so Import can be retried",
+		});
+		await this.dismissImportErrorToastsIfVisible();
+	}
+
+	/** Asserts the titled toast is shown, closes that toast, and asserts it is gone. */
+	private async assertAndDismissToast(title: string): Promise<void> {
+		await expectElementToBeVisible(this.toastWithTitle(title), {
+			message: `The "${title}" toast should be visible`,
+		});
+		await click(this.toastWithTitle(title).getByRole("button", { name: "Close toast" }));
+		await expectElementToHaveCount(this.toastWithTitle(title), 0, {
+			message: `The "${title}" toast should be dismissed`,
+		});
+	}
+
+	/**
+	 * Dismisses any failed-job error toast still shown. Those never auto-dismiss and the worker
+	 * shares one app, so teardown must clear them regardless of the name in the title. The bounded
+	 * wait lets a toast triggered by a failing test render before probing; auto-dismissing success
+	 * toasts are never touched.
+	 */
+	async dismissImportErrorToastsIfVisible(): Promise<void> {
+		const errorToast = this.errorToast();
+		if (!(await isElementVisible(errorToast, { timeout: 500 }))) return;
+		await expectElementToHaveCount(errorToast, 1, {
+			message: "A failed import should leave one removable error toast",
+		});
+		await click(errorToast.getByRole("button", { name: "Close toast" }));
+		await expectElementToHaveCount(errorToast, 0, {
+			message: "The failed import's error toast should be dismissed",
+		});
+	}
+
+	/** Closes the dialog when a test leaves it open, so the next test starts at the panel. */
+	async dismissImportDialogIfOpen(): Promise<void> {
+		// Probe only: skip cleanup when no dialog is open.
+		if (!(await this.importDialog().isVisible())) return;
+		await click(this.importDialog().getByRole("button", { name: "Close" }));
+		await expectElementToBeHidden(
+			this.importDialog(),
+			"The import dialog should close between tests",
+		);
 	}
 
 	private async throwIfShown(failure: Locator, reason: string): Promise<void> {
 		// Probe only: raise only when the failure state rendered.
-		if (await isElementVisible(failure, { timeout: 0 })) {
+		if (await failure.isVisible()) {
 			throw new Error(`${reason}: ${await getText(failure)}`);
 		}
 	}

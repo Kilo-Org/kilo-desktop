@@ -296,7 +296,10 @@ export function DiagnosticsPanel() {
 
 	return (
 		<NavigationProvider go={go}>
-			<div className="@container flex min-w-0 flex-col gap-5 p-4" data-qa-id="diagnostics-panel">
+			<div
+				className="@container flex min-h-0 min-w-0 flex-1 [scrollbar-gutter:stable] flex-col gap-5 overflow-y-auto p-4"
+				data-qa-id="diagnostics-panel"
+			>
 				<div className="flex items-start justify-between gap-3">
 					<p className="text-muted-foreground min-w-0 text-xs leading-relaxed">
 						What's running: the kernel, plugins and daemons, flags, identity, any problems, and the

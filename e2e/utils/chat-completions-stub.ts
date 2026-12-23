@@ -46,6 +46,8 @@ export type CapturedFilePart = {
 
 export type CapturedCompletionRequest = {
 	promptText: string;
+	/** The newest user message's text alone: the prompt the model is answering right now. */
+	lastUserPromptText: string;
 	/** Kilo asked for the chat's title, not a reply. */
 	isTitleRequest: boolean;
 	/** No tool result is in the conversation yet: the model has not acted. */
@@ -78,8 +80,10 @@ export type ChatCompletionsStub = {
  * no provider API keys exist in CI (see `kilo-gateway-stub.ts` for the
  * equivalent pattern used for the Kilo Gateway catalog).
  *
- * Reply selection is keyed on the composer's typed message text, never on
- * attachment content: a user message is always sent as a plain `text` part
+ * Reply and title selection are keyed on the newest user message's typed
+ * text (`lastUserPromptText`), so a follow-up resolves to its own reply even
+ * though the request history still carries earlier markers. They never key
+ * on attachment content: a user message is always sent as a plain `text` part
  * regardless of attachment wire shape, so matching on it is deterministic
  * across every fixture type. Content fidelity (did the right bytes/filename
  * actually arrive) is asserted separately by specs, which query captured
@@ -121,7 +125,7 @@ export async function startChatCompletionsStub(
 	const server = createServer((request, response) => {
 		handle(request, response, {
 			getReply: (captured) =>
-				resolveReply(captured.promptText, captured.isTitleRequest ? titles : replies),
+				resolveReply(captured.lastUserPromptText, captured.isTitleRequest ? titles : replies),
 			getRequests: () => requests,
 			onRequest: (captured) => {
 				if (captured.isTitleRequest) return;
@@ -169,9 +173,9 @@ export async function startChatCompletionsStub(
 	};
 }
 
-function resolveReply(promptText: string, replies: Record<string, string>): string {
+function resolveReply(lastUserPromptText: string, replies: Record<string, string>): string {
 	for (const [marker, reply] of Object.entries(replies)) {
-		if (promptText.includes(marker)) return reply;
+		if (lastUserPromptText.includes(marker)) return reply;
 	}
 	return DEFAULT_REPLY;
 }
@@ -243,7 +247,7 @@ async function handle(
 	}
 }
 
-/** `?marker=<promptMarker>` returns the most recent captured request whose typed message text contains it, or `{ request: null }` if none arrived yet. */
+/** `?marker=<promptMarker>` returns the most recent captured request whose newest user message contains it, or `{ request: null }` if none arrived yet. */
 function serveIntrospection(
 	response: ServerResponse,
 	url: URL,
@@ -252,7 +256,7 @@ function serveIntrospection(
 ): void {
 	const marker = url.searchParams.get("marker");
 	const match = marker
-		? requests.findLast((captured) => captured.promptText.includes(marker))
+		? requests.findLast((captured) => captured.lastUserPromptText.includes(marker))
 		: undefined;
 	const matchingErrors = marker
 		? errors.filter((captured) => captured.promptText.includes(marker))
@@ -286,6 +290,8 @@ function extractCaptured(body: ChatCompletionsRequestBody | undefined): Captured
 	const promptChunks: string[] = [];
 	const images: CapturedImagePart[] = [];
 	const files: CapturedFilePart[] = [];
+	const lastUserMessage = body?.messages?.findLast((message) => message.role === "user");
+	const lastUserPromptText = lastUserMessage ? messageText(lastUserMessage.content).trim() : "";
 	let isTitleRequest = false;
 	let isFirstTurn = true;
 
@@ -315,7 +321,14 @@ function extractCaptured(body: ChatCompletionsRequestBody | undefined): Captured
 		}
 	}
 
-	return { promptText: promptChunks.join(" "), isTitleRequest, isFirstTurn, images, files };
+	return {
+		promptText: promptChunks.join(" "),
+		lastUserPromptText,
+		isTitleRequest,
+		isFirstTurn,
+		images,
+		files,
+	};
 }
 
 type MessageContent = NonNullable<ChatCompletionsRequestBody["messages"]>[number]["content"];

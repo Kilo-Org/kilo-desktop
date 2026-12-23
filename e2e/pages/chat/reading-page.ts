@@ -20,7 +20,7 @@ export class ReadingPage {
 	private readonly replyParagraph = (text: string) =>
 		this.agentPane().locator('[data-reading-surface="reply"]').getByText(text).first();
 	private readonly focusRailButton = () => getLocatorByTestId("chat-focus-rail-button");
-	private readonly readReplyButton = () => getLocatorByTestId("chat-message-read");
+	private readonly readReplyButton = () => getLocatorByTestId("chat-message-action-read");
 	private readonly takeover = () => getLocatorByTestId("shell-takeover");
 	private readonly focusContent = () => getLocatorByTestId("chat-focus-content");
 	private readonly saveButton = () => getLocatorByTestId("chat-selection-menu-save");
@@ -47,6 +47,14 @@ export class ReadingPage {
 	async exitFocusWithEscape(): Promise<void> {
 		await getPage().keyboard.press("Escape");
 		await expectElementToBeHidden(this.takeover(), { message: "Esc should leave Focus." });
+	}
+
+	async openReplyFromActionBar(reply: string): Promise<void> {
+		await click(this.readReplyButton());
+		await expectElementToBeVisible(this.takeover(), { message: "Read should open Reading Mode." });
+		await expectElementToContainText(this.focusContent(), reply, {
+			message: "Reading Mode should show the reply.",
+		});
 	}
 
 	/** Selects a reply paragraph (triple click) and saves it from the selection menu. */

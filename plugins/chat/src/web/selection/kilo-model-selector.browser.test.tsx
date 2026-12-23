@@ -51,11 +51,13 @@ async function renderSelector({
 	auth = signedInAuth,
 	login,
 	navigate = () => undefined,
+	onCopy,
 	selection,
 }: {
 	auth?: AccountState;
 	login?: () => void;
 	navigate?: (path: string, options?: { search?: Record<string, unknown> }) => void;
+	onCopy?: (copied: readonly string[]) => void;
 	selection: {
 		model: { providerID: string; modelID: string } | undefined;
 		setModel?: () => void;
@@ -73,6 +75,12 @@ async function renderSelector({
 				recommendedIndex?: number;
 				providerName?: string;
 				description?: string;
+				subtitle?: string;
+				inputPricePerMillion?: number;
+				outputPricePerMillion?: number;
+				contextWindow?: number;
+				maxOutputTokens?: number;
+				facts?: readonly { label: string; value: string }[];
 				isFree?: boolean;
 				costTier?: "low" | "medium" | "high" | "very-high";
 				details?: GatewayModelDetails;
@@ -112,6 +120,7 @@ async function renderSelector({
 	host.shell.calls.openSettings.mockImplementation((section) =>
 		navigate(`/settings/${section ?? ""}`, undefined),
 	);
+	onCopy?.(host.copied);
 	return host.screen;
 }
 
@@ -593,6 +602,213 @@ describe("KiloModelSelector", () => {
 		await expect
 			.element(screen.getByTestId("kilo-model-cost-kilo/anthropic/claude-opus"))
 			.toBeVisible();
+	});
+
+	it("groups Tinker Serving models by retention without mislabeling unknown checkpoints", async () => {
+		const pagelingId =
+			"thinkingmachines/Inkling-2-Small:peft:262144:serving;tinker://run-1:train:0/sampler_weights/pageling-1.3-small-sampler";
+		const pinklingId =
+			"thinkingmachines/Inkling-2-Mini:peft:262144:serving;tinker://run-2:train:0/sampler_weights/pinkling-v10-sampler";
+		const unknownId =
+			"thinkingmachines/Inkling-2-Mini:peft:262144:serving;tinker://run-3:train:0/sampler_weights/shared-checkpoint-sampler";
+		const baseId = "thinkingmachines/Inkling-2-Small:peft:262144:serving";
+
+		let copiedRef: readonly string[] = [];
+		const screen = await renderSelector({
+			onCopy: (copied) => {
+				copiedRef = copied;
+			},
+			selection: {
+				model: { providerID: "tinker", modelID: pagelingId },
+				catalog: {
+					providers: [{ id: "tinker", name: "Tinker", connected: true }],
+					models: [
+						{
+							id: `tinker/${pagelingId}`,
+							name: "pageling-1.3-small",
+							providerID: "tinker",
+							modelID: pagelingId,
+							description: "Inkling 2 Small · Expires: Never · 2026-12-12",
+							subtitle: "Inkling 2 Small · Dec 12",
+							costTier: "low",
+							inputPricePerMillion: 0.3,
+							outputPricePerMillion: 1.0,
+							contextWindow: 262_144,
+							maxOutputTokens: 65_536,
+							facts: [
+								{ label: "Base model", value: "Inkling 2 Small" },
+								{ label: "Adapter", value: "LoRA r=32" },
+								{ label: "Size", value: "312 MB" },
+								{ label: "Expires", value: "Never" },
+							],
+						},
+						{
+							id: `tinker/${unknownId}`,
+							name: "shared-checkpoint",
+							providerID: "tinker",
+							modelID: unknownId,
+							description: "Tinker",
+						},
+						{
+							id: `tinker/${pinklingId}`,
+							name: "pinkling-v10",
+							providerID: "tinker",
+							modelID: pinklingId,
+							description: "Inkling 2 Mini · Expires Dec 20 · 2026-12-09",
+							facts: [{ label: "Expires", value: "Dec 20" }],
+						},
+						{
+							id: `tinker/${baseId}`,
+							name: "Inkling 2 Small",
+							providerID: "tinker",
+							modelID: baseId,
+							description: "Tinker Serving base model",
+						},
+					],
+					defaults: { tinker: pagelingId },
+				},
+				isCatalogPending: false,
+			},
+		});
+
+		await screen.getByTestId("kilo-model-selector-trigger").click();
+
+		const list = screen.getByTestId("kilo-model-selector-list").element();
+		const orderedQaIds = Array.from(
+			list.querySelectorAll(
+				'[data-qa-id^="kilo-model-section-"], [data-qa-id^="kilo-model-option-"]',
+			),
+		).map((el) => el.getAttribute("data-qa-id"));
+		expect(orderedQaIds).toEqual([
+			"kilo-model-section-tinker-saved",
+			`kilo-model-option-tinker/${pagelingId}`,
+			"kilo-model-section-tinker-expiring",
+			`kilo-model-option-tinker/${pinklingId}`,
+			"kilo-model-section-tinker-other",
+			`kilo-model-option-tinker/${unknownId}`,
+			"kilo-model-section-tinker-base",
+			`kilo-model-option-tinker/${baseId}`,
+		]);
+
+		await expect
+			.element(screen.getByTestId("kilo-model-section-tinker-saved"))
+			.toHaveTextContent("Saved checkpoints");
+		await expect
+			.element(screen.getByTestId("kilo-model-section-tinker-expiring"))
+			.toHaveTextContent("Expiring checkpoints");
+		await expect
+			.element(screen.getByTestId("kilo-model-section-tinker-other"))
+			.toHaveTextContent("Other checkpoints");
+		await expect
+			.element(screen.getByTestId("kilo-model-section-tinker-base"))
+			.toHaveTextContent("Base serving models");
+		await expect
+			.element(screen.getByTestId(`kilo-model-subtitle-tinker/${pagelingId}`))
+			.toHaveTextContent("Inkling 2 Small · Dec 12");
+
+		await screen.getByTestId(`kilo-model-info-tinker/${pagelingId}`).click();
+		const popover = screen.getByTestId(`kilo-model-info-popover-tinker/${pagelingId}`);
+		await expect.element(popover).toBeVisible();
+		await expect.element(popover.getByText("$0.30/1M")).toBeVisible();
+		await expect.element(popover.getByText("$1.00/1M")).toBeVisible();
+		await expect.element(popover.getByText("LoRA r=32")).toBeVisible();
+		await expect.element(popover.getByText("312 MB")).toBeVisible();
+		await expect.element(popover.getByText("Never")).toBeVisible();
+		const idBox = screen.getByTestId(`kilo-model-info-id-tinker/${pagelingId}`);
+		await expect.element(idBox.getByText("…/pageling-1.3-small-sampler")).toBeVisible();
+		expect(idBox.element().querySelector("code")?.getAttribute("title")).toBe(pagelingId);
+
+		await screen.getByTestId(`kilo-model-info-copy-tinker/${pagelingId}`).click();
+		await expect
+			.element(screen.getByTestId(`kilo-model-info-copy-tinker/${pagelingId}`))
+			.toHaveTextContent("Copied");
+		expect(copiedRef).toEqual([pagelingId]);
+	});
+
+	it("renders a clean info popover for non-Kilo BYOK providers without repeating the provider name as description", async () => {
+		const screen = await renderSelector({
+			selection: {
+				model: { providerID: "anthropic", modelID: "claude-sonnet-4" },
+				catalog: {
+					providers: [{ id: "anthropic", name: "Anthropic", connected: true }],
+					models: [
+						{
+							id: "anthropic/claude-sonnet-4",
+							name: "Claude Sonnet 4",
+							providerID: "anthropic",
+							providerName: "Anthropic",
+							modelID: "claude-sonnet-4",
+							description: "Anthropic",
+							inputPricePerMillion: 3,
+							outputPricePerMillion: 15,
+							contextWindow: 200_000,
+						},
+					],
+					defaults: { anthropic: "claude-sonnet-4" },
+				},
+				isCatalogPending: false,
+			},
+		});
+
+		await screen.getByTestId("kilo-model-selector-trigger").click();
+		await screen.getByTestId("kilo-model-info-anthropic/claude-sonnet-4").click();
+		const popover = screen.getByTestId("kilo-model-info-popover-anthropic/claude-sonnet-4");
+		await expect.element(popover).toBeVisible();
+		await expect.element(popover.getByText("$3.00/1M")).toBeVisible();
+		await expect.element(popover.getByText("$15.00/1M")).toBeVisible();
+		await expect.element(popover.getByText("200K tokens")).toBeVisible();
+		expect(popover.element().querySelector('[data-slot="popover-description"]')).toBeNull();
+	});
+
+	it("uses a neutral Your checkpoints section when Tinker checkpoints have only one retention kind", async () => {
+		const ckptId =
+			"thinkingmachines/Inkling-2-Small:peft:262144:serving;tinker://run-1:train:0/sampler_weights/only-checkpoint";
+		const baseId = "thinkingmachines/Inkling-2-Small:peft:262144:serving";
+
+		const screen = await renderSelector({
+			selection: {
+				model: { providerID: "tinker", modelID: ckptId },
+				catalog: {
+					providers: [{ id: "tinker", name: "Tinker", connected: true }],
+					models: [
+						{
+							id: `tinker/${ckptId}`,
+							name: "only-checkpoint",
+							providerID: "tinker",
+							modelID: ckptId,
+							description: "Tinker",
+						},
+						{
+							id: `tinker/${baseId}`,
+							name: "Inkling 2 Small",
+							providerID: "tinker",
+							modelID: baseId,
+							description: "Tinker Serving base model",
+						},
+					],
+					defaults: { tinker: ckptId },
+				},
+				isCatalogPending: false,
+			},
+		});
+
+		await screen.getByTestId("kilo-model-selector-trigger").click();
+
+		const list = screen.getByTestId("kilo-model-selector-list").element();
+		const orderedQaIds = Array.from(
+			list.querySelectorAll(
+				'[data-qa-id^="kilo-model-section-"], [data-qa-id^="kilo-model-option-"]',
+			),
+		).map((el) => el.getAttribute("data-qa-id"));
+		expect(orderedQaIds).toEqual([
+			"kilo-model-section-tinker-checkpoints",
+			`kilo-model-option-tinker/${ckptId}`,
+			"kilo-model-section-tinker-base",
+			`kilo-model-option-tinker/${baseId}`,
+		]);
+		await expect
+			.element(screen.getByTestId("kilo-model-section-tinker-checkpoints"))
+			.toHaveTextContent("Your checkpoints");
 	});
 
 	it("opens Gateway model information without selecting the model", async () => {

@@ -32,7 +32,7 @@ import {
 	ResizablePanelGroup,
 } from "@kilo-desktop/ui/components/resizable";
 
-import { CHANGES_PANE_METADATA, Repository } from "../../contracts";
+import { CHANGES_PANE_METADATA, Repository, type DiffMode } from "../../contracts";
 import { repositoryTypeQuery, useInitRepository } from "../shared/repository-queries";
 import { CollapseDiffButton, collapseButtonForHeaderClick } from "./CollapseDiffButton";
 import { DiffConfigProvider, useDiffOptions } from "./diff-options";
@@ -244,23 +244,34 @@ function GitDiffTabContent({
 		? requestedDirectory
 		: undefined;
 	const [chosenDirectory, setChosenDirectory] = useState(requestedFolder ?? workspaceDirectory);
+	const [diffMode, setDiffMode] = useState<DiffMode>("uncommitted");
 	const [appliedRevealRequest, setAppliedRevealRequest] = useState(revealRequest);
 	if (revealRequest !== appliedRevealRequest) {
 		setAppliedRevealRequest(revealRequest);
 		if (requestedFolder) setChosenDirectory(requestedFolder);
+		if (revealPath) setDiffMode("uncommitted");
 	}
 	// The choice wins only while it is still one of the work session's folders.
 	const effectiveDirectory = folders.some((folder) => folder.path === chosenDirectory)
 		? chosenDirectory
 		: workspaceDirectory;
 	// "Show anyway" is ongoing request config (later refreshes must keep
-	// sending it), scoped to the folder it was granted for: any change of
-	// effective directory revokes it, so switching back is capped again.
-	const [unlimitedDirectory, setUnlimitedDirectory] = useState<string | null>(null);
-	if (unlimitedDirectory !== null && unlimitedDirectory !== effectiveDirectory) {
-		setUnlimitedDirectory(null);
+	// sending it), scoped to the (folder, mode) pair it was granted for: any
+	// change of folder or diff mode revokes it, so switching back is capped again.
+	const [unlimitedTarget, setUnlimitedTarget] = useState<{
+		directory: string;
+		mode: DiffMode;
+	} | null>(null);
+	if (
+		unlimitedTarget !== null &&
+		(unlimitedTarget.directory !== effectiveDirectory || unlimitedTarget.mode !== diffMode)
+	) {
+		setUnlimitedTarget(null);
 	}
-	const unlimited = unlimitedDirectory === effectiveDirectory;
+	const unlimited =
+		unlimitedTarget !== null &&
+		unlimitedTarget.directory === effectiveDirectory &&
+		unlimitedTarget.mode === diffMode;
 	const viewerRef = useRef<CodeViewHandle<undefined, undefined> | null>(null);
 	const groupRef = useRef<HTMLDivElement | null>(null);
 	const rootRef = useRef<HTMLDivElement | null>(null);
@@ -298,6 +309,7 @@ function GitDiffTabContent({
 
 	const {
 		applyCollapseModeToLoaded,
+		diffBaseRef,
 		diffStats,
 		errorStatus,
 		errorMessage,
@@ -311,10 +323,12 @@ function GitDiffTabContent({
 		toggleItemCollapsed,
 		treeSource,
 		treeSourceDirectory,
+		treeSourceMode,
 		viewerKey,
 	} = usePatchLoader({
 		collapseMode,
 		workspaceDirectory: effectiveDirectory,
+		mode: diffMode,
 		unlimited,
 		viewerRef,
 	});
@@ -324,6 +338,7 @@ function GitDiffTabContent({
 	// terminal and a transient failure recovers on the next change.
 	useGitDiffWatcher({
 		directory: effectiveDirectory,
+		mode: diffMode,
 		refresh,
 		paused: errorStatus === PATCH_TOO_LARGE_STATUS,
 		visibility: usePaneVisibility(rootRef),
@@ -335,6 +350,7 @@ function GitDiffTabContent({
 			repository?.methods.getDiffContents(input) ??
 			Promise.reject(new Error("Git isn't available.")),
 		effectiveDirectory,
+		diffMode,
 	);
 
 	const options = {
@@ -463,6 +479,8 @@ function GitDiffTabContent({
 						deletedLines={diffStats?.deletedLines ?? 0}
 						fileCount={fileCount}
 						loading={busy}
+						mode={diffMode}
+						onModeChange={setDiffMode}
 						onToggleCollapseMode={toggleCollapseMode}
 						onToggleTreeCollapsed={toggleTreeCollapsed}
 						refreshError={refreshError}
@@ -473,7 +491,7 @@ function GitDiffTabContent({
 							// h-full: ResizablePanel is a block container, so
 							// Empty's flex-1 is inert here and the block would
 							// pin to the top without it.
-							<Empty className="h-full" data-qa-id="git-diff-error">
+							<Empty className="h-full" data-qa-id="git-diff-error" role="alert">
 								<EmptyHeader>
 									<EmptyMedia variant="icon">
 										<GitCompareIcon />
@@ -515,7 +533,9 @@ function GitDiffTabContent({
 											<Button
 												data-qa-id="git-diff-show-anyway"
 												disabled={refreshing}
-												onClick={() => setUnlimitedDirectory(effectiveDirectory)}
+												onClick={() =>
+													setUnlimitedTarget({ directory: effectiveDirectory, mode: diffMode })
+												}
 												size="sm"
 											>
 												<FileDiffIcon data-icon="inline-start" aria-hidden="true" />
@@ -557,9 +577,15 @@ function GitDiffTabContent({
 										<GitCompareIcon />
 									</EmptyMedia>
 									<EmptyTitle aria-level={2} role="heading">
-										No changes
+										{diffMode === "committed" ? "No committed changes" : "No changes"}
 									</EmptyTitle>
-									<EmptyDescription>The working directory matches HEAD.</EmptyDescription>
+									<EmptyDescription>
+										{diffMode === "committed"
+											? diffBaseRef != null
+												? `No committed changes against ${diffBaseRef}.`
+												: "No committed changes on this branch."
+											: "The working directory matches HEAD."}
+									</EmptyDescription>
 								</EmptyHeader>
 							</Empty>
 						) : loading ? (
@@ -582,7 +608,9 @@ function GitDiffTabContent({
 									<EmptyDescription>
 										{loadState === "streaming"
 											? "Showing files as they arrive…"
-											: "Reading the working tree…"}
+											: diffMode === "committed"
+												? "Reading branch commits…"
+												: "Reading the working tree…"}
 									</EmptyDescription>
 								</EmptyHeader>
 							</Empty>
@@ -622,7 +650,10 @@ function GitDiffTabContent({
 						onExpandItem={expandItem}
 						onSelectWorkspaceFolder={setChosenDirectory}
 						onRefresh={refresh}
-						{...(revealPath && revealRequest && treeSourceDirectory === effectiveDirectory
+						{...(revealPath &&
+						revealRequest &&
+						treeSourceDirectory === effectiveDirectory &&
+						treeSourceMode === diffMode
 							? { revealPath, revealRequest }
 							: {})}
 						source={treeSource}

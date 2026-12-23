@@ -145,5 +145,5 @@ To contribute to another plugin's extension point, pass `{ id: "<point id>" }`
 Settings → Plugins says why a plugin can't load (its manifest, engine,
 permissions, a missing entry) or that loading its code failed. Activation
 problems show in the Diagnostics right-sidebar panel (enable it in Settings →
-Developer → Diagnostics) like any plugin's, marked user; main's log has the
+Developer → Tools) like any plugin's, marked user; main's log has the
 details.

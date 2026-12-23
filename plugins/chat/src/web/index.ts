@@ -10,11 +10,21 @@ import {
 
 import { Takeover } from "@kilo-desktop/plugin-shell/contracts";
 
-import { ChatWindow, ComposerAction, paneChatId, ToolRenderer } from "../contracts";
+import {
+	ChatWindow,
+	ComposerAction,
+	MessageAction,
+	paneChatId,
+	PermissionRenderer,
+	START_AGENT_PERMISSION_RENDERER_ID,
+	ToolRenderer,
+} from "../contracts";
 import { AgentIcon, createAgentPane } from "./AgentPane";
 import { createCompactCommand } from "./compaction/compact-command";
 import { BUILTIN_COMPOSER_ACTIONS } from "./composer/builtin-actions";
+import { BUILTIN_MESSAGE_ACTIONS } from "./thread/builtin-message-actions";
 import { activateComposerFocus, ComposerFocus } from "./composer-focus";
+import { startAgentPermissionRenderer } from "./interactions/peer-agent-permission";
 import { implementPermissionAutoAnswer } from "./interactions/visible-permissions";
 import { handOverLegacyChoices } from "./legacy-hand-over";
 import { MediaIcon, MediaPane } from "./media/MediaPane";
@@ -97,10 +107,18 @@ export const chatWebEntry = definePlugin({
 		for (const [id, implementation] of Object.entries(BUILTIN_COMPOSER_ACTIONS)) {
 			sdk.extensions.implement(ComposerAction, id, implementation);
 		}
+		for (const [id, implementation] of Object.entries(BUILTIN_MESSAGE_ACTIONS)) {
+			sdk.extensions.implement(MessageAction, id, implementation);
+		}
 		sdk.extensions.implement(KernelCommand, "compact", createCompactCommand(chat));
 		for (const [id, implementation] of Object.entries(BUILTIN_TOOL_RENDERERS)) {
 			sdk.extensions.implement(ToolRenderer, id, implementation);
 		}
+		sdk.extensions.implement(
+			PermissionRenderer,
+			START_AGENT_PERMISSION_RENDERER_ID,
+			startAgentPermissionRenderer,
+		);
 		for (const id of LOCALLY_HANDLED_COMMANDS) {
 			sdk.extensions.implement(KernelCommand, id, () => undefined);
 		}

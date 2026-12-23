@@ -116,16 +116,19 @@ export function ComposerContext({
 					<p className="font-medium">Context</p>
 					<div className="flex items-baseline justify-between gap-3">
 						<p className="text-muted-foreground text-xs tabular-nums">
-							{formatCompactCount(used)} / {formatCompactCount(usage.total)}
+							{formatCompactCount(used)} /{" "}
+							{usage.total > 0 ? formatCompactCount(usage.total) : "Unknown"}
 						</p>
-						<p
-							className={cn(
-								"text-xs tabular-nums",
-								warn ? "text-destructive" : "text-muted-foreground",
-							)}
-						>
-							{Math.round(fill)}%
-						</p>
+						{usage.total > 0 ? (
+							<p
+								className={cn(
+									"text-xs tabular-nums",
+									warn ? "text-destructive" : "text-muted-foreground",
+								)}
+							>
+								{Math.round(fill)}%
+							</p>
+						) : null}
 					</div>
 					<Progress value={fill} aria-label="Context used" />
 				</div>

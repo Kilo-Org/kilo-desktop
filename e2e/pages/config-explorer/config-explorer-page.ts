@@ -15,7 +15,7 @@ export class ConfigExplorerPage {
 		getLocatorByTestId("right-sidebar-panel-kilo.config-explorer/config-explorer");
 	private readonly panel = () => getLocatorByTestId("config-explorer-panel");
 	private readonly closeButton = () => getLocatorByTestId("right-sidebar-close");
-	private readonly settingsSection = () => getLocatorByTestId("settings-section-config-explorer");
+	private readonly settingsSection = () => getLocatorByTestId("settings-section-tools");
 	private readonly visibleToggle = () => getLocatorByTestId("config-explorer-visible-toggle");
 	private readonly allLayersChip = () => getLocatorByTestId("config-explorer-layer-all");
 	private readonly builtinLayer = () => getLocatorByTestId("config-explorer-layer-builtin");
@@ -45,7 +45,7 @@ export class ConfigExplorerPage {
 		await click(this.settingsSection());
 		await expectElementToBeVisible(
 			this.visibleToggle(),
-			"Settings → Developer → Config Explorer should offer the visibility switch",
+			"Settings → Developer → Tools should offer the Config Explorer visibility switch",
 		);
 		const target = String(enabled);
 		const current = await this.visibleToggle().getAttribute("aria-checked");

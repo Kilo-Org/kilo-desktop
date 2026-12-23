@@ -12,7 +12,7 @@ const defaultStorage = (): VisibilityStorage | undefined =>
  * contribution is shown (`kilo.developer/diagnostics-visible`).
  *
  * Defaults to hidden so turning on the `developer` flag does not add the right
- * sidebar rail until the user opts in from Settings → Developer → Diagnostics.
+ * sidebar rail until the user opts in from Settings → Developer → Tools.
  * Persists in `localStorage` across launches and falls back cleanly if storage
  * is unavailable.
  */

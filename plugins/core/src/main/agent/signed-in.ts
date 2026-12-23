@@ -21,8 +21,11 @@ export function followSignedIn(sdk: { readonly domainObjects: DomainObjectAccess
 	let stopAccount: (() => void) | undefined;
 	sdk.domainObjects.track(KiloAccount, {
 		added(account) {
-			set(account.getState().signedIn === true);
-			stopAccount = account.subscribe((state) => set(state.signedIn === true));
+			const initial = account.getState();
+			set(initial.signedIn === true && initial.signOutError === null);
+			stopAccount = account.subscribe((state) =>
+				set(state.signedIn === true && state.signOutError === null),
+			);
 		},
 		removed() {
 			stopAccount?.();

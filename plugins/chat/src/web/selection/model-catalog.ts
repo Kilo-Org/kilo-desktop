@@ -6,6 +6,7 @@ import {
 import type { ModelOption, ModelSelectorEffortOption } from "./model-selector";
 import type {
 	GatewayModelDetails,
+	ModelFact,
 	ModelInfo,
 	ModelRef,
 	ModelsState,
@@ -43,6 +44,11 @@ export type KiloCatalogModel = ModelOption & {
 	costTier?: ModelCostTier;
 	/** Active model's context window in tokens, when the provider reports it. */
 	contextWindow?: number;
+	maxOutputTokens?: number;
+	inputPricePerMillion?: number;
+	outputPricePerMillion?: number;
+	subtitle?: string;
+	facts?: readonly ModelFact[];
 	details?: GatewayModelDetails;
 	/** Free, no-sign-in model that may route to providers logging prompts/outputs. */
 	isFree?: boolean;
@@ -188,6 +194,15 @@ export function buildCatalogFromModels(
 			...(efforts ? { efforts } : {}),
 			...(costTier ? { costTier } : {}),
 			...(model.contextWindow === undefined ? {} : { contextWindow: model.contextWindow }),
+			...(model.maxOutputTokens === undefined ? {} : { maxOutputTokens: model.maxOutputTokens }),
+			...(model.inputPricePerMillion === undefined
+				? {}
+				: { inputPricePerMillion: model.inputPricePerMillion }),
+			...(model.outputPricePerMillion === undefined
+				? {}
+				: { outputPricePerMillion: model.outputPricePerMillion }),
+			...(model.subtitle ? { subtitle: model.subtitle } : {}),
+			...(model.facts && model.facts.length > 0 ? { facts: model.facts } : {}),
 			...(model.aiProviderId === KILO_PROVIDER_ID && model.byok ? { hasByok: true } : {}),
 		});
 	}

@@ -3,7 +3,7 @@ import type { AddressInfo } from "node:net";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { createKiloChatClient } from "./kilo-chat-client";
+import { createKiloChatClient, readSessionMessages } from "./kilo-chat-client";
 
 interface Seen {
 	readonly method: string;
@@ -59,19 +59,101 @@ async function fakeServer(
 			response.end();
 			return;
 		}
+		if (
+			url.pathname === "/session/ses_missing" ||
+			url.pathname === "/session/ses_missing/message" ||
+			url.pathname === "/session/ses_missing/children"
+		) {
+			response.statusCode = 404;
+			response.setHeader("content-type", "application/json");
+			response.end(
+				JSON.stringify({ name: "NotFoundError", data: { message: "Session not found" } }),
+			);
+			return;
+		}
 		response.setHeader("content-type", "application/json");
 		const bodies: Record<string, unknown> = {
 			"/experimental/session": [chat, { id: "broken" }],
 			"/session/ses_a": {
 				...chat,
+				agent: "code",
+				model: { id: "claude-sonnet", providerID: "anthropic", variant: "high" },
 				permission: [{ permission: "bash", pattern: "*", action: "ask" }],
 			},
+			"/session/ses_a/message": [
+				{
+					info: { id: "msg_1", role: "user", time: { created: 10 } },
+					parts: [{ id: "prt_1", type: "text", text: "Hello" }],
+				},
+			],
+			"/session/ses_a/children": [
+				{
+					...chat,
+					id: "ses_child",
+					parentID: "ses_a",
+					title: "Subagent",
+				},
+			],
 			"/session/ses_a/fork": { ...chat, id: "ses_fork", title: "Fix login (fork #1)" },
 			"/session/status": { ses_a: { type: "busy" } },
 			"/permission": [{ id: "per_1", sessionID: "ses_a", permission: "bash" }],
 			"/question": [{ id: "que_1", sessionID: "ses_a", questions: [] }],
 			"/session": { ...chat, id: "ses_new" },
 			"/session/ses_new/message": { info: { structured: { message: "Fix it" } }, parts: [] },
+			"/skill": [
+				{
+					name: "tdd",
+					description: "Test-driven development",
+					location: "/skills/tdd/SKILL.md",
+					content: "skill content",
+					trusted: true,
+				},
+			],
+			"/command": [
+				{
+					name: "review",
+					description: "Review diff",
+					source: "command",
+					template: "template body",
+					hints: ["branch"],
+				},
+			],
+			"/mcp": {
+				docs: { status: "connected" },
+			},
+			"/agent": [
+				{
+					name: "plan",
+					displayName: "Plan",
+					mode: "primary",
+					native: true,
+					prompt: "secret system prompt",
+					options: { apiKey: "sk-must-not-leak" },
+					permission: [
+						{ permission: "*", pattern: "*", action: "deny" },
+						{ permission: "edit", pattern: ".kilo/plans/*.md", action: "allow" },
+						{ permission: "broken", pattern: "*", action: "bogus" },
+					],
+				},
+				{
+					name: "compaction",
+					mode: "primary",
+					native: true,
+					hidden: true,
+					permission: [{ permission: "*", pattern: "*", action: "deny" }],
+				},
+			],
+			"/config": {
+				model: "anthropic/claude-sonnet-4-5",
+				plugin: ["@kilocode/kilo-indexing"],
+				mcp: {
+					corp: {
+						type: "remote",
+						url: "https://mcp.corp.local",
+						headers: { Authorization: "Bearer tok" },
+					},
+				},
+			},
 		};
 		response.end(JSON.stringify(bodies[url.pathname] ?? true));
 	});
@@ -338,6 +420,110 @@ describe("the Kilo chat client", () => {
 
 		expect(events).toEqual([
 			{ type: "session.idle", properties: { sessionID: "ses_a" }, directory: "/projects/app" },
+		]);
+	});
+
+	it("lists agents for a directory and returns only safe metadata and valid permission rules", async () => {
+		const { kilo, seen } = await connect();
+
+		const agents = await kilo.listAgents("/projects/app");
+
+		expect(request(seen, "GET", "/agent")).toMatchObject({ directory: "/projects/app" });
+		expect(agents).toEqual([
+			{
+				name: "plan",
+				displayName: "Plan",
+				mode: "primary",
+				native: true,
+				permission: [
+					{ permission: "*", pattern: "*", action: "deny" },
+					{ permission: "edit", pattern: ".kilo/plans/*.md", action: "allow" },
+				],
+			},
+			{
+				name: "compaction",
+				mode: "primary",
+				native: true,
+				hidden: true,
+				permission: [{ permission: "*", pattern: "*", action: "deny" }],
+			},
+		]);
+	});
+
+	it("reads the server's merged effective config for a directory", async () => {
+		const { kilo, seen } = await connect();
+
+		const config = await kilo.getConfig("/projects/app");
+
+		expect(request(seen, "GET", "/config")).toMatchObject({ directory: "/projects/app" });
+		expect(config).toEqual({
+			model: "anthropic/claude-sonnet-4-5",
+			plugin: ["@kilocode/kilo-indexing"],
+			mcp: {
+				corp: {
+					type: "remote",
+					url: "https://mcp.corp.local",
+					headers: { Authorization: "Bearer tok" },
+				},
+			},
+		});
+	});
+
+	it("reads session summary, messages, children and catalog scoped by directory and maps 404 to undefined", async () => {
+		const { kilo, seen } = await connect();
+
+		const summary = await kilo.sessionSummary("ses_a", "/projects/app");
+		const messages = await kilo.sessionMessages("ses_a", "/projects/app");
+		const children = await kilo.sessionChildren("ses_a", "/projects/app");
+		const catalog = await kilo.catalog("/projects/app");
+
+		const missingSummary = await kilo.sessionSummary("ses_missing");
+		const missingMessages = await kilo.sessionMessages("ses_missing");
+		const missingChildren = await kilo.sessionChildren("ses_missing");
+
+		expect(summary).toMatchObject({
+			id: "ses_a",
+			directory: "/projects/app",
+			agent: "code",
+			model: { id: "claude-sonnet", providerID: "anthropic", variant: "high" },
+		});
+		expect(messages).toHaveLength(1);
+		expect(children?.map((c) => c.id)).toEqual(["ses_child"]);
+		expect(catalog.skills).toHaveLength(1);
+		expect(catalog.commands).toHaveLength(1);
+		expect(catalog.agents).toHaveLength(2);
+		expect(catalog.mcp).toEqual({ docs: { status: "connected" } });
+
+		expect(missingSummary).toBeUndefined();
+		expect(missingMessages).toBeUndefined();
+		expect(missingChildren).toBeUndefined();
+
+		expect(request(seen, "GET", "/session/ses_a")?.directory).toBe("/projects/app");
+		expect(request(seen, "GET", "/session/ses_a/message")?.directory).toBe("/projects/app");
+		expect(request(seen, "GET", "/session/ses_a/children")?.directory).toBe("/projects/app");
+		expect(request(seen, "GET", "/skill")?.directory).toBe("/projects/app");
+		expect(request(seen, "GET", "/command")?.directory).toBe("/projects/app");
+		expect(request(seen, "GET", "/agent")?.directory).toBe("/projects/app");
+		expect(request(seen, "GET", "/mcp")?.directory).toBe("/projects/app");
+	});
+
+	it("normalizes malformed sessionMessages payloads defensively", () => {
+		expect(readSessionMessages(null)).toEqual([]);
+		expect(readSessionMessages({ not: "an-array" })).toEqual([]);
+		expect(
+			readSessionMessages([
+				null,
+				{ info: null, parts: [] },
+				{ info: { role: 123 }, parts: [] },
+				{ info: { role: "user" }, parts: "not-an-array" },
+				{
+					info: { role: "assistant" },
+					parts: [null, { type: "tool", tool: "read" }, { noType: 1 }],
+				},
+			]),
+		).toEqual([
+			{ info: { role: "user" }, parts: [] },
+			{ info: { role: "assistant" }, parts: [{ type: "tool", tool: "read" }] },
 		]);
 	});
 });

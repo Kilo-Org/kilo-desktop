@@ -78,7 +78,7 @@ describe("createChatBackend", () => {
 			await client.session.promptAsync({ sessionID: "s1", parts: [{ type: "text", text: "hi" }] });
 			await vi.waitFor(() => expect(countResyncs(received[0] ?? [])).toBe(1));
 			for (const events of received) events.length = 0;
-			return { server, received, unsubscribes };
+			return { server, source, received, unsubscribes };
 		}
 
 		const countResyncs = (events: readonly OpenCodeServerEvent[]) =>
@@ -156,6 +156,108 @@ describe("createChatBackend", () => {
 			server.emit("session.idle", { sessionID: "s1" }, "/repo");
 
 			await vi.waitFor(() => expect(countResyncs(received[0] ?? [])).toBe(1));
+			unsubscribes.forEach((unsubscribe) => unsubscribe());
+		});
+
+		it("treats finish 'unknown' and empty finish as non-terminal steps", async () => {
+			const { server, received, unsubscribes } = await promptedChat();
+
+			assistant(server, { finish: "unknown" });
+			idle(server);
+
+			await vi.waitFor(() => expect(countResyncs(received[0] ?? [])).toBe(1));
+			received[0]!.length = 0;
+
+			server.emit("session.status", { sessionID: "s1", status: { type: "busy" } }, "/repo");
+			assistant(server, { finish: "" });
+			idle(server);
+
+			await vi.waitFor(() => expect(countResyncs(received[0] ?? [])).toBe(1));
+			unsubscribes.forEach((unsubscribe) => unsubscribe());
+		});
+
+		it("does not re-arm on late cleanup parts after idle or after session.error", async () => {
+			const { server, received, unsubscribes } = await promptedChat();
+
+			assistant(server, { finish: "stop" });
+			idle(server);
+			await vi.waitFor(() =>
+				expect(received[0]?.some((event) => event.type === "session.status")).toBe(true),
+			);
+			received[0]!.length = 0;
+
+			server.emit(
+				"message.part.updated",
+				{ part: { id: "p1", sessionID: "s1", messageID: "m1", type: "text", text: "tail" } },
+				"/repo",
+			);
+			idle(server);
+			await vi.waitFor(() =>
+				expect(received[0]?.some((event) => event.type === "session.status")).toBe(true),
+			);
+			expect(countResyncs(received[0] ?? [])).toBe(0);
+			received[0]!.length = 0;
+
+			server.emit("session.status", { sessionID: "s1", status: { type: "busy" } }, "/repo");
+			server.emit(
+				"session.error",
+				{ sessionID: "s1", error: { name: "ApiError", data: { message: "boom" } } },
+				"/repo",
+			);
+			idle(server);
+			await vi.waitFor(() =>
+				expect(received[0]?.some((event) => event.type === "session.error")).toBe(true),
+			);
+			await vi.waitFor(() =>
+				expect(
+					received[0]?.some(
+						(event) =>
+							event.type === "session.status" &&
+							(event.properties.status as { type?: unknown } | undefined)?.type === "idle",
+					),
+				).toBe(true),
+			);
+			expect(countResyncs(received[0] ?? [])).toBe(0);
+			unsubscribes.forEach((unsubscribe) => unsubscribe());
+		});
+
+		it("preserves per-subscriber pending-prompt replay for later subscribers", async () => {
+			const { server, source, unsubscribes } = await promptedChat();
+			server.askPermission("s1", { id: "perm-1", permission: "bash" });
+
+			const second: OpenCodeServerEvent[] = [];
+			const unsubSecond = source.subscribe((event) => second.push(event));
+
+			await vi.waitFor(() =>
+				expect(
+					second.some(
+						(event) => event.type === "permission.asked" && event.properties.id === "perm-1",
+					),
+				).toBe(true),
+			);
+			unsubSecond();
+			unsubscribes.forEach((unsubscribe) => unsubscribe());
+		});
+
+		it("isolates throwing listeners and skips resync for listeners that unsubscribe on idle", async () => {
+			const { server, source, received, unsubscribes } = await promptedChat();
+			const logError = vi.spyOn(console, "error").mockImplementation(() => {});
+			const unsubThrowing = source.subscribe(() => {
+				throw new Error("boom");
+			});
+			const detached: OpenCodeServerEvent[] = [];
+			const unsubDetached = source.subscribe((event) => {
+				detached.push(event);
+				if (event.type === "session.status") unsubDetached();
+			});
+
+			idle(server);
+
+			await vi.waitFor(() => expect(countResyncs(received[0] ?? [])).toBe(1));
+			expect(countResyncs(detached)).toBe(0);
+			logError.mockRestore();
+			unsubThrowing();
+			unsubDetached();
 			unsubscribes.forEach((unsubscribe) => unsubscribe());
 		});
 	});

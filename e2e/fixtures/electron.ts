@@ -70,17 +70,26 @@ const WINDOW_RENDERED =
 	'[data-qa-id="shell-main"], [data-qa-id="onboarding-overlay"], [data-qa-id="kernel-recovery"]';
 
 /**
- * A take-over (Reading Mode) or a dialog left open by the previous test keeps
+ * A take-over (Reading Mode) or a modal left open by the previous test keeps
  * the shell's own areas inert, so the next test's first click waits forever.
- * Escape closes one layer at a time; reload is the fallback when something
- * still covers the window.
+ * Matches only open modals (`data-open` skips dialogs animating out with
+ * `data-closed`, matching `MODAL_SELECTOR` in `apps/web/src/kernel/boot.tsx`)
+ * and excludes intentional app-state overlays (`onboarding-overlay`,
+ * `moved-to-v2-dialog`) that specs expect to remain across tests.
  */
-const LEFTOVER_OVERLAY = '[data-qa-id="shell-takeover"], [data-slot="dialog-content"]';
+const LEFTOVER_OVERLAY = [
+	'[data-qa-id="shell-takeover"]',
+	'[data-slot="dialog-content"][data-open]:not([data-qa-id="onboarding-overlay"]):not([data-qa-id="moved-to-v2-dialog"])',
+	'[data-slot="alert-dialog-content"][data-open]',
+].join(", ");
 
 async function dismissLeftoverOverlays(page: Page): Promise<void> {
 	for (let attempt = 0; attempt < 3; attempt++) {
 		if ((await page.locator(LEFTOVER_OVERLAY).count()) === 0) return;
 		await page.keyboard.press("Escape");
+		await page.evaluate(
+			() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())),
+		);
 	}
 	if ((await page.locator(LEFTOVER_OVERLAY).count()) > 0) await page.reload();
 }
@@ -255,11 +264,11 @@ export const electronFixture = baseTest.extend<ElectronFixtures, ElectronWorkerF
 		const page = await waitForMainWindow(sharedApp.app);
 		setPage(page);
 		setCommandPaletteApp(sharedApp.app);
-		await dismissLeftoverOverlays(page);
 		await page.evaluate(() => {
 			localStorage.clear();
 			globalThis.location.hash = "#/";
 		});
+		await dismissLeftoverOverlays(page);
 		await waitForWindowRendered(page);
 		await use(sharedApp.app);
 		// Clear renderer localStorage after each test so plugin preferences

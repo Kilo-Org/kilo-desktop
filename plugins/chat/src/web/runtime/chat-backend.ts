@@ -117,10 +117,9 @@ export function createChatBackend(options: ChatBackendOptions): OpenCodeRuntimeB
 			}
 		},
 		createEventSource: () =>
-			withMissedTurnRecovery(
-				withPendingPrompts(services.events(), () => [...sessionClients.values()]),
-				turns,
-			),
+			withPendingPrompts(withMissedTurnRecovery(services.events(), turns), () => [
+				...sessionClients.values(),
+			]),
 	};
 }
 
@@ -160,48 +159,67 @@ function record(value: unknown): Record<string, unknown> | null {
 	return typeof value === "object" && value !== null ? (value as Record<string, unknown>) : null;
 }
 
+type TurnPhase = "active" | "finished" | "idle";
+
 /**
  * Which chats have a turn in flight and which already delivered an assistant
  * reply that ended it.
  *
- * A turn only ends on a final assistant message: `finish` other than
- * `tool-calls` (an intermediate step hands off to tools and the turn goes on)
- * or an error. Parts arriving after the end are cleanup output, not a new turn.
- * One ledger per backend: every thread in the pane shares the window's stream,
- * so the same events are applied once and only the missed-turn verdict is
- * broadcast (see `withMissedTurnRecovery`).
+ * A turn only ends on a final assistant message (`error`, or a non-empty
+ * `finish` other than `tool-calls` and `unknown`, matching `endsAssistantRun`
+ * in `plan-projection.ts`) or a terminal `session.error`. Parts arriving after
+ * a finish or an explicit idle are cleanup output, not a new turn (matching
+ * `activityFromPartEvent`).
+ *
+ * One ledger per backend: every subscriber on the shared stream receives the
+ * same event object reference from `event-batcher`, so the verdict is computed
+ * once per event (`#verdicts`) and shared across every thread without losing
+ * per-subscriber subscription boundaries.
  */
 class TurnLedger {
-	readonly #active = new Set<string>();
-	readonly #finished = new Set<string>();
+	readonly #phase = new Map<string, TurnPhase>();
+	readonly #verdicts = new WeakMap<OpenCodeServerEvent, OpenCodeServerEvent | null>();
 
 	markStarted(chatId: string): void {
-		this.#active.add(chatId);
-		this.#finished.delete(chatId);
+		this.#phase.set(chatId, "active");
 	}
 
 	markNotStarted(chatId: string): void {
-		this.#active.delete(chatId);
-		this.#finished.delete(chatId);
+		if (this.#phase.get(chatId) === "active") this.#phase.set(chatId, "idle");
 	}
 
-	/** Applies the event; true when it ended a turn that never delivered a final reply. */
-	apply(event: OpenCodeServerEvent): boolean {
+	/**
+	 * Memoized per event object so every subscriber to the same stream sees the
+	 * same recovery decision without double-mutating state.
+	 */
+	resyncFor(event: OpenCodeServerEvent): OpenCodeServerEvent | null {
+		if (this.#verdicts.has(event)) return this.#verdicts.get(event) ?? null;
+		const resync: OpenCodeServerEvent | null = this.#apply(event)
+			? {
+					type: STREAM_RECONNECTED_EVENT_TYPE,
+					sessionId: undefined,
+					raw: event.raw,
+					properties: {},
+				}
+			: null;
+		this.#verdicts.set(event, resync);
+		return resync;
+	}
+
+	#apply(event: OpenCodeServerEvent): boolean {
 		const chatId = event.sessionId;
 		if (!chatId) return false;
 		switch (event.type) {
 			case "message.part.updated":
-			case "message.part.delta":
-				if (!this.#finished.has(chatId)) this.#active.add(chatId);
+			case "message.part.delta": {
+				const phase = this.#phase.get(chatId);
+				if (phase === undefined || phase === "active") this.#phase.set(chatId, "active");
 				return false;
+			}
 			case "message.updated": {
 				const info = record(event.properties.info);
 				if (info?.role !== "assistant") return false;
-				if (isFinalReply(info)) this.#finished.add(chatId);
-				else {
-					this.#active.add(chatId);
-					this.#finished.delete(chatId);
-				}
+				this.#phase.set(chatId, isFinalReply(info) ? "finished" : "active");
 				return false;
 			}
 			case "session.status": {
@@ -212,6 +230,9 @@ class TurnLedger {
 			}
 			case "session.idle":
 				return this.#end(chatId);
+			case "session.error":
+				this.#phase.set(chatId, "idle");
+				return false;
 			default:
 				return false;
 		}
@@ -219,9 +240,8 @@ class TurnLedger {
 
 	/** Whether the turn that just ended never delivered its final reply. */
 	#end(chatId: string): boolean {
-		const missed = this.#active.has(chatId) && !this.#finished.has(chatId);
-		this.#active.delete(chatId);
-		this.#finished.delete(chatId);
+		const missed = this.#phase.get(chatId) === "active";
+		this.#phase.set(chatId, "idle");
 		return missed;
 	}
 }
@@ -229,56 +249,47 @@ class TurnLedger {
 function isFinalReply(info: Record<string, unknown>): boolean {
 	if (info.error) return true;
 	const finish = info.finish;
-	return typeof finish === "string" && finish !== "tool-calls";
+	return (
+		typeof finish === "string" &&
+		finish.length > 0 &&
+		finish !== "tool-calls" &&
+		finish !== "unknown"
+	);
+}
+
+function deliver(listener: (event: OpenCodeServerEvent) => void, event: OpenCodeServerEvent): void {
+	try {
+		listener(event);
+	} catch (error) {
+		console.error("[kilo.chat] A turn-recovery listener threw", error);
+	}
 }
 
 /**
  * If a turn reaches `idle` without delivering a final assistant message (for
  * example when stream events were missed while a resync or mount was in
- * flight), emit a resync so every thread re-reads the server and the reply is
- * not left unfinished ("You stopped after 0s"). One upstream subscription
- * feeds every thread: the missed-turn verdict must be shared, not consumed by
- * whichever thread's listener runs first.
+ * flight), emit a resync so every subscribed thread re-reads the server and
+ * the reply is not left unfinished ("You stopped after 0s"). Forwards every
+ * `subscribe` directly to `source` so `event-batcher` and outer wrappers like
+ * `withPendingPrompts` keep their per-subscriber boundaries.
  */
 function withMissedTurnRecovery(
 	source: OpenCodeEventSourceLike,
 	turns: TurnLedger,
 ): OpenCodeEventSourceLike {
-	const listeners = new Set<(event: OpenCodeServerEvent) => void>();
-	let upstream: (() => void) | undefined;
-	let disposed = false;
-
-	const broadcast = (event: OpenCodeServerEvent) => {
-		for (const listener of [...listeners]) listener(event);
-	};
-
-	const start = () => {
-		upstream ??= source.subscribe((event) => {
-			const missed = turns.apply(event);
-			broadcast(event);
-			if (missed) broadcast(RESYNC_EVENT);
-		});
-	};
-
 	return {
-		dispose: () => {
-			disposed = true;
-			listeners.clear();
-			upstream?.();
-			upstream = undefined;
-			source.dispose();
-		},
+		dispose: () => source.dispose(),
 		subscribe: (listener) => {
-			listeners.add(listener);
-			if (!disposed) start();
-			return () => listeners.delete(listener);
+			let active = true;
+			const unsubscribe = source.subscribe((event) => {
+				const resync = turns.resyncFor(event);
+				deliver(listener, event);
+				if (resync && active) deliver(listener, resync);
+			});
+			return () => {
+				active = false;
+				unsubscribe();
+			};
 		},
 	};
 }
-
-const RESYNC_EVENT: OpenCodeServerEvent = {
-	type: STREAM_RECONNECTED_EVENT_TYPE,
-	sessionId: undefined,
-	raw: undefined,
-	properties: {},
-};

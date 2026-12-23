@@ -1,13 +1,16 @@
-import { TerminalIcon } from "lucide-react";
+import { AppWindowIcon, FocusIcon, TerminalIcon } from "lucide-react";
 import { describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
+import { definePlugin } from "@kilo-desktop/kernel";
+import { testManifest } from "@kilo-desktop/kernel/testing";
 import { flattenPanes, parseLayoutJson } from "@kilo-desktop/pane-layout";
 import type { ChatSummary } from "@kilo-desktop/plugin-core/contracts";
 
 import {
 	CHAT_LAYOUTS_FLAG,
 	EMPTY_WORK_SESSION_PANES,
+	PaneArrangement,
 	type LayoutPreset,
 	type LayoutTemplate,
 	type Pane,
@@ -23,6 +26,7 @@ import {
 	telemetrySink,
 	workSession,
 	workspace,
+	type GuestPlugin,
 } from "../../testing";
 
 const TERMINAL = "test.panes/terminal";
@@ -97,6 +101,7 @@ async function renderLayouts(
 		layouts?: { presets: LayoutPreset[]; defaultPresetId: string | null } | null;
 		flag?: boolean;
 		open?: boolean;
+		extraPlugins?: readonly GuestPlugin[];
 	} = {},
 ) {
 	const sink = telemetrySink();
@@ -114,7 +119,7 @@ async function renderLayouts(
 				}),
 		...(options.open === false ? {} : { open: SESSION.id }),
 		flags: { [CHAT_LAYOUTS_FLAG]: options.flag !== false },
-		guests: [panesPlugin, agentsPlugin, sink.plugin],
+		guests: [panesPlugin, agentsPlugin, sink.plugin, ...(options.extraPlugins ?? [])],
 		beforeRender: grantDataCollection,
 	});
 	const panesOf = (workSessionId: string) => rendered.panesState(workSessionId);
@@ -131,16 +136,108 @@ const withPanes = (panes: Pane[]): WorkSessionPanes => ({
 const menu = () => page.getByTestId("chat-layouts-menu");
 
 describe("layout presets menu", () => {
-	it("shows only while the chat-layouts flag is on", async () => {
+	it("shows saved layouts only while the chat-layouts flag is on, keeping arrangements when panes are open", async () => {
 		await renderLayouts({ flag: false, panes: withPanes([pane("a")]) });
+		await expect.element(menu()).toBeVisible();
+		await menu().click();
+		await expect.element(page.getByTestId("chat-pane-arrangement-tiles")).toBeVisible();
+		await expect.element(page.getByTestId("chat-pane-arrangement-carousel")).toBeVisible();
+		expect(page.getByTestId("chat-layout-save-current").elements()).toHaveLength(0);
+		expect(page.getByTestId("chat-layout-manage").elements()).toHaveLength(0);
+	});
+
+	it("hides the layout menu on an empty session while the chat-layouts flag is off", async () => {
+		await renderLayouts({ flag: false });
 		await expect.element(page.getByTestId("session-header-actions")).toBeVisible();
 		expect(menu().elements()).toHaveLength(0);
 	});
 
-	it("hides without the layout presets domain object", async () => {
+	it("hides saved layouts without the layout presets domain object, keeping arrangements", async () => {
 		await renderLayouts({ layouts: null, panes: withPanes([pane("a")]) });
-		await expect.element(page.getByTestId("session-header-actions")).toBeVisible();
-		expect(menu().elements()).toHaveLength(0);
+		await expect.element(menu()).toBeVisible();
+		await menu().click();
+		await expect.element(page.getByTestId("chat-pane-arrangement-tiles")).toBeVisible();
+		expect(page.getByTestId("chat-layout-save-current").elements()).toHaveLength(0);
+	});
+
+	it("switches explicitly between Tiles and Carousel in the segmented arrangement bar", async () => {
+		const { panesOf } = await renderLayouts({
+			flag: false,
+			panes: withPanes([pane("a")]),
+		});
+		await expect.element(menu()).toHaveAccessibleName("Layout");
+		await expect.element(menu()).toHaveAttribute("data-arrangement", "tiles");
+
+		await menu().click();
+		const tilesButton = page.getByTestId("chat-pane-arrangement-tiles");
+		const carouselButton = page.getByTestId("chat-pane-arrangement-carousel");
+		await expect.element(tilesButton).toHaveAttribute("aria-pressed", "true");
+		await expect.element(carouselButton).toHaveAttribute("aria-pressed", "false");
+
+		// Clicking the already-active segment does not unselect it.
+		await tilesButton.click();
+		await expect.element(tilesButton).toHaveAttribute("aria-pressed", "true");
+		expect(panesOf(SESSION.id)?.arrangement).toBe("tiles");
+
+		await carouselButton.click();
+		await vi.waitFor(() => expect(panesOf(SESSION.id)?.arrangement).toBe("carousel"));
+		await expect.element(menu()).toHaveAttribute("data-arrangement", "carousel");
+		await expect.element(page.getByTestId("chat-layouts-menu-content")).not.toBeInTheDocument();
+
+		await menu().click();
+		await expect
+			.element(page.getByTestId("chat-pane-arrangement-carousel"))
+			.toHaveAttribute("aria-pressed", "true");
+
+		await page.getByTestId("chat-pane-arrangement-tiles").click();
+		await vi.waitFor(() => expect(panesOf(SESSION.id)?.arrangement).toBe("tiles"));
+		await expect.element(menu()).toHaveAttribute("data-arrangement", "tiles");
+	});
+
+	it("falls back from the segmented bar to radio menu items when 4 or more arrangements exist", async () => {
+		const extraArrangements: GuestPlugin = {
+			manifest: testManifest("test.arrangements", {
+				requires: { "kilo.work-sessions/pane-arrangement": "optional" },
+				contributes: {
+					extensions: {
+						"kilo.work-sessions/pane-arrangement": [
+							{ id: "desktop", title: "Desktop", order: 20 },
+							{ id: "focus", title: "Focus", order: 30 },
+						],
+					},
+				},
+			}),
+			web: definePlugin({
+				register(sdk) {
+					sdk.extensions.implement(PaneArrangement, "desktop", { icon: AppWindowIcon });
+					sdk.extensions.implement(PaneArrangement, "focus", { icon: FocusIcon });
+				},
+			}),
+		};
+		const { panesOf } = await renderLayouts({
+			flag: false,
+			panes: withPanes([pane("a")]),
+			extraPlugins: [extraArrangements],
+		});
+
+		await menu().click();
+		await expect
+			.element(page.getByTestId("chat-pane-arrangement-tiles"))
+			.toHaveAttribute("role", "menuitemradio");
+		await expect
+			.element(page.getByTestId("chat-pane-arrangement-tiles"))
+			.toHaveAttribute("aria-checked", "true");
+
+		await page.getByTestId("chat-pane-arrangement-test.arrangements/focus").click();
+		await vi.waitFor(() =>
+			expect(panesOf(SESSION.id)?.arrangement).toBe("test.arrangements/focus"),
+		);
+		await expect.element(menu()).toHaveAttribute("data-arrangement", "test.arrangements/focus");
+
+		await menu().click();
+		await expect
+			.element(page.getByTestId("chat-pane-arrangement-test.arrangements/focus"))
+			.toHaveAttribute("aria-checked", "true");
 	});
 
 	it("saves the current panes, disclosing omissions, as the default", async () => {

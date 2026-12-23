@@ -265,7 +265,7 @@ export interface WorkSessionActionProps {
 
 /**
  * A button in an open work session's header: `start` ones before "+", `end`
- * ones after it; the carousel toggle stays last.
+ * ones after it; the Layout menu stays last.
  */
 export const WorkSessionAction = defineExtensionPoint({
 	id: "kilo.work-sessions/work-session-action",

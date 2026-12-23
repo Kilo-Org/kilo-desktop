@@ -30,15 +30,13 @@ import { paneArrangementSchema, type PaneStatus } from "../model/panes";
 
 /** Manifest metadata for a `kilo.work-sessions/pane-arrangement` contribution. */
 export const paneArrangementMetadataSchema = z.object({
-	/** Short label for the mode toggle button and tooltips (e.g. "Carousel", "Desktop"). */
+	/** Short label for the layout menu and tooltips (e.g. "Tiles", "Carousel", "Desktop"). */
 	title: z.string().min(1),
-	/** Shown in the header button tooltip while this arrangement is active. */
-	activeHint: z.string().optional(),
-	/** Ordering in the session header (lower comes first). */
+	/** Ordering in the layout menu's arrangement picker (lower comes first). */
 	order: z.number().default(100),
 	/**
-	 * Marks the fallback default arrangement. Not shown as a toggle button in
-	 * the session header; toggling another mode off returns to it.
+	 * Marks the fallback default arrangement used when a work session's saved
+	 * arrangement is unavailable.
 	 */
 	isDefault: z.boolean().default(false),
 	/**
@@ -47,12 +45,6 @@ export const paneArrangementMetadataSchema = z.object({
 	 * `"tiles"` and `"carousel"` for backwards compatibility).
 	 */
 	arrangementId: paneArrangementSchema.optional(),
-	/** Stable `data-qa-id` override for the header mode toggle button. */
-	qaId: z.string().min(1).optional(),
-	/** Stable `data-qa-id` override for the header mode icon. */
-	iconQaId: z.string().min(1).optional(),
-	/** Stable `data-qa-id` override for the header tooltip content. */
-	hintQaId: z.string().min(1).optional(),
 });
 export type PaneArrangementMetadata = z.output<typeof paneArrangementMetadataSchema>;
 

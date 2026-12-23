@@ -1,9 +1,15 @@
+import { useEffect, useState, type ComponentProps } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 
 import type { PluginEntry } from "@kilo-desktop/kernel";
 
-import { CHAT_TELEMETRY_EVENTS, chatPaneObject, ModelSource } from "../../contracts";
+import {
+	CHAT_TELEMETRY_EVENTS,
+	chatPaneObject,
+	ModelSource,
+	type ModelSourceImplementation,
+} from "../../contracts";
 import { agentPane, chatSummary } from "../../test/chat-host";
 import {
 	assistantMessage,
@@ -22,13 +28,30 @@ const CLAIM = "Feature added; tests passing.";
 
 const LOCAL = "kilo-desktop-model-server";
 
-/** A model source serving `chatOnlyModelIds` without tools. */
-function chatOnlySource(chatOnlyModelIds: string[]) {
+/**
+ * A model source serving `chatOnlyModelIds` without tools. Given `loaded`, its
+ * models stay unknown until that resolves.
+ */
+function chatOnlySource(chatOnlyModelIds: string[], loaded?: Promise<unknown>) {
+	function LoadingState({ children }: ComponentProps<ModelSourceImplementation["State"]>) {
+		const [pending, setPending] = useState(true);
+		useEffect(() => void loaded?.then(() => setPending(false)), []);
+		return pending
+			? children({ status: null, modelIds: [], pending, chatOnlyModelIds: [] })
+			: children({ status: null, modelIds: chatOnlyModelIds, pending, chatOnlyModelIds });
+	}
 	const web: PluginEntry = {
 		register(sdk) {
 			sdk.extensions.implement(ModelSource, "local", {
-				State: ({ children }) =>
-					children({ status: null, modelIds: chatOnlyModelIds, pending: false, chatOnlyModelIds }),
+				State: loaded
+					? LoadingState
+					: ({ children }) =>
+							children({
+								status: null,
+								modelIds: chatOnlyModelIds,
+								pending: false,
+								chatOnlyModelIds,
+							}),
 			});
 		},
 	};
@@ -82,6 +105,22 @@ const completedTool = (tool: string, input: Record<string, unknown>, output = "o
 const shownEvents = (host: Awaited<ReturnType<typeof showChat>>) =>
 	host.telemetry.events(CHAT_TELEMETRY_EVENTS.unverifiedCompletionShown);
 
+const claimEvents = (host: Awaited<ReturnType<typeof showChat>>) =>
+	host.telemetry.events(CHAT_TELEMETRY_EVENTS.completionClaimed);
+
+/** Streams `message` as a running turn, then settles it on screen. */
+async function settleOnScreen(host: Awaited<ReturnType<typeof showChat>>, message: FakeMessage) {
+	await vi.waitFor(() => expect(host.server.openStreams).toBe(1));
+	host.server.emit("session.status", { sessionID: "ses_a", status: { type: "busy" } });
+	host.server.emit("message.updated", {
+		info: { ...message.info, time: { created: Date.now() }, finish: undefined },
+	});
+	for (const part of message.parts) host.server.emit("message.part.updated", { part });
+	await expect.element(page.getByText(CLAIM).last()).toBeVisible();
+	host.server.emit("message.updated", { info: message.info });
+	host.server.emit("session.idle", { sessionID: "ses_a" });
+}
+
 /** Kilo recorded the local chat-only model for this reply. */
 const fromChatOnlyModel = (message: FakeMessage): FakeMessage => ({
 	...message,
@@ -124,6 +163,7 @@ describe("a chat-only model's reply that claims work the turn didn't do", () => 
 		host.rerender();
 		await expect.element(page.getByTestId(NOTE)).toBeVisible();
 		expect(shownEvents(host)).toHaveLength(1);
+		expect(claimEvents(host)).toEqual([]);
 	});
 
 	it("notes a claim loaded from history without reporting it", async () => {
@@ -176,6 +216,32 @@ describe("a chat-only model's reply that claims work the turn didn't do", () => 
 		);
 	});
 
+	it("isn't counted as a model with tools while its source is still loading", async () => {
+		const loading = new EventTarget();
+		const loaded = new Promise((resolve) => loading.addEventListener("done", resolve));
+		const host = await showChat(
+			[userMessage("ses_a", "msg_1", "Add the feature")],
+			[chatOnlySource(["qwen"], loaded)],
+		);
+		await settleOnScreen(
+			host,
+			fromChatOnlyModel(
+				assistantMessage("ses_a", "msg_2", "msg_1", [
+					completedTool("read", { filePath: "/projects/app/a.ts" }),
+					reply(CLAIM),
+				]),
+			),
+		);
+		// The work folds only once the turn has settled.
+		await expect.element(page.getByTestId("kilo-turn-work-toggle")).toBeVisible();
+
+		loading.dispatchEvent(new Event("done"));
+
+		await expect.element(page.getByTestId(NOTE)).toBeVisible();
+		await vi.waitFor(() => expect(shownEvents(host)).toHaveLength(1));
+		expect(claimEvents(host)).toEqual([]);
+	});
+
 	it("says nothing for a plain answer", async () => {
 		await showChat(
 			[
@@ -202,6 +268,8 @@ describe("a model with coding tools", () => {
 		await expect.element(page.getByText(CLAIM)).toBeVisible();
 		await expect.element(page.getByTestId(NOTE)).not.toBeInTheDocument();
 		expect(shownEvents(host)).toEqual([]);
+		// Loaded from history, so it isn't counted either.
+		expect(claimEvents(host)).toEqual([]);
 	});
 
 	it("gets no note when a local model has its coding tools on", async () => {
@@ -227,5 +295,69 @@ describe("a model with coding tools", () => {
 
 		await expect.element(page.getByText("I can't delete the repository.")).toBeVisible();
 		await expect.element(page.getByTestId(NOTE)).not.toBeInTheDocument();
+	});
+
+	it.each([
+		{ turn: "did no work", tools: [], didWork: false },
+		{
+			turn: "edited a file",
+			tools: [completedTool("write", { filePath: "/projects/app/a.ts", content: "x" })],
+			didWork: true,
+		},
+	])("reports a claim once, without a note, when the turn $turn", async ({ tools, didWork }) => {
+		const host = await showChat([userMessage("ses_a", "msg_1", "Add the feature")]);
+
+		await settleOnScreen(
+			host,
+			assistantMessage("ses_a", "msg_2", "msg_1", [...tools, reply(CLAIM)]),
+		);
+
+		await vi.waitFor(() =>
+			expect(claimEvents(host)).toEqual([
+				{ agent: "code", localModel: false, didWork, earlierWork: false },
+			]),
+		);
+		host.rerender();
+		await expect.element(page.getByText(CLAIM)).toBeVisible();
+		expect(claimEvents(host)).toHaveLength(1);
+		expect(shownEvents(host)).toEqual([]);
+		await expect.element(page.getByTestId(NOTE)).not.toBeInTheDocument();
+	});
+
+	it("reports that an earlier turn did work, as when it is asked what it changed", async () => {
+		const host = await showChat([
+			userMessage("ses_a", "msg_1", "Add the feature"),
+			assistantMessage("ses_a", "msg_2", "msg_1", [
+				completedTool("write", { filePath: "/projects/app/a.ts", content: "x" }),
+				reply("The feature is in a.ts."),
+			]),
+			userMessage("ses_a", "msg_3", "What did you change?"),
+		]);
+
+		await settleOnScreen(host, assistantMessage("ses_a", "msg_4", "msg_3", [reply(CLAIM)]));
+
+		await vi.waitFor(() =>
+			expect(claimEvents(host)).toEqual([
+				{ agent: "code", localModel: false, didWork: false, earlierWork: true },
+			]),
+		);
+	});
+
+	it("reports a claim by a local model whose coding tools are on as local", async () => {
+		const host = await showChat(
+			[userMessage("ses_a", "msg_1", "Add the feature")],
+			[chatOnlySource([])],
+		);
+
+		await settleOnScreen(
+			host,
+			fromChatOnlyModel(assistantMessage("ses_a", "msg_2", "msg_1", [reply(CLAIM)])),
+		);
+
+		await vi.waitFor(() =>
+			expect(claimEvents(host)).toEqual([
+				{ agent: "code", localModel: true, didWork: false, earlierWork: false },
+			]),
+		);
 	});
 });

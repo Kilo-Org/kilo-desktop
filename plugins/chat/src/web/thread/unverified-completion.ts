@@ -8,7 +8,8 @@ import { getToolCategory, isDelegationTool } from "../tools/tool-categories";
  * states facts about the turn, so a rare false match is harmless. The note is
  * only shown for a chat-only model (coding tools off), where it also follows
  * an honest refusal ("I can't create the README.md file."), see
- * {@link isActionRefusal}.
+ * {@link isActionRefusal}. A model with tools gets no note: its claims are only
+ * counted (`completion-claimed`), to learn how often one is false first.
  */
 
 /** Structural view of an assistant-ui message part, so the helpers stay pure. */
@@ -212,14 +213,22 @@ function lastReplyText(parts: readonly TurnPart[]): string | undefined {
 }
 
 /**
- * A finished turn whose last reply claims completion with no work behind it.
- * Running, stopped, failed or waiting turns never qualify.
+ * A finished turn whose last reply claims completion, whether or not work
+ * backs it. Running, stopped, failed or waiting turns never qualify.
  */
-export function isUnverifiedCompletion(
+export function isCompletionClaim(
 	parts: readonly TurnPart[],
 	status: TurnStatus | undefined,
 ): boolean {
 	if (status?.type !== "complete") return false;
 	const reply = lastReplyText(parts);
-	return reply !== undefined && !turnDidWork(parts) && claimsCompletion(reply);
+	return reply !== undefined && claimsCompletion(reply);
+}
+
+/** A completion claim ({@link isCompletionClaim}) with no work behind it. */
+export function isUnverifiedCompletion(
+	parts: readonly TurnPart[],
+	status: TurnStatus | undefined,
+): boolean {
+	return !turnDidWork(parts) && isCompletionClaim(parts, status);
 }

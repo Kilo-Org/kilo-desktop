@@ -39,8 +39,16 @@ export const CHAT_TELEMETRY_EVENTS = {
 	selectionMenuUsed: "selection-menu-used",
 	savedActionFailed: "saved-action-failed",
 	/**
-	 * A settled turn claimed finished work without changing or running
-	 * anything: `{ agent, chatOnlyModel }`. Never carries message text.
+	 * The "No files were changed" note was shown on a chat-only model's turn:
+	 * `{ agent, chatOnlyModel, reason }`. Never carries message text.
 	 */
 	unverifiedCompletionShown: "unverified-completion-shown",
+	/**
+	 * A model with tools claimed finished work, with nothing shown to the
+	 * person: `{ agent, localModel, didWork, earlierWork }`. Every such claim is
+	 * sent, so those with `didWork: false` can be read as a rate. `localModel`
+	 * means Desktop's own model server; `earlierWork` marks a claim that may
+	 * describe an earlier turn. Never carries message text.
+	 */
+	completionClaimed: "completion-claimed",
 } as const;

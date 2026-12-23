@@ -74,6 +74,7 @@ import { CHAT_TELEMETRY_EVENTS } from "../../contracts";
 import {
 	isChatOnlyModel,
 	useOptionalChatModelSelection,
+	type ActiveModelSource,
 } from "../selection/ChatModelSelectionContext";
 import { isKiloGatewayProvider, isKiloModelRef } from "../selection/model-catalog";
 import { useKiloSignIn } from "../selection/use-kilo-sign-in";
@@ -114,8 +115,13 @@ import {
 import { MarkdownText } from "./markdown-text";
 import { Reasoning } from "./reasoning";
 import { TooltipIconButton } from "./tooltip-icon-button";
-import { useTracker } from "../shared/telemetry";
-import { isActionRefusal, isUnverifiedCompletion } from "./unverified-completion";
+import { useTracker, type ChatEvent } from "../shared/telemetry";
+import {
+	isActionRefusal,
+	isCompletionClaim,
+	isUnverifiedCompletion,
+	turnDidWork,
+} from "./unverified-completion";
 import { useShellCopyText } from "./use-shell-copy-text";
 import {
 	AssistantWorkingIndicator,
@@ -350,12 +356,31 @@ const UnverifiedCompletionNote: FC = () => (
 	</p>
 );
 
+interface TurnReport {
+	readonly event: ChatEvent;
+	readonly data: Readonly<Record<string, unknown>>;
+}
+
 /**
- * Reports an unverified-completion note once per message, and only for a turn
- * that settled on screen (not one loaded from history). The latch lives with
- * the message rather than the note, so a note that remounts when the same
- * turn runs and settles again does not report twice.
+ * Sends a turn's telemetry once per message, when `report` is first set. The
+ * latch lives with the message, so the same turn running and settling again
+ * does not report twice.
  */
+function useTurnReport(messageId: string, report: TurnReport | null) {
+	const track = useTracker();
+	const reportedId = useRef<string | null>(null);
+	const send = useEffectEvent(() => {
+		if (report) track(report.event, report.data);
+	});
+	const ready = report !== null;
+	useEffect(() => {
+		if (!ready || reportedId.current === messageId) return;
+		reportedId.current = messageId;
+		send();
+	}, [ready, messageId]);
+}
+
+/** Reports a chat-only model's note, and only for a turn that settled on screen. */
 function useUnverifiedCompletionReport({
 	messageId,
 	shown,
@@ -370,20 +395,58 @@ function useUnverifiedCompletionReport({
 	/** What the reply said: a completion it didn't do, or (chat-only) that it can't act. */
 	reason: "claim" | "refusal" | null;
 }) {
-	const track = useTracker();
-	const reportedId = useRef<string | null>(null);
-	const report = useEffectEvent(() => {
-		track(CHAT_TELEMETRY_EVENTS.unverifiedCompletionShown, {
-			agent: agent ?? null,
-			chatOnlyModel,
-			reason,
-		});
-	});
-	useEffect(() => {
-		if (!shown || reportedId.current === messageId) return;
-		reportedId.current = messageId;
-		report();
-	}, [shown, messageId]);
+	useTurnReport(
+		messageId,
+		shown
+			? {
+					event: CHAT_TELEMETRY_EVENTS.unverifiedCompletionShown,
+					data: { agent: agent ?? null, chatOnlyModel, reason },
+				}
+			: null,
+	);
+}
+
+/**
+ * Counts a completion claim by a model with tools, true or not, once its turn
+ * settles on screen. Waits while the model's source is still loading, since
+ * its model could turn out to be chat-only.
+ */
+function useCompletionClaimReport({
+	messageId,
+	settledOnScreen,
+	modelSource,
+}: {
+	messageId: string;
+	settledOnScreen: boolean;
+	modelSource: ActiveModelSource | undefined;
+}) {
+	const claimed = useAuiState(
+		(s) => settledOnScreen && isCompletionClaim(s.message.parts, s.message.status),
+	);
+	const didWork = useAuiState((s) => claimed && turnDidWork(s.message.parts));
+	const earlierWork = useAuiState(
+		(s) =>
+			claimed &&
+			s.thread.messages
+				.slice(0, s.message.index)
+				.some((message) => message.role === "assistant" && turnDidWork(message.content)),
+	);
+	const metadata = useAuiState((s) => s.message.metadata);
+	const turn = claimed ? turnMetadata(metadata) : undefined;
+	const localModel = turn?.model !== undefined && turn.model.providerID === modelSource?.providerId;
+	const hasTools =
+		turn?.model !== undefined &&
+		!(localModel && modelSource?.pending) &&
+		!isChatOnlyModel(modelSource, turn.model);
+	useTurnReport(
+		messageId,
+		hasTools
+			? {
+					event: CHAT_TELEMETRY_EVENTS.completionClaimed,
+					data: { agent: turn?.agent ?? null, localModel, didWork, earlierWork },
+				}
+			: null,
+	);
 }
 
 interface TurnMetadata {
@@ -607,6 +670,11 @@ const AssistantMessage: FC = () => {
 		agent: turn?.agent,
 		chatOnlyModel,
 		reason: noteReason,
+	});
+	useCompletionClaimReport({
+		messageId,
+		settledOnScreen: settled && settledOnScreen,
+		modelSource,
 	});
 	const delegationToolCallIds = messageParts.flatMap((part) =>
 		part.type === "tool-call" && isDelegationTool(part.toolName) ? [part.toolCallId] : [],

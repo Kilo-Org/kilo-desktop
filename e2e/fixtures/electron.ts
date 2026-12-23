@@ -42,9 +42,16 @@ async function removeDeferredPaths(): Promise<void> {
 	const paths = [...deferredRemovalPaths];
 	deferredRemovalPaths.clear();
 	await Promise.all(
-		paths.map((targetPath) =>
-			rm(targetPath, { recursive: true, force: true, maxRetries: 8, retryDelay: 200 }),
-		),
+		paths.map(async (targetPath) => {
+			try {
+				await rm(targetPath, { recursive: true, force: true, maxRetries: 16, retryDelay: 250 });
+			} catch (error) {
+				const code = (error as NodeJS.ErrnoException).code;
+				// On Windows, detached/child processes can briefly keep handles in temp
+				// workspaces after Electron exits; do not fail a passing worker on cleanup.
+				if (code !== "EBUSY" && code !== "EPERM") throw error;
+			}
+		}),
 	);
 }
 
@@ -229,10 +236,20 @@ export const electronFixture = baseTest.extend<ElectronFixtures, ElectronWorkerF
 		const page = await waitForMainWindow(sharedApp.app);
 		setPage(page);
 		setCommandPaletteApp(sharedApp.app);
+		// Dismiss any open popover/modal/reading-mode overlay left by a prior test
+		// so `#root` / sidebar controls are never stuck `inert`.
+		for (let attempt = 0; attempt < 3; attempt++) {
+			const hasInert = await page.evaluate(() => document.querySelector("[inert]") !== null);
+			if (!hasInert) break;
+			await page.keyboard.press("Escape");
+		}
 		await page.evaluate(() => {
 			localStorage.clear();
 			globalThis.location.hash = "#/";
 		});
+		if (await page.evaluate(() => document.querySelector("[inert]") !== null)) {
+			await page.reload();
+		}
 		await waitForWindowRendered(page);
 		await use(sharedApp.app);
 		// Clear renderer localStorage after each test so plugin preferences

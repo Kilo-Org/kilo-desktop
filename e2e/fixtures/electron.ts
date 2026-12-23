@@ -41,18 +41,24 @@ export function removePathAfterAppStops(targetPath: string): void {
 async function removeDeferredPaths(): Promise<void> {
 	const paths = [...deferredRemovalPaths];
 	deferredRemovalPaths.clear();
-	await Promise.all(
-		paths.map(async (targetPath) => {
-			try {
-				await rm(targetPath, { recursive: true, force: true, maxRetries: 16, retryDelay: 250 });
-			} catch (error) {
-				const code = (error as NodeJS.ErrnoException).code;
-				// On Windows, detached/child processes can briefly keep handles in temp
-				// workspaces after Electron exits; do not fail a passing worker on cleanup.
-				if (code !== "EBUSY" && code !== "EPERM") throw error;
-			}
-		}),
-	);
+	await Promise.all(paths.map(removeTempPath));
+}
+
+/**
+ * Removes a temporary path, tolerating a Windows child process that still
+ * holds a handle just after Electron exits. Only Windows gets that tolerance,
+ * and a leak is reported rather than fatal: a passing worker must not fail
+ * teardown because a stale handle outlived it.
+ */
+async function removeTempPath(targetPath: string): Promise<void> {
+	try {
+		await rm(targetPath, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 });
+	} catch (error) {
+		const code = (error as NodeJS.ErrnoException).code;
+		const held = code === "EBUSY" || code === "EPERM" || code === "ENOTEMPTY";
+		if (process.platform !== "win32" || !held) throw error;
+		console.warn(`[e2e] Left ${targetPath} in place: ${code} (a child process still holds it).`);
+	}
 }
 
 /**
@@ -62,6 +68,22 @@ async function removeDeferredPaths(): Promise<void> {
  */
 const WINDOW_RENDERED =
 	'[data-qa-id="shell-main"], [data-qa-id="onboarding-overlay"], [data-qa-id="kernel-recovery"]';
+
+/**
+ * A take-over (Reading Mode) or a dialog left open by the previous test keeps
+ * the shell's own areas inert, so the next test's first click waits forever.
+ * Escape closes one layer at a time; reload is the fallback when something
+ * still covers the window.
+ */
+const LEFTOVER_OVERLAY = '[data-qa-id="shell-takeover"], [data-slot="dialog-content"]';
+
+async function dismissLeftoverOverlays(page: Page): Promise<void> {
+	for (let attempt = 0; attempt < 3; attempt++) {
+		if ((await page.locator(LEFTOVER_OVERLAY).count()) === 0) return;
+		await page.keyboard.press("Escape");
+	}
+	if ((await page.locator(LEFTOVER_OVERLAY).count()) > 0) await page.reload();
+}
 
 /**
  * Waits for the window to render after a load or a hash reset, so a spec's
@@ -167,10 +189,7 @@ async function stopApp(app: ElectronApplication): Promise<void> {
 }
 
 async function removeProfile(userDataDir: string): Promise<void> {
-	await Promise.all([
-		removeDeferredPaths(),
-		rm(userDataDir, { recursive: true, force: true, maxRetries: 8, retryDelay: 200 }),
-	]);
+	await Promise.all([removeDeferredPaths(), removeTempPath(userDataDir)]);
 }
 
 /**
@@ -236,20 +255,11 @@ export const electronFixture = baseTest.extend<ElectronFixtures, ElectronWorkerF
 		const page = await waitForMainWindow(sharedApp.app);
 		setPage(page);
 		setCommandPaletteApp(sharedApp.app);
-		// Dismiss any open popover/modal/reading-mode overlay left by a prior test
-		// so `#root` / sidebar controls are never stuck `inert`.
-		for (let attempt = 0; attempt < 3; attempt++) {
-			const hasInert = await page.evaluate(() => document.querySelector("[inert]") !== null);
-			if (!hasInert) break;
-			await page.keyboard.press("Escape");
-		}
+		await dismissLeftoverOverlays(page);
 		await page.evaluate(() => {
 			localStorage.clear();
 			globalThis.location.hash = "#/";
 		});
-		if (await page.evaluate(() => document.querySelector("[inert]") !== null)) {
-			await page.reload();
-		}
 		await waitForWindowRendered(page);
 		await use(sharedApp.app);
 		// Clear renderer localStorage after each test so plugin preferences

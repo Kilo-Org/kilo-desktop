@@ -56,73 +56,107 @@ describe("createChatBackend", () => {
 		]);
 	});
 
-	it("emits a resync when a prompted turn goes idle without a finished assistant message", async () => {
-		const server = new FakeKiloServer();
-		server.addChat({ id: "s1", directory: "/repo", title: "Chat" });
-		server.install();
-		const services = servicesFor(server);
-		const backend = createChatBackend({
-			services,
-			directoryOf: () => "/repo",
-			createChat: async () => ({ id: "s1", directory: "/repo" }),
+	describe("missed turn recovery", () => {
+		/** A prompted chat with `count` threads subscribed to the shared stream, past its connect resync. */
+		async function promptedChat(count = 1) {
+			const server = new FakeKiloServer();
+			server.addChat({ id: "s1", directory: "/repo", title: "Chat" });
+			server.install();
+			const backend = createChatBackend({
+				services: servicesFor(server),
+				directoryOf: () => "/repo",
+				createChat: async () => ({ id: "s1", directory: "/repo" }),
+			});
+			const source = backend.createEventSource();
+			const received = Array.from({ length: count }, () => [] as OpenCodeServerEvent[]);
+			const unsubscribes = received.map((events) =>
+				source.subscribe((event) => events.push(event)),
+			);
+			const client = backend.getSessionClient({ id: "s1", directory: "/repo" }) as unknown as {
+				session: { promptAsync(input: object): Promise<unknown> };
+			};
+			await client.session.promptAsync({ sessionID: "s1", parts: [{ type: "text", text: "hi" }] });
+			await vi.waitFor(() => expect(countResyncs(received[0] ?? [])).toBe(1));
+			for (const events of received) events.length = 0;
+			return { server, received, unsubscribes };
+		}
+
+		const countResyncs = (events: readonly OpenCodeServerEvent[]) =>
+			events.filter((event) => event.type === STREAM_RECONNECTED_EVENT_TYPE).length;
+
+		const idle = (server: FakeKiloServer) =>
+			server.emit("session.status", { sessionID: "s1", status: { type: "idle" } }, "/repo");
+
+		const assistant = (server: FakeKiloServer, info: Record<string, unknown>): void =>
+			server.emit(
+				"message.updated",
+				{ info: { id: "m1", sessionID: "s1", role: "assistant", ...info } },
+				"/repo",
+			);
+
+		it("resyncs when a prompted turn goes idle without an assistant message", async () => {
+			const { server, received, unsubscribes } = await promptedChat();
+
+			idle(server);
+
+			await vi.waitFor(() => expect(countResyncs(received[0] ?? [])).toBe(1));
+			unsubscribes.forEach((unsubscribe) => unsubscribe());
 		});
-		const received: OpenCodeServerEvent[] = [];
-		const unsubscribe = backend.createEventSource().subscribe((event) => {
-			received.push(event);
+
+		it("broadcasts the resync to every thread, not just the first listener", async () => {
+			const { server, received, unsubscribes } = await promptedChat(2);
+
+			idle(server);
+
+			await vi.waitFor(() => expect(countResyncs(received[1] ?? [])).toBe(1));
+			expect(countResyncs(received[0] ?? [])).toBe(1);
+			unsubscribes.forEach((unsubscribe) => unsubscribe());
 		});
-		const client = backend.getSessionClient({ id: "s1", directory: "/repo" }) as unknown as {
-			session: { promptAsync(input: object): Promise<unknown> };
-		};
 
-		await client.session.promptAsync({ sessionID: "s1", parts: [{ type: "text", text: "hi" }] });
-		await vi.waitFor(() =>
-			expect(received.some((event) => event.type === STREAM_RECONNECTED_EVENT_TYPE)).toBe(true),
-		);
-		received.length = 0;
+		it("does not resync when the assistant message finished before idle", async () => {
+			const { server, received, unsubscribes } = await promptedChat();
 
-		server.emit("session.status", { sessionID: "s1", status: { type: "idle" } }, "/repo");
-		await vi.waitFor(() =>
-			expect(received.some((event) => event.type === STREAM_RECONNECTED_EVENT_TYPE)).toBe(true),
-		);
-		unsubscribe();
-	});
+			assistant(server, { finish: "stop" });
+			idle(server);
 
-	it("does not emit a resync when the assistant message finished before idle", async () => {
-		const server = new FakeKiloServer();
-		server.addChat({ id: "s1", directory: "/repo", title: "Chat" });
-		server.install();
-		const services = servicesFor(server);
-		const backend = createChatBackend({
-			services,
-			directoryOf: () => "/repo",
-			createChat: async () => ({ id: "s1", directory: "/repo" }),
+			await vi.waitFor(() =>
+				expect(received[0]?.some((event) => event.type === "session.status")).toBe(true),
+			);
+			expect(countResyncs(received[0] ?? [])).toBe(0);
+			unsubscribes.forEach((unsubscribe) => unsubscribe());
 		});
-		const received: OpenCodeServerEvent[] = [];
-		const unsubscribe = backend.createEventSource().subscribe((event) => {
-			received.push(event);
+
+		it("resyncs when a tool step hands off and the final reply is lost", async () => {
+			const { server, received, unsubscribes } = await promptedChat();
+
+			assistant(server, { finish: "tool-calls" });
+			assistant(server, {});
+			idle(server);
+
+			await vi.waitFor(() => expect(countResyncs(received[0] ?? [])).toBe(1));
+			unsubscribes.forEach((unsubscribe) => unsubscribe());
 		});
-		const client = backend.getSessionClient({ id: "s1", directory: "/repo" }) as unknown as {
-			session: { promptAsync(input: object): Promise<unknown> };
-		};
 
-		await client.session.promptAsync({ sessionID: "s1", parts: [{ type: "text", text: "hi" }] });
-		await vi.waitFor(() =>
-			expect(received.some((event) => event.type === STREAM_RECONNECTED_EVENT_TYPE)).toBe(true),
-		);
-		received.length = 0;
+		it("does not resync when the turn ended in an error", async () => {
+			const { server, received, unsubscribes } = await promptedChat();
 
-		server.emit(
-			"message.updated",
-			{ info: { id: "m1", sessionID: "s1", role: "assistant", finish: "stop" } },
-			"/repo",
-		);
-		server.emit("session.status", { sessionID: "s1", status: { type: "idle" } }, "/repo");
-		await vi.waitFor(() =>
-			expect(received.some((event) => event.type === "session.status")).toBe(true),
-		);
-		expect(received.filter((event) => event.type === STREAM_RECONNECTED_EVENT_TYPE)).toHaveLength(
-			0,
-		);
-		unsubscribe();
+			assistant(server, { error: { name: "MessageAbortedError" } });
+			idle(server);
+
+			await vi.waitFor(() =>
+				expect(received[0]?.some((event) => event.type === "session.status")).toBe(true),
+			);
+			expect(countResyncs(received[0] ?? [])).toBe(0);
+			unsubscribes.forEach((unsubscribe) => unsubscribe());
+		});
+
+		it("resyncs on the legacy session.idle event", async () => {
+			const { server, received, unsubscribes } = await promptedChat();
+
+			server.emit("session.idle", { sessionID: "s1" }, "/repo");
+
+			await vi.waitFor(() => expect(countResyncs(received[0] ?? [])).toBe(1));
+			unsubscribes.forEach((unsubscribe) => unsubscribe());
+		});
 	});
 });

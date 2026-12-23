@@ -109,8 +109,9 @@ export type ChatCompletionsStub = {
  * spec can act on a chat while it is still working.
  *
  * `gates` lists markers whose reply waits before it is sent until a spec
- * releases it with `POST ${CHAT_COMPLETIONS_STUB_INTROSPECTION_PATH}?release=<marker>`,
- * so a test can act while the turn is still pending and then let it finish.
+ * releases it with `POST ${CHAT_COMPLETIONS_STUB_INTROSPECTION_PATH}?release=<marker>`.
+ * Waiters are keyed by the request's own newest user message, so concurrent
+ * runs that suffix the same marker release only their matching invocation.
  *
  * Streams a standard OpenAI SSE response (`stream: true` is the AI SDK's
  * default for this provider), matching the real wire format observed from
@@ -166,15 +167,16 @@ export async function startChatCompletionsStub(
 			isHeld: (captured) =>
 				!captured.isTitleRequest && holds.some((marker) => captured.promptText.includes(marker)),
 			gateFor: (captured) =>
-				captured.isTitleRequest
-					? undefined
-					: gates.find((marker) => captured.lastUserPromptText.includes(marker)),
-			waitAtGate: (marker) => new Promise<void>((resolve) => waitingGates.set(marker, resolve)),
+				!captured.isTitleRequest &&
+				gates.some((marker) => captured.lastUserPromptText.includes(marker)),
+			waitAtGate: (promptText) =>
+				new Promise<void>((resolve) => waitingGates.set(promptText, resolve)),
 			releaseGate: (requested) => {
-				const gate = gates.find((marker) => requested.includes(marker));
-				if (!gate) return;
-				waitingGates.get(gate)?.();
-				waitingGates.delete(gate);
+				for (const [promptText, release] of waitingGates) {
+					if (!promptText.includes(requested)) continue;
+					waitingGates.delete(promptText);
+					release();
+				}
 			},
 		}).catch((error: unknown) => {
 			logger.warn(
@@ -224,9 +226,9 @@ async function handle(
 		getErrorHistory: () => readonly CapturedCompletionError[];
 		isHeld: (captured: CapturedCompletionRequest) => boolean;
 		needsApproval: (captured: CapturedCompletionRequest) => boolean;
-		gateFor: (captured: CapturedCompletionRequest) => string | undefined;
-		waitAtGate: (marker: string) => Promise<void>;
-		releaseGate: (marker: string) => void;
+		gateFor: (captured: CapturedCompletionRequest) => boolean;
+		waitAtGate: (promptText: string) => Promise<void>;
+		releaseGate: (requested: string) => void;
 	},
 ): Promise<void> {
 	const url = new URL(request.url ?? "/", "http://stub");
@@ -282,8 +284,7 @@ async function handle(
 		return;
 	}
 
-	const gateMarker = options.gateFor(captured);
-	if (gateMarker) await options.waitAtGate(gateMarker);
+	if (options.gateFor(captured)) await options.waitAtGate(captured.lastUserPromptText);
 
 	const reply = options.getReply(captured);
 	if (parsed?.stream) {

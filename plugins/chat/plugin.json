@@ -479,12 +479,20 @@
 				{
 					"id": "peer-agent",
 					"tools": ["kilo.chat/open_agent", "kilo.chat/start_agent"]
+				},
+				{
+					"id": "open-work-session",
+					"tools": ["kilo.work-sessions/open_work_session"]
 				}
 			],
 			"kilo.chat/permission-renderer": [
 				{
 					"id": "start-agent",
 					"tools": ["kilo.chat/start_agent"]
+				},
+				{
+					"id": "open-work-session",
+					"tools": ["kilo.work-sessions/open_work_session"]
 				}
 			],
 			"kilo.shell/takeover": [

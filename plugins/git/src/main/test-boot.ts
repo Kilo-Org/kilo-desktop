@@ -277,6 +277,7 @@ export function fakeWorkSessions(options: FakeWorkSessionsOptions = {}) {
 						return { deleted: true };
 					},
 					isolationOptions: () => null,
+					requestOpen: () => undefined,
 					setBranch: ({ id, branch }) => {
 						branches.push({ id, branch });
 						return change(id, { branch });

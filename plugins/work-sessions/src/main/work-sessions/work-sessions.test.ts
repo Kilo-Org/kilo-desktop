@@ -121,6 +121,46 @@ describe("work sessions", () => {
 		await vi.waitFor(() => expect(byId(id)?.workspaceId).toBeNull());
 	});
 
+	it("remembers which chat's agent created a session, after a restart too", async () => {
+		const storage = storageWithWorkspaces();
+		const first = await boot({ storage });
+		const { id } = await first.workSessions.methods.create({ createdByChatId: "ses_caller" });
+		const { id: byPerson } = await first.workSessions.methods.create({});
+
+		const second = await boot({ storage });
+
+		expect(second.byId(id)?.createdByChatId).toBe("ses_caller");
+		expect(second.byId(byPerson)).not.toHaveProperty("createdByChatId");
+	});
+
+	it("records the chats an agent started until they are deleted", async () => {
+		const { workSessions, core, byId } = await boot();
+		const { id } = await workSessions.methods.create({ workspaceId: "w1" });
+
+		const started = await workSessions.methods.createChat({ id, startedByChatId: "ses_caller" });
+		const byPerson = await workSessions.methods.createChat({ id });
+
+		expect(byId(id)?.agentStartedChats).toEqual({ [started.id]: "ses_caller" });
+		await vi.waitFor(() => expect(byId(id)?.chatIds).toEqual([started.id, byPerson.id]));
+
+		core.remove(started.id);
+		await vi.waitFor(() => expect(byId(id)?.agentStartedChats).toEqual({}));
+	});
+
+	it("asks the main window to open a session, and refuses one that doesn't exist", async () => {
+		const { workSessions } = await boot();
+		const { id } = await workSessions.methods.create({});
+		const requested: string[] = [];
+		workSessions.on("open-requested", ({ workSessionId }) => requested.push(workSessionId));
+
+		await workSessions.methods.requestOpen({ id });
+
+		expect(requested).toEqual([id]);
+		await expect(workSessions.methods.requestOpen({ id: "gone" })).rejects.toMatchObject({
+			code: "NOT_FOUND",
+		});
+	});
+
 	it("works without kilo.core: no chats, and creating one says why", async () => {
 		const errors: unknown[] = [];
 		const { workSessions } = await boot({

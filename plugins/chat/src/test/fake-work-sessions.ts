@@ -14,9 +14,11 @@ import {
 	type PluginEntry,
 	type PluginSdk,
 } from "@kilo-desktop/kernel";
-import { Chats, type ChatSummary } from "@kilo-desktop/plugin-core/contracts";
+import { Chats, defineTool, Tool, type ChatSummary } from "@kilo-desktop/plugin-core/contracts";
 import {
 	EMPTY_WORK_SESSION_PANES,
+	OPEN_WORK_SESSION_TOOL_ID,
+	openWorkSessionInput,
 	PaneKind,
 	Panes,
 	SavedItems,
@@ -178,6 +180,7 @@ export function fakeWorkSessionsMain(options: FakeWorkSessionsMainOptions = {}) 
 						branch: copy ? "kilo/new" : null,
 						directory: copy ? "/projects/app/.kilo/worktrees/new" : null,
 						...(input.isolation ? { isolation: input.isolation.kind } : {}),
+						...(input.createdByChatId ? { createdByChatId: input.createdByChatId } : {}),
 					});
 					workSessions.setState({
 						workSessions: [...workSessions.state.workSessions, created],
@@ -185,7 +188,7 @@ export function fakeWorkSessionsMain(options: FakeWorkSessionsMainOptions = {}) 
 					workSessions.emit("created", { workSession: created });
 					return created;
 				},
-				createChat: async ({ id, agent, model, title }, caller) => {
+				createChat: async ({ id, agent, model, title, startedByChatId }, caller) => {
 					calls.createChat({ id, agent, model, title, caller: caller.pluginId });
 					const owner = workSessions.state.workSessions.find((candidate) => candidate.id === id);
 					if (!owner) throw new KernelError("NOT_FOUND", `No work session ${id}.`);
@@ -213,9 +216,16 @@ export function fakeWorkSessionsMain(options: FakeWorkSessionsMainOptions = {}) 
 						...(model ? { model } : {}),
 						...(title ? { title } : {}),
 					});
+					if (startedByChatId) {
+						const current = workSessions.state.workSessions.find((entry) => entry.id === id);
+						change(id, {
+							agentStartedChats: { ...current?.agentStartedChats, [chat.id]: startedByChatId },
+						});
+					}
 					attachChat(chat);
 					return chat;
 				},
+				requestOpen: ({ id }) => workSessions.emit("open-requested", { workSessionId: id }),
 				forkChat: async ({ id, chatId, messageId }, caller) => {
 					calls.forkChat({ id, chatId, messageId, caller: caller.pluginId });
 					const owner = workSessions.state.workSessions.find((candidate) => candidate.id === id);
@@ -384,6 +394,12 @@ export function fakeWorkSessionsMain(options: FakeWorkSessionsMainOptions = {}) 
 			provideWorkSessions(sdk);
 			providePanes(sdk);
 			provideSaved(sdk);
+			// Tools are matched to their cards only while implemented.
+			sdk.extensions.implement(
+				Tool,
+				OPEN_WORK_SESSION_TOOL_ID,
+				defineTool({ description: "Open a session", input: openWorkSessionInput, run: unused }),
+			);
 		},
 	});
 

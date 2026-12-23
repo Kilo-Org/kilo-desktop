@@ -9,4 +9,13 @@ test.describe("Desktop agent tools @packaged", () => {
 		await desktopToolsPage.verifyKiloConnectedToDesktopTools();
 		await desktopToolsPage.verifyDesktopToolCallReachesTheApp();
 	});
+
+	test("serves open_work_session, which refuses a call without a chat @smoke", async ({
+		appShellPage,
+		desktopToolsPage,
+	}) => {
+		await appShellPage.verifyShellIsLoaded();
+		await desktopToolsPage.verifyKiloConnectedToDesktopTools();
+		await desktopToolsPage.verifyOpenWorkSessionNeedsAChat();
+	});
 });

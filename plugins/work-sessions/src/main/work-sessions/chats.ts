@@ -136,7 +136,12 @@ export function followChats(
 
 	function detachChat(chatId: string): void {
 		const owner = registry.holding(chatId);
-		if (owner) registry.change(owner.id, { chatIds: owner.chatIds.filter((id) => id !== chatId) });
+		if (!owner) return;
+		const { [chatId]: startedBy, ...agentStartedChats } = owner.agentStartedChats ?? {};
+		registry.change(owner.id, {
+			chatIds: owner.chatIds.filter((id) => id !== chatId),
+			...(startedBy ? { agentStartedChats } : {}),
+		});
 	}
 
 	// Copies from before chats were linked at creation get their link once per

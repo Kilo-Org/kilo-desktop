@@ -64,7 +64,7 @@ export function activateWorkSessions(sdk: PluginSdk, options: WorkSessionsOption
 		return {
 			initialState: { workSessions: initial.workSessions },
 			methods: {
-				create: async ({ workspaceId, title, isolation }) => {
+				create: async ({ workspaceId, title, isolation, createdByChatId }) => {
 					const placement = await placeWorkSession(ctx, workspaceId ?? null, isolation);
 					const timestamp = now();
 					const trimmed = title?.trim();
@@ -84,6 +84,7 @@ export function activateWorkSessions(sdk: PluginSdk, options: WorkSessionsOption
 						...(placement ? { isolation: placement.isolation } : {}),
 						...(placement?.baseRef ? { baseRef: placement.baseRef } : {}),
 						...(placement?.created ? { copyCreated: true } : {}),
+						...(createdByChatId ? { createdByChatId } : {}),
 					};
 					try {
 						registry.add(workSession);
@@ -93,7 +94,7 @@ export function activateWorkSessions(sdk: PluginSdk, options: WorkSessionsOption
 					}
 					return workSession;
 				},
-				createChat: async ({ id, agent, model, title }) => {
+				createChat: async ({ id, agent, model, title, startedByChatId }) => {
 					const workSession = requireWorkSession(id);
 					const handle = chats.current();
 					if (!handle) {
@@ -114,8 +115,19 @@ export function activateWorkSessions(sdk: PluginSdk, options: WorkSessionsOption
 						...(model ? { model } : {}),
 						...(title ? { title } : {}),
 					});
+					if (startedByChatId) {
+						registry.change(id, {
+							agentStartedChats: {
+								...requireWorkSession(id).agentStartedChats,
+								[chat.id]: startedByChatId,
+							},
+						});
+					}
 					chats.apply(chat);
 					return chat;
+				},
+				requestOpen: ({ id }) => {
+					provider.emit("open-requested", { workSessionId: requireWorkSession(id).id });
 				},
 				forkChat: async ({ id, chatId, messageId }) => {
 					const workSession = requireWorkSession(id);

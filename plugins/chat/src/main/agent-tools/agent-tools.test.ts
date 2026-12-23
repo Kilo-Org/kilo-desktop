@@ -577,6 +577,84 @@ describe("kilo.chat/start_agent", () => {
 		).rejects.toThrow(/another agent/i);
 	});
 
+	describe("in another session", () => {
+		const bootWithSessions = () =>
+			bootChatMain({
+				chats: [chat("ses_caller", { workSessionId: "wses_1", workspaceId: "w-app" })],
+				workSessions: {
+					workSessions: [
+						workSession({ id: "wses_1", chatIds: ["ses_caller"] }),
+						workSession({
+							id: "wses_own",
+							createdByChatId: "ses_caller",
+							directory: "/projects/app/.kilo/worktrees/own",
+							branch: "kilo/own",
+						}),
+						workSession({ id: "wses_person" }),
+						workSession({ id: "wses_other", createdByChatId: "ses_other" }),
+						workSession({ id: "wses_archived", createdByChatId: "ses_caller", archived: true }),
+					],
+				},
+			});
+
+		it("starts the agent in a session the caller created, working in its directory", async () => {
+			const booted = await bootWithSessions();
+			const tool = toolOf(booted, START_AGENT_TOOL_ID).implementation!;
+
+			const result = (await tool.run(
+				tool.input.parse({ prompt: "Fix the login bug.", workSessionId: "wses_own" }),
+				callerContext(),
+			)) as { chatId: string };
+
+			expect(result).toMatchObject({ workSessionId: "wses_own" });
+			expect(booted.workSessions!.panesOf("wses_own").panes.map((pane) => pane.object)).toEqual([
+				chatPaneObject(result.chatId),
+			]);
+			expect(booted.core.chatConfigCalls[0]).toMatchObject({
+				workSessionId: "wses_own",
+				directory: "/projects/app/.kilo/worktrees/own",
+			});
+			expect(booted.core.prompts[0]!.chatId).toBe(result.chatId);
+			expect(
+				booted.workSessions!.workSessions().state.workSessions.find(({ id }) => id === "wses_own")
+					?.agentStartedChats,
+			).toEqual({ [result.chatId]: "ses_caller" });
+		});
+
+		it("refuses sessions the caller didn't create, and archived ones", async () => {
+			const booted = await bootWithSessions();
+			const tool = toolOf(booted, START_AGENT_TOOL_ID).implementation!;
+			const startIn = (workSessionId: string) =>
+				tool.run(tool.input.parse({ prompt: "Hi", workSessionId }), callerContext());
+
+			await expect(startIn("wses_person")).rejects.toThrow(/didn't create/i);
+			await expect(startIn("wses_other")).rejects.toThrow(/didn't create/i);
+			await expect(startIn("wses_gone")).rejects.toThrow(/didn't create/i);
+			await expect(startIn("wses_archived")).rejects.toThrow(/archived/i);
+			expect(booted.workSessions!.calls.createChat).not.toHaveBeenCalled();
+		});
+	});
+
+	it("keeps an agent-started chat from starting more after a restart", async () => {
+		const booted = await bootChatMain({
+			chats: [chat("ses_started", { workSessionId: "wses_1", workspaceId: "w-app" })],
+			workSessions: {
+				workSessions: [
+					workSession({
+						id: "wses_1",
+						chatIds: ["ses_started"],
+						agentStartedChats: { ses_started: "ses_caller" },
+					}),
+				],
+			},
+		});
+		const tool = toolOf(booted, START_AGENT_TOOL_ID).implementation!;
+
+		await expect(
+			tool.run(tool.input.parse({ prompt: "Hi" }), callerContext({ chatId: "ses_started" })),
+		).rejects.toThrow(/another agent/i);
+	});
+
 	it("rejects missing caller context or unavailable services", async () => {
 		const booted = await bootChatMain({
 			chats: [chat("ses_caller", { workSessionId: "wses_1", workspaceId: "w-app" })],

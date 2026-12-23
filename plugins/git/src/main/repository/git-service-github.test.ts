@@ -211,6 +211,37 @@ describe("GitService pull request snapshot", () => {
 		});
 	});
 
+	it("does not adopt the default branch's open pull request for a branch tracking it", async () => {
+		const ofMain = pullRequest({
+			headRefName: "main",
+			headRefOid: HEAD,
+			state: "OPEN",
+			isCrossRepository: false,
+		});
+		execa.mockImplementation(async (_command: string, args: string[] = []) => {
+			const ok = (value: unknown) => ({ exitCode: 0, stdout: JSON.stringify(value), stderr: "" });
+			if (args[0] === "auth") return ok("");
+			if (args[0] === "repo") return ok({ nameWithOwner: "acme/repo" });
+			if (args[0] === "api") {
+				const upstream = args.includes("u0=main") ? { u0: { nodes: [ofMain] } } : {};
+				const atHead = { associatedPullRequests: { nodes: [ofMain] } };
+				return ok({ data: { repository: { b0: { nodes: [] }, c0: atHead, ...upstream } } });
+			}
+			// Without a branch, `gh` follows the checked-out one's config to its upstream.
+			if (args[1] === "view" && args[2] === "--json") return ok(ofMain);
+			if (args.includes("--search")) return ok([ofMain]);
+			if (args.includes("--head")) return ok([]);
+			return { exitCode: 1, stdout: "", stderr: "no pull requests found" };
+		});
+		const git = snapshotService({ upstream: "origin/main" });
+
+		const single = await git.pullRequestSnapshot("/repo");
+		const [batched] = await git.pullRequestSnapshots(["/repo"]);
+
+		expect(single).toMatchObject({ branch: "kilo/brawny-olivine", pullRequest: null });
+		expect(batched?.snapshot).toMatchObject({ branch: "kilo/brawny-olivine", pullRequest: null });
+	});
+
 	it("accepts an open pull request at HEAD whose head is the upstream branch", async () => {
 		execa.mockImplementation(async (_command: string, args: string[] = []) => {
 			if (args[0] === "auth") return { exitCode: 0, stdout: "", stderr: "" };
@@ -610,28 +641,34 @@ describe("GitService pull request of a branch that isn't checked out", () => {
 		expect(found.pullRequest?.number).toBe(4);
 	});
 
-	it("doesn't take the default branch's pull request for a branch based on it and pushed to a fork", async () => {
-		execa.mockImplementation(async (_command: string, args: string[] = []) => {
-			const ok = (value: unknown) => ({ exitCode: 0, stdout: JSON.stringify(value), stderr: "" });
-			if (args[0] === "auth") return ok("");
-			if (args[0] === "repo") return ok({ nameWithOwner: "acme/repo" });
-			if (args[1] === "view" && args[2] === "main") return ok(pullRequest({ state: "OPEN" }));
-			if (args[1] === "list") return ok([]);
-			return { exitCode: 1, stdout: "", stderr: "no pull requests found" };
-		});
+	it.each([
+		["pushed to the same remote", {}],
+		["pushed to a fork", { "branch.kilo/earlier.pushremote": "fork" }],
+	])(
+		"doesn't take the default branch's pull request for a branch based on it, %s",
+		async (_, push) => {
+			execa.mockImplementation(async (_command: string, args: string[] = []) => {
+				const ok = (value: unknown) => ({ exitCode: 0, stdout: JSON.stringify(value), stderr: "" });
+				if (args[0] === "auth") return ok("");
+				if (args[0] === "repo") return ok({ nameWithOwner: "acme/repo" });
+				if (args[1] === "view" && args[2] === "main") return ok(pullRequest({ state: "OPEN" }));
+				if (args[1] === "list") return ok([]);
+				return { exitCode: 1, stdout: "", stderr: "no pull requests found" };
+			});
 
-		await expect(
-			snapshotService({
-				branches: { "kilo/earlier": TIP },
-				remotes: { fork: "https://github.com/someone/repo.git" },
-				branchConfig: config({
-					"branch.kilo/earlier.remote": "origin",
-					"branch.kilo/earlier.merge": "refs/heads/main",
-					"branch.kilo/earlier.pushremote": "fork",
-				}),
-			}).branchPullRequestSnapshot("/repo", "kilo/earlier"),
-		).resolves.toMatchObject({ pullRequest: null });
-	});
+			await expect(
+				snapshotService({
+					branches: { "kilo/earlier": TIP },
+					remotes: { fork: "https://github.com/someone/repo.git" },
+					branchConfig: config({
+						"branch.kilo/earlier.remote": "origin",
+						"branch.kilo/earlier.merge": "refs/heads/main",
+						...push,
+					}),
+				}).branchPullRequestSnapshot("/repo", "kilo/earlier"),
+			).resolves.toMatchObject({ pullRequest: null });
+		},
+	);
 
 	it("doesn't take the upstream of a branch below a deleted one", async () => {
 		mockGithub();

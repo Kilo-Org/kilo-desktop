@@ -97,7 +97,13 @@ interface PullRequestLookupPlan {
 	readonly kind: "lookup";
 	readonly workingDirectory: string;
 	readonly branch: string;
-	readonly upstream: string | undefined;
+	/**
+	 * The upstream when it can head the branch's pull request. Another branch
+	 * tracking the default one is based on it, so that upstream is left out.
+	 */
+	readonly headUpstream: string | undefined;
+	/** The branch tracks the default branch without being it. */
+	readonly tracksDefaultBranch: boolean;
 	/** `HEAD`, the named branch's ref, or null for a named branch deleted locally. */
 	readonly ref: string | null;
 	/** The commit `ref` names; null exactly when `ref` is. */
@@ -1023,7 +1029,7 @@ export class GitService {
 				node.state === "OPEN" &&
 				plan.sha !== null &&
 				node.headRefOid === plan.sha &&
-				isOwnHead(node.headRefName, plan.branch, plan.upstream),
+				isOwnHead(node.headRefName, plan.branch, plan.headUpstream),
 		);
 		if (atHead) return this.#snapshotFromCandidates(plan, [parsePullRequestCandidate(atHead)]);
 		if (await this.#resolvesThroughBranchConfig(plan.workingDirectory, plan.branch)) return null;
@@ -1064,12 +1070,25 @@ export class GitService {
 		const pushed = await this.#headSelector(workingDirectory, pushedTo, branch);
 		if (upstream === null) return selectorsBesides(branch, [pushed]);
 		const tracked = await this.#headSelector(workingDirectory, pulledFrom, upstream);
-		if (pushedTo === pulledFrom) return selectorsBesides(branch, [tracked, pushed]);
-		// Pushed elsewhere, the repository's default branch is what it is based on, not its head.
-		const isBase =
+		if (
 			pulledFrom === DEFAULT_REMOTE_NAME &&
-			upstream === (await this.defaultBranch(workingDirectory));
-		return selectorsBesides(branch, isBase ? [pushed] : [pushed, tracked]);
+			(await this.#isBasedOnDefaultBranch(workingDirectory, branch, upstream))
+		) {
+			return selectorsBesides(branch, [pushed]);
+		}
+		return selectorsBesides(
+			branch,
+			pushedTo === pulledFrom ? [tracked, pushed] : [pushed, tracked],
+		);
+	}
+
+	/** Whether `upstream`, on origin, is the default branch and `branch` another one started from it. */
+	async #isBasedOnDefaultBranch(
+		workingDirectory: string,
+		branch: string,
+		upstream: string,
+	): Promise<boolean> {
+		return upstream !== branch && upstream === (await this.defaultBranch(workingDirectory));
 	}
 
 	/** `name` on `remote` as a `gh pr view` argument; null where the remote isn't on GitHub. */
@@ -1178,6 +1197,9 @@ export class GitService {
 		const originUpstream = upstream?.startsWith(`${DEFAULT_REMOTE_NAME}/`)
 			? upstream.slice(DEFAULT_REMOTE_NAME.length + 1)
 			: undefined;
+		const tracksDefaultBranch =
+			originUpstream !== undefined &&
+			(await this.#isBasedOnDefaultBranch(workingDirectory, branch, originUpstream));
 		const batchable =
 			options.batch &&
 			repositoryIdentity.repository !== null &&
@@ -1187,7 +1209,8 @@ export class GitService {
 			kind: "lookup",
 			workingDirectory,
 			branch,
-			upstream,
+			headUpstream: tracksDefaultBranch ? undefined : upstream,
+			tracksDefaultBranch,
 			ref: sha === null ? null : namedRef,
 			sha,
 			owner: repositoryIdentity.repository?.split("/")[0] ?? null,
@@ -1200,7 +1223,10 @@ export class GitService {
 			batch: batchable
 				? {
 						host: new URL(repositoryUrl).hostname,
-						upstreamBranch: originUpstream && originUpstream !== branch ? originUpstream : null,
+						upstreamBranch:
+							originUpstream && originUpstream !== branch && !tracksDefaultBranch
+								? originUpstream
+								: null,
 					}
 				: null,
 		};
@@ -1257,7 +1283,8 @@ export class GitService {
 	async #findPullRequests({
 		workingDirectory,
 		branch,
-		upstream,
+		headUpstream,
+		tracksDefaultBranch,
 		ref,
 		sha,
 		owner,
@@ -1271,11 +1298,12 @@ export class GitService {
 		};
 		const byName = await view(branch);
 		if (byName) return [byName];
-		if (ref === "HEAD") {
+		if (ref === "HEAD" && !tracksDefaultBranch) {
 			const checkedOut = await view();
 			if (checkedOut) return [checkedOut];
 		} else {
-			// Without a branch `gh` answers for the checked-out one, which this lookup isn't about.
+			// Without a branch `gh` answers for the checked-out one, which this lookup
+			// isn't about, or for its upstream, the default branch.
 			for (const selector of await this.#configuredPullRequests(workingDirectory, branch)) {
 				// Each is a fallback for the one before it.
 				// react-doctor-disable-next-line react-doctor/async-await-in-loop
@@ -1299,7 +1327,7 @@ export class GitService {
 			if (bySha.exitCode === 0) {
 				const match = parseJsonArray(bySha.stdout).find((item) => {
 					const head = item as { headRefOid?: unknown; headRefName?: unknown };
-					return head.headRefOid === sha && isOwnHead(head.headRefName, branch, upstream);
+					return head.headRefOid === sha && isOwnHead(head.headRefName, branch, headUpstream);
 				});
 				if (match) return [parsePullRequestCandidate(match)];
 			}

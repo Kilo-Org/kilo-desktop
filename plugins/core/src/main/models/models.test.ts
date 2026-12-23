@@ -1089,6 +1089,42 @@ describe("custom AI providers' context limits", () => {
 		expect(await shown()).not.toHaveProperty("maxOutputTokens");
 	});
 
+	it("reserves an output for a context saved without one, leaving the context a person's", async () => {
+		const server = llamaServer(null);
+		const fake = fakeWith(entry({ context: 65_536, output: 0 }));
+		const { models, asShell } = await bootModels({ fake, fetch: server.fetch });
+
+		await vi.waitFor(() =>
+			expect(savedLimit(fake)?.limit).toEqual({ context: 65_536, output: 13_107 }),
+		);
+		await vi.waitFor(async () => {
+			const shown = await asShell.methods.customAiProvider({ aiProviderId: "llama" });
+			expect(shown?.models[0]).toEqual({ modelId: "qwen", name: "Qwen", contextWindow: 65_536 });
+		});
+
+		// Its context isn't followed, and there is nothing left to repair.
+		server.context = 32_768;
+		await models.methods.refresh(undefined);
+		await models.methods.refresh(undefined);
+		expect(server.fetch).not.toHaveBeenCalled();
+		expect(fake.calls.update).toHaveLength(1);
+	});
+
+	it("reserves an output for a detected context the server still runs with", async () => {
+		const server = llamaServer(65_536);
+		const fake = fakeWith(entry());
+		const { storage } = await bootModels({ fake, fetch: server.fetch });
+		await vi.waitFor(() => expect(savedLimit(fake)?.limit?.context).toBe(65_536));
+		await vi.waitFor(() => expect(fake.calls.list).toBe(2));
+
+		fake.config = { provider: { llama: entry({ context: 65_536, output: 0 }) } };
+		await bootModels({ fake, fetch: server.fetch, storage });
+
+		await vi.waitFor(() =>
+			expect(savedLimit(fake)?.limit).toEqual({ context: 65_536, output: 13_107 }),
+		);
+	});
+
 	it("never changes a limit a person set", async () => {
 		const server = llamaServer(32_768);
 		const fake = fakeWith(entry({ context: 40_000, output: 0 }));

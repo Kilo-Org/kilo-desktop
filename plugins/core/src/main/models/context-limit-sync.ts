@@ -22,6 +22,8 @@ import { readServerContextLimits, type ServerContextOptions } from "./server-con
  * - It follows a model whose limit is missing (Kilo never compacts those) or
  *   is still the one last detected. Any other limit was set by a person and
  *   is never changed. A server that tells nothing changes nothing.
+ * - A context saved without an output gets one reserved, whoever set the
+ *   context: Kilo would otherwise reserve 32,000 tokens (`reservedOutput`).
  * - Changing Kilo's config stops the turns that are running, so a change waits
  *   until no chat is working, and is then worked out again from a new read.
  * - The config is read again right before writing, so an edit made while the
@@ -57,11 +59,27 @@ interface CustomProvider {
 	readonly apiFormat: CustomAiProviderApiFormat;
 	readonly baseUrl: string;
 	readonly headers: Readonly<Record<string, string>>;
-	/** Each model's limits; an unset one is absent, and so is an output Kilo reserved. */
-	readonly models: ReadonlyMap<string, { readonly context?: number; readonly output?: number }>;
+	readonly models: ReadonlyMap<string, SavedModel>;
 }
 
-type LimitChanges = Readonly<Record<string, Readonly<Record<string, number>>>>;
+interface SavedModel {
+	readonly context?: number;
+	/** A person's; absent when unset or reserved by Kilo. */
+	readonly output?: number;
+	/** Whether it has a context but no output at all. */
+	readonly lacksOutput: boolean;
+}
+
+interface LimitChange {
+	readonly context: number;
+	/** Whether the context is the server's, not the one that was saved. */
+	readonly detected: boolean;
+	/** The person's max output; without one Kilo reserves it. */
+	readonly output: number | undefined;
+}
+
+/** By AI provider id, then model id. */
+type LimitChanges = ReadonlyMap<string, ReadonlyMap<string, LimitChange>>;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
 	return !!value && typeof value === "object" && !Array.isArray(value);
@@ -85,9 +103,16 @@ function customProvider(
 			Object.entries(isRecord(entry.models) ? entry.models : {})
 				.filter(([, model]) => isRecord(model))
 				.map(([modelId, model]) => {
-					const { output, ...limits } = savedLimits(model);
+					const { context, output } = savedLimits(model);
 					const isTheirs = output !== undefined && output !== reservedOutputOf(modelId);
-					return [modelId, isTheirs ? { ...limits, output } : limits];
+					return [
+						modelId,
+						{
+							...(context === undefined ? {} : { context }),
+							...(isTheirs ? { output } : {}),
+							lacksOutput: context !== undefined && output === undefined,
+						},
+					];
 				}),
 		),
 	};
@@ -133,28 +158,39 @@ export function createContextLimitSync(options: ContextLimitSyncOptions): Contex
 		);
 	}
 
-	/** The found limits that still apply to the config as it is now. */
-	function applicable(
-		found: Readonly<Record<string, number>>,
+	/** What to change in the config as it is now, given the contexts found before. */
+	function changesTo(
 		aiProviderId: string,
-		before: CustomProvider,
-		now: CustomProvider | undefined,
-	): Readonly<Record<string, number>> {
-		if (!now || now.baseUrl !== before.baseUrl) return {};
-		return Object.fromEntries(
-			Object.entries(found).filter(([modelId, context]) => {
-				const saved = now.models.get(modelId);
-				if (!saved || saved.context === context) return false;
-				if (!follows(aiProviderId, modelId, saved.context)) return false;
-				if (saved.output === undefined || saved.output <= context * CUSTOM_MODEL_MAX_OUTPUT_SHARE) {
-					return true;
-				}
-				logger.warn(
-					`Kept the context limit of ${aiProviderId}/${modelId}: its server's (${context}) leaves no room beside its max output (${saved.output})`,
-				);
-				return false;
-			}),
+		now: CustomProvider,
+		found: ReadonlyMap<string, number>,
+	): ReadonlyMap<string, LimitChange> {
+		const changes = new Map<string, LimitChange>();
+		for (const [modelId, saved] of now.models) {
+			const { output } = saved;
+			const context = found.get(modelId);
+			if (context !== undefined && canTake(aiProviderId, modelId, saved, context)) {
+				changes.set(modelId, { context, detected: true, output });
+			} else if (saved.lacksOutput && saved.context !== undefined) {
+				changes.set(modelId, { context: saved.context, detected: false, output });
+			}
+		}
+		return changes;
+	}
+
+	function canTake(
+		aiProviderId: string,
+		modelId: string,
+		saved: SavedModel,
+		context: number,
+	): boolean {
+		if (saved.context === context || !follows(aiProviderId, modelId, saved.context)) return false;
+		if (saved.output === undefined || saved.output <= context * CUSTOM_MODEL_MAX_OUTPUT_SHARE) {
+			return true;
+		}
+		logger.warn(
+			`Kept the context limit of ${aiProviderId}/${modelId}: its server's (${context}) leaves no room beside its max output (${saved.output})`,
 		);
+		return false;
 	}
 
 	async function run({ client, list, config }: AiProvidersRead): Promise<void> {
@@ -174,57 +210,62 @@ export function createContextLimitSync(options: ContextLimitSyncOptions): Contex
 				};
 			}),
 		);
-		const changed = found.filter(({ limits }) => Object.keys(limits).length > 0);
-		if (changed.length === 0 || disposed) return;
+		const mayChange = found.filter(
+			({ provider, limits }) =>
+				Object.keys(limits).length > 0 ||
+				[...provider.models.values()].some((model) => model.lacksOutput),
+		);
+		if (mayChange.length === 0 || disposed) return;
 
 		const latest = await client.readGlobalConfig();
-		const changes: LimitChanges = Object.fromEntries(
-			changed
-				.map(({ aiProviderId, provider, limits }) => {
-					const now = readProvider(aiProviderId, latest.provider?.[aiProviderId]);
-					return [aiProviderId, applicable(limits, aiProviderId, provider, now)] as const;
-				})
-				.filter(([, limits]) => Object.keys(limits).length > 0),
+		const changes: LimitChanges = new Map(
+			mayChange.flatMap(({ aiProviderId, provider, limits }) => {
+				const now = readProvider(aiProviderId, latest.provider?.[aiProviderId]);
+				if (!now) return [];
+				const isSameServer = now.baseUrl === provider.baseUrl;
+				const contexts = new Map(isSameServer ? Object.entries(limits) : []);
+				const models = changesTo(aiProviderId, now, contexts);
+				return models.size > 0 ? [[aiProviderId, models] as const] : [];
+			}),
 		);
-		if (Object.keys(changes).length === 0 || disposed) return;
+		if (changes.size === 0 || disposed) return;
 		if (options.chatsWorking()) {
 			waitingForChats = true;
 			return;
 		}
-		await write(client, latest, changes);
+		await write(client, changes);
 	}
 
-	async function write(
-		client: KiloModelsClient,
-		config: KiloGlobalConfig,
-		changes: LimitChanges,
-	): Promise<void> {
-		const provider: Record<string, unknown> = {};
-		const reserved: Record<string, Record<string, number>> = {};
-		for (const [aiProviderId, limits] of Object.entries(changes)) {
-			const saved = readProvider(aiProviderId, config.provider?.[aiProviderId]);
-			const contexts = Object.entries(limits);
-			const outputOf = (modelId: string) => saved?.models.get(modelId)?.output;
-			provider[aiProviderId] = {
-				models: Object.fromEntries(
-					contexts.map(([modelId, context]) => [
-						modelId,
-						{ limit: limitEntry(context, outputOf(modelId)) },
-					]),
+	async function write(client: KiloModelsClient, changes: LimitChanges): Promise<void> {
+		const provider = Object.fromEntries(
+			[...changes].map(([aiProviderId, models]) => [
+				aiProviderId,
+				{
+					models: Object.fromEntries(
+						[...models].map(([modelId, { context, output }]) => [
+							modelId,
+							{ limit: limitEntry(context, output) },
+						]),
+					),
+				},
+			]),
+		);
+		await client.updateGlobalConfig({ provider });
+		for (const [aiProviderId, models] of changes) {
+			const detected = [...models].filter(([, change]) => change.detected);
+			const reserved = [...models].filter(([, change]) => change.output === undefined);
+			derived.contexts.record(
+				aiProviderId,
+				Object.fromEntries(detected.map(([modelId, { context }]) => [modelId, context])),
+			);
+			derived.outputs.record(
+				aiProviderId,
+				Object.fromEntries(
+					reserved.map(([modelId, { context }]) => [modelId, reservedOutput(context)]),
 				),
-			};
-			reserved[aiProviderId] = Object.fromEntries(
-				contexts
-					.filter(([modelId]) => outputOf(modelId) === undefined)
-					.map(([modelId, context]) => [modelId, reservedOutput(context)]),
 			);
 		}
-		await client.updateGlobalConfig({ provider });
-		for (const [aiProviderId, limits] of Object.entries(changes)) {
-			derived.contexts.record(aiProviderId, limits);
-			derived.outputs.record(aiProviderId, reserved[aiProviderId] ?? {});
-		}
-		logger.info("Updated context limits from custom AI providers' servers", changes);
+		logger.info("Updated the limits of custom AI providers' models", provider);
 		rereading = true;
 		try {
 			await client.disposeInstances();

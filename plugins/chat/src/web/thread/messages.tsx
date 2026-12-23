@@ -75,7 +75,6 @@ import { CHAT_TELEMETRY_EVENTS } from "../../contracts";
 import {
 	isChatOnlyModel,
 	useOptionalChatModelSelection,
-	type ActiveModelSource,
 } from "../selection/ChatModelSelectionContext";
 import { isKiloGatewayProvider, isKiloModelRef } from "../selection/model-catalog";
 import { useKiloSignIn } from "../selection/use-kilo-sign-in";
@@ -402,17 +401,21 @@ function useUnverifiedCompletionReport({
  * settles on screen. Waits while the model's source is still loading, since
  * its model could turn out to be chat-only. Earlier turns are scanned only as
  * the claim is sent: a selector over them would run on every streamed token.
+ *
+ * A subagent's transcript has no model selection, so it is left out: nothing
+ * there tells a chat-only model apart, and its claims answer the agent that
+ * delegated to it, not the person.
  */
 function useCompletionClaimReport({
 	messageId,
 	settledOnScreen,
-	modelSource,
 }: {
 	messageId: string;
 	settledOnScreen: boolean;
-	modelSource: ActiveModelSource | undefined;
 }) {
 	const aui = useAui();
+	const selection = useOptionalChatModelSelection();
+	const modelSource = selection?.modelSource;
 	const claimed = useAuiState(
 		(s) => settledOnScreen && isCompletionClaim(s.message.parts, s.message.status),
 	);
@@ -420,6 +423,7 @@ function useCompletionClaimReport({
 	const turn = claimed ? turnMetadata(metadata) : undefined;
 	const localModel = turn?.model !== undefined && turn.model.providerID === modelSource?.providerId;
 	const hasTools =
+		selection !== null &&
 		turn?.model !== undefined &&
 		!(localModel && modelSource?.pending) &&
 		!isChatOnlyModel(modelSource, turn.model);
@@ -667,7 +671,6 @@ const AssistantMessage: FC = () => {
 	useCompletionClaimReport({
 		messageId,
 		settledOnScreen: settled && settledOnScreen,
-		modelSource,
 	});
 	const delegationToolCallIds = messageParts.flatMap((part) =>
 		part.type === "tool-call" && isDelegationTool(part.toolName) ? [part.toolCallId] : [],

@@ -8,6 +8,8 @@ import {
 	CHAT_TELEMETRY_EVENTS,
 	chatPaneObject,
 	ModelSource,
+	SUBAGENT_PANE_KIND,
+	subagentPaneId,
 	type ModelSourceImplementation,
 } from "../../contracts";
 import { agentPane, chatSummary } from "../../test/chat-host";
@@ -114,15 +116,16 @@ const claimEvents = (host: Awaited<ReturnType<typeof showChat>>) =>
 
 /** Streams `message` as a running turn, then settles it on screen. */
 async function settleOnScreen(host: Awaited<ReturnType<typeof showChat>>, message: FakeMessage) {
+	const { sessionID } = message.info;
 	await vi.waitFor(() => expect(host.server.openStreams).toBe(1));
-	host.server.emit("session.status", { sessionID: "ses_a", status: { type: "busy" } });
+	host.server.emit("session.status", { sessionID, status: { type: "busy" } });
 	host.server.emit("message.updated", {
 		info: { ...message.info, time: { created: Date.now() }, finish: undefined },
 	});
 	for (const part of message.parts) host.server.emit("message.part.updated", { part });
 	await expect.element(page.getByText(CLAIM).last()).toBeVisible();
 	host.server.emit("message.updated", { info: message.info });
-	host.server.emit("session.idle", { sessionID: "ses_a" });
+	host.server.emit("session.idle", { sessionID });
 }
 
 /** Kilo recorded the local chat-only model for this reply. */
@@ -395,5 +398,65 @@ describe("a model with coding tools", () => {
 
 		expect(turnDidWork).not.toHaveBeenCalled();
 		expect(isCompletionClaim).not.toHaveBeenCalled();
+	});
+
+	it("isn't counted in a subagent's pane, which can't tell chat-only models apart", async () => {
+		const server = new FakeKiloServer();
+		const delegation = {
+			...completedTool("task", { description: "Audit login", subagent_type: "explore" }),
+			state: {
+				status: "running",
+				input: { description: "Audit login", subagent_type: "explore" },
+				metadata: { sessionId: "ses_c1" },
+				time: { start: 1 },
+			},
+		};
+		server.addChat({
+			id: "ses_a",
+			directory: "/projects/app",
+			title: "Chat",
+			messages: [
+				userMessage("ses_a", "msg_1", "Audit it"),
+				assistantMessage("ses_a", "msg_2", "msg_1", [delegation]),
+			],
+		});
+		server.addChat({
+			id: "ses_c1",
+			directory: "/projects/app",
+			title: "Audit login",
+			messages: [userMessage("ses_c1", "msg_c1", "Look into it")],
+		});
+		const host = await renderChat({
+			server,
+			pane: agentPane({ object: chatPaneObject("ses_a") }),
+			otherPanes: [
+				{
+					id: subagentPaneId("ses_c1"),
+					kind: SUBAGENT_PANE_KIND,
+					title: "Audit login",
+					object: chatPaneObject("ses_c1"),
+					metadata: { chatId: "ses_a" },
+					ordinal: 1,
+				},
+			],
+			chats: [chatSummary("ses_a")],
+			plugins: CHAT_ONLY,
+		});
+		const pane = page.getByTestId("kilo-subagent-pane");
+		await expect.element(pane.getByText("Look into it")).toBeVisible();
+
+		await settleOnScreen(
+			host,
+			fromChatOnlyModel(
+				assistantMessage("ses_c1", "msg_c2", "msg_c1", [
+					completedTool("read", { filePath: "/projects/app/a.ts" }),
+					reply(CLAIM),
+				]),
+			),
+		);
+
+		// The work folds only once the turn has settled.
+		await expect.element(pane.getByTestId("kilo-turn-work-toggle")).toBeVisible();
+		expect(claimEvents(host)).toEqual([]);
 	});
 });

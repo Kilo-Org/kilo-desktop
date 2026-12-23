@@ -48,7 +48,8 @@ export const CHAT_TELEMETRY_EVENTS = {
 	 * person: `{ agent, localModel, didWork, earlierWork }`. Every such claim is
 	 * sent, so those with `didWork: false` can be read as a rate. `localModel`
 	 * means Desktop's own model server; `earlierWork` marks a claim that may
-	 * describe an earlier turn. Never carries message text.
+	 * describe an earlier turn. Subagents' claims aren't counted. Never carries
+	 * message text.
 	 */
 	completionClaimed: "completion-claimed",
 } as const;

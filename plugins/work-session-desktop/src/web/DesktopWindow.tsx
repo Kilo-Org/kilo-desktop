@@ -1,5 +1,5 @@
 import {
-	ChevronDownIcon,
+	ArrowUpLeftIcon,
 	Maximize2Icon,
 	Minimize2Icon,
 	MinusIcon,
@@ -294,7 +294,7 @@ export const DesktopWindow: FC<{
 		column: number | undefined;
 		row: number | undefined;
 		right: number | undefined;
-		top: number | undefined;
+		bottom: number | undefined;
 		rect: DOMRect | null;
 	} | null>(null);
 	const activeAnimationRef = useRef<RunningAnimation | null>(null);
@@ -326,10 +326,10 @@ export const DesktopWindow: FC<{
 	const dockColumn = dockSlot?.column;
 	const dockRow = dockSlot?.row;
 	const dockRight = dockSlot?.right;
-	const dockTop = dockSlot?.top;
+	const dockBottom = dockSlot?.bottom;
 	const frameZIndex = frame.zIndex;
 
-	// Animate transitions into/out of the right-hand minimized dock (and dock slot reflows)
+	// Animate transitions into/out of the bottom-right minimized stack (and stack reflows)
 	// using GPU-composited transforms without forcing layout reads during drag or resize.
 	useLayoutEffect(() => {
 		const element = windowRef.current;
@@ -367,13 +367,13 @@ export const DesktopWindow: FC<{
 			} else if (
 				dockSlotMoved &&
 				prev.right !== undefined &&
-				prev.top !== undefined &&
+				prev.bottom !== undefined &&
 				dockRight !== undefined &&
-				dockTop !== undefined
+				dockBottom !== undefined
 			) {
-				// Compute dock reflow delta in right-anchored coordinates so viewport width changes never skew X.
+				// Compute stack reflow delta in bottom-right coordinates so viewport resizes never skew X/Y.
 				const dx = dockRight - prev.right;
-				const dy = prev.top - dockTop;
+				const dy = dockBottom - prev.bottom;
 				fromRect = new DOMRect(
 					nextRect.left + dx,
 					nextRect.top + dy,
@@ -406,10 +406,10 @@ export const DesktopWindow: FC<{
 			column: dockColumn,
 			row: dockRow,
 			right: dockRight,
-			top: dockTop,
+			bottom: dockBottom,
 			rect: nextRect.width > 0 && nextRect.height > 0 ? nextRect : (prev?.rect ?? null),
 		};
-	}, [minimized, hidden, dockColumn, dockRow, dockRight, dockTop, frameZIndex]);
+	}, [minimized, hidden, dockColumn, dockRow, dockRight, dockBottom, frameZIndex]);
 
 	const effectiveZIndex = dockSlot ? dockSlot.zIndex : frame.zIndex;
 	const windowStyle = maximized
@@ -417,7 +417,7 @@ export const DesktopWindow: FC<{
 		: minimized && dockSlot
 			? {
 					right: dockSlot.right,
-					top: dockSlot.top,
+					bottom: dockSlot.bottom,
 					width: dockSlot.width,
 					zIndex: dockSlot.zIndex,
 				}
@@ -491,7 +491,7 @@ export const DesktopWindow: FC<{
 									}
 								>
 									{minimized ? (
-										<ChevronDownIcon className="size-3.5" />
+										<ArrowUpLeftIcon className="size-3.5" />
 									) : (
 										<MinusIcon className="size-3.5" />
 									)}

@@ -357,20 +357,22 @@ describe("kilo.work-session-desktop plugin", () => {
 		await expect.element(chipA).toBeVisible();
 		await expect.element(chipA).toHaveTextContent("Terminal+1");
 
-		// Anchored to the right-hand side and stacked vertically in column 0 in minimize order (d, c, a).
+		// Anchored to the bottom-right corner and stacked bottom-up in minimize order (d on floor, a on top).
 		expect(winA().style.left).toBe("");
+		expect(winA().style.top).toBe("");
 		expect(Number.parseFloat(winD().style.right)).toBe(12);
+		expect(Number.parseFloat(winD().style.bottom)).toBe(12);
 		expect(winD().dataset.minimizedColumn).toBe("0");
 		expect(winD().dataset.minimizedRow).toBe("0");
 		expect(winC().dataset.minimizedColumn).toBe("0");
 		expect(winC().dataset.minimizedRow).toBe("1");
 		expect(winA().dataset.minimizedColumn).toBe("0");
 		expect(winA().dataset.minimizedRow).toBe("2");
-		expect(Number.parseFloat(winA().style.top)).toBeGreaterThan(
-			Number.parseFloat(winC().style.top),
+		expect(Number.parseFloat(winA().style.bottom)).toBeGreaterThan(
+			Number.parseFloat(winC().style.bottom),
 		);
 
-		// Shrinking the desktop surface height wraps the 3rd chip (a) into column 1 to the left while staying on the RHS.
+		// Shrinking the desktop surface height wraps the 3rd chip (a) into column 1 to the left while staying bottom-right.
 		const surfaceEl = surface.element() as HTMLElement;
 		surfaceEl.style.flex = "none";
 		surfaceEl.style.height = "120px";
@@ -384,6 +386,7 @@ describe("kilo.work-session-desktop plugin", () => {
 		const surfaceRect = surfaceEl.getBoundingClientRect();
 		const chipDRect = winD().getBoundingClientRect();
 		expect(Math.abs(surfaceRect.right - chipDRect.right - 12)).toBeLessThanOrEqual(2);
+		expect(Math.abs(surfaceRect.bottom - chipDRect.bottom - 12)).toBeLessThanOrEqual(2);
 
 		// Restore surface height and click the minimized chip directly to animate and unfold back to its saved frame.
 		surfaceEl.style.flex = "";
@@ -622,7 +625,7 @@ describe("kilo.work-session-desktop plugin", () => {
 		expect(Number(win1.dataset.windowZ)).toBeGreaterThanOrEqual(DESKTOP_PINNED_Z_BASE);
 		expect(win2.dataset.minimized).toBe("true");
 		expect(Number.parseFloat(win2.style.right)).toBe(12);
-		expect(Number.parseFloat(win2.style.top)).toBe(12);
+		expect(Number.parseFloat(win2.style.bottom)).toBe(12);
 		await page.getByTestId("chat-pane-minimized-chip-preset:group-2").click();
 		expect(win2.dataset.minimized).toBeUndefined();
 		expect(Number.parseFloat(win2.style.left)).toBe(480);

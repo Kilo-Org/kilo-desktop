@@ -31,7 +31,7 @@ export type WindowResizeEdge = "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw"
 
 export type MinimizedDockSlot = {
 	readonly right: number;
-	readonly top: number;
+	readonly bottom: number;
 	readonly width: number;
 	readonly column: number;
 	readonly row: number;
@@ -485,9 +485,10 @@ export function raiseWindowFrame(layout: PaneLayout, groupId: string): PaneLayou
 }
 
 /**
- * Lays out minimized windows in right-edge columns (macOS-style), stacking top-to-bottom
- * and wrapping leftward into additional columns when viewport height fills up.
- * Anchored by `right` so the column stays pinned to the RHS across window resizes.
+ * Lays out minimized windows as a bottom-up stack anchored to the bottom-right corner
+ * (oldest on the floor, newest on top), wrapping leftward into additional columns when
+ * viewport height fills up. Anchored by `right` and `bottom` so the stack stays pinned
+ * to the bottom-right corner across window resizes.
  */
 export function resolveMinimizedDockSlots(
 	layout: PaneLayout,
@@ -515,10 +516,10 @@ export function resolveMinimizedDockSlots(
 		const column = Math.floor(index / rowsPerColumn);
 		const row = index % rowsPerColumn;
 		const right = Math.round(Math.min(DESKTOP_PADDING + column * slotStepX, maxRight));
-		const top = Math.round(DESKTOP_PADDING + row * slotStepY);
+		const bottom = Math.round(DESKTOP_PADDING + row * slotStepY);
 		slots[group.id] = {
 			right,
-			top,
+			bottom,
 			width: Math.round(slotWidth),
 			column,
 			row,

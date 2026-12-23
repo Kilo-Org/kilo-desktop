@@ -305,13 +305,13 @@ describe("move, resize, raise, clamp, detach, and minimize", () => {
 		});
 		const frames = readDesktopFrames(layout);
 
-		// Tall viewport: all 3 minimized windows stack vertically in column 0 on the RHS.
+		// Tall viewport: all 3 minimized windows stack bottom-up in column 0 at the bottom-right.
 		const tall = resolveMinimizedDockSlots(layout, frames, { width: 1000, height: 600 });
 		expect(Object.keys(tall)).toEqual(["group:a", "group:b", "group:c"]);
 		expect(tall["group:d"]).toBeUndefined();
 		expect(tall["group:a"]).toEqual({
 			right: DESKTOP_PADDING,
-			top: DESKTOP_PADDING,
+			bottom: DESKTOP_PADDING,
 			width: DESKTOP_MINIMIZED_WIDTH,
 			column: 0,
 			row: 0,
@@ -319,7 +319,7 @@ describe("move, resize, raise, clamp, detach, and minimize", () => {
 		});
 		expect(tall["group:b"]).toEqual({
 			right: DESKTOP_PADDING,
-			top: DESKTOP_PADDING + DESKTOP_TITLEBAR_HEIGHT + DESKTOP_MINIMIZED_GAP,
+			bottom: DESKTOP_PADDING + DESKTOP_TITLEBAR_HEIGHT + DESKTOP_MINIMIZED_GAP,
 			width: DESKTOP_MINIMIZED_WIDTH,
 			column: 0,
 			row: 1,
@@ -337,7 +337,7 @@ describe("move, resize, raise, clamp, detach, and minimize", () => {
 			column: 1,
 			row: 0,
 			right: DESKTOP_PADDING + DESKTOP_MINIMIZED_WIDTH + DESKTOP_MINIMIZED_GAP,
-			top: DESKTOP_PADDING,
+			bottom: DESKTOP_PADDING,
 		});
 
 		// Very narrow viewport: right offset clamps so wrapped columns stay visible inside the viewport.

@@ -113,30 +113,45 @@ export async function readCustomAiProvider(
 	return fromKiloProviderEntry(aiProviderId, config.provider?.[aiProviderId], hasStoredKey);
 }
 
+interface CustomServerCredentials {
+	readonly apiKey?: string | undefined;
+	readonly headers?: Readonly<Record<string, string>> | undefined;
+}
+
 /**
- * The key to ask a custom provider's server with: the one given, else the
- * stored one, but only for the server it was saved for, so a base URL being
- * edited never receives another server's key.
+ * The key and headers to ask a custom provider's server with: the ones given,
+ * and the stored key when none is. What was saved for one server only goes to
+ * that server, so a base URL being edited never receives another's secrets: a
+ * header with a saved value is left out there, under whatever name.
  */
-export async function customAiProviderKey(
+export async function customServerCredentials(
 	client: KiloModelsClient,
-	input: {
-		readonly aiProviderId?: string | undefined;
-		readonly baseUrl: string;
-		readonly apiKey?: string | undefined;
-	},
-): Promise<string | undefined> {
-	if (input.apiKey !== undefined && input.apiKey !== MASKED_API_KEY) {
-		return input.apiKey.trim() || undefined;
+	input: CustomServerCredentials & { readonly aiProviderId: string; readonly baseUrl: string },
+): Promise<CustomServerCredentials> {
+	const keepsKey = input.apiKey === undefined || input.apiKey === MASKED_API_KEY;
+	const typedKey = keepsKey ? undefined : input.apiKey?.trim() || undefined;
+	const config = await client.readGlobalConfig();
+	const entry = config.provider?.[input.aiProviderId];
+	const saved = isRecord(entry) && isRecord(entry.options) ? entry.options : {};
+
+	if (!sameOrigin(saved.baseURL, input.baseUrl)) {
+		const savedValues = new Set(
+			Object.values(isRecord(saved.headers) ? saved.headers : {}).map((value) =>
+				String(value).trim(),
+			),
+		);
+		const typedHeaders = Object.entries(input.headers ?? {}).filter(
+			([, value]) => !savedValues.has(value.trim()),
+		);
+		return { apiKey: typedKey, headers: Object.fromEntries(typedHeaders) };
 	}
-	const id = input.aiProviderId;
-	if (id === undefined) return undefined;
-	const [config, list] = await Promise.all([client.readGlobalConfig(), client.listAiProviders()]);
-	const entry = config.provider?.[id];
-	const options = isRecord(entry) && isRecord(entry.options) ? entry.options : {};
-	const savedUrl = typeof options.baseURL === "string" ? options.baseURL : "";
-	if (!URL.canParse(savedUrl) || new URL(savedUrl).origin !== new URL(input.baseUrl).origin) {
-		return undefined;
-	}
-	return list.all.find((provider) => provider.id === id)?.key || undefined;
+	if (!keepsKey) return { apiKey: typedKey, headers: input.headers };
+	const list = await client.listAiProviders();
+	const storedKey = list.all.find((provider) => provider.id === input.aiProviderId)?.key;
+	return { apiKey: storedKey || undefined, headers: input.headers };
+}
+
+function sameOrigin(savedUrl: unknown, url: string): boolean {
+	if (typeof savedUrl !== "string" || !URL.canParse(savedUrl) || !URL.canParse(url)) return false;
+	return new URL(savedUrl).origin === new URL(url).origin;
 }

@@ -1224,4 +1224,42 @@ describe("custom AI providers' context limits", () => {
 			null,
 		]);
 	});
+
+	it("sends saved headers only to the server they were saved for", async () => {
+		const fetch = vi.fn<typeof globalThis.fetch>(async () => Response.json({ data: [] }));
+		const headers = { "X-Token": "literal-secret", "X-Env": "{env:LLAMA_TOKEN}" };
+		const saved = entry({ context: 1_000, output: 0 });
+		const { asShell } = await bootModels({
+			fake: fakeWith({ ...saved, options: Object.assign(saved.options, { headers }) }),
+			fetch,
+			env: { LLAMA_TOKEN: "expanded-secret" },
+		});
+		const sent = async (
+			baseUrl: string,
+			input: { headers: Record<string, string>; apiKey?: string },
+		) => {
+			fetch.mockClear();
+			const request = { aiProviderId: "llama", baseUrl, ...input };
+			await asShell.methods.listCustomModels(request);
+			await asShell.methods.detectCustomModelContext({ ...request, modelIds: ["qwen"] });
+			return fetch.mock.calls.map(([, init]) => {
+				const {
+					accept: _,
+					authorization: __,
+					...custom
+				} = Object.fromEntries(new Headers(init?.headers));
+				return custom;
+			});
+		};
+		const elsewhere = "http://elsewhere.example/v1";
+
+		for (const request of await sent(LLAMA_URL, { headers })) {
+			expect(request).toEqual({ "x-token": "literal-secret", "x-env": "expanded-secret" });
+		}
+		// Not when moved to another name, nor beside a key typed for the new server.
+		const moved = { ...headers, "X-Renamed": " literal-secret ", "X-New": "typed" };
+		for (const request of await sent(elsewhere, { headers: moved, apiKey: "sk-new" })) {
+			expect(request).toEqual({ "x-new": "typed" });
+		}
+	});
 });

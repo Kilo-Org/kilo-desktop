@@ -24,7 +24,7 @@ import {
 	authorizeAiProviderOAuth,
 	completeAiProviderOAuth,
 	connectAiProvider,
-	customAiProviderKey,
+	customServerCredentials,
 	disconnectAiProvider,
 	readCustomAiProvider,
 	saveCustomAiProvider,
@@ -284,20 +284,18 @@ export async function activateModels(sdk: PluginSdk, options: ModelsOptions): Pr
 				},
 				detectCustomModelContext: async (input, caller) => {
 					assertCredentialCaller(caller);
-					const apiKey = await customAiProviderKeyFor(input);
-					const contextWindows = await readServerContextLimits(
-						{ ...input, apiKey },
-						{ fetch: options.fetch, env: options.env },
-					);
+					const contextWindows = await readServerContextLimits(await withServerCredentials(input), {
+						fetch: options.fetch,
+						env: options.env,
+					});
 					return { contextWindows };
 				},
 				listCustomModels: async (input, caller) => {
 					assertCredentialCaller(caller);
-					const apiKey = await customAiProviderKeyFor(input);
-					const models = await listServerModels(
-						{ ...input, apiKey },
-						{ fetch: options.fetch, env: options.env },
-					);
+					const models = await listServerModels(await withServerCredentials(input), {
+						fetch: options.fetch,
+						env: options.env,
+					});
 					return { modelIds: models.map((model) => model.id) };
 				},
 				presentEnv: ({ names }, caller) => {
@@ -347,14 +345,24 @@ export async function activateModels(sdk: PluginSdk, options: ModelsOptions): Pr
 		};
 	}
 
-	/** Only a saved provider's stored key needs the Kilo server. */
-	async function customAiProviderKeyFor(input: {
-		readonly aiProviderId?: string | undefined;
-		readonly baseUrl: string;
-		readonly apiKey?: string | undefined;
-	}): Promise<string | undefined> {
-		if (input.aiProviderId === undefined) return input.apiKey?.trim() || undefined;
-		return customAiProviderKey(await connectClient(), input);
+	/** The request with the credentials its server may get; only a saved provider has stored ones. */
+	async function withServerCredentials<
+		Input extends {
+			readonly aiProviderId?: string | undefined;
+			readonly baseUrl: string;
+			readonly apiKey?: string | undefined;
+			readonly headers?: Readonly<Record<string, string>> | undefined;
+		},
+	>(input: Input) {
+		const { aiProviderId } = input;
+		if (aiProviderId === undefined) {
+			return { ...input, apiKey: input.apiKey?.trim() || undefined };
+		}
+		const credentials = await customServerCredentials(await connectClient(), {
+			...input,
+			aiProviderId,
+		});
+		return { ...input, ...credentials };
 	}
 
 	function assertManagedHere(aiProviderId: string): void {

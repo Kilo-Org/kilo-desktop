@@ -321,8 +321,9 @@ export const Models = defineDomainObject({
 		/**
 		 * The context size a custom provider's server runs each model with, by
 		 * model id, without the models it doesn't tell one for (llama.cpp and
-		 * vLLM do). For a saved provider, omit `apiKey` to use its stored key,
-		 * which only goes to the server it was saved for.
+		 * vLLM do). For a saved provider, omit `apiKey` to use its stored key.
+		 * Its stored key and saved header values only go to the server they
+		 * were saved for: at another origin they are left out.
 		 */
 		detectCustomModelContext: method(
 			customAiProviderSchema
@@ -334,8 +335,8 @@ export const Models = defineDomainObject({
 			z.object({ contextWindows: z.record(z.string(), z.number().int().positive()) }),
 		),
 		/**
-		 * The ids of the models a custom provider's server offers. The key is
-		 * as for `detectCustomModelContext`. Fails with what to fix when the
+		 * The ids of the models a custom provider's server offers. Credentials
+		 * are as for `detectCustomModelContext`. Fails with what to fix when the
 		 * server can't be reached, refuses, or has no model list.
 		 */
 		listCustomModels: method(

@@ -3,11 +3,11 @@ import path from "node:path";
 
 import {
 	click,
+	expectElementToBeChecked,
 	expectElementToBeDisabled,
 	expectElementToBeEnabled,
 	expectElementToBeHidden,
 	expectElementToBeVisible,
-	expectElementToBeChecked,
 	expectElementToContainText,
 	expectElementToHaveAttribute,
 	expectElementToHaveCount,
@@ -911,15 +911,19 @@ export class EnvironmentsPage {
 		await expectElementToContainText(row, installedVersion, {
 			message: `"${packageName}" should show the installed version ${installedVersion}`,
 		});
+		// Both the badge and the header count wait on the bridge's repodata lookup.
 		await expectElementToBeVisible(this.detailPackageUpgradeBadge(packageName), {
 			message: `"${packageName}" should show an update-available badge`,
+			timeout: environmentsData.packageTimeoutMs,
 		});
 		const updateAll = this.environmentDetailUpdateAll();
 		await expectElementToBeVisible(updateAll, {
 			message: "The detail header should offer Update for the upgradable package",
+			timeout: environmentsData.packageTimeoutMs,
 		});
 		await expectElementToContainText(updateAll, "Update 1 package", {
 			message: "The update action should count the one upgradable package",
+			timeout: environmentsData.packageTimeoutMs,
 		});
 	}
 

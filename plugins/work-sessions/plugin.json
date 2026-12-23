@@ -1009,12 +1009,8 @@
 				{
 					"id": "carousel",
 					"title": "Carousel",
-					"activeHint": "Carousel · Shift + scroll to pan",
 					"order": 10,
-					"arrangementId": "carousel",
-					"qaId": "chat-pane-arrangement",
-					"iconQaId": "chat-pane-arrangement-carousel",
-					"hintQaId": "chat-pane-carousel-hint"
+					"arrangementId": "carousel"
 				}
 			],
 			"kernel/flag": [
@@ -1093,14 +1089,6 @@
 				{
 					"id": "saved-action-failed",
 					"name": "Saved Action Failed"
-				}
-			],
-			"kilo.work-sessions/work-session-action": [
-				{
-					"id": "layouts",
-					"when": {
-						"all": ["kernel/flag:chat-layouts"]
-					}
 				}
 			],
 			"kilo.work-sessions/work-sessions-view": [

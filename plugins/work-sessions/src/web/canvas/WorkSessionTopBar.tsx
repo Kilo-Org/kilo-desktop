@@ -37,7 +37,7 @@ export function WorkSessionTopBarTitle() {
 /**
  * The top bar's actions while a work session is open (`session-actions`):
  * plugins' `start` work session actions, then "+", then `end` ones
- * (`kilo.work-sessions/work-session-action`), then the carousel toggle.
+ * (`kilo.work-sessions/work-session-action`), then the Layout menu.
  */
 export function WorkSessionTopBarActions() {
 	const workSession = useActiveWorkSession();

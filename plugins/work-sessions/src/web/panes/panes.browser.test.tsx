@@ -241,7 +241,7 @@ describe("session panes", () => {
 			.not.toBeInTheDocument();
 	});
 
-	it("puts kinds pinned to the header after '+', which still offers them, and before the carousel", async () => {
+	it("puts kinds pinned to the header after '+', which still offers them, and before the layout menu", async () => {
 		const { calls } = await renderPanes({
 			panes: withPanes([pane("a")]),
 			extraPlugins: [pinnedPlugin],
@@ -249,12 +249,12 @@ describe("session panes", () => {
 
 		const add = page.getByTestId("chat-pane-toolbar-add");
 		const pinned = page.getByTestId("chat-pane-pinned-test.pinned/helper");
-		const carousel = page.getByTestId("chat-pane-arrangement");
+		const layoutMenu = page.getByTestId("chat-layouts-menu");
 		await expect.element(pinned).toHaveAccessibleName("Helper");
 		const follows = (a: Element, b: Element) =>
 			Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
 		expect(follows(add.element(), pinned.element())).toBe(true);
-		expect(follows(pinned.element(), carousel.element())).toBe(true);
+		expect(follows(pinned.element(), layoutMenu.element())).toBe(true);
 
 		await add.click();
 		await expect
@@ -490,8 +490,8 @@ describe("tab commands", () => {
 		await run("toggle-carousel");
 		await vi.waitFor(() => expect(calls.setArrangement).toHaveBeenCalledWith("carousel"));
 		await expect
-			.element(page.getByTestId("chat-pane-arrangement"))
-			.toHaveAttribute("aria-pressed", "true");
+			.element(page.getByTestId("chat-layouts-menu"))
+			.toHaveAttribute("data-arrangement", "carousel");
 	});
 
 	it("opens a new tab from the picker, or a new group beside the active one", async () => {
@@ -644,7 +644,8 @@ describe("layout telemetry", () => {
 			beforeRender: grantDataCollection,
 		});
 
-		await page.getByTestId("chat-pane-arrangement").click();
+		await page.getByTestId("chat-layouts-menu").click();
+		await page.getByTestId("chat-pane-arrangement-carousel").click();
 		await vi.waitFor(() =>
 			expect(sink.events("layout-arrangement-changed")).toEqual([{ arrangement: "carousel" }]),
 		);
@@ -1477,7 +1478,6 @@ describe("pane arrangements", () => {
 							{
 								id: "custom",
 								title: "Custom Mode",
-								activeHint: "Custom Mode active",
 								order: 30,
 							},
 						],
@@ -1508,8 +1508,10 @@ describe("pane arrangements", () => {
 		if (frameWindow) frameWindow.__marker = "alive";
 		expect(mounts).toHaveBeenCalledTimes(1);
 
-		const toggle = page.getByRole("button", { name: "Custom Mode" });
-		await toggle.click();
+		await page.getByTestId("chat-layouts-menu").click();
+		await expect.element(page.getByTestId("chat-pane-arrangement-tiles")).toBeVisible();
+		await expect.element(page.getByTestId("chat-pane-arrangement-carousel")).toBeVisible();
+		await page.getByTestId("chat-pane-arrangement-test.arrangement/custom").click();
 
 		await expect.element(page.getByTestId("custom-arrangement-canvas")).toBeVisible();
 		await expect.element(page.getByTestId("custom-info-p1")).toHaveTextContent("Alpha");
@@ -1525,7 +1527,8 @@ describe("pane arrangements", () => {
 			)?.__marker,
 		).toBe("alive");
 
-		await toggle.click();
+		await page.getByTestId("chat-layouts-menu").click();
+		await page.getByTestId("chat-pane-arrangement-tiles").click();
 		await expect.element(page.getByTestId("custom-arrangement-canvas")).not.toBeInTheDocument();
 		await expect.element(page.getByTestId("stateful-p1")).toBeVisible();
 		expect(state().arrangement).toBe("tiles");

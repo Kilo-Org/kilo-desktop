@@ -4,7 +4,6 @@ import { activateAppNavigation } from "./app-navigation";
 import { activateAttention } from "./attention";
 import { activateCanvas } from "./canvas";
 import { activateHome } from "./home";
-import { activateLayouts } from "./layouts";
 import { activateList } from "./list";
 import { activateNotifications } from "./notifications";
 import { activatePanes } from "./panes";
@@ -28,7 +27,6 @@ export const workSessionsWebEntry = definePlugin({
 			: sdk;
 		activateCanvas(sdk);
 		activatePanes(windowSdk);
-		activateLayouts(sdk);
 		activateViews(sdk);
 		activateSaved(sdk);
 		activateAttention(windowSdk);

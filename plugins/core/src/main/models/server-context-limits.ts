@@ -84,18 +84,18 @@ async function readRouterContexts(
 	modelIds: readonly string[],
 	readModel: (modelId: string) => Promise<Record<string, unknown> | undefined | null>,
 ): Promise<Record<string, number>> {
-	const found: Record<string, number> = {};
+	const found = new Map<string, number>();
 	const waiting = [...modelIds];
 	const askInTurn = async () => {
 		for (let modelId = waiting.shift(); modelId !== undefined; modelId = waiting.shift()) {
 			const props = await readModel(modelId);
 			if (props === null) waiting.length = 0;
 			const context = contextOf(props);
-			if (context !== undefined) found[modelId] = context;
+			if (context !== undefined) found.set(modelId, context);
 		}
 	};
 	await Promise.all(Array.from({ length: ROUTER_CONCURRENCY }, askInTurn));
-	return found;
+	return Object.fromEntries(found);
 }
 
 async function listedContexts(request: ServerContextRequest, options: ServerContextOptions) {

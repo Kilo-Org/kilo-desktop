@@ -76,6 +76,17 @@ describe("readServerContextLimits", () => {
 		]);
 	});
 
+	it("keeps a router model named like an object's own member", async () => {
+		const fetch = vi.fn<typeof globalThis.fetch>(async (input) =>
+			Response.json(String(input).includes("?") ? props(8_192) : ROUTER),
+		);
+		const found = await readServerContextLimits(
+			{ baseUrl: "http://host/v1", modelIds: ["__proto__"] },
+			{ fetch },
+		);
+		expect(Object.entries(found)).toEqual([["__proto__", 8_192]]);
+	});
+
 	it("asks a router about a few models at a time", async () => {
 		const modelIds = Array.from({ length: 50 }, (_, index) => `m${index}`);
 		let active = 0;

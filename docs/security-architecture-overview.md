@@ -123,6 +123,7 @@ flowchart LR
   cli --> kilo
   cli --> models
   cli --> mcp
+  kernel -->|"custom providers: model list and limits"| models
   kernel --> anaconda
   others --> packages
   kernel --> updates
@@ -427,7 +428,7 @@ flowchart LR
 | Provider or service                | Status                                         | Security-relevant role                                                                                                                 |
 | ---------------------------------- | ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
 | Kilo account service and gateway   | Platform dependency                            | Sign-in, account and organization data, default model gateway used by the CLI, marketplace catalog                                     |
-| Model providers                    | Customer-configured or runtime-selected        | Process prompts, workspace context, and tool data per the user's configuration                                                         |
+| Model providers                    | Customer-configured or runtime-selected        | Process prompts, workspace context, and tool data per the user's configuration; custom model servers also list models and limits       |
 | Anaconda services                  | Feature-dependent                              | Account sign-in, API key issuance, the local model catalog, and the governed package repository with its organization package policies |
 | NVIDIA recipes and Hugging Face    | Feature-dependent                              | Public inference recipes pinned to a reviewed revision, and model file metadata and downloads                                          |
 | Conda channels and package indexes | Feature-dependent or customer-configured       | Package downloads for environments, notebooks, and the local model runtime                                                             |

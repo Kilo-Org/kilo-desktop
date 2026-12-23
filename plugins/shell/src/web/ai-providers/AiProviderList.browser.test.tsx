@@ -956,11 +956,25 @@ describe("AiProviderList", () => {
 			.element(screen.getByTestId("kilo-providers-server-models-error"))
 			.toHaveTextContent("Can't reach http://127.0.0.1/v1.");
 
+		expect(methods.listCustomModels).toHaveBeenCalledTimes(1);
+
 		methods.listCustomModels.mockResolvedValue({ modelIds: ["a", "b"] });
 		await screen.getByTestId("kilo-providers-server-models-retry").click();
 		await screen.getByTestId("kilo-providers-server-models-all").click();
 		await screen.getByTestId("kilo-providers-server-models-add").click();
 		await expect.element(screen.getByTestId("kilo-providers-model-row-1")).toBeInTheDocument();
+
+		// Once per opening or retry, however often the picker renders.
+		expect(methods.listCustomModels).toHaveBeenCalledTimes(2);
+		await load.click();
+		await expect
+			.element(screen.getByTestId("kilo-providers-server-model-a"))
+			.toHaveAttribute("aria-disabled", "true");
+		await screen.getByTestId("kilo-providers-server-models-search").fill("b");
+		await expect
+			.element(screen.getByTestId("kilo-providers-server-model-a"))
+			.not.toBeInTheDocument();
+		expect(methods.listCustomModels).toHaveBeenCalledTimes(3);
 	});
 
 	it("saves a model with only a context, leaving its max output to Kilo", async () => {

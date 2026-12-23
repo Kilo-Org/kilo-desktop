@@ -1,5 +1,5 @@
 import { DownloadIcon } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
 import { useDomainObject } from "@kilo-desktop/kernel/web";
 import { Models } from "@kilo-desktop/plugin-core/contracts";
@@ -28,22 +28,44 @@ type Listing =
 	| { readonly status: "failed"; readonly message: string }
 	| { readonly status: "listed"; readonly modelIds: readonly string[] };
 
+/** One time the server was asked; a new one starts the picker's content over. */
+interface ServerRequest {
+	readonly id: string;
+	readonly listing: Listing;
+}
+
 /** Lists the models the form's server offers, to add the ones the person ticks. */
 export function ServerModelPicker({
 	disabled,
 	connection,
-	...props
+	addedIds,
+	onAdd,
 }: PickerProps & { disabled: boolean }) {
+	const models = useDomainObject(Models);
 	const [open, setOpen] = useState(false);
-	/** The form's connection when the picker was opened. */
-	const [asked, setAsked] = useState<ServerConnection | null>(null);
-	const [attempt, setAttempt] = useState(0);
+	const [request, setRequest] = useState<ServerRequest | null>(null);
+
+	/** Asks on opening and retrying only, never from a render. */
+	const load = async () => {
+		if (!models) return;
+		const id = crypto.randomUUID();
+		setRequest({ id, listing: { status: "loading" } });
+		const listing = await models.methods.listCustomModels(connection).then(
+			({ modelIds }): Listing => ({ status: "listed", modelIds }),
+			(error: unknown): Listing => ({
+				status: "failed",
+				message: error instanceof Error ? error.message : "Couldn't load the models.",
+			}),
+		);
+		setRequest((current) => (current?.id === id ? { id, listing } : current));
+	};
+
 	return (
 		<Popover
 			open={open}
 			onOpenChange={(next) => {
-				if (next) setAsked(connection);
 				setOpen(next);
+				if (next) void load();
 			}}
 		>
 			<PopoverTrigger
@@ -66,14 +88,14 @@ export function ServerModelPicker({
 				className="w-96 max-w-[calc(100vw-2rem)] gap-0 p-0"
 				data-qa-id="kilo-providers-server-models"
 			>
-				{asked ? (
+				{request ? (
 					<PickerContent
-						key={attempt}
-						{...props}
-						connection={asked}
-						onRetry={() => setAttempt((current) => current + 1)}
+						key={request.id}
+						listing={request.listing}
+						addedIds={addedIds}
+						onRetry={() => void load()}
 						onAdd={(modelIds) => {
-							props.onAdd(modelIds);
+							onAdd(modelIds);
 							setOpen(false);
 						}}
 					/>
@@ -83,35 +105,14 @@ export function ServerModelPicker({
 	);
 }
 
-/** Mounted anew for each opening and retry, which is when it asks the server. */
 function PickerContent({
-	connection,
+	listing,
 	addedIds,
 	onAdd,
 	onRetry,
-}: PickerProps & { onRetry(): void }) {
-	const models = useDomainObject(Models);
-	const [listing, setListing] = useState<Listing>({ status: "loading" });
+}: Omit<PickerProps, "connection"> & { listing: Listing; onRetry(): void }) {
 	const [query, setQuery] = useState("");
 	const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
-	const listCustomModels = models?.methods.listCustomModels;
-
-	useEffect(() => {
-		if (!listCustomModels) return;
-		let active = true;
-		listCustomModels(connection).then(
-			({ modelIds }) => active && setListing({ status: "listed", modelIds }),
-			(error: unknown) =>
-				active &&
-				setListing({
-					status: "failed",
-					message: error instanceof Error ? error.message : "Couldn't load the models.",
-				}),
-		);
-		return () => {
-			active = false;
-		};
-	}, [listCustomModels, connection]);
 
 	if (listing.status === "loading") {
 		return (

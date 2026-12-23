@@ -28,6 +28,7 @@ import {
 	PaneArrangement,
 	Panes,
 	ResourceAction,
+	WorkSessionAction,
 	type Pane,
 	type PaneArrangementProps,
 	type PaneProps,
@@ -91,6 +92,27 @@ const pinnedPlugin = paneKindPlugin("test.pinned", [
 		component: () => <div>Helper</div>,
 	},
 ]);
+
+/** A plugin with a button after "+" in the session header, the way chat adds its Agents menu. */
+const headerActionPlugin: GuestPlugin = {
+	manifest: testManifest("test.header-action", {
+		requires: { "kilo.work-sessions/work-session-action": "optional" },
+		contributes: {
+			extensions: {
+				"kilo.work-sessions/work-session-action": [{ id: "helpers", placement: "end" }],
+			},
+		},
+	}),
+	web: definePlugin({
+		register(sdk) {
+			sdk.extensions.implement(WorkSessionAction, "helpers", () => (
+				<button data-qa-id="header-action" type="button">
+					Helpers
+				</button>
+			));
+		},
+	}),
+};
 
 /** A pane whose button opens another pane, the way the files tree opens a file. */
 function Opener({ workSessionId }: PaneProps) {
@@ -272,6 +294,19 @@ describe("session panes", () => {
 				kind: "test.pinned/helper",
 			}),
 		);
+	});
+
+	it("keeps the layout menu after the actions plugins add to the header", async () => {
+		await renderPanes({ panes: withPanes([pane("a")]), extraPlugins: [headerActionPlugin] });
+
+		const action = page.getByTestId("header-action");
+		const layoutMenu = page.getByTestId("chat-layouts-menu");
+		await expect.element(action).toBeVisible();
+		await expect.element(layoutMenu).toBeVisible();
+		expect(
+			action.element().compareDocumentPosition(layoutMenu.element()) &
+				Node.DOCUMENT_POSITION_FOLLOWING,
+		).toBeTruthy();
 	});
 
 	it("leaves kinds that opt out of tab groups out of a group's '+'", async () => {

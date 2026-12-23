@@ -18,6 +18,10 @@ import {
 	type FakeMessage,
 } from "../../test/fake-kilo-server";
 import { renderChat } from "../../test/render-chat";
+import { isCompletionClaim, turnDidWork } from "./unverified-completion";
+
+// Spied on, not replaced: one test counts how often a chat is scanned.
+vi.mock("./unverified-completion", { spy: true });
 
 afterEach(() => {
 	vi.unstubAllGlobals();
@@ -359,5 +363,37 @@ describe("a model with coding tools", () => {
 				{ agent: "code", localModel: true, didWork: false, earlierWork: false },
 			]),
 		);
+	});
+
+	it("doesn't check a settled claim again while a later turn streams", async () => {
+		const host = await showChat([
+			userMessage("ses_a", "msg_01", "Hello"),
+			assistantMessage("ses_a", "msg_02", "msg_01", [reply("Hi there.")]),
+			userMessage("ses_a", "msg_1", "Add the feature"),
+		]);
+		await settleOnScreen(host, assistantMessage("ses_a", "msg_2", "msg_1", [reply(CLAIM)]));
+		await vi.waitFor(() => expect(claimEvents(host)).toHaveLength(1));
+
+		const next = userMessage("ses_a", "msg_3", "Now explain it");
+		const answer = assistantMessage("ses_a", "msg_4", "msg_3", [reply("Word 0")]);
+		host.server.emit("session.status", { sessionID: "ses_a", status: { type: "busy" } });
+		host.server.emit("message.updated", { info: next.info });
+		host.server.emit("message.part.updated", { part: next.parts[0] });
+		host.server.emit("message.updated", {
+			info: { ...answer.info, time: { created: Date.now() }, finish: undefined },
+		});
+		host.server.emit("message.part.updated", { part: answer.parts[0] });
+		await expect.element(page.getByText("Word 0")).toBeVisible();
+		vi.mocked(turnDidWork).mockClear();
+		vi.mocked(isCompletionClaim).mockClear();
+
+		for (let word = 1; word <= 5; word++) {
+			const text = `Word ${String(word)}`;
+			host.server.emit("message.part.updated", { part: { ...answer.parts[0], text } });
+			await expect.element(page.getByText(text)).toBeVisible();
+		}
+
+		expect(turnDidWork).not.toHaveBeenCalled();
+		expect(isCompletionClaim).not.toHaveBeenCalled();
 	});
 });

@@ -28,6 +28,7 @@ import {
 	useState,
 	type FC,
 	type PropsWithChildren,
+	type RefObject,
 } from "react";
 
 import type { DomainObjectState } from "@kilo-desktop/kernel";
@@ -115,7 +116,7 @@ import {
 import { MarkdownText } from "./markdown-text";
 import { Reasoning } from "./reasoning";
 import { TooltipIconButton } from "./tooltip-icon-button";
-import { useTracker, type ChatEvent } from "../shared/telemetry";
+import { useTracker } from "../shared/telemetry";
 import {
 	isActionRefusal,
 	isCompletionClaim,
@@ -356,28 +357,15 @@ const UnverifiedCompletionNote: FC = () => (
 	</p>
 );
 
-interface TurnReport {
-	readonly event: ChatEvent;
-	readonly data: Readonly<Record<string, unknown>>;
-}
-
 /**
- * Sends a turn's telemetry once per message, when `report` is first set. The
- * latch lives with the message, so the same turn running and settling again
- * does not report twice.
+ * True the first time it is asked about a message. Telemetry about a turn
+ * latches on this, kept with the message, so the same turn running and
+ * settling again does not report twice.
  */
-function useTurnReport(messageId: string, report: TurnReport | null) {
-	const track = useTracker();
-	const reportedId = useRef<string | null>(null);
-	const send = useEffectEvent(() => {
-		if (report) track(report.event, report.data);
-	});
-	const ready = report !== null;
-	useEffect(() => {
-		if (!ready || reportedId.current === messageId) return;
-		reportedId.current = messageId;
-		send();
-	}, [ready, messageId]);
+function isFirstReport(reportedId: RefObject<string | null>, messageId: string): boolean {
+	if (reportedId.current === messageId) return false;
+	reportedId.current = messageId;
+	return true;
 }
 
 /** Reports a chat-only model's note, and only for a turn that settled on screen. */
@@ -395,21 +383,25 @@ function useUnverifiedCompletionReport({
 	/** What the reply said: a completion it didn't do, or (chat-only) that it can't act. */
 	reason: "claim" | "refusal" | null;
 }) {
-	useTurnReport(
-		messageId,
-		shown
-			? {
-					event: CHAT_TELEMETRY_EVENTS.unverifiedCompletionShown,
-					data: { agent: agent ?? null, chatOnlyModel, reason },
-				}
-			: null,
-	);
+	const track = useTracker();
+	const reportedId = useRef<string | null>(null);
+	const report = useEffectEvent(() => {
+		track(CHAT_TELEMETRY_EVENTS.unverifiedCompletionShown, {
+			agent: agent ?? null,
+			chatOnlyModel,
+			reason,
+		});
+	});
+	useEffect(() => {
+		if (shown && isFirstReport(reportedId, messageId)) report();
+	}, [shown, messageId]);
 }
 
 /**
  * Counts a completion claim by a model with tools, true or not, once its turn
  * settles on screen. Waits while the model's source is still loading, since
- * its model could turn out to be chat-only.
+ * its model could turn out to be chat-only. Earlier turns are scanned only as
+ * the claim is sent: a selector over them would run on every streamed token.
  */
 function useCompletionClaimReport({
 	messageId,
@@ -420,16 +412,9 @@ function useCompletionClaimReport({
 	settledOnScreen: boolean;
 	modelSource: ActiveModelSource | undefined;
 }) {
+	const aui = useAui();
 	const claimed = useAuiState(
 		(s) => settledOnScreen && isCompletionClaim(s.message.parts, s.message.status),
-	);
-	const didWork = useAuiState((s) => claimed && turnDidWork(s.message.parts));
-	const earlierWork = useAuiState(
-		(s) =>
-			claimed &&
-			s.thread.messages
-				.slice(0, s.message.index)
-				.some((message) => message.role === "assistant" && turnDidWork(message.content)),
 	);
 	const metadata = useAuiState((s) => s.message.metadata);
 	const turn = claimed ? turnMetadata(metadata) : undefined;
@@ -438,15 +423,23 @@ function useCompletionClaimReport({
 		turn?.model !== undefined &&
 		!(localModel && modelSource?.pending) &&
 		!isChatOnlyModel(modelSource, turn.model);
-	useTurnReport(
-		messageId,
-		hasTools
-			? {
-					event: CHAT_TELEMETRY_EVENTS.completionClaimed,
-					data: { agent: turn?.agent ?? null, localModel, didWork, earlierWork },
-				}
-			: null,
-	);
+	const track = useTracker();
+	const reportedId = useRef<string | null>(null);
+	const report = useEffectEvent(() => {
+		const { index, parts } = aui.message().getState();
+		const earlier = aui.thread().getState().messages.slice(0, index);
+		track(CHAT_TELEMETRY_EVENTS.completionClaimed, {
+			agent: turn?.agent ?? null,
+			localModel,
+			didWork: turnDidWork(parts),
+			earlierWork: earlier.some(
+				(message) => message.role === "assistant" && turnDidWork(message.content),
+			),
+		});
+	});
+	useEffect(() => {
+		if (hasTools && isFirstReport(reportedId, messageId)) report();
+	}, [hasTools, messageId]);
 }
 
 interface TurnMetadata {

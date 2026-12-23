@@ -1,13 +1,13 @@
 import { ContextMenu } from "@base-ui/react/context-menu";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
+	ActivityIcon,
 	ArchiveIcon,
 	BookmarkIcon,
 	ChevronDownIcon,
 	EllipsisIcon,
 	FolderIcon,
 	FolderOpenIcon,
-	HouseIcon,
 	LayoutGridIcon,
 	MessageSquareIcon,
 	PencilIcon,
@@ -804,7 +804,11 @@ function NavigatorActions() {
 	);
 }
 
-const navigationIcons = { bookmark: BookmarkIcon, house: HouseIcon, "layout-grid": LayoutGridIcon };
+const navigationIcons = {
+	activity: ActivityIcon,
+	bookmark: BookmarkIcon,
+	"layout-grid": LayoutGridIcon,
+};
 const selectCount = (implementation: NavigationItemImplementation) => implementation.count;
 
 function NavigationItems({ activeView }: { activeView: string | null }) {

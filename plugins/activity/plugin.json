@@ -1,12 +1,12 @@
 {
 	"manifestVersion": 1,
-	"id": "kilo.home",
-	"displayName": "Home",
+	"id": "kilo.activity",
+	"displayName": "Activity",
 	"version": "1.0.0",
 	"description": "A ranked queue of work discovered by Kilo across approved sources.",
 	"main": "./src/main/index.ts",
 	"web": "./src/web/index.ts",
-	"when": { "all": ["kernel/flag:proactive-home"] },
+	"when": { "all": ["kernel/flag:activity"] },
 	"permissions": { "host": ["os"] },
 	"requires": {
 		"kernel/os": "optional",
@@ -31,43 +31,43 @@
 		"extensions": {
 			"kernel/flag": [
 				{
-					"id": "proactive-home",
-					"description": "Shows Home and enables opt-in agent discovery.",
+					"id": "activity",
+					"description": "Shows Activity and enables opt-in agent discovery.",
 					"default": false
 				}
 			],
 			"kilo.work-sessions/navigation-item": [
 				{
-					"id": "home",
-					"viewId": "kilo.home/home",
-					"title": "Home",
-					"icon": "house",
+					"id": "activity",
+					"viewId": "kilo.activity/activity",
+					"title": "Activity",
+					"icon": "activity",
 					"order": 10,
-					"when": { "all": ["kernel/flag:proactive-home"] }
+					"when": { "all": ["kernel/flag:activity"] }
 				}
 			],
 			"kilo.work-sessions/work-sessions-view": [
 				{
-					"id": "home",
-					"title": "Home",
+					"id": "activity",
+					"title": "Activity",
 					"scope": "all-workspaces",
-					"when": { "all": ["kernel/flag:proactive-home"] }
+					"when": { "all": ["kernel/flag:activity"] }
 				}
 			],
 			"kernel/command": [
 				{
 					"id": "show",
-					"title": "Show Home",
-					"category": "Home",
+					"title": "Show Activity",
+					"category": "Activity",
 					"order": 0,
-					"when": { "all": ["kernel/flag:proactive-home"], "none": ["kernel/secondaryWindow"] }
+					"when": { "all": ["kernel/flag:activity"], "none": ["kernel/secondaryWindow"] }
 				},
 				{
 					"id": "refresh",
 					"title": "Check again",
-					"category": "Home",
+					"category": "Activity",
 					"order": 1,
-					"when": { "all": ["kernel/flag:proactive-home"], "none": ["kernel/secondaryWindow"] }
+					"when": { "all": ["kernel/flag:activity"], "none": ["kernel/secondaryWindow"] }
 				}
 			]
 		}

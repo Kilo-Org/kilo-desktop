@@ -29,7 +29,7 @@ const REPORT_TOOL = "report_proposal";
 const READ_LIMIT_REACHED =
 	"Read limit reached, so this operation did not run. Do not call more read operations. Return your final result now using what you have already read, and report a source as failed if you could not finish checking it.";
 const NOT_PUBLISHED =
-	"Not published. The suggestion was malformed, or it cites a link that no read in this run returned, including links carried over from prior tasks. Read or search for the cited message or issue, then report it again with that exact link. Otherwise leave it out of your final result: a prior task you did not reread stays in Home as it is.";
+	"Not published. The suggestion was malformed, or it cites a link that no read in this run returned, including links carried over from prior tasks. Read or search for the cited message or issue, then report it again with that exact link. Otherwise leave it out of your final result: a prior task you did not reread stays in Activity as it is.";
 const linkWords = new Set(
 	"https slack enterprise atlassian com net archives browse thread_ts cid".split(" "),
 );
@@ -149,7 +149,7 @@ export async function investigate(input: DiscoveryRequest, runtime: Investigatio
 		tools.push({
 			name: REPORT_TOOL,
 			description:
-				"Publish a verified suggestion in Home. Include it again in your final shortlist. Does not count toward maxReads.",
+				"Publish a verified suggestion in Activity. Include it again in your final shortlist. Does not count toward maxReads.",
 			inputSchema: z.toJSONSchema(discoveryProposal),
 			async execute(args) {
 				const proposal = accept(args);

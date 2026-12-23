@@ -6,7 +6,7 @@ import {
 	discoverySource,
 } from "@kilo-desktop/plugin-core/contracts";
 
-export const HOME_VIEW = "kilo.home/home";
+export const ACTIVITY_VIEW = "kilo.activity/activity";
 export type Source = z.infer<typeof discoverySource>;
 const sourceInput = z.object({ source: discoverySource });
 const sourceState = sourceInput.extend({
@@ -40,9 +40,9 @@ const state = z.object({
 	cards: z.array(card),
 	runs: z.array(run),
 });
-export type HomeState = z.infer<typeof state>;
+export type ActivityState = z.infer<typeof state>;
 export const Tasks = defineDomainObject({
-	id: "kilo.home/tasks",
+	id: "kilo.activity/tasks",
 	home: "main",
 	description: "Saved work suggestions, approved sources and recent discovery runs.",
 	state,
@@ -60,4 +60,4 @@ export const Tasks = defineDomainObject({
 		clear: method(z.object({}), z.undefined()),
 	},
 });
-export const HOME_DEFINITIONS: PluginDefinitions = { domainObjects: [Tasks] };
+export const ACTIVITY_DEFINITIONS: PluginDefinitions = { domainObjects: [Tasks] };

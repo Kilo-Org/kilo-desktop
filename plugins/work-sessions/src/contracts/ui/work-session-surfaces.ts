@@ -240,7 +240,7 @@ export const NavigationItem = defineExtensionPoint({
 		/** The qualified contribution key of a `work-sessions-view`. */
 		viewId: z.string().refine(isQualifiedId, "Expected a qualified view id: <owner>/<name>"),
 		title: z.string().min(1),
-		icon: z.enum(["bookmark", "house", "layout-grid"]).default("layout-grid"),
+		icon: z.enum(["activity", "bookmark", "layout-grid"]).default("layout-grid"),
 		order: z.number().default(0),
 	}),
 	implementation: implementation<NavigationItemImplementation>("renderer", { required: false }),

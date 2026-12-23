@@ -1,5 +1,5 @@
 /**
- * OAuth and tool capabilities stay in main. Only the Home coordinator may
+ * OAuth and tool capabilities stay in main. Only the Activity coordinator may
  * request a run; changing accounts invalidates both outstanding consent and
  * active investigations. Run budgets are independent of editable history.
  */
@@ -12,7 +12,7 @@ import { openGateway } from "./gateway";
 import { investigate } from "./investigate";
 import type { DiscoveryRunner } from "./runner";
 
-const guard = onlyCallers(["kilo.home"], "Only Home can request discovery.");
+const guard = onlyCallers(["kilo.activity"], "Only Activity can request discovery.");
 
 export function provideDiscovery(sdk: PluginSdk, run: DiscoveryRunner) {
 	sdk.domainObjects.provide(Discovery, (ctx) => {

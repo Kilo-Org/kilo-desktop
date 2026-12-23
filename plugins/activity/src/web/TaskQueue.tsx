@@ -17,7 +17,7 @@ import { SourceLink } from "./SourceLink";
 import { SourceMark } from "./Sources";
 import { StartSession } from "./StartSession";
 
-// Switching views unmounts Home. Keep only a cursor per window, never task content.
+// Switching views unmounts Activity. Keep only a cursor per window, never task content.
 const selections = new WeakMap<RendererKernel, string>();
 
 function moveFocus(event: KeyboardEvent<HTMLButtonElement>, index: number, count: number) {
@@ -148,7 +148,7 @@ export function TaskQueue({ cards: ranked }: { readonly cards: Card[] }) {
 						className="hover:bg-state-hover data-open:bg-state-hover rounded-xl border-none"
 					>
 						<AccordionTrigger
-							data-qa-id={`home-task-${card.id}`}
+							data-qa-id={`activity-task-${card.id}`}
 							aria-label={card.title}
 							aria-description={card.why || undefined}
 							onKeyDown={(event) => moveFocus(event, index, cards.length)}
@@ -166,7 +166,7 @@ export function TaskQueue({ cards: ranked }: { readonly cards: Card[] }) {
 				<Button
 					variant="secondary"
 					size="sm"
-					data-qa-id="home-apply-updates"
+					data-qa-id="activity-apply-updates"
 					className="self-center"
 					onClick={() => {
 						setOrder([...byId.keys()]);

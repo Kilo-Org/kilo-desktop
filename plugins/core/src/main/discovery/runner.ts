@@ -25,7 +25,7 @@ export interface DiscoveryTool {
 	readonly execute: (args: Record<string, unknown>) => Promise<string>;
 }
 
-/** Home defers capability enumeration and prompt construction until Kilo is ready. */
+/** Activity defers capability enumeration and prompt construction until Kilo is ready. */
 interface DiscoveryInput {
 	readonly system: string;
 	readonly schema: Record<string, unknown>;
@@ -139,7 +139,7 @@ export function createDiscoveryRunner(
 			signal.throwIfAborted();
 			// Keep the create receipt even when cancelled mid-request: it names the chat to delete.
 			const { data: chat } = await client.session.create(
-				{ directory, title: "Home discovery", agent: "code", permission },
+				{ directory, title: "Activity discovery", agent: "code", permission },
 				{ throwOnError: true, signal: AbortSignal.timeout(10_000) },
 			);
 			if (!chat.id) throw new Error("Kilo did not create a discovery session.");

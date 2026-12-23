@@ -16,12 +16,12 @@ import {
 import { Spinner } from "@kilo-desktop/ui/components/spinner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@kilo-desktop/ui/components/tooltip";
 
-import { type HomeState, Tasks } from "../contracts";
+import { type ActivityState, Tasks } from "../contracts";
 import { ConfirmAction } from "./ConfirmAction";
 import { SourceMark, Sources, sourceNames, sourceTint, time } from "./Sources";
 import { TaskQueue } from "./TaskQueue";
 
-export function HomeCount({ renderCount }: NavigationItemCountProps) {
+export function ActivityCount({ renderCount }: NavigationItemCountProps) {
 	return renderCount(useDomainObjectState(Tasks, (state) => state.cards.length) ?? 0);
 }
 
@@ -55,7 +55,7 @@ function SetupIllustration() {
 	);
 }
 
-function summary({ sources, cards, runs }: HomeState) {
+function summary({ sources, cards, runs }: ActivityState) {
 	const names = sources
 		.filter((item) => item.accountId)
 		.map((item) => sourceNames[item.source])
@@ -87,7 +87,7 @@ function summary({ sources, cards, runs }: HomeState) {
 	);
 }
 
-export function HomeView() {
+export function ActivityView() {
 	const kernel = useKernel();
 	const tasks = useDomainObject(Tasks);
 	const state = useDomainObjectState(Tasks, (value) => value);
@@ -96,7 +96,7 @@ export function HomeView() {
 	);
 	const [welcome] = useState(greeting);
 	const [error, setError] = useState<{ runId: string | undefined; message: string }>();
-	if (!tasks || !state) return <p role="status">Home is unavailable.</p>;
+	if (!tasks || !state) return <p role="status">Activity is unavailable.</p>;
 	const runId = state.runs[0]?.id;
 	const checking = state.runs.some((run) => run.finishedAt === undefined);
 	const run = (action: Promise<unknown>) => {
@@ -133,14 +133,14 @@ export function HomeView() {
 	if (!state.sources.some((item) => item.accountId)) {
 		return (
 			<section
-				data-qa-id="home-view"
-				aria-label="Home"
+				data-qa-id="activity-view"
+				aria-label="Activity"
 				className="flex min-h-0 flex-1 overflow-y-auto px-5 py-10 text-sm wrap-anywhere"
 			>
 				<div className="m-auto flex w-full max-w-md flex-col gap-4">
 					<header className="mb-1 flex flex-col gap-1.5 text-center">
 						<SetupIllustration />
-						<h1 className="text-2xl font-semibold tracking-tight">Set up Home</h1>
+						<h1 className="text-2xl font-semibold tracking-tight">Set up Activity</h1>
 						<p className="text-muted-foreground mx-auto max-w-sm text-balance">
 							Connect Slack or Jira to find requests and follow-ups that need your attention. You
 							can add the other later.
@@ -154,8 +154,8 @@ export function HomeView() {
 	const last = Math.max(...state.sources.map((item) => item.lastSuccess ?? 0));
 	return (
 		<section
-			data-qa-id="home-view"
-			aria-label="Home"
+			data-qa-id="activity-view"
+			aria-label="Activity"
 			className="@container min-h-0 min-w-0 flex-1 [scrollbar-gutter:stable_both-edges] overflow-y-auto overscroll-contain text-sm wrap-anywhere"
 		>
 			<div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-5 py-6 @lg:px-8 @lg:py-12">
@@ -175,7 +175,7 @@ export function HomeView() {
 							<Button
 								size="sm"
 								variant="ghost"
-								data-qa-id="home-cancel"
+								data-qa-id="activity-cancel"
 								onClick={() => run(tasks.methods.cancel({}))}
 							>
 								<Spinner aria-hidden /> Cancel check
@@ -185,8 +185,8 @@ export function HomeView() {
 								<TooltipTrigger
 									render={<Button size="sm" variant="ghost" />}
 									disabled={!state.signedIn}
-									data-qa-id="home-refresh"
-									onClick={() => run(kernel.commands.execute("kilo.home/refresh"))}
+									data-qa-id="activity-refresh"
+									onClick={() => run(kernel.commands.execute("kilo.activity/refresh"))}
 								>
 									<RefreshCwIcon data-icon="inline-start" /> Check again
 								</TooltipTrigger>
@@ -197,14 +197,14 @@ export function HomeView() {
 						)}
 						<Dialog>
 							<DialogTrigger
-								data-qa-id="home-customize"
+								data-qa-id="activity-customize"
 								render={<Button size="sm" variant="outline" />}
 							>
 								<SlidersHorizontalIcon data-icon="inline-start" /> Customize
 							</DialogTrigger>
 							<DialogContent className="max-h-[90dvh] overflow-y-auto p-5 wrap-anywhere sm:max-w-md">
 								<DialogHeader>
-									<DialogTitle>Customize Home</DialogTitle>
+									<DialogTitle>Customize Activity</DialogTitle>
 									<DialogDescription>Choose where Kilo looks for tasks.</DialogDescription>
 								</DialogHeader>
 								{connections}

@@ -20,7 +20,7 @@ export function SourceLink({ url }: { readonly url: string }) {
 				size="sm"
 				variant="outline"
 				className="max-w-full"
-				data-qa-id={url.includes("/browse/") ? "home-open-issue" : "home-open-thread"}
+				data-qa-id={url.includes("/browse/") ? "activity-open-issue" : "activity-open-thread"}
 				disabled={!os}
 				onClick={() => void open()}
 			>

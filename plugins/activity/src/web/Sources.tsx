@@ -2,7 +2,7 @@ import { Button } from "@kilo-desktop/ui/components/button";
 import { Spinner } from "@kilo-desktop/ui/components/spinner";
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
-import type { HomeState, Source, SourceState } from "../contracts";
+import type { ActivityState, Source, SourceState } from "../contracts";
 import { ConfirmAction } from "./ConfirmAction";
 
 export const sourceNames = { slack: "Slack", jira: "Jira" };
@@ -68,7 +68,7 @@ function SourceStatus({ item }: { readonly item: SourceState }) {
 	const problem = status === "failed" || status === "reconnect";
 	return (
 		<div
-			data-qa-id={`home-status-${source}`}
+			data-qa-id={`activity-status-${source}`}
 			aria-live="polite"
 			aria-atomic
 			className="flex min-w-36 flex-1 items-start gap-2.5"
@@ -103,7 +103,7 @@ export function Sources({
 	connect,
 	disconnect,
 }: {
-	readonly state: HomeState;
+	readonly state: ActivityState;
 	readonly connect: (source: Source) => void;
 	readonly disconnect: (source: Source) => void;
 }) {
@@ -119,7 +119,7 @@ export function Sources({
 								variant="outline"
 								size="sm"
 								disabled={!state.signedIn}
-								data-qa-id={`home-connect-${item.source}`}
+								data-qa-id={`activity-connect-${item.source}`}
 								onClick={() => connect(item.source)}
 							>
 								{item.status === "reconnect" ? "Reconnect" : "Connect"} {sourceNames[item.source]}

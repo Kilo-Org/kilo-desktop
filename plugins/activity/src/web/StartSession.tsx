@@ -75,7 +75,7 @@ function WorkspaceMenu({
 						variant="outline"
 						aria-label="Choose workspace"
 						disabled={disabled}
-						data-qa-id={`home-workspace-${card.id}`}
+						data-qa-id={`activity-workspace-${card.id}`}
 					/>
 				}
 			>
@@ -106,7 +106,7 @@ function WorkspaceMenu({
 
 /**
  * Drafts the task in a new session. The text comes from other people's messages,
- * so the person reviews and sends it: Home never prompts an agent with tools itself.
+ * so the person reviews and sends it: Activity never prompts an agent with tools itself.
  */
 export function StartSession({ card }: { readonly card: Card }) {
 	const composer = useDomainObject(Composer);
@@ -133,7 +133,7 @@ export function StartSession({ card }: { readonly card: Card }) {
 					className="min-w-0 shrink font-normal"
 					title={label}
 					disabled={starting}
-					data-qa-id={`home-start-${card.id}`}
+					data-qa-id={`activity-start-${card.id}`}
 					onClick={start}
 				>
 					{starting && <Spinner aria-hidden />}

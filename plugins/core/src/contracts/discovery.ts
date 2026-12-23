@@ -64,7 +64,7 @@ const discoveryIssue = z.object({
 	assignee: z.string().max(128).optional(),
 });
 export type DiscoveryIssue = z.infer<typeof discoveryIssue>;
-/** A verified proposal as Home receives it. */
+/** A verified proposal as Activity receives it. */
 export const discoverySuggestion = discoveryProposal.extend({
 	evidence: z
 		.array(

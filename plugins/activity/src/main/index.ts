@@ -4,6 +4,7 @@
  * cancelled checks; identity changes swap the whole local checkpoint.
  */
 import { createHash, randomUUID } from "node:crypto";
+import { existsSync, mkdirSync, renameSync } from "node:fs";
 import path from "node:path";
 import { definePlugin, KernelError, KernelIdentity, mainHost } from "@kilo-desktop/kernel";
 import {
@@ -13,7 +14,7 @@ import {
 	type DiscoverySuggestion,
 } from "@kilo-desktop/plugin-core/contracts";
 import { Workspaces } from "@kilo-desktop/plugin-work-sessions/contracts";
-import { Tasks, type HomeState, type Run, type Source, type SourceState } from "../contracts";
+import { Tasks, type ActivityState, type Run, type Source, type SourceState } from "../contracts";
 import { reconcile } from "./cards";
 import { instructions } from "./skills";
 
@@ -22,7 +23,7 @@ const disconnected = (source: Source): SourceState => ({
 	status: "disconnected",
 	scopes: [],
 });
-const empty = (): HomeState => ({
+const empty = (): ActivityState => ({
 	signedIn: false,
 	sources: [disconnected("slack"), disconnected("jira")],
 	cards: [],
@@ -30,7 +31,7 @@ const empty = (): HomeState => ({
 });
 const expired = (time: number) => Date.now() - time > 7 * 86400000;
 
-export const homeMainEntry = definePlugin({
+export const activityMainEntry = definePlugin({
 	register(sdk) {
 		const storage = mainHost(sdk).storage;
 		sdk.domainObjects.provide(Tasks, (ctx) => {
@@ -59,6 +60,14 @@ export const homeMainEntry = definePlugin({
 			function checkpoint() {
 				if (!owner) return null;
 				const namespace = `queue-${createHash("sha256").update(owner).digest("hex")}`;
+				// Move this account's pre-rename checkpoint before the KV store writes defaults.
+				const file = `${namespace}.json`;
+				const previous = path.join(storage.dir, "..", "kilo.home", file);
+				const current = path.join(storage.dir, file);
+				if (!existsSync(current) && existsSync(previous)) {
+					mkdirSync(storage.dir, { recursive: true });
+					renameSync(previous, current);
+				}
 				return storage.kv({
 					namespace,
 					defaults: { agentId: randomUUID(), state: empty() },
@@ -67,10 +76,10 @@ export const homeMainEntry = definePlugin({
 			let store = checkpoint();
 			let active: string | undefined;
 			let queued = false;
-			function restore(): HomeState {
+			function restore(): ActivityState {
 				const saved = Tasks.state.safeParse(store?.get("state"));
 				const state = saved.success ? saved.data : empty();
-				const restored: HomeState = {
+				const restored: ActivityState = {
 					...state,
 					signedIn: !!owner,
 					cards: state.cards.filter((card) => !expired(card.updatedAt)),
@@ -98,7 +107,7 @@ export const homeMainEntry = definePlugin({
 				if (state.runs.length || state.cards.length) store?.set({ state: restored });
 				return restored;
 			}
-			function save(patch: Partial<HomeState>) {
+			function save(patch: Partial<ActivityState>) {
 				const state = { ...ctx.state, ...patch };
 				store?.set({ agentId: store.get("agentId"), state });
 				ctx.setState(state);

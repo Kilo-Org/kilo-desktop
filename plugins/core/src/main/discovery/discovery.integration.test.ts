@@ -7,7 +7,7 @@ import manifest from "../../../plugin.json";
 import { CORE_DEFINITIONS, Discovery, type DiscoveryRequest } from "../../contracts";
 import { provideDiscovery } from "./index";
 
-it("only accepts Home in main and stops failed agent retries at the daily account budget", async () => {
+it("only accepts Activity in main and stops failed agent retries at the daily account budget", async () => {
 	const storage = createMemoryStorage("/profile/core");
 	const net = vi.fn<typeof fetch>();
 	const run = vi.fn(async () => {
@@ -30,7 +30,7 @@ it("only accepts Home in main and stops failed agent retries at the daily accoun
 					},
 				}),
 			},
-			...["kilo.home", "test.other"].map((id) =>
+			...["kilo.activity", "test.other"].map((id) =>
 				testPlugin(id, { manifest: { requires: { [Discovery.id]: "optional" } } }),
 			),
 		],
@@ -46,7 +46,7 @@ it("only accepts Home in main and stops failed agent retries at the daily accoun
 		prior: [],
 		workspaces: [],
 	});
-	const methods = main.sdkFor("kilo.home").domainObjects.get(Discovery)!.methods;
+	const methods = main.sdkFor("kilo.activity").domainObjects.get(Discovery)!.methods;
 	await expect(
 		main.sdkFor("test.other").domainObjects.get(Discovery)!.methods.run(input()),
 	).rejects.toMatchObject({ code: "PERMISSION_DENIED" });

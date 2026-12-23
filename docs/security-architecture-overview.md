@@ -2,13 +2,13 @@
 
 ## Document metadata
 
-| Field            | Value                                                                                                                                                                                                                                                                                                                   |
-| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Audience         | Customer security reviewers, technical due-diligence teams, and readers of the source code                                                                                                                                                                                                                              |
-| Document version | 1.12                                                                                                                                                                                                                                                                                                                    |
-| Document owner   | Kilo engineering                                                                                                                                                                                                                                                                                                        |
-| Codebase version | General review: 0195dc5b (2026-11-10); release credential update: 2026-12-02; conda credentials update: 2026-12-03; NVIDIA model catalog update: 2026-12-03; conda policy lookups update: 2026-12-07; user plugins update: 2026-12-08; conda TLS trust update: 2026-12-11; Kilo Home discovery and previews: 2026-12-23 |
-| Review cadence   | Quarterly, and before material trust-boundary, data-flow, or distribution changes                                                                                                                                                                                                                                       |
+| Field            | Value                                                                                                                                                                                                                                                                                                                       |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Audience         | Customer security reviewers, technical due-diligence teams, and readers of the source code                                                                                                                                                                                                                                  |
+| Document version | 1.12                                                                                                                                                                                                                                                                                                                        |
+| Document owner   | Kilo engineering                                                                                                                                                                                                                                                                                                            |
+| Codebase version | General review: 0195dc5b (2026-11-10); release credential update: 2026-12-02; conda credentials update: 2026-12-03; NVIDIA model catalog update: 2026-12-03; conda policy lookups update: 2026-12-07; user plugins update: 2026-12-08; conda TLS trust update: 2026-12-11; Kilo Activity discovery and previews: 2026-12-23 |
+| Review cadence   | Quarterly, and before material trust-boundary, data-flow, or distribution changes                                                                                                                                                                                                                                           |
 
 ## Version history
 
@@ -25,8 +25,8 @@
 | 1.8     | 2026-12-07 | Conda policy lookups: the application asks the bundled conda bridge which organization package policies apply to the user's channels; the bridge reads them from Anaconda's services with the same key. |
 | 1.9     | 2026-12-08 | User plugins: users can run their own application plugins as trusted code, off by default and approved per plugin for its exact files.                                                                  |
 | 1.10    | 2026-12-11 | Conda TLS trust: the bundled conda bridge validates package-channel certificates against the operating-system certificate store by default, above system-wide conda configuration and below the user's. |
-| 1.11    | 2026-12-23 | Kilo Home: documented user-authorized discovery through official MCP services, limits on agent reads, model inputs, and local storage.                                                                  |
-| 1.12    | 2026-12-23 | Kilo Home: clarified local storage of Jira issue previews alongside quoted Slack messages.                                                                                                              |
+| 1.11    | 2026-12-23 | Kilo Activity: documented user-authorized discovery through official MCP services, limits on agent reads, model inputs, and local storage.                                                              |
+| 1.12    | 2026-12-23 | Kilo Activity: clarified local storage of Jira issue previews alongside quoted Slack messages.                                                                                                          |
 
 ## Maintainer agent update prompt
 
@@ -208,7 +208,7 @@ flowchart TB
 
 **Anaconda account** (`Feature-dependent`). The user can also sign in to an Anaconda account to use Anaconda services. This uses the OAuth 2.0 authorization code grant with PKCE and a state value in the system browser, returning to a short-lived loopback callback. The resulting access token is exchanged for an Anaconda API key. The Anaconda account is a credential source only; the application's identity remains the Kilo account.
 
-**Collaboration services** (`Feature-dependent`). For Kilo Home discovery, a signed-in user authorizes each source separately in the system browser. The main process uses the OAuth authorization code flow with PKCE and validates the expected destination and state on a short-lived loopback callback. These grants do not replace the user's Kilo identity.
+**Collaboration services** (`Feature-dependent`). For Kilo Activity discovery, a signed-in user authorizes each source separately in the system browser. The main process uses the OAuth authorization code flow with PKCE and validates the expected destination and state on a short-lived loopback callback. These grants do not replace the user's Kilo identity.
 
 ### 5.2 In-application authorization
 
@@ -265,7 +265,7 @@ Credentials at rest rely on operating-system account protections, and applicatio
 | Environments and models   | Python environments, packages, local models   | In the user's home and application data directories                 |
 | Workspaces                | Repositories and notebooks the user registers | User-selected folders edited in place                               |
 
-Local data is protected by operating-system account permissions and the disk encryption the user enables. Home stores source connection details, suggestions with supporting links, and recent check outcomes in local plugin storage, separated by Kilo account and organization. Suggestions can include quoted Slack messages with the author's name and photo, and Jira issue previews with the summary, description excerpt, status, priority and assignee. The keychain protection in section 5.4 applies to the grants, not to the suggestions.
+Local data is protected by operating-system account permissions and the disk encryption the user enables. Activity stores source connection details, suggestions with supporting links, and recent check outcomes in local plugin storage, separated by Kilo account and organization. Suggestions can include quoted Slack messages with the author's name and photo, and Jira issue previews with the summary, description excerpt, status, priority and assignee. The keychain protection in section 5.4 applies to the grants, not to the suggestions.
 
 ### 6.3 What leaves the machine
 
@@ -330,7 +330,7 @@ sequenceDiagram
 
 Agent actions run through the CLI with the user's privileges. Which actions ask first is determined by each tool's approval policy and by the user's Kilo permission configuration, over which the application layers rules that make shell commands with unchecked write destinations, such as archive extraction, ask first; when the user turns on auto-approve, the chat answers permission requests on the user's behalf.
 
-**Home discovery** (`Feature-dependent`). Home checks connected sources when the user connects a source or requests a refresh, not on a schedule. The application configures a temporary Kilo session to deny tools by default, allowing structured output and the run's discovery tools. It limits run duration, tool calls per run, and runs per day. The run also receives the names of the user's workspaces and their folders, so it can suggest where a task belongs. Quoted Slack messages are copied by the main process from the provider's response, not written by the agent; it also looks up the author and downloads their profile photo, without credentials and only from Slack's image host.
+**Activity discovery** (`Feature-dependent`). Activity checks connected sources when the user connects a source or requests a refresh, not on a schedule. The application configures a temporary Kilo session to deny tools by default, allowing structured output and the run's discovery tools. It limits run duration, tool calls per run, and runs per day. The run also receives the names of the user's workspaces and their folders, so it can suggest where a task belongs. Quoted Slack messages are copied by the main process from the provider's response, not written by the agent; it also looks up the author and downloads their profile photo, without credentials and only from Slack's image host.
 
 The agent requests reads through the main process, which checks the source grant and validates arguments against a local allowlist of read operations for the official MCP service. It limits the size of results passed to the agent, checks suggested links against evidence from that run, and requests deletion of the temporary session when the run ends.
 
@@ -479,7 +479,7 @@ Application logging conventions exclude tokens, credentials, and authentication 
 
 ### 10.3 Data residency and retention
 
-Local data can persist until the user deletes it or uninstalls the application. Clearing Home history removes local suggestions and check outcomes without disconnecting sources. Disconnecting a source removes its local grant and associated suggestions; it does not revoke access at the provider. Neither action deletes data already sent to external services.
+Local data can persist until the user deletes it or uninstalls the application. Clearing Activity history removes local suggestions and check outcomes without disconnecting sources. Disconnecting a source removes its local grant and associated suggestions; it does not revoke access at the provider. Neither action deletes data already sent to external services.
 
 Data sent to external services is retained according to the applicable provider's terms and the user's configuration; residency and retention commitments should be stated only in contractual or product documentation after validation against the live service inventory.
 

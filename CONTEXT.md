@@ -30,6 +30,7 @@ examples/
 ├── right-panel-plugin/ @kilo-desktop/example-right-panel example.right-panel: example panels in the shell's right sidebar rail — never bundled
 └── user-plugin/ example.user-hello: a user plugin in plain JavaScript, loaded from the user's plugins folder (not a workspace package)
 plugins/          Bundled plugins, in layers: kernel → kilo.core → kilo.shell → kilo.work-sessions → kilo.chat → features
+├── activity/     @kilo-desktop/plugin-activity kilo.activity: the opt-in cross-workspace queue of work discovered by Kilo from approved sources
 ├── anaconda/     @kilo-desktop/plugin-anaconda kilo.anaconda: the Anaconda account — browser sign-in, the Anaconda API key in the shared Anaconda keyring, its Account settings row — and Anaconda's model catalog for the Local Model Server
 ├── browser/      @kilo-desktop/plugin-browser kilo.browser: Browser panes — web pages, and a workspace's HTML files, in an embedded guest driven through the host's browser
 ├── chat/         @kilo-desktop/plugin-chat  kilo.chat: the chat pane — a work session's chats with the agent, drawn from kilo.core
@@ -40,7 +41,6 @@ plugins/          Bundled plugins, in layers: kernel → kilo.core → kilo.shel
 ├── environments/ @kilo-desktop/plugin-environments kilo.environments: conda environments and packages through the bundled conda bridge, for the person and the agent
 ├── files/        @kilo-desktop/plugin-files kilo.files: the Files pane — browse, edit, rename, trash and mention the files in a work session's workspace folders
 ├── git/          @kilo-desktop/plugin-git   kilo.git: git for workspace folders — work sessions' isolation (`kilo.work-sessions/vcs`), the Changes pane, branches, repository actions, pull requests (and the automatic archive rules built on them) and cloning a repository into a new workspace
-├── home/         @kilo-desktop/plugin-home kilo.home: the opt-in cross-workspace queue of work discovered by Kilo from approved sources
 ├── local-inference/ @kilo-desktop/plugin-local-inference kilo.local-inference: the Local Model Server — GGUF models on this device through a managed llama.cpp router, offered to Kilo as an AI provider and to the composer's model picker
 ├── marketplace/  @kilo-desktop/plugin-marketplace kilo.marketplace: Kilo's Marketplace of agents, skills and MCP servers — the Agent Behavior settings section
 ├── nvidia/       @kilo-desktop/plugin-nvidia kilo.nvidia: NVIDIA's recommended GGUF models as a Local Model Server catalog, launched with NVIDIA's local inference recipes (behind the `nvidia-models` flag)

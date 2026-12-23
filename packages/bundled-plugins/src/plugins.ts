@@ -8,8 +8,8 @@ import filesManifest from "@kilo-desktop/plugin-files/plugin.json";
 import { FILES_DEFINITIONS } from "@kilo-desktop/plugin-files/contracts";
 import gitManifest from "@kilo-desktop/plugin-git/plugin.json";
 import { GIT_DEFINITIONS } from "@kilo-desktop/plugin-git/contracts";
-import homeManifest from "@kilo-desktop/plugin-home/plugin.json";
-import { HOME_DEFINITIONS } from "@kilo-desktop/plugin-home/contracts";
+import activityManifest from "@kilo-desktop/plugin-activity/plugin.json";
+import { ACTIVITY_DEFINITIONS } from "@kilo-desktop/plugin-activity/contracts";
 import notebookManifest from "@kilo-desktop/plugin-notebook/plugin.json";
 import { NOTEBOOK_DEFINITIONS } from "@kilo-desktop/plugin-notebook/contracts";
 import marketplaceManifest from "@kilo-desktop/plugin-marketplace/plugin.json";
@@ -51,7 +51,7 @@ export const BUNDLED_PLUGINS: readonly BundledPlugin[] = [
 	{ manifest: workSessionsManifest, definitions: WORK_SESSIONS_DEFINITIONS },
 	{ manifest: chatManifest, definitions: CHAT_DEFINITIONS },
 	{ manifest: gitManifest, definitions: GIT_DEFINITIONS },
-	{ manifest: homeManifest, definitions: HOME_DEFINITIONS },
+	{ manifest: activityManifest, definitions: ACTIVITY_DEFINITIONS },
 	{ manifest: filesManifest, definitions: FILES_DEFINITIONS },
 	{ manifest: terminalManifest, definitions: TERMINAL_DEFINITIONS },
 	{ manifest: browserManifest, definitions: BROWSER_DEFINITIONS },

@@ -19,8 +19,8 @@ import environmentsManifest from "@kilo-desktop/plugin-environments/plugin.json"
 import { environmentsMainEntry } from "@kilo-desktop/plugin-environments/main";
 import gitManifest from "@kilo-desktop/plugin-git/plugin.json";
 import { gitMainEntry } from "@kilo-desktop/plugin-git/main";
-import homeManifest from "@kilo-desktop/plugin-home/plugin.json";
-import { homeMainEntry } from "@kilo-desktop/plugin-home/main";
+import activityManifest from "@kilo-desktop/plugin-activity/plugin.json";
+import { activityMainEntry } from "@kilo-desktop/plugin-activity/main";
 import localInferenceManifest from "@kilo-desktop/plugin-local-inference/plugin.json";
 import { localInferenceMainEntry } from "@kilo-desktop/plugin-local-inference/main";
 import marketplaceManifest from "@kilo-desktop/plugin-marketplace/plugin.json";
@@ -45,7 +45,7 @@ export const MAIN_ENTRIES: Readonly<Record<string, PluginEntry>> = {
 	[workSessionsManifest.id]: workSessionsMainEntry,
 	[chatManifest.id]: chatMainEntry,
 	[gitManifest.id]: gitMainEntry,
-	[homeManifest.id]: homeMainEntry,
+	[activityManifest.id]: activityMainEntry,
 	[filesManifest.id]: filesMainEntry,
 	[terminalManifest.id]: terminalMainEntry,
 	[browserManifest.id]: browserMainEntry,

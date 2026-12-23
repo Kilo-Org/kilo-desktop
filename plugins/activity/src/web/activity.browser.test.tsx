@@ -4,7 +4,7 @@ import { page, userEvent } from "vitest/browser";
 import { KernelError } from "@kilo-desktop/kernel";
 
 import type { Card, Run, SourceState } from "../contracts";
-import { renderHome } from "../test/home-host";
+import { renderActivity } from "../test/activity-host";
 
 const workspace: SourceState = {
 	source: "slack",
@@ -42,8 +42,9 @@ const handoff: Card = {
 };
 
 it("requires sign-in before either source can connect", async () => {
-	const { command, methods, update } = await renderHome({ signedIn: false });
-	await command("show");
+	const { methods, update } = await renderActivity({ signedIn: false });
+	await page.getByRole("button", { name: "Activity" }).click();
+	await expect.element(page.getByRole("heading", { name: "Set up Activity" })).toBeVisible();
 	const slack = page.getByRole("button", { name: "Connect Slack" });
 	const jira = page.getByRole("button", { name: "Connect Jira" });
 	await expect.element(slack).toBeDisabled();
@@ -63,7 +64,7 @@ it("requires sign-in before either source can connect", async () => {
 });
 
 it("moves connections into Customize as soon as one source is approved", async () => {
-	const { command, update } = await renderHome();
+	const { command, update } = await renderActivity();
 	await command("show");
 	const customize = page.getByRole("button", { name: "Customize" });
 	const jira: SourceState = { source: "jira", status: "disconnected", scopes: [] };
@@ -76,7 +77,7 @@ it("moves connections into Customize as soon as one source is approved", async (
 	await expect.element(customize).toBeVisible();
 	await expect.element(connect).not.toBeInTheDocument();
 	await customize.click();
-	const dialog = page.getByRole("dialog", { name: "Customize Home" });
+	const dialog = page.getByRole("dialog", { name: "Customize Activity" });
 	await expect.element(dialog.getByRole("button", { name: "Connect Jira" })).toBeVisible();
 	await expect.element(dialog.getByRole("button", { name: "Disconnect Slack" })).toBeVisible();
 	await userEvent.keyboard("{Escape}");
@@ -88,16 +89,16 @@ it("moves connections into Customize as soon as one source is approved", async (
 });
 
 it("shows per-source progress and recovers from failed checks without claiming an empty queue", async () => {
-	const { command, methods, update } = await renderHome({
+	const { command, methods, update } = await renderActivity({
 		sources: [
 			{ ...workspace, status: "checking" },
 			{ source: "jira", status: "authorizing", scopes: [] },
 		],
 		runs: [check],
 	});
-	await page.getByTestId("session-list-home").click();
-	const slack = page.getByTestId("home-status-slack");
-	const jira = page.getByTestId("home-status-jira");
+	await page.getByTestId("session-list-activity").click();
+	const slack = page.getByTestId("activity-status-slack");
+	const jira = page.getByTestId("activity-status-jira");
 	const customize = page.getByRole("button", { name: "Customize" });
 	await customize.click();
 	await expect.element(slack.getByText(/Checking/)).toBeVisible();
@@ -138,7 +139,7 @@ it("shows per-source progress and recovers from failed checks without claiming a
 });
 
 it("keeps clearing local check history separate from disconnecting a source", async () => {
-	const { command, methods, update } = await renderHome({
+	const { command, methods, update } = await renderActivity({
 		sources: [workspace, site],
 		runs: [{ ...check, finishedAt: 2, outcomes: [{ source: "slack", status: "complete" }] }],
 	});
@@ -165,13 +166,13 @@ it("keeps clearing local check history separate from disconnecting a source", as
 });
 
 it("counts one task as evidence arrives from both sources and hands the original to the OS", async () => {
-	const { update, openExternal } = await renderHome({
+	const { update, openExternal } = await renderActivity({
 		sources: [workspace, { ...site, status: "checking" }],
 		runs: [{ ...check, sources: ["jira"] }],
 	});
-	await page.getByTestId("session-list-home").click();
+	await page.getByTestId("session-list-activity").click();
 	update({ cards: [handoff] });
-	await expect.element(page.getByTestId("session-list-home-count")).toHaveTextContent("1");
+	await expect.element(page.getByTestId("session-list-activity-count")).toHaveTextContent("1");
 	await page.getByRole("button", { name: handoff.title }).click();
 	const task = page.getByRole("article", { name: handoff.title });
 	await expect.element(page.getByText(handoff.why)).toBeVisible();
@@ -203,7 +204,7 @@ it("navigates the feed by keyboard and remembers the expanded task on return", a
 		"Update the changelog",
 		"Send the release notes",
 	].map((title, index) => ({ ...handoff, id: `task-${index}`, title }));
-	const { command } = await renderHome({
+	const { command } = await renderActivity({
 		cards,
 		sources: [workspace, site],
 		runs: [{ ...check, finishedAt: 2 }],
@@ -225,12 +226,12 @@ it("navigates the feed by keyboard and remembers the expanded task on return", a
 	await expect.element(details).toHaveAccessibleName("Send the release notes");
 	await page.getByTestId("session-list-saved").click();
 	await expect.element(details).not.toBeInTheDocument();
-	await page.getByTestId("session-list-home").click();
+	await page.getByTestId("session-list-activity").click();
 	await expect.element(last).toHaveAttribute("aria-expanded", "true");
 	await expect.element(details).toHaveAccessibleName("Send the release notes");
 	await last.click();
 	await page.getByTestId("session-list-saved").click();
-	await page.getByTestId("session-list-home").click();
+	await page.getByTestId("session-list-activity").click();
 	await expect.element(last).toHaveAttribute("aria-expanded", "false");
 });
 
@@ -242,7 +243,7 @@ it.each([1280, 760])("expands one task inline at a time at %i px", async (width)
 		title: "Review the rollout",
 		why: "Access was restored.",
 	};
-	const { command } = await renderHome({
+	const { command } = await renderActivity({
 		cards: [handoff, issue],
 		sources: [workspace, site],
 		runs: [{ ...check, finishedAt: 2 }],
@@ -263,7 +264,7 @@ it.each([1280, 760])("expands one task inline at a time at %i px", async (width)
 });
 
 it("starts a session from the task's own action", async () => {
-	const { command, startChat } = await renderHome({
+	const { command, startChat } = await renderActivity({
 		cards: [handoff],
 		sources: [workspace, site],
 		runs: [{ ...check, finishedAt: 2 }],
@@ -289,7 +290,7 @@ it("starts a session from the task's own action", async () => {
 
 it("starts in the suggested workspace unless the person picks another or none", async () => {
 	const review = { ...handoff, action: "Review PR", workspaceId: "Example App" };
-	const { command, methods, startChat, update } = await renderHome({
+	const { command, methods, startChat, update } = await renderActivity({
 		cards: [review],
 		sources: [workspace, site],
 		runs: [{ ...check, finishedAt: 2 }],
@@ -316,7 +317,7 @@ it("starts in the suggested workspace unless the person picks another or none", 
 });
 
 it("treats a removed workspace as none and hides the choice when there is nothing to choose", async () => {
-	const { command } = await renderHome(
+	const { command } = await renderActivity(
 		{
 			cards: [{ ...handoff, workspaceId: "Removed" }],
 			sources: [workspace, site],
@@ -343,7 +344,7 @@ const message = {
 };
 
 it("shows the sender when there is no summary and expands the original Slack message", async () => {
-	const { command, openExternal, startChat } = await renderHome({
+	const { command, openExternal, startChat } = await renderActivity({
 		cards: [{ ...handoff, why: "", message }],
 		sources: [workspace, site],
 		runs: [{ ...check, finishedAt: 2 }],
@@ -376,7 +377,7 @@ it("shows the original issue and keeps both sources accessible on a linked task"
 		description: "Export is missing from the file menu.",
 	};
 	const url = "https://team.atlassian.net/browse/APP-12";
-	const { command, openExternal } = await renderHome({
+	const { command, openExternal } = await renderActivity({
 		cards: [
 			{
 				...handoff,
@@ -400,7 +401,7 @@ it("shows the original issue and keeps both sources accessible on a linked task"
 });
 
 it("offers no session without the chat plugin", async () => {
-	const { command } = await renderHome(
+	const { command } = await renderActivity(
 		{ cards: [handoff], sources: [workspace, site], runs: [{ ...check, finishedAt: 2 }] },
 		{ chat: false },
 	);
@@ -418,7 +419,7 @@ it("publishes new results without moving a row under the pointer and removes wit
 		title: "Resolve the outage",
 		evidence: [{ source: "jira", url: "https://team.atlassian.net/browse/APP-15" }],
 	};
-	const { command, update } = await renderHome({
+	const { command, update } = await renderActivity({
 		cards: [handoff],
 		sources: [workspace, { ...site, status: "checking" }],
 		runs: [check],

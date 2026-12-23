@@ -27,7 +27,10 @@ export function ConfirmAction({
 	const [open, setOpen] = useState(false);
 	return (
 		<AlertDialog open={open} onOpenChange={setOpen}>
-			<AlertDialogTrigger data-qa-id={`home-${id}`} render={<Button size="xs" variant="ghost" />}>
+			<AlertDialogTrigger
+				data-qa-id={`activity-${id}`}
+				render={<Button size="xs" variant="ghost" />}
+			>
 				{label}
 			</AlertDialogTrigger>
 			<AlertDialogContent>
@@ -36,10 +39,10 @@ export function ConfirmAction({
 					<AlertDialogDescription>{children}</AlertDialogDescription>
 				</AlertDialogHeader>
 				<AlertDialogFooter>
-					<AlertDialogCancel data-qa-id={`home-cancel-${id}`}>Cancel</AlertDialogCancel>
+					<AlertDialogCancel data-qa-id={`activity-cancel-${id}`}>Cancel</AlertDialogCancel>
 					<AlertDialogAction
 						variant="destructive"
-						data-qa-id={`home-confirm-${id}`}
+						data-qa-id={`activity-confirm-${id}`}
 						onClick={() => {
 							setOpen(false);
 							onConfirm();

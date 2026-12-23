@@ -1,21 +1,21 @@
 import { click, expectElementToBeVisible, getLocatorByTestId } from "@anaconda/playwright-utils";
 
-export class HomePage {
+export class ActivityPage {
 	async open(): Promise<void> {
-		await click(getLocatorByTestId("session-list-home"));
+		await click(getLocatorByTestId("session-list-activity"));
 		await expectElementToBeVisible(
-			getLocatorByTestId("home-view"),
-			"Home should open in the main area",
+			getLocatorByTestId("activity-view"),
+			"Activity should open in the main area",
 		);
 	}
 
 	async verifyFirstRun(): Promise<void> {
 		await expectElementToBeVisible(
-			getLocatorByTestId("home-connect-slack"),
+			getLocatorByTestId("activity-connect-slack"),
 			"Slack should be available independently",
 		);
 		await expectElementToBeVisible(
-			getLocatorByTestId("home-connect-jira"),
+			getLocatorByTestId("activity-connect-jira"),
 			"Jira should be available independently",
 		);
 	}

@@ -1,4 +1,7 @@
-import { afterEach, expect, it, vi } from "vitest";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterEach, expect, it, onTestFinished, vi } from "vitest";
 import {
 	definePlugin,
 	KernelIdentityProvider,
@@ -19,8 +22,8 @@ import {
 } from "@kilo-desktop/plugin-work-sessions/contracts";
 import workSessions from "@kilo-desktop/plugin-work-sessions/plugin.json";
 import manifest from "../../plugin.json";
-import { HOME_DEFINITIONS, Tasks } from "../contracts";
-import { homeMainEntry } from "./index";
+import { ACTIVITY_DEFINITIONS, Tasks } from "../contracts";
+import { activityMainEntry } from "./index";
 
 const link = "https://team.atlassian.net/browse/APP-12";
 const handoff: DiscoveryProposal = {
@@ -64,12 +67,12 @@ afterEach(async () => {
 
 async function boot(
 	run: DomainObjectMethodImpls<typeof Discovery>["run"],
-	storage = createMemoryStorage("/home"),
+	storage = createMemoryStorage("/activity"),
 ) {
 	let org = "team";
 	let notify = () => {};
 	kernel = createMainKernel({
-		host: createTestHost({ flagOverrides: { "proactive-home": true } }),
+		host: createTestHost({ flagOverrides: { activity: true } }),
 		hostServices: () => ({ storage }),
 		registrations: [
 			{
@@ -119,7 +122,7 @@ async function boot(
 					},
 				}),
 			},
-			{ manifest, definitions: HOME_DEFINITIONS, entry: homeMainEntry },
+			{ manifest, definitions: ACTIVITY_DEFINITIONS, entry: activityMainEntry },
 		],
 	});
 	await kernel.start();
@@ -133,6 +136,30 @@ async function boot(
 		},
 	};
 }
+
+it("moves the existing queue to Activity without replacing a newer checkpoint", async () => {
+	const root = await mkdtemp(path.join(tmpdir(), "kilo-activity-"));
+	onTestFinished(() => rm(root, { recursive: true, force: true }));
+	const legacy = path.join(root, "kilo.home");
+	const current = path.join(root, manifest.id);
+	const storage = createMemoryStorage(current);
+	const run = vi.fn<DomainObjectMethodImpls<typeof Discovery>["run"]>();
+	const first = await boot(run, storage);
+	await first.tasks.methods.clear({});
+	await kernel.stop();
+	const [namespace, checkpoint] = [...storage.saved.entries()][0]!;
+	const filename = `${namespace}.json`;
+	const saved = JSON.stringify(checkpoint);
+	await mkdir(legacy);
+	await writeFile(path.join(legacy, filename), saved);
+	await boot(run, storage);
+	expect(await readFile(path.join(current, filename), "utf8")).toBe(saved);
+	await expect(readFile(path.join(legacy, filename))).rejects.toMatchObject({ code: "ENOENT" });
+	await kernel.stop();
+	await writeFile(path.join(legacy, filename), "older");
+	await boot(run, storage);
+	expect(await readFile(path.join(current, filename), "utf8")).toBe(saved);
+});
 
 it("automatically checks on approval, restores without rerunning, and enriches an explicit cross-link under the same identity", async () => {
 	const run = vi.fn<DomainObjectMethodImpls<typeof Discovery>["run"]>(({ sources }) => ({

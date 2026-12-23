@@ -1,9 +1,9 @@
 {
-	"name": "@kilo-desktop/plugin-home",
+	"name": "@kilo-desktop/plugin-activity",
 	"version": "1.0.0",
 	"private": true,
 	"type": "module",
-	"description": "kilo.home: evidence-backed work suggestions from approved sources",
+	"description": "kilo.activity: evidence-backed work suggestions from approved sources",
 	"author": "Anaconda, Inc.",
 	"license": "SEE LICENSE IN ../../LICENSE.md",
 	"exports": {

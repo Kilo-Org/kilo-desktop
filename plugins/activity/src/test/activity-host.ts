@@ -11,11 +11,11 @@ import chatManifest from "@kilo-desktop/plugin-chat/plugin.json";
 import { renderWorkSessions, workspace } from "@kilo-desktop/plugin-work-sessions/testing";
 
 import manifest from "../../plugin.json";
-import { HOME_DEFINITIONS, type HomeState, Tasks } from "../contracts";
-import { homeWebEntry } from "../web";
+import { ACTIVITY_DEFINITIONS, type ActivityState, Tasks } from "../contracts";
+import { activityWebEntry } from "../web";
 
-export async function renderHome(
-	initial: Partial<HomeState> = {},
+export async function renderActivity(
+	initial: Partial<ActivityState> = {},
 	{ chat = true, workspaces = ["Example App", "Website"] } = {},
 ) {
 	const startChat = vi.fn<DomainObjectMethodImpls<typeof Composer>["startChat"]>(() => ({
@@ -52,7 +52,7 @@ export async function renderHome(
 	const { host } = await renderWorkSessions({
 		workspaces: workspaces.map((name) => workspace(name, name)),
 		activeWorkspaceId: workspaces.at(-1) ?? null,
-		flags: { "proactive-home": true },
+		flags: { activity: true },
 		beforeRender(main) {
 			main.kernelSdk.domainObjects.provide(KernelOs, () => ({
 				initialState: {},
@@ -68,8 +68,8 @@ export async function renderHome(
 			...(chat ? [chatPlugin] : []),
 			{
 				manifest,
-				definitions: HOME_DEFINITIONS,
-				web: homeWebEntry,
+				definitions: ACTIVITY_DEFINITIONS,
+				web: activityWebEntry,
 				main: {
 					register(sdk: PluginSdk) {
 						tasks = sdk.domainObjects.provide(Tasks, () => ({
@@ -94,7 +94,7 @@ export async function renderHome(
 		methods,
 		openExternal,
 		startChat,
-		update: (next: Partial<HomeState>) => tasks.setState({ ...tasks.state, ...next }),
-		command: (id: string) => host.renderer.commands.execute(`kilo.home/${id}`),
+		update: (next: Partial<ActivityState>) => tasks.setState({ ...tasks.state, ...next }),
+		command: (id: string) => host.renderer.commands.execute(`kilo.activity/${id}`),
 	};
 }

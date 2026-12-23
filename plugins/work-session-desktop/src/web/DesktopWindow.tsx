@@ -327,7 +327,7 @@ export const DesktopWindow: FC<{
 	const dockRow = dockSlot?.row;
 	const dockRight = dockSlot?.right;
 	const dockTop = dockSlot?.top;
-	const dockZIndex = dockSlot?.zIndex;
+	const frameZIndex = frame.zIndex;
 
 	// Animate transitions into/out of the right-hand minimized dock (and dock slot reflows)
 	// using GPU-composited transforms without forcing layout reads during drag or resize.
@@ -355,15 +355,9 @@ export const DesktopWindow: FC<{
 		if (toggledMinimized && minimized) {
 			const fromRect = pendingFrom ?? prev.rect;
 			if (fromRect) {
-				const running = animateMinimizeToDock(
-					element,
-					fromRect,
-					nextRect,
-					dockZIndex ?? 1200,
-					() => {
-						if (activeAnimationRef.current === running) activeAnimationRef.current = null;
-					},
-				);
+				const running = animateMinimizeToDock(element, fromRect, nextRect, frameZIndex, () => {
+					if (activeAnimationRef.current === running) activeAnimationRef.current = null;
+				});
 				if (running) activeAnimationRef.current = running;
 			}
 		} else {
@@ -415,7 +409,7 @@ export const DesktopWindow: FC<{
 			top: dockTop,
 			rect: nextRect.width > 0 && nextRect.height > 0 ? nextRect : (prev?.rect ?? null),
 		};
-	}, [minimized, hidden, dockColumn, dockRow, dockRight, dockTop, dockZIndex]);
+	}, [minimized, hidden, dockColumn, dockRow, dockRight, dockTop, frameZIndex]);
 
 	const effectiveZIndex = dockSlot ? dockSlot.zIndex : frame.zIndex;
 	const windowStyle = maximized

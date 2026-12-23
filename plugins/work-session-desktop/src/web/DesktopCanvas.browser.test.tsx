@@ -331,6 +331,8 @@ describe("kilo.work-session-desktop plugin", () => {
 
 		const surface = page.getByTestId("chat-pane-desktop-surface");
 		await expect.element(surface).toBeVisible();
+		// Desktop surface isolates its stacking context so window z-indices never cover app top-bar dropdowns.
+		expect(getComputedStyle(surface.element()).isolation).toBe("isolate");
 		const winA = () => document.body.querySelector<HTMLElement>("[data-desktop-window='group:a']")!;
 		const winC = () => document.body.querySelector<HTMLElement>("[data-desktop-window='group:c']")!;
 		const winD = () => document.body.querySelector<HTMLElement>("[data-desktop-window='group:d']")!;
@@ -344,6 +346,8 @@ describe("kilo.work-session-desktop plugin", () => {
 
 		// Minimize three windows out of creation order (d -> c -> a); each appends to the bottom of the RHS column.
 		await page.getByTestId("chat-pane-minimize-group:d").click();
+		// Minimized cards sit underneath open floating windows on the canvas.
+		expect(Number(winD().dataset.windowZ)).toBeLessThan(Number(winA().dataset.windowZ));
 		await page.getByTestId("chat-pane-minimize-group:c").click();
 		await page.getByTestId("chat-pane-minimize-group:a").click();
 		expect(winA().dataset.minimized).toBe("true");

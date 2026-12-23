@@ -315,7 +315,7 @@ describe("move, resize, raise, clamp, detach, and minimize", () => {
 			width: DESKTOP_MINIMIZED_WIDTH,
 			column: 0,
 			row: 0,
-			zIndex: DESKTOP_DOCK_Z_BASE + 1,
+			zIndex: DESKTOP_DOCK_Z_BASE,
 		});
 		expect(tall["group:b"]).toEqual({
 			right: DESKTOP_PADDING,
@@ -323,8 +323,9 @@ describe("move, resize, raise, clamp, detach, and minimize", () => {
 			width: DESKTOP_MINIMIZED_WIDTH,
 			column: 0,
 			row: 1,
-			zIndex: DESKTOP_DOCK_Z_BASE + 2,
+			zIndex: DESKTOP_DOCK_Z_BASE,
 		});
+		expect(tall["group:a"]!.zIndex).toBeLessThan(frames["group:d"]!.zIndex);
 		expect(tall["group:c"]!.column).toBe(0);
 		expect(tall["group:c"]!.row).toBe(2);
 

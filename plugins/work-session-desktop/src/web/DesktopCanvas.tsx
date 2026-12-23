@@ -397,7 +397,7 @@ export const DesktopCanvas: FC<PaneArrangementProps> = ({
 		<div
 			ref={surfaceRef}
 			className={cn(
-				"relative min-h-0 min-w-0 flex-1 overflow-hidden rounded-lg border border-border/40 bg-muted/25",
+				"relative isolate min-h-0 min-w-0 flex-1 overflow-hidden rounded-lg border border-border/40 bg-muted/25",
 				"[background-image:radial-gradient(color-mix(in_srgb,var(--color-foreground)_10%,transparent)_1px,transparent_1px)] [background-size:20px_20px]",
 			)}
 			data-qa-id="chat-pane-desktop-surface"

@@ -45,7 +45,7 @@ export const DESKTOP_WINDOW_MIN_HEIGHT = 180;
 export const DESKTOP_TITLEBAR_HEIGHT = 40;
 export const DESKTOP_MIN_VISIBLE_X = 120;
 export const DESKTOP_PINNED_Z_BASE = 1000;
-export const DESKTOP_DOCK_Z_BASE = DESKTOP_PINNED_Z_BASE + 200;
+export const DESKTOP_DOCK_Z_BASE = 0;
 export const DESKTOP_MINIMIZED_WIDTH = 200;
 export const DESKTOP_MINIMIZED_GAP = 8;
 
@@ -522,7 +522,7 @@ export function resolveMinimizedDockSlots(
 			width: Math.round(slotWidth),
 			column,
 			row,
-			zIndex: DESKTOP_DOCK_Z_BASE + index + 1,
+			zIndex: DESKTOP_DOCK_Z_BASE,
 		};
 	}
 	return slots;

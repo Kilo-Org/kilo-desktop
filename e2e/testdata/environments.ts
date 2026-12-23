@@ -6,6 +6,11 @@ export function uniqueEnvironmentName(prefix: string): string {
 	return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 }
 
+/** YAML for an import file; omit `name` to exercise the name-required failure path. */
+export function importEnvironmentYaml(name?: string): string {
+	return `${name ? `name: ${name}\n` : ""}dependencies: []\n`;
+}
+
 /** The worker's conda sandbox: `envsDir` is conda's first envs directory and holds the seed;
  * `sortEnvsDirs` holds one environment each so name and location sorting disagree;
  * `condarcPath` keeps real creates offline.
@@ -103,6 +108,18 @@ export const environmentsData = {
 	/** Seeded environment whose conda-meta reports an installed Python. */
 	pythonEnvName: "e2e-python",
 	pythonVersion: "3.12.7",
+	/** Import from file dialog: fixtures, copy, and the errors it reports. */
+	importFlow: {
+		envNamePrefix: "e2e-imported",
+		overrideNamePrefix: "e2e-imported-override",
+		fileName: "environment.yml",
+		yamlFileName: "environment.yaml",
+		invalidFileName: "notes.txt",
+		invalidName: "name with space",
+		invalidNameMessage:
+			"Name must start with a letter or digit and contain only letters, digits, '.', '_', or '-'.",
+		readFailureMessage: "Could not read the selected file. Select it again.",
+	},
 	/** Product budget for the create dialog's first package page. */
 	createPackageListBudgetMs: 2_000,
 	/** The real bridge applies an empty create offline; allow for its cold start. */

@@ -9,19 +9,22 @@ import {
 	expectElementToBeVisible,
 	expectElementToContainText,
 	expectElementToHaveAttribute,
+	expectElementToHaveCount,
 	expectElementToHaveText,
 	expectElementToHaveValue,
 	expectElementValueToBeEmpty,
 	expectElementValueNotToBeEmpty,
 	fill,
+	getLocator,
 	getLocatorByRole,
 	getLocatorByTestId,
 	getLocatorByText,
 	getPage,
 	getText,
+	isElementVisible,
 	pressPageKeyboard,
 } from "@anaconda/playwright-utils";
-import { expect, type Locator } from "@playwright/test";
+import { expect, type ElectronApplication, type Locator } from "@playwright/test";
 
 import { type CondaSandbox, environmentsData } from "../../testdata/environments.js";
 
@@ -96,6 +99,27 @@ export class EnvironmentsPage {
 	private readonly createPrefixError = () => getLocatorByTestId("environments-create-prefix-error");
 	private readonly createCancelButton = () =>
 		this.createDialog().getByRole("button", { name: "Cancel" });
+	private readonly importMenuItem = () => getLocatorByTestId("environments-import-item");
+	private readonly importDialog = () => getLocatorByTestId("environments-import-dialog");
+	private readonly importDropzone = () => getLocatorByTestId("environments-import-dropzone");
+	private readonly importBrowseButton = () => getLocatorByTestId("environments-import-browse");
+	private readonly importFileDisplay = () => getLocatorByTestId("environments-import-file-display");
+	private readonly importFilePreview = () => getLocatorByTestId("environments-import-file-preview");
+	private readonly importPolicyNote = () => getLocatorByTestId("environments-import-policy-note");
+	private readonly importNameInput = () => getLocatorByTestId("environments-import-name");
+	private readonly importSubmitButton = () => getLocatorByTestId("environments-import-submit");
+	private readonly importCancelButton = () =>
+		this.importDialog().getByRole("button", { name: "Cancel" });
+	private readonly importRemoveFileButton = () =>
+		this.importDialog().getByRole("button", { name: "Remove file" });
+	// Sonner's toast <li> has no role or test id; find the one carrying a title.
+	private readonly toastWithTitle = (title: string) =>
+		getLocator("[data-sonner-toast]").filter({
+			has: getLocatorByText(title, { exact: true }),
+		});
+	// Failed-job toasts never auto-dismiss (`duration: Infinity`); Sonner marks them
+	// with data-type="error", which lets teardown clear any of them without a title.
+	private readonly errorToast = () => getLocator('[data-sonner-toast][data-type="error"]');
 	private readonly sandboxLocationOption = () =>
 		getLocatorByRole("option").filter({ hasText: this.sandbox.envsDir });
 	private readonly searchInput = () => getLocatorByTestId("environments-search-input");
@@ -155,7 +179,10 @@ export class EnvironmentsPage {
 	private readonly removePackageConfirm = () =>
 		getLocatorByTestId("environments-conda-remove-pkg-confirm-btn");
 
-	constructor(private readonly sandbox: CondaSandbox) {}
+	constructor(
+		private readonly sandbox: CondaSandbox,
+		private readonly electronApp: ElectronApplication,
+	) {}
 
 	/**
 	 * Waits past sign-in and the bridge's warm-up within one `settledTimeoutMs` budget, and fails
@@ -875,6 +902,223 @@ export class EnvironmentsPage {
 		await expectElementToBeHidden(
 			this.cloneDialog(),
 			"The Clone dialog should close between tests",
+		);
+	}
+
+	/**
+	 * Opens Import from file from the New environment menu. Its drop zone,
+	 * Browse control, and disabled Import prove the dialog is ready for a file.
+	 */
+	async openImportDialog(): Promise<void> {
+		await click(this.newEnvironmentMenu());
+		await click(this.importMenuItem());
+		await expectElementToBeVisible(
+			this.importDialog(),
+			"Import file should open the Import from file dialog",
+		);
+		await expectElementToBeVisible(
+			this.importDropzone(),
+			"The dialog should show the file drop zone before a file is selected",
+		);
+		await expectElementToBeVisible(this.importBrowseButton(), "The drop zone should offer Browse");
+		await expectElementToBeDisabled(this.importSubmitButton(), {
+			message: "Import should stay disabled until a file is selected",
+		});
+	}
+
+	/**
+	 * Clicks Browse after stubbing Electron's native open dialog in main to
+	 * return `filePath` (`null` cancels). The packaged app cannot drive the OS
+	 * file chooser, so the stub stands in for it; it is restored when the
+	 * environmentsPage fixture tears down.
+	 */
+	async browseImportFile(filePath: string | null): Promise<void> {
+		const before = await this.importPickerCalls();
+		await this.electronApp.evaluate(({ dialog }, pickedPath) => {
+			type Globals = typeof globalThis & {
+				__environmentsImportOriginalShowOpenDialog?: typeof dialog.showOpenDialog;
+				__environmentsImportPickerPath?: string | null;
+				__environmentsImportPickerCalls?: number;
+			};
+			const globals = globalThis as Globals;
+			globals.__environmentsImportOriginalShowOpenDialog ??= dialog.showOpenDialog;
+			globals.__environmentsImportPickerPath = pickedPath;
+			(dialog as { showOpenDialog: typeof dialog.showOpenDialog }).showOpenDialog = async () => {
+				globals.__environmentsImportPickerCalls =
+					(globals.__environmentsImportPickerCalls ?? 0) + 1;
+				const selectedPath = globals.__environmentsImportPickerPath ?? null;
+				return selectedPath
+					? { canceled: false, filePaths: [selectedPath], bookmarks: [] }
+					: { canceled: true, filePaths: [], bookmarks: [] };
+			};
+		}, filePath);
+		await click(this.importBrowseButton());
+		await expect
+			.poll(() => this.importPickerCalls(), {
+				message: "Browse should ask main to open the native file picker",
+			})
+			.toBeGreaterThan(before);
+	}
+
+	private async importPickerCalls(): Promise<number> {
+		return this.electronApp.evaluate(() => {
+			type Globals = typeof globalThis & { __environmentsImportPickerCalls?: number };
+			return (globalThis as Globals).__environmentsImportPickerCalls ?? 0;
+		});
+	}
+
+	/** Restores Electron's native open dialog after a test stubbed it. */
+	async restoreNativeFilePicker(): Promise<void> {
+		await this.electronApp.evaluate(({ dialog }) => {
+			type Globals = typeof globalThis & {
+				__environmentsImportOriginalShowOpenDialog?: typeof dialog.showOpenDialog;
+				__environmentsImportPickerPath?: string | null;
+				__environmentsImportPickerCalls?: number;
+			};
+			const globals = globalThis as Globals;
+			if (globals.__environmentsImportOriginalShowOpenDialog) {
+				(dialog as { showOpenDialog: typeof dialog.showOpenDialog }).showOpenDialog =
+					globals.__environmentsImportOriginalShowOpenDialog;
+				delete globals.__environmentsImportOriginalShowOpenDialog;
+			}
+			delete globals.__environmentsImportPickerPath;
+			delete globals.__environmentsImportPickerCalls;
+		});
+	}
+
+	/** The picked file is listed with its YAML preview, policy note and extracted name. */
+	async verifyImportFileSelected(options: {
+		fileName: string;
+		name: string;
+		yaml: string;
+	}): Promise<void> {
+		await expectElementToBeVisible(
+			this.importFileDisplay(),
+			"The selected environment file should replace the drop zone",
+		);
+		await expectElementToContainText(this.importFileDisplay(), options.fileName, {
+			message: `The file display should name "${options.fileName}"`,
+		});
+		await expectElementToBeVisible(
+			this.importFilePreview(),
+			"The dialog should preview the selected YAML file",
+		);
+		await expectElementToContainText(this.importFilePreview(), options.yaml.trim(), {
+			message: "The YAML preview should show the file's contents",
+		});
+		await expectElementToBeVisible(
+			this.importPolicyNote(),
+			"The dialog should explain what the organization's package policy does not cover",
+		);
+		await this.verifyImportName(options.name);
+	}
+
+	/** The name override field holds `name`, typically extracted from the file. */
+	async verifyImportName(name: string): Promise<void> {
+		await expectElementToHaveValue(this.importNameInput(), name, {
+			message: `The name override should hold "${name}"`,
+		});
+	}
+
+	/** Replaces the name extracted from the file with `name`. */
+	async setImportName(name: string): Promise<void> {
+		await fill(this.importNameInput(), name);
+	}
+
+	async submitImport(): Promise<void> {
+		await click(this.importSubmitButton());
+	}
+
+	async verifyImportValidationError(message: string): Promise<void> {
+		await expectElementToBeVisible(this.importDialog().getByText(message, { exact: true }), {
+			message: `The dialog should show the validation error "${message}"`,
+		});
+	}
+
+	/** No file is selected: the drop zone is shown and Import stays disabled. */
+	async verifyImportDropzone(): Promise<void> {
+		await expectElementToBeVisible(
+			this.importDropzone(),
+			"The dialog should show the file drop zone when no file is selected",
+		);
+		await expectElementToBeDisabled(this.importSubmitButton(), {
+			message: "Import should stay disabled while no file is selected",
+		});
+	}
+
+	async removeImportFile(): Promise<void> {
+		await click(this.importRemoveFileButton());
+		await this.verifyImportDropzone();
+	}
+
+	async cancelImportDialog(): Promise<void> {
+		await click(this.importCancelButton());
+		await expectElementToBeHidden(this.importDialog(), "Cancel should close the import dialog");
+	}
+
+	/** The import finished: the dialog closed, its toast cleared, and the environment is listed. */
+	async verifyImportSucceeded(name: string): Promise<void> {
+		await expectElementToBeHidden(this.importDialog(), {
+			message: `Importing "${name}" should close the dialog once the environment is created`,
+			timeout: environmentsData.createTimeoutMs,
+		});
+		await this.assertAndDismissToast(`${name} created`);
+		await this.verifyEnvironmentListed(name);
+	}
+
+	/** A failed import shows and dismisses its error toast, leaving the file re-staged for a retry. */
+	async verifyImportFailed(fileName: string): Promise<void> {
+		await expectElementToBeVisible(
+			getLocatorByText(`Could not create ${fileName}`, { exact: true }),
+			{ message: `A failed import should show a "Could not create ${fileName}" error toast` },
+		);
+		await expectElementToBeVisible(
+			this.importDialog(),
+			"A failed import should keep the dialog open for a retry",
+		);
+		await expectElementToBeEnabled(this.importSubmitButton(), {
+			message: "The dialog should re-stage the file so Import can be retried",
+		});
+		await this.dismissImportErrorToastsIfVisible();
+	}
+
+	/** Asserts the titled toast is shown, closes that toast, and asserts it is gone. */
+	private async assertAndDismissToast(title: string): Promise<void> {
+		await expectElementToBeVisible(this.toastWithTitle(title), {
+			message: `The "${title}" toast should be visible`,
+		});
+		await click(this.toastWithTitle(title).getByRole("button", { name: "Close toast" }));
+		await expectElementToHaveCount(this.toastWithTitle(title), 0, {
+			message: `The "${title}" toast should be dismissed`,
+		});
+	}
+
+	/**
+	 * Dismisses any failed-job error toast still shown. Those never auto-dismiss and the worker
+	 * shares one app, so teardown must clear them regardless of the name in the title. The bounded
+	 * wait lets a toast triggered by a failing test render before probing; auto-dismissing success
+	 * toasts are never touched.
+	 */
+	async dismissImportErrorToastsIfVisible(): Promise<void> {
+		const errorToast = this.errorToast();
+		if (!(await isElementVisible(errorToast, { timeout: 500 }))) return;
+		await expectElementToHaveCount(errorToast, 1, {
+			message: "A failed import should leave one removable error toast",
+		});
+		await click(errorToast.getByRole("button", { name: "Close toast" }));
+		await expectElementToHaveCount(errorToast, 0, {
+			message: "The failed import's error toast should be dismissed",
+		});
+	}
+
+	/** Closes the dialog when a test leaves it open, so the next test starts at the panel. */
+	async dismissImportDialogIfOpen(): Promise<void> {
+		// Probe only: skip cleanup when no dialog is open.
+		if (!(await this.importDialog().isVisible())) return;
+		await click(this.importDialog().getByRole("button", { name: "Close" }));
+		await expectElementToBeHidden(
+			this.importDialog(),
+			"The import dialog should close between tests",
 		);
 	}
 

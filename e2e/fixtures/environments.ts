@@ -83,8 +83,15 @@ async function createCondaSandbox(): Promise<CondaSandbox> {
 	};
 }
 
+type ImportFileWriter = {
+	write: (
+		fileName: string,
+		content: string,
+	) => Promise<{ path: string; fileName: string; content: string }>;
+};
+
 export const test = settingsTest.extend<
-	{ environmentsPage: EnvironmentsPage },
+	{ environmentsPage: EnvironmentsPage; importFiles: ImportFileWriter },
 	{ condaSandbox: CondaSandbox }
 >({
 	// Its own worker: the bundled conda bridge inherits these, so new environments land in the
@@ -109,8 +116,27 @@ export const test = settingsTest.extend<
 		},
 		{ scope: "worker" },
 	],
-	environmentsPage: async ({ condaSandbox }, use) => {
-		await use(new EnvironmentsPage(condaSandbox));
+	// oxlint-disable-next-line no-empty-pattern -- Playwright requires `{}` destructuring
+	importFiles: async ({}, use) => {
+		// A real file the packaged app's main process reads and stages; its
+		// canonical path avoids macOS's /var → /private/var symlink mismatch.
+		const dir = await realpath(await mkdtemp(path.join(os.tmpdir(), "kilo-e2e-import-")));
+		removePathAfterAppStops(dir);
+		await use({
+			write: async (fileName, content) => {
+				const filePath = path.join(dir, fileName);
+				await writeFile(filePath, content);
+				return { path: filePath, fileName, content };
+			},
+		});
+	},
+	environmentsPage: async ({ condaSandbox, electronApp }, use) => {
+		const page = new EnvironmentsPage(condaSandbox, electronApp);
+		try {
+			await use(page);
+		} finally {
+			await page.restoreNativeFilePicker();
+		}
 	},
 });
 

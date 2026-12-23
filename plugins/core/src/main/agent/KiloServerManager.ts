@@ -278,8 +278,8 @@ class StderrCollector {
  *
  * `#createEnvironment` scrubs the inherited Kilo credential and passes
  * Desktop's own `KILO_CONFIG_CONTENT` (`kilo-inline-config.ts`), which pins
- * the kilo origin and makes archive commands ask, so project config cannot
- * undo either.
+ * the kilo origin and makes archive commands and secret reads ask, so project
+ * config cannot undo either.
  */
 export class KiloServerManager {
 	readonly #options: Required<

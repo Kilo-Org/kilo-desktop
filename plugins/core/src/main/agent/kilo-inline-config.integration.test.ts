@@ -78,7 +78,7 @@ describe.skipIf(!kiloExecutable)("Desktop's inline config in the bundled Kilo CL
 	}
 
 	// `kilo debug agent --tool` runs a tool and rejects it only when a rule
-	// denies it (asks proceed), so the archive rules are turned into denies to
+	// denies it (asks proceed), so the inline rules are turned into denies to
 	// observe, through Kilo's own bash parser and evaluator, which rule wins.
 	function runBash(command: string) {
 		const inlineConfig = kiloInlineConfigContent([], "https://api.kilo.ai").replaceAll(
@@ -107,6 +107,45 @@ describe.skipIf(!kiloExecutable)("Desktop's inline config in the bundled Kilo CL
 		const echo = await runBash("echo still-allowed");
 		expect(echo.exitCode).toBe(0);
 		expect(echo.stdout).toContain("still-allowed");
+	});
+
+	it.each([
+		{ command: "cp .env leaked.txt", over: "Kilo's defaults", userConfig: {} },
+		{ command: "mv .env leaked.txt", over: "Kilo's defaults", userConfig: {} },
+		{
+			command: "cp .env leaked.txt",
+			over: "a user's bash allow",
+			userConfig: { permission: { bash: "allow" } },
+		},
+	])("applies the .env rules to `$command`, over $over", async ({ command, userConfig }) => {
+		await writeUserConfig(userConfig);
+		await writeFile(path.join(project, ".env"), "SECRET=1");
+
+		const result = await runBash(command);
+
+		expect(result.exitCode).not.toBe(0);
+		expect(existsSync(path.join(project, "leaked.txt"))).toBe(false);
+	});
+
+	it("applies the Env: drive rule to a listing, over Kilo's defaults", async () => {
+		await writeUserConfig({});
+		// A real folder, so only a rule can fail the command outside PowerShell.
+		await mkdir(path.join(project, "env:"));
+		await writeFile(path.join(project, "env:", "API_KEY"), "");
+
+		const result = await runBash("ls env:");
+
+		expect(result.exitCode).not.toBe(0);
+		expect(result.stdout).not.toContain("API_KEY");
+	});
+
+	it("still copies other files under Kilo's defaults", async () => {
+		await writeUserConfig({});
+		await writeFile(path.join(project, "notes.txt"), "notes");
+
+		await runBash("cp notes.txt copy.txt");
+
+		expect(existsSync(path.join(project, "copy.txt"))).toBe(true);
 	});
 
 	it("keeps a user's scalar bash allow instead of replacing it with Kilo's default table", async () => {

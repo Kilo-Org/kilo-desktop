@@ -1332,7 +1332,7 @@ describe("owned config environment", () => {
 		expect(content.instructions).toEqual([path.join("/home/me/.config", "kilo", "AGENTS.md")]);
 	});
 
-	it("requires approval for archive commands in Desktop's inline config", async () => {
+	it("requires approval for archive commands and secret reads in Desktop's inline config", async () => {
 		const { manager, spawn } = createHarness({ environment: { PATH: "/bin" } });
 		onTestFinished(() => manager.dispose());
 
@@ -1341,7 +1341,18 @@ describe("owned config environment", () => {
 			permission: Record<string, Record<string, string>>;
 		};
 		expect(content.permission).toEqual({
-			"bash*": { "tar *": "ask", "unzip *": "ask", "gzip *": "ask", "gunzip *": "ask" },
+			"bash*": {
+				"tar *": "ask",
+				"unzip *": "ask",
+				"gzip *": "ask",
+				"gunzip *": "ask",
+				"cp *.env*": "ask",
+				"mv *.env*": "ask",
+				"type *.env*": "ask",
+				"ls *env:*": "ask",
+				"cat *env:*": "ask",
+				"type *env:*": "ask",
+			},
 		});
 	});
 

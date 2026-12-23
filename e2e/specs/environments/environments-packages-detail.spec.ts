@@ -54,6 +54,10 @@ test.describe("Conda Environments packages", () => {
 		await environmentsPage.openEnvironment(packageDetail.envName);
 		await environmentsPage.openRemovePackageDialog(packageActions.packageName);
 		await environmentsPage.cancelRemovePackageDialog();
+		await environmentsPage.verifyPackageRemovalCancelled(
+			packageDetail.envName,
+			packageActions.packageName,
+		);
 		await environmentsPage.verifyPackagesListed([packageActions.packageName]);
 	});
 

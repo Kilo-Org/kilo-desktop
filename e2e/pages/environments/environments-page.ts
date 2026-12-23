@@ -1,4 +1,4 @@
-import { readdir } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 
 import {
@@ -846,6 +846,44 @@ export class EnvironmentsPage {
 			this.removePackageDialog(),
 			"Cancel should close the remove confirmation",
 		);
+	}
+
+	/**
+	 * Watches the sandbox's `conda-meta` records for the whole window a bridge
+	 * uninstall could take and fails the instant the package disappears. A row
+	 * that merely stays on screen proves nothing, since a wrongly submitted
+	 * removal lands asynchronously; the on-disk record is the settled outcome.
+	 */
+	async verifyPackageRemovalCancelled(environmentName: string, packageName: string): Promise<void> {
+		const metaDir = path.join(this.sandbox.envsDir, environmentName, "conda-meta");
+		const deadline = Date.now() + environmentsData.removeCancelTimeoutMs;
+		await expect(async () => {
+			const names = await this.packageNamesInMeta(metaDir);
+			if (!names.includes(packageName)) {
+				throw new Error(`Cancelling the Remove dialog removed "${packageName}"`);
+			}
+			// The window is only over once the full budget has elapsed with the package present.
+			if (Date.now() < deadline) throw new Error("still watching the package registry");
+		}).toPass({
+			intervals: [250, 500, 1_000],
+			timeout: environmentsData.removeCancelTimeoutMs + 5_000,
+		});
+	}
+
+	/** The `name` field of each conda-meta record in the given environment. */
+	private async packageNamesInMeta(metaDir: string): Promise<string[]> {
+		const entries = await readdir(metaDir);
+		const records = await Promise.all(
+			entries
+				.filter((entry) => entry.endsWith(".json"))
+				.map(async (entry) => {
+					const record = JSON.parse(await readFile(path.join(metaDir, entry), "utf8")) as {
+						name?: unknown;
+					};
+					return typeof record.name === "string" ? record.name : null;
+				}),
+		);
+		return records.filter((name): name is string => name !== null);
 	}
 
 	/** Checks an installed package's row checkbox for a bulk action. */

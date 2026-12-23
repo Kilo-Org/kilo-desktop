@@ -129,6 +129,12 @@ export const environmentsData = {
 	 */
 	packageTimeoutMs: 180_000,
 	/**
+	 * A cancelled package removal is watched on disk for the whole window a
+	 * bridge uninstall could take: a warm local transaction settles within it.
+	 * This is a wait bound, not a sleep.
+	 */
+	removeCancelTimeoutMs: 30_000,
+	/**
 	 * The delete job runs through the bridge; its dialog closes before the list
 	 * invalidation lands, so allow the transaction to finish before failing.
 	 */

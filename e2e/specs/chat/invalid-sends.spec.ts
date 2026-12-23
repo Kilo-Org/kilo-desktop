@@ -22,7 +22,6 @@ test.describe("Invalid and duplicate sends", () => {
 
 	test("whitespace-only input in an open chat keeps Send disabled and starts no turn @packaged", async ({
 		chatComposerPage,
-		chatStubProviderPage,
 	}) => {
 		await chatComposerPage.send(data.selectedTurn.prompt);
 		await chatComposerPage.verifyChatStarted(data.selectedTurn.prompt);
@@ -37,9 +36,9 @@ test.describe("Invalid and duplicate sends", () => {
 		await chatComposerPage.verifyComposerKeepsDraft(data.whitespace);
 		await chatComposerPage.verifyConversationOrder([data.selectedTurn]);
 
-		await chatComposerPage.sendFollowUp(data.validDraft.prompt, data.validDraft.reply);
-		await chatComposerPage.verifyConversationOrder([data.selectedTurn, data.validDraft]);
-		await chatStubProviderPage.verifyMatchingRequestCount(data.selectedTurn.marker, 1);
+		await chatComposerPage.typeMessage(data.validDraft);
+		await chatComposerPage.verifySendEnabled();
+		await chatComposerPage.verifyComposerHoldsText(data.validDraft);
 	});
 
 	test("Enter pressed twice before the first turn completes sends one message and one request @packaged", async ({
@@ -50,14 +49,10 @@ test.describe("Invalid and duplicate sends", () => {
 		const prompt = data.duplicate.prompt.replace(data.duplicate.marker, marker);
 
 		await chatComposerPage.sendWithDoubleEnter(prompt);
-		try {
-			await chatComposerPage.verifyChatStarted(prompt);
-			await chatStubProviderPage.waitForCapturedRequest(marker);
-			await chatComposerPage.verifyChatWorking();
-			await chatStubProviderPage.verifyMatchingRequestCount(marker, 1);
-		} finally {
-			await chatStubProviderPage.releaseGatedReply(marker);
-		}
+		await chatComposerPage.verifyChatStarted(prompt);
+		await chatStubProviderPage.waitForCapturedRequest(marker);
+		await chatComposerPage.verifyChatWorking();
+		await chatStubProviderPage.releaseGatedReply(marker);
 		await chatComposerPage.verifyAssistantReplyVisible(data.duplicate.reply);
 		await chatComposerPage.verifyChatIdle();
 

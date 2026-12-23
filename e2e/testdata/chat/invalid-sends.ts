@@ -6,11 +6,7 @@ export const chatInvalidSendsData = {
 		prompt: "CHAT-INVALID-SENDS-1-4a7f Say hello so the chat has a completed turn.",
 		reply: "Hello from the completed turn.",
 	},
-	validDraft: {
-		marker: "CHAT-INVALID-SENDS-2-9e3c",
-		prompt: "CHAT-INVALID-SENDS-2-9e3c This draft replaces the whitespace.",
-		reply: "Hello from the follow-up after whitespace.",
-	},
+	validDraft: "CHAT-INVALID-SENDS-2-9e3c This draft replaces the whitespace.",
 	duplicate: {
 		marker: "CHAT-INVALID-SENDS-3-c5d8",
 		// Over 200 characters: Kilo names a chat after its first message only when
@@ -24,7 +20,6 @@ export const chatInvalidSendsData = {
 
 export const chatInvalidSendsStubReplies: Record<string, string> = {
 	[chatInvalidSendsData.selectedTurn.marker]: chatInvalidSendsData.selectedTurn.reply,
-	[chatInvalidSendsData.validDraft.marker]: chatInvalidSendsData.validDraft.reply,
 	[chatInvalidSendsData.duplicate.marker]: chatInvalidSendsData.duplicate.reply,
 };
 

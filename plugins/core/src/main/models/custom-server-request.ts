@@ -55,16 +55,49 @@ function requestHeaders(server: CustomServer, env: NodeJS.ProcessEnv): Headers {
 	return headers;
 }
 
+export interface ServerAnswer {
+	readonly ok: boolean;
+	readonly status: number;
+	/** The JSON answered; undefined when refused, too large or not JSON. */
+	readonly body: unknown;
+}
+
+/** Far above real answers: a hosted provider's list of hundreds of models is about 1 MB. */
+const MAX_BODY_BYTES = 10 * 1_024 * 1_024;
+
 /** Sends a GET with the provider's key and headers. Throws when no answer comes. */
-export function requestServer(
+export async function requestServer(
 	url: string,
 	server: CustomServer,
 	{ fetch, env = process.env, timeoutMs = 3_000 }: ServerRequestOptions,
-): Promise<Response> {
-	return fetch(url, {
+): Promise<ServerAnswer> {
+	const response = await fetch(url, {
 		headers: requestHeaders(server, env),
 		// The key and headers are for this server, not wherever it points.
 		redirect: "error",
 		signal: AbortSignal.timeout(timeoutMs),
 	});
+	const { ok, status } = response;
+	if (ok) return { ok, status, body: await readJson(response).catch(() => undefined) };
+	// An unread body holds its connection until it is garbage collected.
+	void response.body?.cancel().catch(() => undefined);
+	return { ok, status, body: undefined };
+}
+
+async function readJson(response: Response): Promise<unknown> {
+	const reader = response.body?.getReader();
+	if (!reader) return undefined;
+	const decoder = new TextDecoder();
+	let text = "";
+	let size = 0;
+	for (;;) {
+		const { done, value } = await reader.read();
+		if (done) return JSON.parse(text + decoder.decode());
+		size += value.byteLength;
+		if (size > MAX_BODY_BYTES) {
+			await reader.cancel();
+			return undefined;
+		}
+		text += decoder.decode(value, { stream: true });
+	}
 }

@@ -50,13 +50,9 @@ export async function readServerContextLimits(
 
 	/** Null when no answer comes, undefined for an answer that isn't llama.cpp's. */
 	const readProps = async (query = ""): Promise<Record<string, unknown> | undefined | null> => {
-		let response: Response;
-		try {
-			response = await requestServer(`${root}/props${query}`, request, options);
-		} catch {
-			return null;
-		}
-		const body: unknown = response.ok ? await response.json().catch(() => undefined) : undefined;
+		const answer = await requestServer(`${root}/props${query}`, request, options).catch(() => null);
+		if (!answer) return null;
+		const { body } = answer;
 		return isRecord(body) && isRecord(body.default_generation_settings) ? body : undefined;
 	};
 

@@ -5,6 +5,7 @@ import {
 	requestServer,
 	serverBase,
 	type CustomServer,
+	type ServerAnswer,
 	type ServerRequestOptions,
 } from "./custom-server-request";
 
@@ -32,9 +33,9 @@ export async function listServerModels(
 		throw new KernelError("VALIDATION", "The base URL must start with http:// or https://.");
 	}
 	const query = server.apiFormat === "anthropic-messages" ? ANTHROPIC_PAGE : "";
-	let response: Response;
+	let answer: ServerAnswer;
 	try {
-		response = await requestServer(`${base}/models${query}`, server, {
+		answer = await requestServer(`${base}/models${query}`, server, {
 			...options,
 			timeoutMs: options.timeoutMs ?? LIST_TIMEOUT_MS,
 		});
@@ -45,9 +46,9 @@ export async function listServerModels(
 			{ cause },
 		);
 	}
-	if (!response.ok) throw refusal(response.status, base);
+	if (!answer.ok) throw refusal(answer.status, base);
 
-	const body: unknown = await response.json().catch(() => undefined);
+	const { body } = answer;
 	const entries = isRecord(body) ? body.data : body;
 	if (!Array.isArray(entries)) {
 		throw new KernelError("BUSINESS", `${base} didn't return a list of models. Add them by hand.`);

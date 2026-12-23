@@ -108,6 +108,11 @@ export type ChatCompletionsStub = {
  * `holds` lists markers whose reply stream opens and never finishes, so a
  * spec can act on a chat while it is still working.
  *
+ * `gates` lists markers whose reply waits before it is sent until a spec
+ * releases it with `POST ${CHAT_COMPLETIONS_STUB_INTROSPECTION_PATH}?release=<marker>`.
+ * Waiters are keyed by the request's own newest user message, so concurrent
+ * runs that suffix the same marker release only their matching invocation.
+ *
  * Streams a standard OpenAI SSE response (`stream: true` is the AI SDK's
  * default for this provider), matching the real wire format observed from
  * the packaged Kilo CLI's `@ai-sdk/openai-compatible` client.
@@ -118,8 +123,17 @@ export async function startChatCompletionsStub(
 	errors: Record<string, ChatCompletionsStubError> = {},
 	holds: readonly string[] = [],
 	approvals: readonly string[] = [],
+	gates: readonly string[] = [],
 ): Promise<ChatCompletionsStub> {
 	const requests: CapturedCompletionRequest[] = [];
+	const waitingGates = new Map<string, Array<() => void>>();
+	const releasedGates = new Set<string>();
+	/**
+	 * Every non-title request's newest user message text, kept for the whole
+	 * run. `requests` is a bounded log shared by all workers, so marker counts
+	 * for introspection must not be derived from it.
+	 */
+	const lastUserPromptTexts: string[] = [];
 	const errorsByPrompt = new Map<string, CapturedCompletionError>();
 
 	const server = createServer((request, response) => {
@@ -127,10 +141,12 @@ export async function startChatCompletionsStub(
 			getReply: (captured) =>
 				resolveReply(captured.lastUserPromptText, captured.isTitleRequest ? titles : replies),
 			getRequests: () => requests,
+			getLastUserPromptTexts: () => lastUserPromptTexts,
 			onRequest: (captured) => {
 				if (captured.isTitleRequest) return;
 				requests.push(captured);
 				if (requests.length > REQUEST_LOG_LIMIT) requests.shift();
+				lastUserPromptTexts.push(captured.lastUserPromptText);
 			},
 			getError: (captured) => {
 				const error = resolveMatch(captured.promptText, errors);
@@ -151,6 +167,43 @@ export async function startChatCompletionsStub(
 				approvals.some((marker) => captured.promptText.includes(marker)),
 			isHeld: (captured) =>
 				!captured.isTitleRequest && holds.some((marker) => captured.promptText.includes(marker)),
+			gateFor: (captured) =>
+				!captured.isTitleRequest &&
+				gates.some((marker) => captured.lastUserPromptText.includes(marker)),
+			waitAtGate: (promptText, signal) =>
+				new Promise<void>((resolve) => {
+					if ([...releasedGates].some((marker) => promptText.includes(marker))) {
+						resolve();
+						return;
+					}
+					const waiters = waitingGates.get(promptText) ?? [];
+					const release = () => {
+						const current = waitingGates.get(promptText);
+						if (current) {
+							const remaining = current.filter((entry) => entry !== release);
+							if (remaining.length > 0) waitingGates.set(promptText, remaining);
+							else waitingGates.delete(promptText);
+						}
+						signal.removeEventListener("abort", release);
+						resolve();
+					};
+					waiters.push(release);
+					waitingGates.set(promptText, waiters);
+					if (signal.aborted) release();
+					else signal.addEventListener("abort", release, { once: true });
+				}),
+			releaseGate: (requested) => {
+				releasedGates.add(requested);
+				let released = 0;
+				for (const [promptText, waiters] of [...waitingGates]) {
+					if (!promptText.includes(requested)) continue;
+					for (const release of [...waiters]) {
+						release();
+						released += 1;
+					}
+				}
+				return released;
+			},
 		}).catch((error: unknown) => {
 			logger.warn(
 				`Chat completions stub failed ${request.method} ${request.url}: ${String(error)}`,
@@ -193,17 +246,35 @@ async function handle(
 	options: {
 		getReply: (captured: CapturedCompletionRequest) => string;
 		getRequests: () => readonly CapturedCompletionRequest[];
+		getLastUserPromptTexts: () => readonly string[];
 		onRequest: (captured: CapturedCompletionRequest) => void;
 		getError: (captured: CapturedCompletionRequest) => ChatCompletionsStubError | undefined;
 		getErrorHistory: () => readonly CapturedCompletionError[];
 		isHeld: (captured: CapturedCompletionRequest) => boolean;
 		needsApproval: (captured: CapturedCompletionRequest) => boolean;
+		gateFor: (captured: CapturedCompletionRequest) => boolean;
+		waitAtGate: (promptText: string, signal: AbortSignal) => Promise<void>;
+		releaseGate: (requested: string) => number;
 	},
 ): Promise<void> {
 	const url = new URL(request.url ?? "/", "http://stub");
 
+	if (request.method === "POST" && url.pathname === CHAT_COMPLETIONS_STUB_INTROSPECTION_PATH) {
+		const marker = url.searchParams.get("release");
+		const released = marker ? options.releaseGate(marker) : 0;
+		response.writeHead(200, { "content-type": "application/json" });
+		response.end(JSON.stringify({ released }));
+		return;
+	}
+
 	if (request.method === "GET" && url.pathname === CHAT_COMPLETIONS_STUB_INTROSPECTION_PATH) {
-		serveIntrospection(response, url, options.getRequests(), options.getErrorHistory());
+		serveIntrospection(
+			response,
+			url,
+			options.getRequests(),
+			options.getLastUserPromptTexts(),
+			options.getErrorHistory(),
+		);
 		return;
 	}
 
@@ -239,6 +310,12 @@ async function handle(
 		return;
 	}
 
+	if (options.gateFor(captured)) {
+		const closed = new AbortController();
+		response.once("close", () => closed.abort());
+		await options.waitAtGate(captured.lastUserPromptText, closed.signal);
+	}
+
 	const reply = options.getReply(captured);
 	if (parsed?.stream) {
 		writeStreamedReply(response, reply);
@@ -247,22 +324,39 @@ async function handle(
 	}
 }
 
-/** `?marker=<promptMarker>` returns the most recent captured request whose newest user message contains it, or `{ request: null }` if none arrived yet. */
+/**
+ * GET `?marker=<promptMarker>` returns how many captured requests had it in their
+ * newest user message — counted over the unbounded `lastUserPromptTexts`
+ * history, since `requests` is only a bounded log — the most recent matching
+ * request still in that log (null if none arrived, or it was evicted), and
+ * any matching errors. POST `?release=<marker>` releases the gate holding that
+ * marker's reply (companion to the `gates` option).
+ */
 function serveIntrospection(
 	response: ServerResponse,
 	url: URL,
 	requests: readonly CapturedCompletionRequest[],
+	lastUserPromptTexts: readonly string[],
 	errors: readonly CapturedCompletionError[],
 ): void {
 	const marker = url.searchParams.get("marker");
-	const match = marker
-		? requests.findLast((captured) => captured.lastUserPromptText.includes(marker))
-		: undefined;
+	const matches = marker
+		? requests.filter((captured) => captured.lastUserPromptText.includes(marker))
+		: [];
+	const matchingRequestCount = marker
+		? lastUserPromptTexts.filter((text) => text.includes(marker)).length
+		: 0;
 	const matchingErrors = marker
 		? errors.filter((captured) => captured.promptText.includes(marker))
 		: [];
 	response.writeHead(200, { "content-type": "application/json" });
-	response.end(JSON.stringify({ request: match ?? null, errors: matchingErrors }));
+	response.end(
+		JSON.stringify({
+			request: matches.at(-1) ?? null,
+			matchingRequestCount,
+			errors: matchingErrors,
+		}),
+	);
 }
 
 function parseBody(bodyText: string): ChatCompletionsRequestBody | undefined {

@@ -83,9 +83,8 @@ describe("catalog views", () => {
 			type: "object",
 			properties: {
 				lines: { type: "number", maximum: 5 },
-				[KILO_CALLER_CONTEXT_KEY]: expect.objectContaining({
-					required: ["version", "sessionId", "callId"],
-				}),
+				// Sent to the model with every tool, so kept as short as it can be.
+				[KILO_CALLER_CONTEXT_KEY]: { type: "object" },
 			},
 			required: ["lines"],
 		});

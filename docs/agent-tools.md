@@ -90,7 +90,8 @@ sanitize alike keep the first.
 
 `run` receives `ToolCallContext`: `chatId`, `workSessionId` and `workspaceId` (the calling chat's
 stamp), `callId`, `external` and an abort `signal`. Desktop's Kilo plugin stamps every `desktop_*`
-call with `__anacondaDesktopKiloCaller` (chat and call id); the gateway strips it and reads the
+call with `__anacondaDesktopKiloCaller` (chat and call id; listed as a bare object, since the model is
+sent every tool's schema); the gateway strips it and reads the
 chat's stamp from `kilo.core/chats` at call time (a subagent's chat has its root's). A chat without
 a stamp gets `workSessionId: null`, as does every external app. Session-bound tools (opening
 panes, reading terminals) refuse such calls; they never fall back to the visually focused work

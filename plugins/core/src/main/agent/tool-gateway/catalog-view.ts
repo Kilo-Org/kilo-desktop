@@ -48,15 +48,12 @@ const NO_CALLER: CallerContext = {
 };
 const EXTERNAL_CALLER: CallerContext = { ...NO_CALLER, external: true };
 
-const KILO_CALLER_CONTEXT_SCHEMA = {
-	type: "object",
-	properties: {
-		version: { type: "integer" },
-		sessionId: { type: "string", minLength: 1 },
-		callId: { type: "string", minLength: 1 },
-	},
-	required: ["version", "sessionId", "callId"],
-};
+/**
+ * Only keeps the property through Kilo's argument handling. The plugin fills
+ * it in and `kiloCaller` checks it, so its fields aren't spelled out: the
+ * model pays for this schema once per tool, in every request.
+ */
+const KILO_CALLER_CONTEXT_SCHEMA = { type: "object" };
 
 /**
  * The view served to the bundled Kilo CLI. Desktop's Kilo plugin stamps every

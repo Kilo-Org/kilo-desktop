@@ -11,6 +11,7 @@ const AREA_OWNERS: Readonly<Record<string, string>> = {
 	kernel: "kernel",
 	core: "kilo.core",
 	shell: "kilo.shell",
+	"shell/notebook": "kilo.notebook",
 	developer: "kilo.developer",
 	"config-explorer": "kilo.config-explorer",
 	"domain-map": "kilo.domain-map",

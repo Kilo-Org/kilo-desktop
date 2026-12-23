@@ -129,14 +129,11 @@ describe.skipIf(!kiloExecutable)("Desktop's inline config in the bundled Kilo CL
 
 	it("applies the Env: drive rule to a listing, over Kilo's defaults", async () => {
 		await writeUserConfig({});
-		// A real folder, so only a rule can fail the command outside PowerShell.
-		await mkdir(path.join(project, "env:"));
-		await writeFile(path.join(project, "env:", "API_KEY"), "");
 
 		const result = await runBash("ls env:");
 
-		expect(result.exitCode).not.toBe(0);
-		expect(result.stdout).not.toContain("API_KEY");
+		// Kilo's denial, as `ls env:` also fails by itself outside PowerShell.
+		expect(result.stderr).toContain("a rule which prevents you from using this specific tool call");
 	});
 
 	it("still copies other files under Kilo's defaults", async () => {

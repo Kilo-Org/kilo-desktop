@@ -19,6 +19,9 @@ import {
 	captureDesktopTemplateData,
 	clampDesktopFrames,
 	DESKTOP_CASCADE_STEP,
+	DESKTOP_DOCK_Z_BASE,
+	DESKTOP_MINIMIZED_GAP,
+	DESKTOP_MINIMIZED_WIDTH,
 	DESKTOP_PADDING,
 	DESKTOP_PINNED_Z_BASE,
 	DESKTOP_TITLEBAR_HEIGHT,
@@ -29,6 +32,7 @@ import {
 	readDesktopFrames,
 	resizeWindowFrame,
 	resolveDesktopFrames,
+	resolveMinimizedDockSlots,
 	restoreDesktopTemplateData,
 	seedDesktopFrames,
 	toggleWindowMinimized,
@@ -290,6 +294,82 @@ describe("move, resize, raise, clamp, detach, and minimize", () => {
 			VIEWPORT.height,
 		);
 		expect(restoredFrames["group:a"]!.zIndex).toBeGreaterThan(restoredFrames["group:b"]!.zIndex);
+	});
+
+	it("docks minimized windows in right-hand columns and reflows columns when viewport height or width changes", () => {
+		const layout = writeDesktopFrames(createLayout([pane("a"), pane("b"), pane("c"), pane("d")]), {
+			"group:a": { x: 20, y: 20, width: 320, height: 240, zIndex: 1, minimized: true },
+			"group:b": { x: 60, y: 60, width: 320, height: 240, zIndex: 2, minimized: true },
+			"group:c": { x: 100, y: 100, width: 320, height: 240, zIndex: 3, minimized: true },
+			"group:d": { x: 140, y: 140, width: 320, height: 240, zIndex: 4 },
+		});
+		const frames = readDesktopFrames(layout);
+
+		// Tall viewport: all 3 minimized windows stack vertically in column 0 on the RHS.
+		const tall = resolveMinimizedDockSlots(layout, frames, { width: 1000, height: 600 });
+		expect(Object.keys(tall)).toEqual(["group:a", "group:b", "group:c"]);
+		expect(tall["group:d"]).toBeUndefined();
+		expect(tall["group:a"]).toEqual({
+			right: DESKTOP_PADDING,
+			top: DESKTOP_PADDING,
+			width: DESKTOP_MINIMIZED_WIDTH,
+			column: 0,
+			row: 0,
+			zIndex: DESKTOP_DOCK_Z_BASE + 1,
+		});
+		expect(tall["group:b"]).toEqual({
+			right: DESKTOP_PADDING,
+			top: DESKTOP_PADDING + DESKTOP_TITLEBAR_HEIGHT + DESKTOP_MINIMIZED_GAP,
+			width: DESKTOP_MINIMIZED_WIDTH,
+			column: 0,
+			row: 1,
+			zIndex: DESKTOP_DOCK_Z_BASE + 2,
+		});
+		expect(tall["group:c"]!.column).toBe(0);
+		expect(tall["group:c"]!.row).toBe(2);
+
+		// Short viewport (fits 2 rows per column): 3rd minimized window wraps into column 1 to the left.
+		const short = resolveMinimizedDockSlots(layout, frames, { width: 800, height: 120 });
+		expect(short["group:a"]).toMatchObject({ column: 0, row: 0, right: DESKTOP_PADDING });
+		expect(short["group:b"]).toMatchObject({ column: 0, row: 1, right: DESKTOP_PADDING });
+		expect(short["group:c"]).toMatchObject({
+			column: 1,
+			row: 0,
+			right: DESKTOP_PADDING + DESKTOP_MINIMIZED_WIDTH + DESKTOP_MINIMIZED_GAP,
+			top: DESKTOP_PADDING,
+		});
+
+		// Very narrow viewport: right offset clamps so wrapped columns stay visible inside the viewport.
+		const narrow = resolveMinimizedDockSlots(layout, frames, { width: 260, height: 120 });
+		expect(narrow["group:c"]!.right + narrow["group:c"]!.width).toBeLessThanOrEqual(260);
+	});
+
+	it("appends each newly minimized window to the bottom of the dock in minimize order", () => {
+		let layout = writeDesktopFrames(createLayout([pane("a"), pane("b"), pane("c")]), {
+			"group:a": { x: 20, y: 20, width: 320, height: 240, zIndex: 1 },
+			"group:b": { x: 60, y: 60, width: 320, height: 240, zIndex: 2 },
+			"group:c": { x: 100, y: 100, width: 320, height: 240, zIndex: 3 },
+		});
+
+		// Minimize out of group creation order: c first, then a, then b.
+		layout = toggleWindowMinimized(layout, "group:c", VIEWPORT);
+		layout = toggleWindowMinimized(layout, "group:a", VIEWPORT);
+		layout = toggleWindowMinimized(layout, "group:b", VIEWPORT);
+
+		const slots = resolveMinimizedDockSlots(layout, readDesktopFrames(layout), VIEWPORT);
+		expect(slots["group:c"]).toMatchObject({ column: 0, row: 0 });
+		expect(slots["group:a"]).toMatchObject({ column: 0, row: 1 });
+		expect(slots["group:b"]).toMatchObject({ column: 0, row: 2 });
+
+		// Restoring c shifts a & b up; minimizing c again appends it at the bottom.
+		layout = toggleWindowMinimized(layout, "group:c", VIEWPORT);
+		expect(readDesktopFrames(layout)["group:c"]!.minimizedOrder).toBeUndefined();
+		layout = toggleWindowMinimized(layout, "group:c", VIEWPORT);
+
+		const afterReMinimize = resolveMinimizedDockSlots(layout, readDesktopFrames(layout), VIEWPORT);
+		expect(afterReMinimize["group:a"]).toMatchObject({ column: 0, row: 0 });
+		expect(afterReMinimize["group:b"]).toMatchObject({ column: 0, row: 1 });
+		expect(afterReMinimize["group:c"]).toMatchObject({ column: 0, row: 2 });
 	});
 });
 

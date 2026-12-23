@@ -25,6 +25,7 @@ import {
 	readDesktopFrames,
 	resizeWindowFrame,
 	resolveDesktopFrames,
+	resolveMinimizedDockSlots,
 	seedDesktopFrames,
 	toggleWindowMinimized,
 	writeDesktopFrames,
@@ -159,7 +160,7 @@ export const DesktopCanvas: FC<PaneArrangementProps> = ({
 	const activateWindow = (groupId: string, explicitPaneId?: string) => {
 		const group = findGroup(layout, groupId);
 		if (!group) return;
-		const isMinimized = Boolean(frames[groupId]?.minimized);
+		if (frames[groupId]?.minimized) return;
 		const paneId = explicitPaneId ?? group.activePaneId;
 		const focused = surfaceRef.current?.ownerDocument.activeElement;
 		if (
@@ -170,15 +171,13 @@ export const DesktopCanvas: FC<PaneArrangementProps> = ({
 			focused.blur();
 		}
 		const needsRaise = !isTopOfBand(groupId) || !storedFrames[groupId];
-		const needsSelect =
-			!isMinimized && (layout.activePaneId !== paneId || group.activePaneId !== paneId);
+		const needsSelect = layout.activePaneId !== paneId || group.activePaneId !== paneId;
 		if (!needsRaise && !needsSelect) return;
 		const { seeded } = currentSeeded();
-		const activated =
-			explicitPaneId && !isMinimized ? setActivePane(seeded, explicitPaneId) : seeded;
+		const activated = explicitPaneId ? setActivePane(seeded, explicitPaneId) : seeded;
 		const raised = raiseWindowFrame(activated, groupId);
 		onLayoutChange(raised);
-		if (!isMinimized) onSelectPane(paneId);
+		onSelectPane(paneId);
 	};
 
 	// Pane bodies are React-portaled from PaneCanvas via PaneContentMount, so React synthetic
@@ -389,6 +388,7 @@ export const DesktopCanvas: FC<PaneArrangementProps> = ({
 		}
 	};
 
+	const dockSlots = resolveMinimizedDockSlots(dockedLayout, frames, viewport);
 	const visibleWindowCount = dockedLayout.groups.filter(
 		(group) => !frames[group.id]?.minimized,
 	).length;
@@ -413,6 +413,7 @@ export const DesktopCanvas: FC<PaneArrangementProps> = ({
 					zIndex: 1,
 				};
 				const minimized = Boolean(baseFrame.minimized);
+				const dockSlot = minimized ? dockSlots[group.id] : undefined;
 				const maximized = !minimized && expandedGroupId === group.id;
 				const frame =
 					interaction?.started && interaction.groupId === group.id
@@ -431,6 +432,7 @@ export const DesktopCanvas: FC<PaneArrangementProps> = ({
 						group={sourceGroup}
 						selectedPaneId={group.activePaneId}
 						frame={frame}
+						{...(dockSlot ? { dockSlot } : {})}
 						active={active}
 						multipleWindows={visibleWindowCount > 1}
 						minimized={minimized}

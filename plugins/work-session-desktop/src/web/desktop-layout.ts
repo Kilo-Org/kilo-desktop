@@ -19,6 +19,7 @@ export type WindowFrame = {
 	height: number;
 	zIndex: number;
 	minimized?: boolean;
+	minimizedOrder?: number;
 };
 
 export type DesktopViewport = {
@@ -28,6 +29,15 @@ export type DesktopViewport = {
 
 export type WindowResizeEdge = "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw";
 
+export type MinimizedDockSlot = {
+	readonly right: number;
+	readonly top: number;
+	readonly width: number;
+	readonly column: number;
+	readonly row: number;
+	readonly zIndex: number;
+};
+
 export const DESKTOP_PADDING = 12;
 export const DESKTOP_GAP = 12;
 export const DESKTOP_CASCADE_STEP = 28;
@@ -35,6 +45,9 @@ export const DESKTOP_WINDOW_MIN_HEIGHT = 180;
 export const DESKTOP_TITLEBAR_HEIGHT = 40;
 export const DESKTOP_MIN_VISIBLE_X = 120;
 export const DESKTOP_PINNED_Z_BASE = 1000;
+export const DESKTOP_DOCK_Z_BASE = DESKTOP_PINNED_Z_BASE + 200;
+export const DESKTOP_MINIMIZED_WIDTH = 200;
+export const DESKTOP_MINIMIZED_GAP = 8;
 
 function isFiniteNumber(value: unknown): value is number {
 	return typeof value === "number" && Number.isFinite(value);
@@ -62,7 +75,12 @@ function parseWindowFrame(value: unknown): WindowFrame | null {
 		height: record.height,
 		zIndex: record.zIndex,
 	};
-	if (record.minimized === true) frame.minimized = true;
+	if (record.minimized === true) {
+		frame.minimized = true;
+		if (isFiniteNumber(record.minimizedOrder) && record.minimizedOrder >= 0) {
+			frame.minimizedOrder = record.minimizedOrder;
+		}
+	}
 	return frame;
 }
 
@@ -466,7 +484,51 @@ export function raiseWindowFrame(layout: PaneLayout, groupId: string): PaneLayou
 	return writeDesktopFrames(base, normalizeZOrder(base.groups, frames, group.id));
 }
 
-/** Toggles whether `groupId` is minimized in-place on the desktop canvas. */
+/**
+ * Lays out minimized windows in right-edge columns (macOS-style), stacking top-to-bottom
+ * and wrapping leftward into additional columns when viewport height fills up.
+ * Anchored by `right` so the column stays pinned to the RHS across window resizes.
+ */
+export function resolveMinimizedDockSlots(
+	layout: PaneLayout,
+	frames: Readonly<Record<string, WindowFrame>>,
+	viewportInput: DesktopViewport,
+): Record<string, MinimizedDockSlot> {
+	const minimizedGroups = layout.groups
+		.filter((group) => Boolean(frames[group.id]?.minimized))
+		.sort((a, b) => (frames[a.id]?.minimizedOrder ?? 0) - (frames[b.id]?.minimizedOrder ?? 0));
+	if (minimizedGroups.length === 0) return {};
+
+	const viewport = validViewport(viewportInput);
+	const usableHeight = Math.max(DESKTOP_TITLEBAR_HEIGHT, viewport.height - DESKTOP_PADDING * 2);
+	const slotStepY = DESKTOP_TITLEBAR_HEIGHT + DESKTOP_MINIMIZED_GAP;
+	const rowsPerColumn = Math.max(1, Math.floor((usableHeight + DESKTOP_MINIMIZED_GAP) / slotStepY));
+	const slotWidth = Math.min(
+		DESKTOP_MINIMIZED_WIDTH,
+		Math.max(140, viewport.width - DESKTOP_PADDING * 2),
+	);
+	const slotStepX = slotWidth + DESKTOP_MINIMIZED_GAP;
+	const maxRight = Math.max(DESKTOP_PADDING, viewport.width - slotWidth - DESKTOP_PADDING);
+
+	const slots: Record<string, MinimizedDockSlot> = {};
+	for (const [index, group] of minimizedGroups.entries()) {
+		const column = Math.floor(index / rowsPerColumn);
+		const row = index % rowsPerColumn;
+		const right = Math.round(Math.min(DESKTOP_PADDING + column * slotStepX, maxRight));
+		const top = Math.round(DESKTOP_PADDING + row * slotStepY);
+		slots[group.id] = {
+			right,
+			top,
+			width: Math.round(slotWidth),
+			column,
+			row,
+			zIndex: DESKTOP_DOCK_Z_BASE + index + 1,
+		};
+	}
+	return slots;
+}
+
+/** Toggles whether `groupId` is minimized to the right-hand dock column on the desktop canvas. */
 export function toggleWindowMinimized(
 	layout: PaneLayout,
 	groupId: string,
@@ -495,9 +557,16 @@ export function toggleWindowMinimized(
 		);
 	}
 
+	let maxMinimizedOrder = 0;
+	for (const frame of Object.values(frames)) {
+		if (frame.minimized && frame.minimizedOrder !== undefined) {
+			maxMinimizedOrder = Math.max(maxMinimizedOrder, frame.minimizedOrder);
+		}
+	}
+
 	const nextFrames: Record<string, WindowFrame> = {
 		...frames,
-		[group.id]: { ...current, minimized: true },
+		[group.id]: { ...current, minimized: true, minimizedOrder: maxMinimizedOrder + 1 },
 	};
 	let next = writeDesktopFrames(layout, nextFrames);
 	if (findPaneGroup(next, next.activePaneId)?.id === group.id) {
@@ -649,6 +718,9 @@ export function captureDesktopTemplateData(
 			height: frame.height,
 			zIndex: frame.zIndex,
 			...(frame.minimized ? { minimized: true } : {}),
+			...(frame.minimized && frame.minimizedOrder !== undefined
+				? { minimizedOrder: frame.minimizedOrder }
+				: {}),
 		};
 	}
 	return { frames };

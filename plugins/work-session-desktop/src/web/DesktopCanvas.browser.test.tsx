@@ -289,17 +289,21 @@ describe("kilo.work-session-desktop plugin", () => {
 		expect(Number(winA().dataset.windowZ)).toBeGreaterThan(Number(winF().dataset.windowZ));
 	});
 
-	it("maximizes, minimizes in-place into a draggable chip without unmounting, and restores", async () => {
+	it("maximizes, minimizes into right-hand dock columns without unmounting, stays on RHS on resize, and restores on click", async () => {
 		let initial = createLayout(
 			[
 				{ id: "a", kind: "agent", title: "Agent" },
 				{ id: "b", kind: "tool", title: "Terminal" },
+				{ id: "c", kind: "tool", title: "Browser" },
+				{ id: "d", kind: "tool", title: "Files" },
 			],
 			"a",
 		);
 		initial = movePaneToGroup(initial, "b", "group:a");
 		initial = writeDesktopFrames(initial, {
-			"group:a": { x: 30, y: 40, width: 320, height: 240, zIndex: 1 },
+			"group:a": { x: 30, y: 40, width: 320, height: 240, zIndex: 3 },
+			"group:c": { x: 370, y: 40, width: 280, height: 220, zIndex: 2 },
+			"group:d": { x: 60, y: 300, width: 280, height: 220, zIndex: 1 },
 		});
 		await renderWorkSessions({
 			flags: { [DESKTOP_LAYOUT_FLAG]: true },
@@ -312,6 +316,8 @@ describe("kilo.work-session-desktop plugin", () => {
 					[
 						paneRecord("a", "test.desktop/agent", { title: "Agent" }),
 						paneRecord("b", "test.desktop/terminal", { title: "Terminal" }),
+						paneRecord("c", "test.desktop/terminal", { title: "Browser" }),
+						paneRecord("d", "test.desktop/terminal", { title: "Files" }),
 					],
 					{
 						activePaneId: "b",
@@ -323,34 +329,67 @@ describe("kilo.work-session-desktop plugin", () => {
 			guests: [desktopPlugin, testPanesPlugin],
 		});
 
-		await expect.element(page.getByTestId("chat-pane-desktop-surface")).toBeVisible();
+		const surface = page.getByTestId("chat-pane-desktop-surface");
+		await expect.element(surface).toBeVisible();
 		const winA = () => document.body.querySelector<HTMLElement>("[data-desktop-window='group:a']")!;
+		const winC = () => document.body.querySelector<HTMLElement>("[data-desktop-window='group:c']")!;
+		const winD = () => document.body.querySelector<HTMLElement>("[data-desktop-window='group:d']")!;
 		const bodyA = document.body.querySelector("[data-qa-id='pane-body-a']");
 
-		// Maximize a single desktop window and restore it.
+		// Maximize a desktop window and restore it.
 		await page.getByTestId("chat-pane-maximize-group:a").click();
 		expect(winA().style.left).toBe("");
 		await page.getByTestId("chat-pane-maximize-group:a").click();
 		expect(Number.parseFloat(winA().style.left)).toBe(30);
 
-		// Minimize in-place, move the collapsed chip, and restore at the new spot.
+		// Minimize three windows out of creation order (d -> c -> a); each appends to the bottom of the RHS column.
+		await page.getByTestId("chat-pane-minimize-group:d").click();
+		await page.getByTestId("chat-pane-minimize-group:c").click();
 		await page.getByTestId("chat-pane-minimize-group:a").click();
 		expect(winA().dataset.minimized).toBe("true");
+		expect(winA().getAnimations().length).toBeGreaterThan(0);
 		expect(document.body.querySelector("[data-qa-id='pane-body-a']")).toBe(bodyA);
-		const chip = page.getByTestId("chat-pane-minimized-chip-group:a");
-		await expect.element(chip).toBeVisible();
-		await expect.element(chip).toHaveTextContent("Terminal+1");
+		const chipA = page.getByTestId("chat-pane-minimized-chip-group:a");
+		await expect.element(chipA).toBeVisible();
+		await expect.element(chipA).toHaveTextContent("Terminal+1");
 
-		fireEvent.pointerDown(chip.element(), { button: 0, pointerId: 8, clientX: 80, clientY: 55 });
-		fireEvent.pointerMove(window, { pointerId: 8, clientX: 180, clientY: 125 });
-		fireEvent.pointerUp(window, { pointerId: 8, clientX: 180, clientY: 125 });
-		expect(Number.parseFloat(winA().style.left)).toBe(130);
-		expect(Number.parseFloat(winA().style.top)).toBe(110);
+		// Anchored to the right-hand side and stacked vertically in column 0 in minimize order (d, c, a).
+		expect(winA().style.left).toBe("");
+		expect(Number.parseFloat(winD().style.right)).toBe(12);
+		expect(winD().dataset.minimizedColumn).toBe("0");
+		expect(winD().dataset.minimizedRow).toBe("0");
+		expect(winC().dataset.minimizedColumn).toBe("0");
+		expect(winC().dataset.minimizedRow).toBe("1");
+		expect(winA().dataset.minimizedColumn).toBe("0");
+		expect(winA().dataset.minimizedRow).toBe("2");
+		expect(Number.parseFloat(winA().style.top)).toBeGreaterThan(
+			Number.parseFloat(winC().style.top),
+		);
 
-		await page.getByTestId("chat-pane-minimize-group:a").click();
+		// Shrinking the desktop surface height wraps the 3rd chip (a) into column 1 to the left while staying on the RHS.
+		const surfaceEl = surface.element() as HTMLElement;
+		surfaceEl.style.flex = "none";
+		surfaceEl.style.height = "120px";
+		surfaceEl.style.width = "640px";
+		await expect.poll(() => winA().dataset.minimizedColumn).toBe("1");
+		expect(winA().dataset.minimizedRow).toBe("0");
+		expect(Number.parseFloat(winA().style.right)).toBeGreaterThan(
+			Number.parseFloat(winD().style.right),
+		);
+		await expect.poll(() => winD().getAnimations().length).toBe(0);
+		const surfaceRect = surfaceEl.getBoundingClientRect();
+		const chipDRect = winD().getBoundingClientRect();
+		expect(Math.abs(surfaceRect.right - chipDRect.right - 12)).toBeLessThanOrEqual(2);
+
+		// Restore surface height and click the minimized chip directly to animate and unfold back to its saved frame.
+		surfaceEl.style.flex = "";
+		surfaceEl.style.height = "";
+		surfaceEl.style.width = "";
+		await chipA.click();
 		expect(winA().dataset.minimized).toBeUndefined();
-		expect(Number.parseFloat(winA().style.left)).toBe(130);
-		expect(Number.parseFloat(winA().style.top)).toBe(110);
+		expect(winA().getAnimations().length).toBeGreaterThan(0);
+		expect(Number.parseFloat(winA().style.left)).toBe(30);
+		expect(Number.parseFloat(winA().style.top)).toBe(40);
 		expect(Number.parseFloat(winA().style.width)).toBe(320);
 		expect(Number.parseFloat(winA().style.height)).toBe(240);
 	});
@@ -577,9 +616,15 @@ describe("kilo.work-session-desktop plugin", () => {
 		expect(Number.parseFloat(win1.style.width)).toBe(360);
 		expect(Number.parseFloat(win1.style.height)).toBe(260);
 		expect(Number(win1.dataset.windowZ)).toBeGreaterThanOrEqual(DESKTOP_PINNED_Z_BASE);
+		expect(win2.dataset.minimized).toBe("true");
+		expect(Number.parseFloat(win2.style.right)).toBe(12);
+		expect(Number.parseFloat(win2.style.top)).toBe(12);
+		await page.getByTestId("chat-pane-minimized-chip-preset:group-2").click();
+		expect(win2.dataset.minimized).toBeUndefined();
 		expect(Number.parseFloat(win2.style.left)).toBe(480);
 		expect(Number.parseFloat(win2.style.top)).toBe(120);
-		expect(win2.dataset.minimized).toBe("true");
+		expect(Number.parseFloat(win2.style.width)).toBe(340);
+		expect(Number.parseFloat(win2.style.height)).toBe(240);
 	});
 
 	it("restores saved desktop window frames when applying a default layout to a new empty work session", async () => {

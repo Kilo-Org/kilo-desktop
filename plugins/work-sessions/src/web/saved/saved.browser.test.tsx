@@ -156,6 +156,7 @@ describe("the Saved page", () => {
 		await row.hover();
 		await row.getByRole("button", { name: "Remove from Saved" }).click();
 
+		await expect.element(page.getByTestId("session-list-saved-count")).toHaveTextContent("2");
 		await expect.poll(() => main.saved().state.items.map(({ id }) => id)).toEqual(["s2", "s3"]);
 		await page.getByRole("button", { name: "Undo" }).click();
 		await expect

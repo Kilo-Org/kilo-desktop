@@ -48,7 +48,7 @@ const NO_CALLER: CallerContext = {
 };
 const EXTERNAL_CALLER: CallerContext = { ...NO_CALLER, external: true };
 
-const KILO_CALLER_CONTEXT_SCHEMA = {
+export const KILO_CALLER_CONTEXT_SCHEMA = {
 	type: "object",
 	properties: {
 		version: { type: "integer" },
@@ -197,7 +197,7 @@ function toolError(text: string): CallToolResult {
 	return { isError: true, content: [{ type: "text", text }] };
 }
 
-function kiloCaller(envelope: unknown): { chatId: string; callId: string } | undefined {
+export function kiloCaller(envelope: unknown): { chatId: string; callId: string } | undefined {
 	if (!isRecord(envelope)) return undefined;
 	const { version, sessionId, callId } = envelope;
 	if (

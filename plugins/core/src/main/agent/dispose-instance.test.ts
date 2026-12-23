@@ -12,6 +12,7 @@ class FakeKiloServer {
 	readonly authorizations: (string | undefined)[] = [];
 	announce = true;
 	failDispose = false;
+	stallDispose = false;
 	#streams: ServerResponse[] = [];
 	#server: Server = createServer((request, response) => this.#handle(request, response));
 
@@ -53,6 +54,7 @@ class FakeKiloServer {
 		if (url.pathname === "/instance/dispose" && request.method === "POST") {
 			const directory = url.searchParams.get("directory") ?? "";
 			this.requests.push(`dispose ${directory}`);
+			if (this.stallDispose) return;
 			if (this.failDispose) {
 				response.writeHead(500, { "content-type": "application/json" });
 				response.end(JSON.stringify({ message: "boom" }));
@@ -117,5 +119,13 @@ describe("disposing a directory's Kilo instance", () => {
 		const dispose = createInstanceDisposer({ timeoutMs: 5_000 });
 
 		await expect(dispose(connection, "/projects/app")).rejects.toMatchObject({ message: "boom" });
+	});
+
+	it("bounds teardown even when the CLI stops responding to the dispose request", async () => {
+		server = new FakeKiloServer();
+		server.stallDispose = true;
+		const connection = await server.start();
+		const dispose = createInstanceDisposer({ timeoutMs: 100 });
+		await expect(dispose(connection, "/discovery")).rejects.toMatchObject({ name: "TimeoutError" });
 	});
 });

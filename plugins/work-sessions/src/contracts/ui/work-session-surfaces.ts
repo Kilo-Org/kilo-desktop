@@ -1,7 +1,7 @@
-import type { ComponentType, RefObject } from "react";
+import type { ComponentType, ReactNode, RefObject } from "react";
 import { z } from "zod";
 
-import { defineExtensionPoint, implementation } from "@kilo-desktop/kernel";
+import { defineExtensionPoint, implementation, isQualifiedId } from "@kilo-desktop/kernel";
 
 import type { SavedItem } from "../model/saved";
 import type { WorkSession } from "../model/work-sessions";
@@ -199,9 +199,8 @@ export interface WorkSessionsViewImplementation {
 
 /**
  * Another view of the work sessions, shown in the main area in place of the
- * open work session and toggled from the session list's header (through
- * `WorkSessionsWindow.showView`). A `detachable` view can be popped out:
- * kilo.work-sessions opens it in its own window and docks it back.
+ * open work session through `WorkSessionsWindow.showView`. For a `detachable`
+ * view, kilo.work-sessions opens it in its own window and docks it back.
  */
 export const WorkSessionsView = defineExtensionPoint({
 	id: "kilo.work-sessions/work-sessions-view",
@@ -217,6 +216,34 @@ export const WorkSessionsView = defineExtensionPoint({
 		scope: z.enum(["focused-workspace", "all-workspaces"]).default("focused-workspace"),
 	}),
 	implementation: implementation<WorkSessionsViewImplementation>("renderer"),
+});
+
+export interface NavigationItemCountProps {
+	readonly active: boolean;
+	/** Draws the sidebar's count badge, hidden for zero. */
+	readonly renderCount: (count: number) => ReactNode;
+}
+
+export interface NavigationItemImplementation {
+	/** Reads the count in the contributing plugin's context. */
+	readonly count?: ComponentType<NavigationItemCountProps>;
+	/** Observes a sidebar click; the host opens the view. */
+	readonly onOpen?: () => void;
+}
+
+/** Links are shown in ascending order while their target view is available. */
+export const NavigationItem = defineExtensionPoint({
+	id: "kilo.work-sessions/navigation-item",
+	kind: "additive",
+	description: "A sidebar link to a work sessions view, below Search.",
+	metadata: z.object({
+		/** The qualified contribution key of a `work-sessions-view`. */
+		viewId: z.string().refine(isQualifiedId, "Expected a qualified view id: <owner>/<name>"),
+		title: z.string().min(1),
+		icon: z.enum(["bookmark", "house", "layout-grid"]).default("layout-grid"),
+		order: z.number().default(0),
+	}),
+	implementation: implementation<NavigationItemImplementation>("renderer", { required: false }),
 });
 
 // --- Saved ---

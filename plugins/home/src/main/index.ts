@@ -1,0 +1,310 @@
+/**
+ * One coordinator per main kernel, never per window. A grant arriving during
+ * a check queues one fresh investigation. A run ID fences late progress from
+ * cancelled checks; identity changes swap the whole local checkpoint.
+ */
+import { createHash, randomUUID } from "node:crypto";
+import { definePlugin, KernelError, KernelIdentity, mainHost } from "@kilo-desktop/kernel";
+import {
+	Discovery,
+	discoveryOwner,
+	modelKey,
+	Models,
+	type DiscoveryProposal,
+} from "@kilo-desktop/plugin-core/contracts";
+import { Tasks, type HomeState, type Run, type Source, type SourceState } from "../contracts";
+import { reconcile } from "./cards";
+import { instructions } from "./skills";
+
+const disconnected = (source: Source): SourceState => ({
+	source,
+	status: "disconnected",
+	scopes: [],
+});
+const empty = (): HomeState => ({
+	signedIn: false,
+	model: "Kilo's default model",
+	sources: [disconnected("slack"), disconnected("jira")],
+	cards: [],
+	runs: [],
+});
+const expired = (time: number) => Date.now() - time > 7 * 86400000;
+
+export const homeMainEntry = definePlugin({
+	register(sdk) {
+		const storage = mainHost(sdk).storage;
+		sdk.domainObjects.provide(Tasks, (ctx) => {
+			const identity = ctx.domainObjects.get(KernelIdentity)!;
+			const models = ctx.domainObjects.get(Models);
+			const discovery = ctx.domainObjects.get(Discovery);
+			const model = () => {
+				const state = models?.getState();
+				return (
+					state?.preferences.preferred ??
+					state?.configuredModel ??
+					(state?.defaults.kilo
+						? { aiProviderId: "kilo", modelId: state.defaults.kilo }
+						: undefined)
+				);
+			};
+			const modelName = () => {
+				const ref = model();
+				return ref ? modelKey(ref) : "Kilo's default model";
+			};
+			let owner = discoveryOwner(identity.getState().primary);
+			function checkpoint() {
+				if (!owner) return null;
+				const namespace = `queue-${createHash("sha256").update(owner).digest("hex")}`;
+				return storage.kv({
+					namespace,
+					defaults: { agentId: randomUUID(), state: empty() },
+				});
+			}
+			let store = checkpoint();
+			let active: string | undefined;
+			let queued = false;
+			function restore(): HomeState {
+				const saved = Tasks.state.safeParse(store?.get("state"));
+				const state = saved.success ? saved.data : empty();
+				const restored: HomeState = {
+					...state,
+					signedIn: !!owner,
+					model: modelName(),
+					cards: state.cards.filter((card) => !expired(card.updatedAt)),
+					sources: state.sources.map((item) =>
+						item.status === "checking" || item.status === "authorizing"
+							? {
+									...item,
+									status: item.accountId ? "failed" : "reconnect",
+									message: "Check interrupted. Try again.",
+								}
+							: item,
+					),
+					runs: state.runs
+						.filter((run) => !expired(run.startedAt))
+						.map((run) =>
+							run.finishedAt
+								? run
+								: {
+										...run,
+										finishedAt: Date.now(),
+										outcomes: run.sources.map((source) => ({ source, status: "failed" })),
+									},
+						),
+				};
+				if (state.runs.length || state.cards.length) store?.set({ state: restored });
+				return restored;
+			}
+			function save(patch: Partial<HomeState>) {
+				const state = { ...ctx.state, ...patch };
+				store?.set({ agentId: store.get("agentId"), state });
+				ctx.setState(state);
+			}
+			function update(source: Source, change: Partial<SourceState>) {
+				save({
+					sources: ctx.state.sources.map((item) =>
+						item.source === source ? { ...item, ...change } : item,
+					),
+				});
+			}
+			function finish(
+				run: Run,
+				outcomes: Run["outcomes"],
+				proposals: DiscoveryProposal[],
+				error?: string,
+			) {
+				const finishedAt = Date.now();
+				const sources = ctx.state.sources.map((item): SourceState => {
+					const result = outcomes.find((outcome) => outcome.source === item.source);
+					if (!result)
+						return item.status === "checking" && !queued
+							? { ...item, status: "failed", message: error }
+							: item;
+					if (result.status === "reconnect")
+						return {
+							...disconnected(item.source),
+							status: "reconnect",
+							message: "Access expired. Reconnect to check again.",
+						};
+					if (result.status === "failed")
+						return {
+							...item,
+							status: "failed",
+							message: error ?? "Kilo could not finish this check. Try again.",
+						};
+					return {
+						...item,
+						status: "complete",
+						lastSuccess: finishedAt,
+						label: result.label ?? item.label,
+						message: undefined,
+					};
+				});
+				const retained = ctx.state.cards.filter(
+					(card) =>
+						!card.evidence.some((item) =>
+							outcomes.some((o) => o.source === item.source && o.status === "reconnect"),
+						),
+				);
+				const complete = outcomes.filter((o) => o.status === "complete").map((o) => o.source);
+				save({
+					cards: reconcile(retained, proposals, complete),
+					sources,
+					runs: [{ ...run, finishedAt, outcomes }, ...ctx.state.runs.slice(1)],
+				});
+				active = undefined;
+			}
+			function failed(run: Run, message: string) {
+				finish(
+					run,
+					run.sources.map((source) => ({ source, status: "failed" })),
+					[],
+					message,
+				);
+			}
+			function cancel() {
+				queued = false;
+				if (!active) return;
+				void discovery?.methods.cancel({ id: active }).catch(() => {});
+				failed(ctx.state.runs[0]!, "Check cancelled. Try again.");
+			}
+			async function check() {
+				if (active || !store) return;
+				const sources = ctx.state.sources.flatMap(({ source, accountId, scopes }) =>
+					accountId ? [{ source, accountId, scopes }] : [],
+				);
+				if (!sources.length) return;
+				const run: Run = {
+					id: randomUUID(),
+					agentId: store.get("agentId"),
+					sources: sources.map((item) => item.source),
+					startedAt: Date.now(),
+					outcomes: [],
+				};
+				active = run.id;
+				save({
+					cards: ctx.state.cards.filter((card) => !expired(card.updatedAt)),
+					runs: [run, ...ctx.state.runs.filter((previous) => !expired(previous.startedAt))].slice(
+						0,
+						20,
+					),
+					sources: ctx.state.sources.map((item) =>
+						item.accountId ? { ...item, status: "checking", message: undefined } : item,
+					),
+				});
+				try {
+					if (!discovery) throw new KernelError("UNAVAILABLE", "Discovery unavailable.");
+					const result = await discovery.methods.run({
+						id: run.id,
+						agentId: run.agentId,
+						sources,
+						instructions,
+						prior: ctx.state.cards,
+						model: model(),
+					});
+					if (active !== run.id) return;
+					finish(run, result.outcomes, result.proposals);
+				} catch (error) {
+					if (active !== run.id) return;
+					failed(
+						run,
+						error instanceof KernelError && error.code === "BUSINESS"
+							? error.message
+							: "The Kilo agent could not complete the check. Saved results may be stale. Try again.",
+					);
+				}
+				if (queued) {
+					queued = false;
+					await check();
+				}
+			}
+			return {
+				initialState: restore(),
+				start() {
+					identity.subscribe(({ primary }) => {
+						const next = discoveryOwner(primary);
+						if (next === owner) return;
+						cancel();
+						owner = next;
+						store = checkpoint();
+						ctx.setState(restore());
+					});
+					models?.subscribe(() => ctx.setState({ ...ctx.state, model: modelName() }));
+					discovery?.on("proposal", ({ id, proposal }) => {
+						if (active === id) save({ cards: reconcile(ctx.state.cards, [proposal], []) });
+					});
+					discovery?.on("accessReduced", ({ id, source, scopes }) => {
+						if (active !== id) return;
+						save({
+							sources: ctx.state.sources.map((item) =>
+								item.source === source ? { ...item, scopes } : item,
+							),
+							cards: ctx.state.cards.filter(
+								(card) => !card.evidence.some((item) => item.source === source),
+							),
+						});
+					});
+					ctx.onDispose(() => {
+						if (active) void discovery?.methods.cancel({ id: active }).catch(() => {});
+						active = undefined;
+						store = null;
+					});
+				},
+				methods: {
+					async connect({ source }) {
+						if (!store || !discovery)
+							throw new KernelError("UNAVAILABLE", "Sign in to Kilo to connect a source.");
+						const before = ctx.state.sources.find((item) => item.source === source);
+						if (before?.accountId || before?.status === "authorizing") return;
+						const current = store;
+						update(source, { status: "authorizing", message: undefined });
+						try {
+							const grant = await discovery.methods.connect({ source });
+							if (
+								store !== current ||
+								!ctx.state.sources.some(
+									(item) => item.source === source && item.status === "authorizing",
+								)
+							)
+								return;
+							update(source, { ...grant, status: "checking" });
+						} catch (error) {
+							if (
+								store === current &&
+								ctx.state.sources.some(
+									(item) => item.source === source && item.status === "authorizing",
+								)
+							)
+								update(source, {
+									status: "reconnect",
+									message:
+										error instanceof KernelError ? error.message : "Could not connect. Try again.",
+								});
+							return;
+						}
+						if (active) queued = true;
+						else await check();
+					},
+					async disconnect({ source }) {
+						cancel();
+						save({
+							sources: ctx.state.sources.map((item) =>
+								item.source === source ? disconnected(source) : item,
+							),
+							cards: ctx.state.cards.filter(
+								(card) => !card.evidence.some((item) => item.source === source),
+							),
+						});
+						await discovery?.methods.disconnect({ source });
+					},
+					refresh: check,
+					cancel,
+					clear() {
+						cancel();
+						save({ cards: [], runs: [] });
+					},
+				},
+			};
+		});
+	},
+});

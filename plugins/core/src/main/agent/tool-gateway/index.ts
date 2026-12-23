@@ -11,7 +11,7 @@ import {
 import { EXTERNAL_APPS_SETTINGS_PLUGINS, onlyCallers } from "../callers";
 import { followSignedIn, type SignedInState } from "../signed-in";
 import { webMcpChannelFromStorageDir, type WebMcpChannel } from "../webmcp-relay-config";
-import type { CallerPolicy, ChatStamp } from "./catalog-view";
+import { createKiloCatalogView, type CallerPolicy, type ChatStamp } from "./catalog-view";
 import type { DeclinedSignIns } from "./declined-sign-ins";
 import { DEFAULT_EXTERNAL_CLIENTS_SETTINGS, ExternalClientsServer } from "./external-clients";
 import {
@@ -105,7 +105,7 @@ export function createAgentToolGateway(
 		stampOfChat: (chatId) => options.stampOfChat?.(chatId) ?? NO_STAMP,
 		declinedSignIns,
 	};
-	const kiloEndpoint = new KiloToolEndpoint({ catalog, policy });
+	const kiloEndpoint = new KiloToolEndpoint({ view: createKiloCatalogView(catalog, policy) });
 	const store = host.storage.kv<PersistedExternalClients>({
 		namespace: EXTERNAL_APPS_NAMESPACE,
 		defaults: {

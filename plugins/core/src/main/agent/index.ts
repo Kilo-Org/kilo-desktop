@@ -23,6 +23,7 @@ import {
 	type ServerConnection,
 	type ServerStatus,
 } from "../../contracts";
+import { createDiscoveryRunner, type DiscoveryRunner } from "../discovery/runner";
 import { provideAgentCatalog } from "./agent-catalog";
 import { CONFIG_INSPECTION_PLUGINS, onlyCallers } from "./callers";
 import { inspectKiloConfig } from "./config-inspection";
@@ -98,6 +99,7 @@ export interface AgentOptions {
 }
 
 export interface AgentLifecycle {
+	readonly runDiscovery: DiscoveryRunner;
 	start(): Promise<void>;
 	stop(): Promise<void>;
 }
@@ -231,6 +233,11 @@ export async function activateAgent(
 			: {}),
 	});
 	provideGeneration(sdk, conversations);
+	const shutdown = new AbortController();
+	const discover = createDiscoveryRunner(
+		async () => (await conversations.connected()).connection,
+		disposeInstance,
+	);
 	const gateway = createAgentToolGateway(sdk, {
 		declinedSignIns,
 		stampOfChat: (chatId) => conversations.stampOf(chatId),
@@ -443,6 +450,7 @@ export async function activateAgent(
 
 	const stop = async () => {
 		stopped = true;
+		shutdown.abort();
 		clearTimeout(restartTimer);
 		settleStartup();
 		await gateway.stop();
@@ -481,6 +489,7 @@ export async function activateAgent(
 
 	sdk.onDispose(() => {
 		disposed = true;
+		shutdown.abort();
 		stopped = true;
 		settleStartup();
 		clearTimeout(restartTimer);
@@ -492,5 +501,10 @@ export async function activateAgent(
 		server.dispose();
 	});
 
-	return { start, stop };
+	return {
+		start,
+		stop,
+		runDiscovery: (input) =>
+			discover({ ...input, signal: AbortSignal.any([input.signal, shutdown.signal]) }),
+	};
 }

@@ -401,14 +401,18 @@ export function readSessionDetail(value: unknown): SessionDetail | undefined {
  */
 const SKIP_FORK_SYNC_HEADERS = { "x-kilo-sse-skip-fork-sync": "1" } as const;
 
-/** A `KiloChatClient` over the Kilo SDK. The client carries no directory: with one, listing is scoped to that project. */
-export function createKiloChatClient(connection: ServerConnection): KiloChatClient {
-	const client = createKiloClient({
+export function createChatSdk(connection: ServerConnection) {
+	return createKiloClient({
 		baseUrl: connection.baseUrl,
 		headers: {
 			Authorization: `Basic ${Buffer.from(`${connection.username}:${connection.password}`).toString("base64")}`,
 		},
 	});
+}
+
+/** A `KiloChatClient` over the Kilo SDK. The client carries no directory: with one, listing is scoped to that project. */
+export function createKiloChatClient(connection: ServerConnection): KiloChatClient {
+	const client = createChatSdk(connection);
 	const options = { throwOnError: true } as const;
 	const toInfo = (value: unknown) => {
 		const info = readChatInfo(value);

@@ -27,6 +27,7 @@
 		"@kilo-desktop/plugin-environments": "workspace:*",
 		"@kilo-desktop/plugin-files": "workspace:*",
 		"@kilo-desktop/plugin-git": "workspace:*",
+		"@kilo-desktop/plugin-home": "workspace:*",
 		"@kilo-desktop/plugin-local-inference": "workspace:*",
 		"@kilo-desktop/plugin-marketplace": "workspace:*",
 		"@kilo-desktop/plugin-notebook": "workspace:*",

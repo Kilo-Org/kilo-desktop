@@ -4,6 +4,7 @@ import { z } from "zod";
 
 import { echoTool, FakeToolSource, toolContribution } from "../../../test/agent/tool-source";
 import { createCatalogMcpServer, type McpSessionServer } from "./catalog-mcp-server";
+import { createKiloCatalogView } from "./catalog-view";
 import {
 	KiloToolEndpoint,
 	type KiloToolEndpointConnection,
@@ -42,9 +43,12 @@ function createCatalog(): { catalog: ToolCatalog; source: FakeToolSource } {
 
 async function startEndpoint(
 	catalog: ToolCatalog,
-	options: Omit<KiloToolEndpointOptions, "catalog" | "policy"> = {},
+	options: Omit<KiloToolEndpointOptions, "view"> = {},
 ): Promise<KiloToolEndpointConnection> {
-	const endpoint = new KiloToolEndpoint({ catalog, policy, ...options });
+	const endpoint = new KiloToolEndpoint({
+		view: createKiloCatalogView(catalog, policy),
+		...options,
+	});
 	cleanups.push(() => endpoint.stop());
 	return endpoint.start();
 }
@@ -319,8 +323,7 @@ describe("KiloToolEndpoint", () => {
 		const { catalog } = createCatalog();
 		const closed = vi.fn();
 		const endpoint = new KiloToolEndpoint({
-			catalog,
-			policy,
+			view: createKiloCatalogView(catalog, policy),
 			createSessionServer: (view) => {
 				const server = createCatalogMcpServer(view);
 				return { connect: server.connect, close: () => server.close().then(closed) };
@@ -367,8 +370,7 @@ describe("KiloToolEndpoint", () => {
 		});
 		const close = vi.fn(async () => undefined);
 		const endpoint = new KiloToolEndpoint({
-			catalog,
-			policy,
+			view: createKiloCatalogView(catalog, policy),
 			createSessionServer: (view) => {
 				const server = createCatalogMcpServer(view);
 				return {

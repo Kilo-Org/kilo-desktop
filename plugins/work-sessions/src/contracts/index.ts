@@ -19,6 +19,7 @@ import {
 import {
 	CleanupSection,
 	LayoutPresets,
+	NavigationItem,
 	NewWorkSessionOption,
 	PaneArrangement,
 	PaneKind,
@@ -71,6 +72,7 @@ export const WORK_SESSIONS_DEFINITIONS: PluginDefinitions = {
 		WorkSessionFacet,
 		WorkSessionGrouping,
 		WorkSessionsView,
+		NavigationItem,
 		WorkSessionAction,
 		WorkSessionListAction,
 		NewWorkSessionOption,

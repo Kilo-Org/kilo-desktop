@@ -44,7 +44,10 @@ export function createInstanceDisposer(
 		try {
 			const watch = watchForDisposal(client, target, subscription.signal);
 			await Promise.race([watch.subscribed, deadline.elapsed]);
-			await client.instance.dispose({ directory }, { throwOnError: true });
+			await client.instance.dispose(
+				{ directory },
+				{ throwOnError: true, signal: AbortSignal.timeout(timeoutMs) },
+			);
 			await Promise.race([watch.disposed, deadline.elapsed]);
 		} finally {
 			deadline.cancel();

@@ -30,6 +30,10 @@ const viewsPlugin = {
 				"kilo.work-sessions/work-sessions-view": [
 					{ id: "timeline", title: "Timeline", detachable: true },
 				],
+				"kilo.work-sessions/navigation-item": [
+					{ id: "recent", viewId: VIEW, title: "Recent", order: 10 },
+					{ id: "missing", viewId: "test.views/gone", title: "Missing" },
+				],
 			},
 		},
 	}),
@@ -64,6 +68,29 @@ const row = (title: string) =>
 		.filter({ hasText: title });
 
 describe("work sessions views", () => {
+	it("orders available view links after Search and marks only the current view", async () => {
+		await renderWorkSessions({ guests: [viewsPlugin] });
+		const navigation = page.getByTestId("session-list-navigation");
+		const recent = navigation.getByRole("button", { name: "Recent" });
+		const saved = navigation.getByRole("button", { name: "Saved" });
+		await expect
+			.poll(() =>
+				navigation
+					.getByRole("button")
+					.elements()
+					.map((button) => button.textContent),
+			)
+			.toEqual(["New session", "Search", "Recent", "Saved"]);
+
+		await recent.click();
+		await expect.element(page.getByTestId("timeline")).toBeVisible();
+		await expect.element(recent).toHaveAttribute("aria-current", "page");
+		await saved.click();
+		await expect.element(page.getByTestId("saved-view")).toBeVisible();
+		await expect.element(saved).toHaveAttribute("aria-current", "page");
+		await expect.element(recent).not.toHaveAttribute("aria-current");
+	});
+
 	it("shows a view in place of the open session, with its title and actions, and opens sessions", async () => {
 		const { window } = await renderWorkSessions({
 			workSessions: [session("a", { title: "Fix login", workspaceId: "w1" })],

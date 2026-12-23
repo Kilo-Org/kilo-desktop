@@ -1,0 +1,73 @@
+{
+	"manifestVersion": 1,
+	"id": "kilo.home",
+	"displayName": "Home",
+	"version": "1.0.0",
+	"description": "A ranked queue of work discovered by Kilo across approved sources.",
+	"main": "./src/main/index.ts",
+	"web": "./src/web/index.ts",
+	"when": { "all": ["kernel/flag:proactive-home"] },
+	"permissions": { "host": ["os"] },
+	"requires": {
+		"kernel/os": "optional",
+		"kernel/identity": "optional",
+		"kilo.core/account": "optional",
+		"kilo.core/discovery": "optional",
+		"kilo.core/models": "optional",
+		"kilo.work-sessions/navigation-item": "optional",
+		"kilo.work-sessions/window": "optional",
+		"kilo.work-sessions/work-sessions-view": "optional"
+	},
+	"domainObjects": [
+		{
+			"id": "tasks",
+			"home": "main",
+			"description": "Saved work suggestions, approved sources and recent discovery runs."
+		}
+	],
+	"contributes": {
+		"extensions": {
+			"kernel/flag": [
+				{
+					"id": "proactive-home",
+					"description": "Shows Home and enables opt-in agent discovery.",
+					"default": false
+				}
+			],
+			"kilo.work-sessions/navigation-item": [
+				{
+					"id": "home",
+					"viewId": "kilo.home/home",
+					"title": "Home",
+					"icon": "house",
+					"order": 10,
+					"when": { "all": ["kernel/flag:proactive-home"] }
+				}
+			],
+			"kilo.work-sessions/work-sessions-view": [
+				{
+					"id": "home",
+					"title": "Home",
+					"scope": "all-workspaces",
+					"when": { "all": ["kernel/flag:proactive-home"] }
+				}
+			],
+			"kernel/command": [
+				{
+					"id": "show",
+					"title": "Show Home",
+					"category": "Home",
+					"order": 0,
+					"when": { "all": ["kernel/flag:proactive-home"], "none": ["kernel/secondaryWindow"] }
+				},
+				{
+					"id": "refresh",
+					"title": "Check again",
+					"category": "Home",
+					"order": 1,
+					"when": { "all": ["kernel/flag:proactive-home"], "none": ["kernel/secondaryWindow"] }
+				}
+			]
+		}
+	}
+}

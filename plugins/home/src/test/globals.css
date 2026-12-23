@@ -1,0 +1,16 @@
+@import "tailwindcss";
+@source "../../../../packages/ui";
+@source "../../../../packages/kernel/src";
+@source "../../../shell/src";
+@source "../../../work-sessions/src";
+@source "../web";
+
+:root {
+	--shell-titlebar-height: 2.5rem;
+	--window-controls-width: 0px;
+}
+
+@utility titlebar-row {
+	height: var(--shell-titlebar-height);
+	padding-top: calc(3rem - var(--shell-titlebar-height));
+}

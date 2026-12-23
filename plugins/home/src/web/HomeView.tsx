@@ -1,0 +1,222 @@
+import { RefreshCwIcon, SlidersHorizontalIcon } from "lucide-react";
+import { useState } from "react";
+
+import { useDomainObject, useDomainObjectState, useKernel } from "@kilo-desktop/kernel/web";
+import { KiloAccount } from "@kilo-desktop/plugin-core/contracts";
+import type { NavigationItemCountProps } from "@kilo-desktop/plugin-work-sessions/contracts";
+import { Button } from "@kilo-desktop/ui/components/button";
+import {
+	Dialog,
+	DialogContent,
+	DialogDescription,
+	DialogHeader,
+	DialogTitle,
+	DialogTrigger,
+} from "@kilo-desktop/ui/components/dialog";
+import { Spinner } from "@kilo-desktop/ui/components/spinner";
+
+import { type HomeState, Tasks } from "../contracts";
+import { ConfirmAction } from "./ConfirmAction";
+import { SourceMark, Sources, sourceNames, sourceTint, time } from "./Sources";
+import { TaskQueue } from "./TaskQueue";
+
+export function HomeCount({ renderCount }: NavigationItemCountProps) {
+	return renderCount(useDomainObjectState(Tasks, (state) => state.cards.length) ?? 0);
+}
+
+function greeting() {
+	const hour = new Date().getHours();
+	if (hour < 12) return "Good morning";
+	return hour < 18 ? "Good afternoon" : "Good evening";
+}
+
+function SetupIllustration() {
+	return (
+		<div aria-hidden className="relative mx-auto mb-2 h-16 w-32">
+			{(["slack", "jira"] as const).map((source) => (
+				<div
+					key={source}
+					className="bg-card absolute top-1 w-[4.75rem] overflow-hidden rounded-lg border shadow-sm first:left-0 first:-rotate-12 last:right-0 last:rotate-12"
+				>
+					<div className={sourceTint[source]}>
+						<div className="flex items-center gap-2 px-2 py-1.5">
+							<SourceMark source={source} className="size-3" />
+							<span className="bg-foreground/30 h-1 flex-1 rounded-full" />
+						</div>
+					</div>
+					<div className="flex flex-col gap-1.5 p-2">
+						<span className="bg-foreground/20 h-1 rounded-full" />
+						<span className="bg-foreground/15 h-1 w-2/3 rounded-full" />
+					</div>
+				</div>
+			))}
+		</div>
+	);
+}
+
+function summary({ sources, cards, runs }: HomeState) {
+	const names = sources
+		.filter((item) => item.accountId)
+		.map((item) => sourceNames[item.source])
+		.join(" and ");
+	if (sources.some((item) => item.status === "checking")) return `Checking ${names} for tasks...`;
+	if (sources.some((item) => item.status === "authorizing"))
+		return "Finish connecting in your browser to start the check.";
+	const problem = sources.find((item) => item.status === "failed" || item.status === "reconnect");
+	if (problem) {
+		const name = sourceNames[problem.source];
+		const action =
+			problem.status === "reconnect"
+				? `Reconnect ${name} in Customize.`
+				: `I couldn't finish checking ${name}. See Customize for details.`;
+		return cards.length ? `${action} Saved tasks may be out of date.` : action;
+	}
+	if (!runs.length) return `Check ${names} again to find tasks.`;
+	if (!cards.length) return `No tasks found in ${names}.`;
+	const origins = new Set(
+		cards.flatMap((card) => card.evidence.map(({ source }) => sourceNames[source])),
+	);
+	return (
+		<>
+			<span className="text-foreground font-medium">
+				{cards.length} {cards.length === 1 ? "task" : "tasks"}
+			</span>{" "}
+			from {[...origins].join(" and ")}
+		</>
+	);
+}
+
+export function HomeView() {
+	const kernel = useKernel();
+	const tasks = useDomainObject(Tasks);
+	const state = useDomainObjectState(Tasks, (value) => value);
+	const name = useDomainObjectState(KiloAccount, (account) =>
+		account.signedIn ? account.profile?.profile.name?.trim().split(/\s+/)[0] : undefined,
+	);
+	const [welcome] = useState(greeting);
+	const [error, setError] = useState<{ runId: string | undefined; message: string }>();
+	if (!tasks || !state) return <p role="status">Home is unavailable.</p>;
+	const runId = state.runs[0]?.id;
+	const checking = state.runs.some((run) => run.finishedAt === undefined);
+	const run = (action: Promise<unknown>) => {
+		setError(undefined);
+		void action.catch((reason: Error) => setError({ runId, message: reason.message }));
+	};
+	const alert = error && error.runId === runId && (
+		<p role="alert" className="text-destructive">
+			{error.message}
+		</p>
+	);
+	const connections = (
+		<>
+			<Sources
+				state={state}
+				connect={(source) => run(tasks.methods.connect({ source }))}
+				disconnect={(source) => run(tasks.methods.disconnect({ source }))}
+			/>
+			{alert}
+			{(state.runs.length > 0 || state.cards.length > 0) && (
+				<div className="border-border-subtle flex justify-start border-t pt-3">
+					<ConfirmAction
+						id="clear"
+						label="Clear history"
+						onConfirm={() => run(tasks.methods.clear({}))}
+					>
+						This stops any current check and removes saved tasks and check history from this device.
+						Your sources stay connected.
+					</ConfirmAction>
+				</div>
+			)}
+		</>
+	);
+	if (!state.sources.some((item) => item.accountId)) {
+		return (
+			<section
+				data-qa-id="home-view"
+				aria-label="Home"
+				className="flex min-h-0 flex-1 overflow-y-auto px-5 py-10 text-sm wrap-anywhere"
+			>
+				<div className="m-auto flex w-full max-w-md flex-col gap-4">
+					<header className="mb-1 flex flex-col gap-1.5 text-center">
+						<SetupIllustration />
+						<h1 className="text-2xl font-semibold tracking-tight">Set up Home</h1>
+						<p className="text-muted-foreground mx-auto max-w-sm text-balance">
+							Connect Slack or Jira to find requests and follow-ups that need your attention. You
+							can add the other later.
+						</p>
+					</header>
+					{connections}
+				</div>
+			</section>
+		);
+	}
+	const last = Math.max(...state.sources.map((item) => item.lastSuccess ?? 0));
+	return (
+		<section
+			data-qa-id="home-view"
+			aria-label="Home"
+			className="flex min-h-0 min-w-0 flex-1 flex-col text-sm wrap-anywhere"
+		>
+			<div className="@container flex flex-wrap items-center justify-between gap-2 px-4 py-2.5">
+				<div className="text-muted-foreground flex flex-wrap items-center gap-2 text-xs tabular-nums">
+					{checking ? (
+						<Button
+							size="xs"
+							variant="ghost"
+							data-qa-id="home-cancel"
+							onClick={() => run(tasks.methods.cancel({}))}
+						>
+							<Spinner aria-hidden /> Cancel check
+						</Button>
+					) : (
+						<>
+							{last > 0 && state.runs.length > 0 && (
+								<span className="hidden @md:inline">Last checked {time.format(last)}</span>
+							)}
+							<Button
+								size="xs"
+								variant="ghost"
+								disabled={!state.signedIn}
+								data-qa-id="home-refresh"
+								onClick={() => run(kernel.commands.execute("kilo.home/refresh"))}
+							>
+								<RefreshCwIcon data-icon="inline-start" /> Check again
+							</Button>
+						</>
+					)}
+				</div>
+				<Dialog>
+					<DialogTrigger
+						data-qa-id="home-customize"
+						render={<Button size="sm" variant="outline" />}
+					>
+						<SlidersHorizontalIcon data-icon="inline-start" /> Customize
+					</DialogTrigger>
+					<DialogContent className="max-h-[90dvh] overflow-y-auto p-5 wrap-anywhere sm:max-w-md">
+						<DialogHeader>
+							<DialogTitle>Customize Home</DialogTitle>
+							<DialogDescription>Choose where Kilo looks for tasks.</DialogDescription>
+						</DialogHeader>
+						{connections}
+					</DialogContent>
+				</Dialog>
+			</div>
+			<TaskQueue cards={state.cards}>
+				<header className="flex flex-col gap-1">
+					<h1 className="text-2xl font-semibold tracking-tight">
+						{welcome}
+						{name && (
+							<>
+								, <span className="text-muted-foreground">{name}</span>
+							</>
+						)}
+					</h1>
+					<p role="status" className="text-muted-foreground">
+						{summary(state)}
+					</p>
+					{alert}
+				</header>
+			</TaskQueue>
+		</section>
+	);
+}

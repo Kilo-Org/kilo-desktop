@@ -7,6 +7,8 @@ import {
 	EllipsisIcon,
 	FolderIcon,
 	FolderOpenIcon,
+	HouseIcon,
+	LayoutGridIcon,
 	MessageSquareIcon,
 	PencilIcon,
 	PinIcon,
@@ -36,7 +38,6 @@ import {
 	useDomainObjectState,
 	dragSourceProps,
 	useExtensions,
-	useSdk,
 } from "@kilo-desktop/kernel/web";
 import { Button } from "@kilo-desktop/ui/components/button";
 import { Kbd } from "@kilo-desktop/ui/components/kbd";
@@ -71,23 +72,23 @@ import {
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
 import {
-	SavedItems,
+	NavigationItem,
 	UNSCOPED_WORKSPACE_FOCUS,
 	WorkSessionDecoration,
 	WorkSessionListAction,
 	WorkSessionEntity,
 	WorkSessions,
+	WorkSessionsView,
 	WorkSessionsWindow,
 	Workspaces,
+	type NavigationItemImplementation,
 	type Workspace,
 	type WorkSession,
-	type SavedItemsState,
 	type WorkSessionsWindowState,
 } from "../../contracts";
 import { lastVisitedOf, useLastVisits, type LastVisited } from "../attention/last-visited";
 import { useSessionActivities } from "../attention/live-activity";
 import { startNewWorkSession } from "../home/new-session";
-import { SAVED_VIEW_KEY, showSavedPage } from "../saved";
 import { directoryBasename } from "../shared/directory";
 import {
 	useWorkSessionSearchOpen,
@@ -671,9 +672,7 @@ function SessionListContent() {
 								onSelectWorkspace={(id) => updateView({ focus: id })}
 							/>
 						</SidebarMenuItem>
-						<SidebarMenuItem>
-							<SavedButton active={navigator.view === SAVED_VIEW_KEY} />
-						</SidebarMenuItem>
+						<NavigationItems activeView={navigator.view} />
 					</SidebarMenu>
 				</section>
 				<section aria-label="Sessions" className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -805,30 +804,53 @@ function NavigatorActions() {
 	);
 }
 
-const selectSavedCount = (state: SavedItemsState) => state.items.length;
+const navigationIcons = { bookmark: BookmarkIcon, house: HouseIcon, "layout-grid": LayoutGridIcon };
+const selectCount = (implementation: NavigationItemImplementation) => implementation.count;
 
-/** "Saved", below Search: opens the Saved page; shows how many items are saved. */
-function SavedButton({ active }: { active: boolean }) {
-	const sdk = useSdk();
-	const count = useDomainObjectState(SavedItems, selectSavedCount) ?? 0;
-	return (
-		<>
-			<SidebarMenuButton
-				className="gap-2 rounded-lg"
-				data-qa-id="session-list-saved"
-				isActive={active}
-				onClick={() => showSavedPage(sdk, "sidebar")}
-			>
-				<BookmarkIcon />
-				<span>Saved</span>
-			</SidebarMenuButton>
-			{count > 0 ? (
-				<SidebarMenuBadge data-qa-id="session-list-saved-count" aria-label={`${count} saved`}>
+function NavigationItems({ activeView }: { activeView: string | null }) {
+	const window = useDomainObject(WorkSessionsWindow);
+	const views = useExtensions(WorkSessionsView);
+	const items = useExtensions(NavigationItem)
+		.filter(({ metadata }) => views.some((view) => view.key === metadata.viewId))
+		.sort((a, b) => a.metadata.order - b.metadata.order);
+
+	return items.map((item) => {
+		const { viewId, title, icon } = item.metadata;
+		const Icon = navigationIcons[icon];
+		const active = activeView === viewId;
+		const qaId = `session-list-${item.id}`;
+		const renderCount = (count: number) =>
+			count > 0 ? (
+				<SidebarMenuBadge
+					data-qa-id={`${qaId}-count`}
+					aria-label={`${count} ${title.toLowerCase()}`}
+				>
 					{count}
 				</SidebarMenuBadge>
-			) : null}
-		</>
-	);
+			) : null;
+		return (
+			<SidebarMenuItem key={item.key}>
+				<SidebarMenuButton
+					className="gap-2 rounded-lg"
+					data-qa-id={qaId}
+					isActive={active}
+					aria-current={active ? "page" : undefined}
+					onClick={() => {
+						void window?.methods.showView({ view: viewId }).catch(() => undefined);
+						item.implementation?.onOpen?.();
+					}}
+				>
+					<Icon />
+					<span>{title}</span>
+				</SidebarMenuButton>
+				<RenderContribution
+					contribution={item}
+					select={selectCount}
+					props={{ active, renderCount }}
+				/>
+			</SidebarMenuItem>
+		);
+	});
 }
 
 function NewSessionButton() {

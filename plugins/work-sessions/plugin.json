@@ -178,6 +178,11 @@
 			"description": "Another view of the work sessions, shown in place of the open work session."
 		},
 		{
+			"id": "navigation-item",
+			"kind": "additive",
+			"description": "A sidebar link to a work sessions view, below Search."
+		},
+		{
 			"id": "work-session-action",
 			"kind": "additive",
 			"description": "A button in an open work session's header."
@@ -1117,6 +1122,15 @@
 					"id": "saved",
 					"title": "Saved",
 					"scope": "all-workspaces"
+				}
+			],
+			"kilo.work-sessions/navigation-item": [
+				{
+					"id": "saved",
+					"viewId": "kilo.work-sessions/saved",
+					"title": "Saved",
+					"icon": "bookmark",
+					"order": 20
 				}
 			],
 			"kilo.work-sessions/resource-action": [

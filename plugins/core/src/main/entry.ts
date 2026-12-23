@@ -7,6 +7,7 @@ import {
 
 import { activateAccount, type AccountOptions } from "./account";
 import { activateAgent, type AgentLifecycle, type AgentOptions } from "./agent";
+import { provideDiscovery } from "./discovery";
 import { activateFlags, type FlagsLifecycle, type FlagsOptions } from "./flags";
 import { activateModels, type ModelsOptions } from "./models/models";
 import { activateTelemetry, type TelemetryLifecycle, type TelemetryOptions } from "./telemetry";
@@ -42,6 +43,7 @@ export function createCoreMainEntry(options: CoreMainOptions): PluginEntry {
 			logger = sdk.logger;
 			activateAccount(sdk, options.account(sdk));
 			agent = await activateAgent(sdk, options.agent(sdk));
+			provideDiscovery(sdk, agent.runDiscovery);
 			await activateModels(sdk, options.models(sdk));
 			activateWorkStyle(sdk, options.workStyle(sdk));
 			flags = activateFlags(sdk, options.flags(sdk));

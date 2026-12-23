@@ -1,9 +1,8 @@
 import { randomBytes } from "node:crypto";
 
 import { createCatalogMcpServer, type McpSessionServer } from "./catalog-mcp-server.js";
-import { createKiloCatalogView, type CallerPolicy, type CatalogView } from "./catalog-view.js";
+import type { CatalogView } from "./catalog-view.js";
 import { hasBearerToken, MCP_PATH, McpHttpServer, UNAUTHORIZED } from "./mcp-http-server.js";
-import type { ToolCatalog } from "./tool-catalog.js";
 
 export interface KiloToolEndpointConnection {
 	/** Absolute URL of the MCP endpoint, e.g. `http://127.0.0.1:53817/mcp`. */
@@ -13,8 +12,7 @@ export interface KiloToolEndpointConnection {
 }
 
 export interface KiloToolEndpointOptions {
-	readonly catalog: ToolCatalog;
-	readonly policy: CallerPolicy;
+	readonly view: CatalogView;
 	/**
 	 * Open sessions kept before the least recently used one is closed. Kilo
 	 * opens one session per workspace directory, and a `kilo serve` restart
@@ -28,14 +26,14 @@ export interface KiloToolEndpointOptions {
 /**
  * Serves the agent tools to the bundled Kilo CLI over MCP Streamable HTTP
  * from the main process: a random loopback port and a bearer token
- * regenerated per start, handed to `kilo serve` through its environment.
+ * regenerated per start. The shared Desktop catalog reaches `kilo serve`
+ * through its environment; discovery registers a private view per instance.
  */
 export class KiloToolEndpoint {
 	readonly #http: McpHttpServer<"kilo">;
 	#connection: KiloToolEndpointConnection | undefined;
 
 	constructor(options: KiloToolEndpointOptions) {
-		const view = createKiloCatalogView(options.catalog, options.policy);
 		const createSessionServer = options.createSessionServer ?? createCatalogMcpServer;
 		this.#http = new McpHttpServer<"kilo">({
 			authorize: (request) => {
@@ -44,7 +42,7 @@ export class KiloToolEndpoint {
 					? { ok: true, principal: "kilo" }
 					: UNAUTHORIZED;
 			},
-			createSession: () => createSessionServer(view),
+			createSession: () => createSessionServer(options.view),
 			...(options.maxSessions !== undefined ? { maxSessions: options.maxSessions } : {}),
 		});
 	}

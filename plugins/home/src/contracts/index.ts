@@ -1,0 +1,54 @@
+import { z } from "zod";
+import { defineDomainObject, method, type PluginDefinitions } from "@kilo-desktop/kernel";
+import {
+	discoveryOutcome,
+	discoveryProposal,
+	discoverySource,
+} from "@kilo-desktop/plugin-core/contracts";
+
+export const HOME_VIEW = "kilo.home/home";
+export type Source = z.infer<typeof discoverySource>;
+const sourceInput = z.object({ source: discoverySource });
+const sourceState = sourceInput.extend({
+	status: z.enum(["disconnected", "authorizing", "checking", "complete", "failed", "reconnect"]),
+	label: z.string().optional(),
+	scopes: z.array(z.string()),
+	message: z.string().optional(),
+	lastSuccess: z.number().optional(),
+	accountId: z.string().optional(),
+});
+export type SourceState = z.infer<typeof sourceState>;
+const card = discoveryProposal.extend({ id: z.string(), updatedAt: z.number() });
+export type Card = z.infer<typeof card>;
+const run = z.object({
+	id: z.string(),
+	agentId: z.string(),
+	startedAt: z.number(),
+	finishedAt: z.number().optional(),
+	sources: z.array(discoverySource),
+	outcomes: z.array(discoveryOutcome),
+});
+export type Run = z.infer<typeof run>;
+const state = z.object({
+	signedIn: z.boolean(),
+	model: z.string(),
+	sources: z.array(sourceState),
+	cards: z.array(card),
+	runs: z.array(run),
+});
+export type HomeState = z.infer<typeof state>;
+export const Tasks = defineDomainObject({
+	id: "kilo.home/tasks",
+	home: "main",
+	description: "Saved work suggestions, approved sources and recent discovery runs.",
+	state,
+	lookup: ({ cards }, id) => cards.find((card) => card.id === id),
+	methods: {
+		connect: method(sourceInput, z.undefined()),
+		disconnect: method(sourceInput, z.undefined()),
+		refresh: method(z.object({}), z.undefined()),
+		cancel: method(z.object({}), z.undefined()),
+		clear: method(z.object({}), z.undefined()),
+	},
+});
+export const HOME_DEFINITIONS: PluginDefinitions = { domainObjects: [Tasks] };

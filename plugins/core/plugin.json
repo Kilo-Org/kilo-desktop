@@ -6,7 +6,7 @@
 	"description": "The Kilo server and everything it knows: identity, terms, AI providers and models, chats and tools.",
 	"main": "./src/main/index.ts",
 	"permissions": {
-		"host": ["os", "windows"]
+		"host": ["os", "windows", "keychain"]
 	},
 	"contextKeys": [
 		{
@@ -31,6 +31,11 @@
 		}
 	],
 	"domainObjects": [
+		{
+			"id": "discovery",
+			"home": "main",
+			"description": "Scoped MCP authorization and bounded read-only Kilo agent runs."
+		},
 		{
 			"id": "server",
 			"home": "main",

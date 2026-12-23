@@ -1,4 +1,4 @@
-import { ArrowUpRightIcon, LogInIcon, LogOutIcon } from "lucide-react";
+import { ArrowUpRightIcon, LogInIcon, LogOutIcon, RefreshCwIcon } from "lucide-react";
 
 import { Button, buttonVariants } from "@kilo-desktop/ui/components/button";
 import { ButtonSkeleton } from "@kilo-desktop/ui/components/button-skeleton";
@@ -64,6 +64,7 @@ export function KiloAccountPanel() {
 								signedIn,
 								profileFailed,
 								expired: auth.signInExpired,
+								storeErrorMessage: auth.storeError?.message,
 								email,
 								orgAccessStatus: orgAccess.status,
 							})}
@@ -84,10 +85,10 @@ export function KiloAccountPanel() {
 								<ArrowUpRightIcon data-icon="inline-end" />
 							</ExternalLink>
 						) : null}
-						{/* Sign-out stays available whenever credentials exist, even when
-						    the profile fetch failed — otherwise that state is unrecoverable
+						{/* Sign-out stays available whenever credentials or a broken local store exist,
+						    even when the profile fetch failed — otherwise that state is unrecoverable
 						    from this page. */}
-						{auth.signedIn === true || auth.signInExpired ? (
+						{auth.signedIn === true || auth.signInExpired || auth.storeError?.canSignOut ? (
 							<Button
 								type="button"
 								variant="secondary"
@@ -102,7 +103,26 @@ export function KiloAccountPanel() {
 						!profileFailed &&
 						!showDeviceAuth &&
 						!auth.signOutError &&
-						!auth.signInExpired ? (
+						!auth.signInExpired &&
+						auth.storeError &&
+						!auth.storeError.canSignOut ? (
+							<Button
+								type="button"
+								variant="secondary"
+								disabled={auth.connectionUnavailable || auth.refreshing}
+								onClick={auth.refresh}
+								data-qa-id="account-kilo-store-retry"
+							>
+								<RefreshCwIcon data-icon="inline-start" />
+								{auth.refreshing ? "Retrying…" : "Retry"}
+							</Button>
+						) : null}
+						{!signedIn &&
+						!profileFailed &&
+						!showDeviceAuth &&
+						!auth.signOutError &&
+						!auth.signInExpired &&
+						!auth.storeError ? (
 							auth.legacyAccount ? (
 								<Button
 									type="button"
@@ -172,6 +192,7 @@ function kiloDescription(input: {
 	signedIn: boolean;
 	profileFailed: boolean;
 	expired: boolean;
+	storeErrorMessage: string | undefined;
 	email: string | undefined;
 	orgAccessStatus: "ready" | "needs_authorization" | "blocked" | "context_unavailable";
 }): string {
@@ -190,6 +211,7 @@ function kiloDescription(input: {
 	}
 	if (input.expired)
 		return "Your sign-in has expired or was revoked. Sign out, then sign in again.";
+	if (input.storeErrorMessage) return input.storeErrorMessage;
 	return "Not signed in.";
 }
 

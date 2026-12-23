@@ -6,8 +6,10 @@ import type {
 } from "../../contracts";
 import type { ManagedAccountStatus, ManagedReconnectProjection } from "./managed-errors";
 import {
+	accountStoreErrorForReason,
 	ManagedAccountMismatch,
 	ManagedAttemptEnded,
+	ManagedAuthorizeFailed,
 	ManagedInvalidAuthorizeResponse,
 	ManagedInvalidOrganizationStartResponse,
 	ManagedOrganizationError,
@@ -270,6 +272,8 @@ export class AccountService {
 	#signingIn: Promise<{ signedIn: boolean }> | undefined;
 	/** The CLI reports the managed grant itself inactive; only a sign-out recovers it. */
 	#inactive = false;
+	/** The CLI reports an inconsistent credential store; only a sign-out resets it. */
+	#storeRequiresSignOut = false;
 	/**
 	 * An abandoned attempt's reply went missing, so only a fresh account read can
 	 * prove the CLI's state before another authorize starts. Cleared once a read
@@ -306,6 +310,7 @@ export class AccountService {
 		if (this.#disposed || connection === this.#state.connection) return;
 		if (connection !== "connected") {
 			this.#pendingAutoOrgStart = false;
+			this.#storeRequiresSignOut = false;
 			this.#abandonSignIn();
 			this.#abandonOrganizationSwitch();
 			// A read already in flight must not publish an account after the server went away.
@@ -314,7 +319,7 @@ export class AccountService {
 		}
 		this.#set({
 			connection,
-			...(connection === "connected" ? {} : { legacyAccount: false }),
+			...(connection === "connected" ? {} : { legacyAccount: false, storeError: undefined }),
 		});
 		if (connection === "connected") void this.refresh();
 	}
@@ -355,9 +360,14 @@ export class AccountService {
 		return this.#startSignIn(true);
 	}
 
-	/** No enrollment may start while the grant is inactive or a sign-out is in flight or unfinished. */
+	/** No enrollment may start while the grant is inactive, the store needs sign-out, or a sign-out is in flight/unfinished. */
 	#enrollmentBlocked(): boolean {
-		return this.#inactive || this.#signingOut !== undefined || this.#state.signOutError !== null;
+		return (
+			this.#inactive ||
+			this.#storeRequiresSignOut ||
+			this.#signingOut !== undefined ||
+			this.#state.signOutError !== null
+		);
 	}
 
 	#startSignIn(reconnect: boolean): Promise<{ signedIn: boolean }> {
@@ -779,12 +789,14 @@ export class AccountService {
 			// The fallback read already confirmed and published `signedIn: false` with no
 			// DELETE left in flight; unlock enrollment immediately before disposing the CLI.
 			this.#inactive = false;
+			this.#storeRequiresSignOut = false;
 			if (this.#signingOut === op) this.#signingOut = undefined;
 			this.#options.onSignedOut();
 			await client.dispose().catch(() => undefined);
 			return;
 		}
 		this.#inactive = false;
+		this.#storeRequiresSignOut = false;
 		this.#options.onSignedOut();
 		await client.dispose().catch(() => undefined);
 		if (this.#signOutOp !== signOutOp) return;
@@ -800,6 +812,7 @@ export class AccountService {
 			profileError: null,
 			signInExpired: false,
 			signOutError: null,
+			storeError: undefined,
 		});
 		await this.#read(client);
 	}
@@ -819,7 +832,7 @@ export class AccountService {
 		const current = () => attempt === this.#attempt;
 		/** An attempt whose callback reply was lost, kept cancellable for Try again. */
 		let unresolvedAttemptID: string | undefined;
-		this.#set({ deviceSignIn: { status: "initiating" } });
+		this.#set({ deviceSignIn: { status: "initiating" }, storeError: undefined });
 		try {
 			const { url, instructions, attemptID, expiresAt } = await client.authorize(
 				reconnect ? { reconnect: true } : undefined,
@@ -909,6 +922,57 @@ export class AccountService {
 				// reconnect action is offered instead of another ordinary sign-in.
 				this.#set({ legacyAccount: true, deviceSignIn: IDLE });
 				return { signedIn: false };
+			}
+			if (error instanceof ManagedAuthorizeFailed) {
+				const cancelHeldAttempt = () => {
+					const held = this.#attemptID;
+					if (held === undefined) return;
+					// Advance `#attempt` so `finally` leaves `held` owned by `#cancelLateAttempt`.
+					this.#abandonSignIn();
+					this.#cancelLateAttempt(client, held);
+				};
+				if (error.reason === "revocation_pending") {
+					this.#reads += 1;
+					this.#lastRead = undefined;
+					this.#set({ signOutError: SIGN_OUT_RETRY_MESSAGE, deviceSignIn: IDLE });
+					cancelHeldAttempt();
+					return { signedIn: false };
+				}
+				if (error.reason === "already_signed_in") {
+					// Leave `"initiating"` before reading so a 401 `/kilo/profile` triggers `#markExpired()`.
+					this.#set({ deviceSignIn: { status: "finishing" } });
+					await this.#readAuthoritative(client, current);
+					if (!current()) return { signedIn: false };
+					if (
+						this.#enrollmentBlocked() ||
+						this.#state.storeError !== undefined ||
+						this.#state.signInExpired
+					) {
+						this.#set({ deviceSignIn: IDLE });
+						cancelHeldAttempt();
+						return { signedIn: false };
+					}
+					if (this.#state.signedIn === true && this.#state.signOutError === null) {
+						this.#set({ deviceSignIn: IDLE });
+						cancelHeldAttempt();
+						return { signedIn: true };
+					}
+				}
+				const storeError =
+					error.reason !== undefined ? accountStoreErrorForReason(error.reason) : undefined;
+				if (storeError?.canSignOut) {
+					this.#reads += 1;
+					this.#lastRead = undefined;
+					this.#storeRequiresSignOut = true;
+					this.#set({ storeError, deviceSignIn: IDLE });
+					cancelHeldAttempt();
+					return { signedIn: false };
+				}
+				if (storeError !== undefined) {
+					this.#reads += 1;
+					this.#lastRead = undefined;
+					this.#set({ storeError });
+				}
 			}
 			// A terminal attempt is dead; any other failure may leave the CLI holding
 			// this attempt, so keep its id available to Cancel and for Try again.
@@ -1212,6 +1276,24 @@ export class AccountService {
 					? false
 					: this.#inactive;
 		this.#inactive = inactive;
+		const observedStoreError =
+			managed.state === "failed" ? accountStoreErrorForReason(managed.reason) : undefined;
+		const storeRequiresSignOut =
+			observedStoreError !== undefined
+				? observedStoreError.canSignOut
+				: confirmedOutcome
+					? false
+					: this.#storeRequiresSignOut;
+		this.#storeRequiresSignOut = storeRequiresSignOut;
+		const storeError =
+			observedStoreError ??
+			(confirmedOutcome
+				? undefined
+				: storeRequiresSignOut
+					? this.#state.storeError?.canSignOut
+						? this.#state.storeError
+						: accountStoreErrorForReason("store_inconsistent")
+					: undefined);
 		const pending = managed.state === "failed" && managed.reason === "revocation_pending";
 		// Clear the retry notice only on a confirmed signed-out CLI; a signed-in read proves credentials remain.
 		const signOutError = pending
@@ -1219,9 +1301,9 @@ export class AccountService {
 			: managed.state === "signed_out"
 				? null
 				: (this.#state.signOutError ?? null);
-		const accountStatus = { legacyAccount, signOutError };
+		const accountStatus = { legacyAccount, signOutError, storeError };
 		if (managed.state !== "signed_in") {
-			// No active account. An inactive grant is recoverable only by signing out.
+			// No active account. An inactive grant or inconsistent store is recoverable only by signing out.
 			this.#set({
 				...accountStatus,
 				signedIn: false,
@@ -1229,8 +1311,12 @@ export class AccountService {
 				profileError: null,
 				signInExpired: inactive,
 			});
-			if ((inactive || pending) && this.#confirmation && this.#state.deviceSignIn.busy !== true) {
-				// A held confirmation cannot proceed behind an inactive grant or revocation fence;
+			if (
+				(inactive || pending || storeRequiresSignOut) &&
+				this.#confirmation &&
+				this.#state.deviceSignIn.busy !== true
+			) {
+				// A held confirmation cannot proceed behind an inactive grant, broken store, or revocation fence;
 				// abandon it so Account/Providers surfaces show sign-out recovery instead of a dead Confirm.
 				this.#abandonSignIn();
 			}

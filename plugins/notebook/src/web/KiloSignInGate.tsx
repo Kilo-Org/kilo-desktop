@@ -35,6 +35,7 @@ export function KiloSignInGate({
 	const legacyAccount = useDomainObjectState(KiloAccount, (state) => state.legacyAccount) ?? false;
 	const signInExpired = useDomainObjectState(KiloAccount, (state) => state.signInExpired) ?? false;
 	const signOutError = useDomainObjectState(KiloAccount, (state) => state.signOutError);
+	const storeError = useDomainObjectState(KiloAccount, (state) => state.storeError);
 	const deviceStatus =
 		useDomainObjectState(KiloAccount, (state) => state.deviceSignIn.status) ?? "idle";
 
@@ -46,8 +47,10 @@ export function KiloSignInGate({
 		void navigation?.methods
 			.openSettings({ section: ACCOUNT_SETTINGS_SECTION })
 			.catch(() => undefined);
-		if (signOutError || signInExpired) {
+		if (signOutError || signInExpired || storeError?.canSignOut) {
 			void account.methods.signOut(undefined).catch(() => undefined);
+		} else if (storeError) {
+			void account.methods.refresh(undefined).catch(() => undefined);
 		} else if (active) {
 			// The device flow already runs in Account settings, so the button only
 			// brings that surface forward instead of starting a second sign-in.
@@ -60,22 +63,26 @@ export function KiloSignInGate({
 	};
 	const label = signOutError
 		? "Retry sign out"
-		: signInExpired
+		: signInExpired || storeError?.canSignOut
 			? "Sign out"
-			: active
-				? "Continue in Account settings"
-				: legacyAccount
-					? "Reconnect Kilo"
-					: "Sign in";
+			: storeError
+				? "Open Account settings"
+				: active
+					? "Continue in Account settings"
+					: legacyAccount
+						? "Reconnect Kilo"
+						: "Sign in";
 	const description = signOutError
 		? `${featureName} needs you to finish signing out of Kilo.`
 		: signInExpired
 			? `${featureName} needs a fresh Kilo sign-in. Sign out, then connect again.`
-			: active
-				? `${featureName} needs you to finish connecting Kilo in Account settings.`
-				: legacyAccount
-					? `${featureName} requires reconnecting your previous Kilo sign-in.`
-					: `${featureName} requires a Kilo account. Sign in to continue.`;
+			: storeError
+				? storeError.message
+				: active
+					? `${featureName} needs you to finish connecting Kilo in Account settings.`
+					: legacyAccount
+						? `${featureName} requires reconnecting your previous Kilo sign-in.`
+						: `${featureName} requires a Kilo account. Sign in to continue.`;
 
 	// Unknown while the Kilo server is still being reached; an unreachable one
 	// shows the sign-in surface rather than waiting forever.

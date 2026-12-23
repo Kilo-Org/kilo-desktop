@@ -114,9 +114,11 @@ export function KiloGatewayAccountPanel({
 						embedded
 						expired={auth.signInExpired}
 						reconnect={auth.legacyAccount}
+						storeError={auth.storeError}
 						onLogin={auth.signIn}
 						onReconnect={auth.reconnect}
 						onSignOut={auth.signOut}
+						onRefresh={auth.refresh}
 					/>
 				</div>
 			) : null}

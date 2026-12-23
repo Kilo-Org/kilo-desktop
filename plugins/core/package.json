@@ -22,7 +22,7 @@
 	},
 	"dependencies": {
 		"@kilo-desktop/kernel": "workspace:*",
-		"@kilocode/sdk": "7.10.0",
+		"@kilocode/sdk": "7.11.2",
 		"@launchdarkly/node-client-sdk": "^4.4.8",
 		"@modelcontextprotocol/server": "2.5.0",
 		"atomically": "catalog:",
@@ -32,11 +32,11 @@
 		"zod": "catalog:"
 	},
 	"optionalDependencies": {
-		"@kilocode/cli-darwin-arm64": "7.10.0",
-		"@kilocode/cli-linux-arm64": "7.10.0",
-		"@kilocode/cli-linux-x64-baseline": "7.10.0",
-		"@kilocode/cli-windows-arm64": "7.10.0",
-		"@kilocode/cli-windows-x64-baseline": "7.10.0"
+		"@kilocode/cli-darwin-arm64": "7.11.2",
+		"@kilocode/cli-linux-arm64": "7.11.2",
+		"@kilocode/cli-linux-x64-baseline": "7.11.2",
+		"@kilocode/cli-windows-arm64": "7.11.2",
+		"@kilocode/cli-windows-x64-baseline": "7.11.2"
 	},
 	"devDependencies": {
 		"@modelcontextprotocol/client": "^2.5.0",

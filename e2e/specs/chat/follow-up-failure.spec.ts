@@ -64,4 +64,5 @@ test("a failed follow-up keeps the chat intact and a recovery follow-up continue
 		data.first.prompt,
 		data.first.reply,
 	]);
+	await chatStubProviderPage.verifyMatchingRequestCount(recoveryMarker, 1);
 });

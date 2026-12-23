@@ -1,5 +1,11 @@
 import { MessageNotSentError } from "@assistant-ui/react";
-import type { OpenCodeRuntimeBackend, OpenCodeSessionRef } from "@assistant-ui/react-opencode";
+import {
+	STREAM_RECONNECTED_EVENT_TYPE,
+	type OpenCodeEventSourceLike,
+	type OpenCodeRuntimeBackend,
+	type OpenCodeServerEvent,
+	type OpenCodeSessionRef,
+} from "@assistant-ui/react-opencode";
 import type { KiloClient } from "@kilocode/sdk/v2/client";
 
 import type { ChatServices } from "./chat-services";
@@ -41,6 +47,13 @@ export function createChatBackend(options: ChatBackendOptions): OpenCodeRuntimeB
 	const { services } = options;
 	const directories = new Map<string, string>();
 	const sessionClients = new Map<string, KiloClient>();
+	const activeSessions = new Set<string>();
+	const finishedAssistant = new Set<string>();
+
+	const markTurnStarted = (chatId: string) => {
+		activeSessions.add(chatId);
+		finishedAssistant.delete(chatId);
+	};
 
 	const remember = (ref: OpenCodeSessionRef) => {
 		if (ref.directory) directories.set(ref.id, ref.directory);
@@ -67,17 +80,21 @@ export function createChatBackend(options: ChatBackendOptions): OpenCodeRuntimeB
 					services.connection(),
 					directoryOf(ref.id),
 				]);
-				return withLiveParts(
-					withPrefetchedHistory(
-						withPromptOptions(
-							withMcpWarmup(services.clients.directory(connection, directory)),
-							options,
+				return withPromptStartTracking(
+					withLiveParts(
+						withPrefetchedHistory(
+							withPromptOptions(
+								withMcpWarmup(services.clients.directory(connection, directory)),
+								options,
+							),
+							ref.id,
+							services.history,
 						),
 						ref.id,
-						services.history,
+						services.liveParts,
 					),
 					ref.id,
-					services.liveParts,
+					markTurnStarted,
 				);
 			});
 			sessionClients.set(ref.id, client);
@@ -102,6 +119,96 @@ export function createChatBackend(options: ChatBackendOptions): OpenCodeRuntimeB
 			}
 		},
 		createEventSource: () =>
-			withPendingPrompts(services.events(), () => [...sessionClients.values()]),
+			withMissedTurnRecovery(
+				withPendingPrompts(services.events(), () => [...sessionClients.values()]),
+				activeSessions,
+				finishedAssistant,
+			),
+	};
+}
+
+function withPromptStartTracking(
+	client: KiloClient,
+	chatId: string,
+	onStart: (chatId: string) => void,
+): KiloClient {
+	return new Proxy(client, {
+		get(target, prop, receiver) {
+			if (prop !== "session") return Reflect.get(target, prop, receiver);
+			const session = target.session;
+			return new Proxy(session, {
+				get(sessionTarget, sessionProp, sessionReceiver) {
+					if (sessionProp !== "promptAsync") {
+						return Reflect.get(sessionTarget, sessionProp, sessionReceiver);
+					}
+					return (...args: Parameters<typeof session.promptAsync>) => {
+						onStart(chatId);
+						return session.promptAsync(...args);
+					};
+				},
+			});
+		},
+	});
+}
+
+/**
+ * If a turn reaches `idle` without delivering a finished assistant message
+ * (for example when stream events were missed while a resync or mount was in
+ * flight), ask the thread controller to resync from the server so the reply
+ * is not stuck unfinished ("You stopped after 0s").
+ */
+function withMissedTurnRecovery(
+	source: OpenCodeEventSourceLike,
+	activeSessions: Set<string>,
+	finishedAssistant: Set<string>,
+): OpenCodeEventSourceLike {
+	return {
+		dispose: () => source.dispose(),
+		subscribe: (listener) =>
+			source.subscribe((event: OpenCodeServerEvent) => {
+				listener(event);
+				const sessionId = event.sessionId;
+				if (!sessionId) return;
+
+				if (event.type === "message.part.updated" || event.type === "message.part.delta") {
+					activeSessions.add(sessionId);
+					return;
+				}
+				if (event.type === "message.updated") {
+					const info = event.properties.info as
+						| { role?: unknown; finish?: unknown; error?: unknown }
+						| undefined;
+					if (info?.role === "assistant") {
+						if (info.finish || info.error) finishedAssistant.add(sessionId);
+						else activeSessions.add(sessionId);
+					}
+					return;
+				}
+				const isIdle =
+					event.type === "session.idle" ||
+					(event.type === "session.status" &&
+						(event.properties.status as { type?: unknown } | undefined)?.type === "idle");
+				if (isIdle) {
+					const missed = activeSessions.has(sessionId) && !finishedAssistant.has(sessionId);
+					activeSessions.delete(sessionId);
+					finishedAssistant.delete(sessionId);
+					if (missed) {
+						listener({
+							type: STREAM_RECONNECTED_EVENT_TYPE,
+							sessionId: undefined,
+							raw: event.raw,
+							properties: {},
+						});
+					}
+					return;
+				}
+				if (event.type === "session.status") {
+					const statusType = (event.properties.status as { type?: unknown } | undefined)?.type;
+					if (statusType === "busy" || statusType === "retry") {
+						activeSessions.add(sessionId);
+						finishedAssistant.delete(sessionId);
+					}
+				}
+			}),
 	};
 }

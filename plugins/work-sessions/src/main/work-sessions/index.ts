@@ -116,12 +116,20 @@ export function activateWorkSessions(sdk: PluginSdk, options: WorkSessionsOption
 						...(title ? { title } : {}),
 					});
 					if (startedByChatId) {
-						registry.change(id, {
-							agentStartedChats: {
-								...requireWorkSession(id).agentStartedChats,
-								[chat.id]: startedByChatId,
-							},
-						});
+						try {
+							registry.change(id, {
+								agentStartedChats: {
+									...requireWorkSession(id).agentStartedChats,
+									[chat.id]: startedByChatId,
+								},
+							});
+						} catch (error) {
+							// The caller never learns the chat's id, so only this can delete it.
+							await chats.write("delete a chat that couldn't be recorded", (current) =>
+								current.methods.delete({ id: chat.id }),
+							);
+							throw error;
+						}
 					}
 					chats.apply(chat);
 					return chat;

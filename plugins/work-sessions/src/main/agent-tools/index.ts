@@ -25,6 +25,7 @@ import {
 } from "../../contracts/model";
 import { openerFor } from "../../contracts/model/openers";
 import { PaneKind } from "../../contracts/ui/pane-kind";
+import { isPathWithin } from "../workspaces/authorize";
 
 /** Lower than kilo.chat's cap on agent tabs: each work session may make a worktree. */
 export const MAX_OPEN_WORK_SESSIONS_PER_CALLER = 3;
@@ -145,11 +146,23 @@ export function activateAgentTools(sdk: PluginSdk): void {
 		return { type: "url", url: url.href };
 	}
 
-	async function requireInsideWorkspace(file: string): Promise<void> {
+	/** The path with symlinks resolved, when it is in a workspace folder. */
+	async function authorizedPath(target: string): Promise<string | undefined> {
 		const authorized = await sdk.domainObjects
 			.get(Workspaces)
-			?.methods.authorize({ path: file, rule: "inside" });
-		if (!authorized?.allowed) throw new Error(`"${file}" is outside the workspace's folders.`);
+			?.methods.authorize({ path: target, rule: "inside" });
+		return authorized?.allowed ? authorized.path : undefined;
+	}
+
+	/**
+	 * A workspace folder isn't enough: a symlink may lead into another
+	 * workspace, or from a worktree back into the checkout it was made from.
+	 */
+	async function requireInsideFolder(file: string, folder: string): Promise<void> {
+		const [target, root] = await Promise.all([authorizedPath(file), authorizedPath(folder)]);
+		if (!target || !root || !isPathWithin(target, root)) {
+			throw new Error(`"${file}" is outside the folder "${folder}".`);
+		}
 	}
 
 	async function planFile(
@@ -160,7 +173,7 @@ export function activateAgentTools(sdk: PluginSdk): void {
 		if (!resolved) throw new Error(`"${requested}" is outside the workspace's folders.`);
 		const { workspaceDirectory, relativePath } = resolved;
 		const file = inFolder(workspaceDirectory, relativePath);
-		await requireInsideWorkspace(file);
+		await requireInsideFolder(file, workspaceDirectory);
 		if (!(await isFile(file))) throw new Error(`File not found (or not a file): "${requested}".`);
 		if (!openerFor(sdk, { type: FileEntity.id, id: file })) throw new Error("No tab opens files.");
 		const folder = folders.find((candidate) => candidate.path === workspaceDirectory)!;
@@ -203,7 +216,7 @@ export function activateAgentTools(sdk: PluginSdk): void {
 			? (workSession.directory ?? primaryPath(workSession.workspaceId) ?? folder.path)
 			: folder.path;
 		const file = inFolder(root, relativePath);
-		await requireInsideWorkspace(file);
+		await requireInsideFolder(file, root);
 		if (!(await isFile(file))) {
 			throw new Error(
 				`"${relativePath}" is not in the new session's folder. A new worktree has only committed files of its base branch.`,
@@ -268,13 +281,17 @@ export function activateAgentTools(sdk: PluginSdk): void {
 				createdByChatId: chatId,
 				...(input.title ? { title: input.title } : {}),
 			});
+			const throwIfCancelled = () => {
+				if (context.signal.aborted) throw new Error("Opening the session was cancelled.");
+			};
 			try {
 				for (const [index, pane] of planned.entries()) {
+					throwIfCancelled();
 					// In order: tabs show in the order they open.
 					// react-doctor-disable-next-line react-doctor/async-await-in-loop
 					await openPane(panes, created, pane, index === 0);
 				}
-				if (context.signal.aborted) throw new Error("Opening the session was cancelled.");
+				throwIfCancelled();
 			} catch (error) {
 				await discard(workSessions, created);
 				throw error;

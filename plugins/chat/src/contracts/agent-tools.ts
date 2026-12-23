@@ -125,7 +125,7 @@ export const startAgentInput = z.object({
 		.boolean()
 		.optional()
 		.describe(
-			"Whether to move keyboard/tab focus to the newly opened agent pane (defaults to false so the current pane keeps focus).",
+			"Whether to move keyboard/tab focus to the newly opened agent pane (defaults to false so the current pane keeps focus). With workSessionId, also switches to that session.",
 		),
 	workSessionId: z
 		.string()

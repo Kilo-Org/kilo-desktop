@@ -325,7 +325,7 @@ export async function renderAgentPane(options: ChatHostOptions = {}) {
 	/** The work session's panes popped out: gone from this window, shown by a window of their own. */
 	const popOut = async () => {
 		view.unmount();
-		const popped = await host.openWindow("popout-1");
+		const popped = await host.openWindow("popout-1", { role: "secondary", params: {} });
 		return render(
 			<KernelProvider kernel={popped}>
 				<Canvas kernel={popped} />

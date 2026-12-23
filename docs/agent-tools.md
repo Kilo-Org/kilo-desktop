@@ -111,7 +111,8 @@ The work session saves who made it (`createdByChatId`) and which of its chats an
 (`agentStartedChats`). From those, a chat can have at most three unarchived work sessions it
 created, can only start agents in its own, and an agent-started chat can start neither, also after
 a restart. Subagents are refused. Main can't navigate a window, so `show` goes through
-`WorkSessions.requestOpen`, whose `open-requested` event the main window follows.
+`WorkSessions.requestOpen`, whose `open-requested` event the main window follows; so does
+`start_agent`'s `activate` when the agent starts in another work session.
 
 ---
 

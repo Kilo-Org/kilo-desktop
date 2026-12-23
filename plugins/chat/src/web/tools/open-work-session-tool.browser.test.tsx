@@ -3,18 +3,22 @@ import { page } from "vitest/browser";
 
 import {
 	OPEN_WORK_SESSION_TOOL_NAME,
+	WorkSessions,
 	type OpenWorkSessionResult,
 } from "@kilo-desktop/plugin-work-sessions/contracts";
 
 import { chatPaneObject, START_AGENT_TOOL_NAME } from "../../contracts";
-import { agentPane, chatSummary, workSession } from "../../test/chat-host";
+import { agentPane, chatSummary, workSession, type ChatHostOptions } from "../../test/chat-host";
 import { assistantMessage, FakeKiloServer, userMessage } from "../../test/fake-kilo-server";
 import { renderChat } from "../../test/render-chat";
 import { expandAll, toolPart } from "../../test/transcript";
 
 type ToolPart = ReturnType<typeof toolPart>;
 
-async function renderCalls(parts: readonly ToolPart[]) {
+async function renderCalls(
+	parts: readonly ToolPart[],
+	options: Pick<ChatHostOptions, "windows"> = {},
+) {
 	const server = new FakeKiloServer();
 	server.addChat({
 		id: "ses_a",
@@ -30,6 +34,7 @@ async function renderCalls(parts: readonly ToolPart[]) {
 		pane: agentPane({ object: chatPaneObject("ses_a") }),
 		chats: [chatSummary("ses_a")],
 		otherWorkSessions: [workSession({ id: "wses_new", title: "Dev site" })],
+		...options,
 	});
 	await expect.element(page.getByText("Open a session")).toBeInTheDocument();
 	return host;
@@ -180,6 +185,62 @@ describe("open_work_session UI", () => {
 		await expandAll();
 		await page.getByTestId("peer-agent-focus").click();
 		await vi.waitFor(() => expect(host.navigatorOpened).toHaveBeenCalledWith("wses_new"));
+		expect(host.panesOf("wses_new")?.activePaneId).toBe("pane_peer");
+	});
+
+	it("shows the session in the main window from a pop-out's rows", async () => {
+		const windows = {
+			open: vi.fn(async () => "w9"),
+			focus: vi.fn(),
+			close: vi.fn(),
+			setHidden: vi.fn(),
+			focusMain: vi.fn(),
+		};
+		const host = await renderCalls(
+			[
+				toolPart(OPEN_WORK_SESSION_TOOL_NAME, { input: {}, output: opened() }, "call_open"),
+				toolPart(
+					START_AGENT_TOOL_NAME,
+					{
+						input: { prompt: "Fix it", workSessionId: "wses_new" },
+						output: JSON.stringify({
+							workSessionId: "wses_new",
+							paneId: "pane_peer",
+							chatId: "ses_peer",
+							title: "Fixer",
+						}),
+					},
+					"call_start",
+				),
+			],
+			{ windows },
+		);
+		host.workSessions.panes().setState({
+			byWorkSession: {
+				...host.workSessions.panes().state.byWorkSession,
+				wses_new: {
+					panes: [agentPane({ id: "pane_peer" })],
+					activePaneId: null,
+					layout: null,
+					arrangement: "tiles",
+				},
+			},
+		});
+		const requested: string[] = [];
+		host.host.main.kernelSdk.domainObjects
+			.get(WorkSessions)!
+			.on("open-requested", ({ workSessionId }) => requested.push(workSessionId));
+		await host.popOut();
+		await expect.element(page.getByText("Open a session")).toBeInTheDocument();
+		await expandAll();
+
+		await page.getByTestId("open-work-session-show").click();
+		await vi.waitFor(() => expect(windows.focusMain).toHaveBeenCalledTimes(1));
+		expect(requested).toEqual(["wses_new"]);
+
+		await page.getByTestId("peer-agent-focus").click();
+		await vi.waitFor(() => expect(windows.focusMain).toHaveBeenCalledTimes(2));
+		expect(requested).toEqual(["wses_new", "wses_new"]);
 		expect(host.panesOf("wses_new")?.activePaneId).toBe("pane_peer");
 	});
 });

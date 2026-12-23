@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { KernelError } from "@kilo-desktop/kernel";
 import { Tool, type ModelsState, type ToolCallContext } from "@kilo-desktop/plugin-core/contracts";
 
-import { Panes } from "@kilo-desktop/plugin-work-sessions/contracts";
+import { Panes, WorkSessions } from "@kilo-desktop/plugin-work-sessions/contracts";
 
 import {
 	AGENT_PANE_KIND,
@@ -619,6 +619,24 @@ describe("kilo.chat/start_agent", () => {
 				booted.workSessions!.workSessions().state.workSessions.find(({ id }) => id === "wses_own")
 					?.agentStartedChats,
 			).toEqual({ [result.chatId]: "ses_caller" });
+		});
+
+		it("shows the session when asked to activate the agent's tab there, and only then", async () => {
+			const booted = await bootWithSessions();
+			const tool = toolOf(booted, START_AGENT_TOOL_ID).implementation!;
+			const shown: string[] = [];
+			booted.kernel.kernelSdk.domainObjects
+				.get(WorkSessions)!
+				.on("open-requested", ({ workSessionId }) => shown.push(workSessionId));
+			const start = (input: object) =>
+				tool.run(tool.input.parse({ prompt: "Hi", ...input }), callerContext());
+
+			await start({ workSessionId: "wses_own" });
+			await start({ activate: true });
+			expect(shown).toEqual([]);
+
+			await start({ workSessionId: "wses_own", activate: true });
+			expect(shown).toEqual(["wses_own"]);
 		});
 
 		it("refuses sessions the caller didn't create, and archived ones", async () => {

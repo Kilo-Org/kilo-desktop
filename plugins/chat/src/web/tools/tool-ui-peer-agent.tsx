@@ -19,6 +19,7 @@ import { useResolvedToolCallStatus } from "../interactions/PendingInteractionsCo
 import type { ToolCallComponent } from "./tool-call";
 import { VerbObjectLabel } from "./tool-ui-activity-row";
 import { isCancelledToolStatus, isTerminalToolError, ToolStatusIcon } from "./tool-ui-shared";
+import { useShowWorkSession } from "./use-show-work-session";
 
 const PeerAgentToolUIImpl: ToolCallComponent = ({
 	toolCallId,
@@ -30,7 +31,7 @@ const PeerAgentToolUIImpl: ToolCallComponent = ({
 }) => {
 	const effectiveStatus = useResolvedToolCallStatus(status, toolCallId);
 	const panes = useDomainObject(Panes);
-	const window = useDomainObject(WorkSessionsWindow);
+	const showWorkSession = useShowWorkSession();
 	const activeWorkSessionId = useDomainObjectState(
 		WorkSessionsWindow,
 		(state: WorkSessionsWindowState) => state.activeWorkSessionId,
@@ -74,7 +75,7 @@ const PeerAgentToolUIImpl: ToolCallComponent = ({
 		const { workSessionId, paneId } = parsedResult;
 		void panes.methods
 			.activate({ workSessionId, paneId })
-			.then(() => (elsewhere ? window?.methods.openWorkSession({ workSessionId }) : undefined))
+			.then(() => (elsewhere ? showWorkSession(workSessionId) : undefined))
 			.catch(() => undefined);
 	};
 

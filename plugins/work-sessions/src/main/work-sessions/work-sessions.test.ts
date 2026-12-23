@@ -147,6 +147,20 @@ describe("work sessions", () => {
 		await vi.waitFor(() => expect(byId(id)?.agentStartedChats).toEqual({}));
 	});
 
+	it("deletes an agent-started chat whose session was removed while it was created", async () => {
+		const { workSessions, core, list } = await boot();
+		const { id } = await workSessions.methods.create({ workspaceId: "w1" });
+
+		const starting = workSessions.methods.createChat({ id, startedByChatId: "ses_caller" });
+		const removing = workSessions.methods.remove({ id });
+
+		await expect(starting).rejects.toMatchObject({ code: "NOT_FOUND" });
+		await removing;
+		expect(core.created).toHaveLength(1);
+		expect(core.deleted).toEqual(["ses_1"]);
+		expect(list()).toEqual([]);
+	});
+
 	it("asks the main window to open a session, and refuses one that doesn't exist", async () => {
 		const { workSessions } = await boot();
 		const { id } = await workSessions.methods.create({});

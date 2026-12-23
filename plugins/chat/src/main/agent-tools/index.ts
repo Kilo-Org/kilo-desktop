@@ -174,7 +174,8 @@ async function buildSystemPrompt(
  *   active peer chats per caller, resolves informal model/provider/effort
  *   requests, creates a stamped peer chat via `WorkSessions.createChat`, opens
  *   its agent pane, assembles the same system prompt `AgentPane` uses, and sends
- *   the initial prompt via `Chats.prompt`. On failure, closes the pane and
+ *   the initial prompt via `Chats.prompt`. `activate` also shows the work session
+ *   when it isn't the caller's. On failure, closes the pane and
  *   deletes the chat, releasing the spawn guard and slot only after
  *   `Chats.delete` succeeds.
  */
@@ -213,6 +214,18 @@ export function activateAgentTools(sdk: PluginSdk): void {
 			);
 		}
 	};
+
+	/** Best effort: the agent is already working, so a failure here must not undo it. */
+	const showWorkSession = (
+		workSessions: DomainObjectHandle<typeof WorkSessions>,
+		workSessionId: string,
+	): Promise<void> =>
+		workSessions.methods.requestOpen({ id: workSessionId }).catch((error: unknown) => {
+			sdk.logger.warn("failed to show the session an agent was started in", {
+				workSessionId,
+				error: error instanceof Error ? error.message : String(error),
+			});
+		});
 
 	const assertRootCaller = (
 		context: ToolCallContext,
@@ -354,6 +367,9 @@ export function activateAgentTools(sdk: PluginSdk): void {
 						...(input.agent ? { agent: input.agent } : {}),
 						...(modelRef ? { model: modelRef } : {}),
 					});
+					if (activate && workSessionId !== caller.workSessionId) {
+						await showWorkSession(workSessions, workSessionId);
+					}
 					return {
 						workSessionId,
 						paneId: pane.id,

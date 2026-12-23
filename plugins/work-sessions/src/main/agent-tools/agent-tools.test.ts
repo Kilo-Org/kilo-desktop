@@ -221,6 +221,41 @@ describe("kilo.work-sessions/open_work_session", () => {
 		expect(vcs.log).toEqual([]);
 	});
 
+	it("refuses a link that leads out of its folder into another workspace's", async () => {
+		const other = path.join(root, "other");
+		await mkdir(other);
+		await writeFile(path.join(other, "notes.md"), "another workspace");
+		await symlink(path.join(other, "notes.md"), path.join(app, "link.md"));
+		const folder = (folderPath: string) => ({
+			id: folderPath,
+			path: folderPath,
+			isPrimary: true,
+			position: 0,
+		});
+		const { run, list } = await boot({
+			storage: storageWithWorkspaces([
+				{ ...APP_WORKSPACE, folders: [folder(app)] },
+				{ ...APP_WORKSPACE, id: "w2", name: "Other", folders: [folder(other)] },
+			]),
+		});
+
+		await expect(run({ panes: [{ file: "link.md" }] })).rejects.toThrow(/outside/i);
+
+		expect(list()).toHaveLength(1);
+	});
+
+	it("refuses a worktree's link back into the main checkout, and removes the worktree", async () => {
+		const vcs = new FakeVcs();
+		const { run, list } = await boot({ vcs });
+		await symlink(path.join(app, "README.md"), path.join(app, "link.md"));
+		await symlink(path.join(app, "README.md"), path.join(copy, "link.md"));
+
+		await expect(run({ panes: [{ file: "link.md" }] })).rejects.toThrow(/outside/i);
+
+		expect(list()).toHaveLength(1);
+		expect(vcs.log.at(-1)).toBe(`remove ${copy}`);
+	});
+
 	it("removes the session and its worktree when a file is missing from the worktree", async () => {
 		const vcs = new FakeVcs();
 		const { run, list } = await boot({ vcs });
@@ -243,7 +278,10 @@ describe("kilo.work-sessions/open_work_session", () => {
 			},
 		});
 
-		await expect(run({}, { signal: cancelled.signal })).rejects.toThrow(/cancelled/i);
+		// Opening this pane would fail: the cancellation is reported because no pane is tried.
+		await expect(
+			run({ panes: [{ file: "untracked.md" }] }, { signal: cancelled.signal }),
+		).rejects.toThrow(/cancelled/i);
 
 		expect(list()).toHaveLength(1);
 		expect(vcs.log.at(-1)).toBe(`remove ${copy}`);

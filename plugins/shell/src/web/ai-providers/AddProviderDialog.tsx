@@ -98,8 +98,26 @@ export function AddProviderDialog({
 }) {
 	const [choice, setChoice] = useState<ProviderChoice | null>(null);
 	const [search, setSearch] = useState("");
+	const [lockedBodyHeight, setLockedBodyHeight] = useState<number | null>(null);
+	const bodyRef = useRef<HTMLDivElement>(null);
 	const allCatalog = [...recommended, ...other];
 	const skipChooseStep = allCatalog.length === 0;
+
+	const trimmedSearch = search.trim();
+	const isSearching = trimmedSearch.length > 0;
+
+	const updateSearch = (next: string) => {
+		const nextSearching = next.trim().length > 0;
+		if (nextSearching && !isSearching && bodyRef.current) {
+			const computedHeight = Number.parseFloat(getComputedStyle(bodyRef.current).height);
+			setLockedBodyHeight(
+				Number.isFinite(computedHeight) ? computedHeight : bodyRef.current.offsetHeight,
+			);
+		} else if (!nextSearching && lockedBodyHeight !== null) {
+			setLockedBodyHeight(null);
+		}
+		setSearch(next);
+	};
 
 	const changeOpen = (next: boolean) => {
 		if (!next && pending) return;
@@ -109,6 +127,7 @@ export function AddProviderDialog({
 			onResetSave();
 			setChoice(null);
 			setSearch("");
+			setLockedBodyHeight(null);
 		}
 		onOpenChange(next);
 	};
@@ -137,8 +156,6 @@ export function AddProviderDialog({
 			? "kilo-providers-connect-dialog"
 			: "kilo-providers-add-dialog";
 
-	const trimmedSearch = search.trim();
-	const isSearching = trimmedSearch.length > 0;
 	const listProviders = isSearching ? filterAiProviders(allCatalog, trimmedSearch) : other;
 	const showList = isSearching || other.length > 0;
 
@@ -185,7 +202,15 @@ export function AddProviderDialog({
 							</DialogDescription>
 						</DialogHeader>
 
-						<div className="flex min-h-0 flex-col gap-3">
+						<div
+							ref={bodyRef}
+							className="flex min-h-0 flex-col gap-3"
+							style={
+								isSearching && lockedBodyHeight !== null
+									? { height: `min(${lockedBodyHeight}px, calc(100dvh - 12rem))` }
+									: undefined
+							}
+						>
 							{!isSearching && recommended.length > 0 ? (
 								<div className="flex flex-col gap-2" data-qa-id="kilo-providers-add-recommended">
 									<p className="text-muted-foreground text-xs font-medium">Recommended</p>
@@ -223,7 +248,7 @@ export function AddProviderDialog({
 										aria-label="Search providers"
 										disabled={pending}
 										data-qa-id="kilo-providers-add-search"
-										onChange={(event) => setSearch(event.target.value)}
+										onChange={(event) => updateSearch(event.target.value)}
 									/>
 									{search ? (
 										<InputGroupAddon align="inline-end">
@@ -231,7 +256,7 @@ export function AddProviderDialog({
 												type="button"
 												size="icon-xs"
 												aria-label="Clear search"
-												onClick={() => setSearch("")}
+												onClick={() => updateSearch("")}
 											>
 												<XIcon />
 											</InputGroupButton>
@@ -261,7 +286,7 @@ export function AddProviderDialog({
 									/>
 								) : (
 									<div
-										className="border-border flex flex-col items-center gap-2 rounded-lg border border-dashed px-4 py-6 text-center"
+										className="border-border flex min-h-0 flex-1 flex-col items-center justify-center gap-2 overflow-y-auto rounded-lg border border-dashed px-4 py-6 text-center"
 										data-qa-id="kilo-providers-add-empty"
 									>
 										<p className="text-muted-foreground text-sm">
@@ -363,10 +388,7 @@ function VirtualizedProviderList({
 	return (
 		<div
 			ref={scrollRef}
-			className={cn(
-				"scroll-fade-y overflow-y-auto",
-				isSearching ? "max-h-[min(22rem,48dvh)]" : "max-h-40",
-			)}
+			className={cn("scroll-fade-y overflow-y-auto", isSearching ? "min-h-0 flex-1" : "max-h-40")}
 			data-qa-id="kilo-providers-add-all"
 		>
 			<div className="relative w-full" style={{ height: virtualizer.getTotalSize() }}>

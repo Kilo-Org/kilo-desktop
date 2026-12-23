@@ -2,6 +2,7 @@ import { useState } from "react";
 
 import { useDomainObject } from "@kilo-desktop/kernel/web";
 import { Models } from "@kilo-desktop/plugin-core/contracts";
+import { useLatestRef } from "@kilo-desktop/ui/hooks/use-latest-ref";
 
 import {
 	isHttpUrl,
@@ -12,7 +13,12 @@ import {
 	type ModelRow,
 } from "./custom-provider";
 
-type Connection = Pick<CustomProviderFormState, "baseURL" | "apiKey" | "headers">;
+/** Everything about the server that a request depends on. */
+interface Connection extends Pick<CustomProviderFormState, "baseURL" | "apiFormat" | "headers"> {
+	readonly aiProviderId: string | undefined;
+	/** As sent, not as shown: removing a stored key leaves the form's key field empty. */
+	readonly apiKey: string | undefined;
+}
 
 interface Detection {
 	readonly connection: Connection;
@@ -24,7 +30,13 @@ interface Detection {
 export type DetectionStatus = "idle" | Detection["status"];
 
 function sameConnection(a: Connection, b: Connection): boolean {
-	return a.baseURL === b.baseURL && a.apiKey === b.apiKey && a.headers === b.headers;
+	return (
+		a.baseURL === b.baseURL &&
+		a.apiFormat === b.apiFormat &&
+		a.headers === b.headers &&
+		a.aiProviderId === b.aiProviderId &&
+		a.apiKey === b.apiKey
+	);
 }
 
 /**
@@ -45,11 +57,19 @@ export function useContextDetection(input: {
 	const models = useDomainObject(Models);
 	const [detections, setDetections] = useState<Readonly<Record<string, Detection>>>({});
 	const { form, aiProviderId, apiKey, updateForm } = input;
+	const currentConnection: Connection = {
+		baseURL: form.baseURL,
+		apiFormat: form.apiFormat,
+		headers: form.headers,
+		aiProviderId,
+		apiKey,
+	};
+	const latestConnection = useLatestRef(currentConnection);
 	const available = models !== null && isHttpUrl(form.baseURL.trim());
 
 	const statusOf = (row: ModelRow): DetectionStatus => {
 		const detection = detections[row.rowID];
-		if (!detection || !sameConnection(detection.connection, form)) return "idle";
+		if (!detection || !sameConnection(detection.connection, currentConnection)) return "idle";
 		if (detection.status === "unknown" && limitText(row, "contextWindow") !== detection.asked)
 			return "idle";
 		return detection.status;
@@ -57,7 +77,7 @@ export function useContextDetection(input: {
 
 	const detect = async (rows: readonly ModelRow[]) => {
 		if (!models || !available || rows.length === 0) return;
-		const connection: Connection = form;
+		const connection: Connection = { ...currentConnection };
 		const mark = (status: Detection["status"], marked: readonly ModelRow[]) =>
 			Object.fromEntries(
 				marked.map((row) => [
@@ -76,17 +96,16 @@ export function useContextDetection(input: {
 		const detectedContexts = new Map(Object.entries(contextWindows));
 
 		const asked = new Map(rows.map((row) => [row.rowID, limitText(row, "contextWindow")]));
-		updateForm((current) => {
-			if (!sameConnection(current, connection)) return current;
-			return {
+		if (sameConnection(latestConnection.current, connection)) {
+			updateForm((current) => ({
 				...current,
 				models: current.models.map((row) => {
 					const detected = detectedContexts.get(row.id);
 					const untouched = asked.get(row.rowID) === limitText(row, "contextWindow");
 					return detected !== undefined && untouched ? withDetectedContext(row, detected) : row;
 				}),
-			};
-		});
+			}));
+		}
 		setDetections((current) => {
 			const others = Object.entries(current).filter(
 				([rowID, detection]) => !asked.has(rowID) || detection.connection !== connection,

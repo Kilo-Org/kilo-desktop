@@ -888,26 +888,52 @@ describe("AiProviderList", () => {
 		await expect.element(editor.getByTestId("kilo-providers-model-context-0")).toHaveValue("");
 	});
 
-	it("ignores a context size that arrives after the server's URL was changed", async () => {
-		const { screen, methods } = await renderList();
+	type Screen = Awaited<ReturnType<typeof renderList>>["screen"];
+	it.each<[string, (screen: Screen) => Promise<void>]>([
+		[
+			"the server's URL was changed",
+			(screen) => screen.getByTestId("kilo-providers-custom-url").fill("http://127.0.0.1:9000/v1"),
+		],
+		[
+			"the API format was changed",
+			async (screen) => {
+				await screen.getByTestId("kilo-providers-custom-npm").click();
+				await screen.getByRole("option", { name: "Anthropic Messages" }).click();
+			},
+		],
+		[
+			"the stored key was removed",
+			(screen) => screen.getByTestId("kilo-providers-custom-key-remove").click(),
+		],
+	])("ignores a context size that arrives after %s", async (_, edit) => {
+		const { screen, methods } = await renderList({
+			aiProviders: aiProviders([], [VLLM]),
+			saved: {
+				vllm: {
+					...SAVED_VLLM,
+					apiKey: "********",
+					models: [{ modelId: "qwen", name: "Qwen" }],
+				},
+			},
+		});
 		let answer!: (result: { contextWindows: Record<string, number> }) => void;
 		methods.detectCustomModelContext.mockImplementationOnce(
 			() => new Promise((resolve) => (answer = resolve)),
 		);
-		methods.detectCustomModelContext.mockResolvedValueOnce({ contextWindows: { qwen: 8_192 } });
-		await openCustomDialog(screen);
-		await screen.getByTestId("kilo-providers-custom-url").fill("http://127.0.0.1:8000/v1");
-		await screen.getByTestId("kilo-providers-model-id-input").fill("qwen");
-		await screen.getByTestId("kilo-providers-add-model").click();
+		await screen.getByTestId("kilo-providers-toggle-vllm").click();
 		const detect = screen.getByTestId("kilo-providers-detect-context-0");
+		await detect.click();
 		await expect.element(detect).toHaveAttribute("aria-disabled", "true");
 
-		await screen.getByTestId("kilo-providers-custom-url").fill("http://127.0.0.1:9000/v1");
+		await edit(screen);
 		await expect.element(detect).not.toHaveAttribute("aria-disabled");
 		answer({ contextWindows: { qwen: 65_536 } });
+		// The new connection's server tells nothing, so any size here is the old answer's.
 		await detect.click();
-
-		await expect.element(screen.getByTestId("kilo-providers-model-context-0")).toHaveValue("8192");
+		await expect
+			.element(screen.getByTestId("kilo-providers-model-context-unknown-0"))
+			.toBeInTheDocument();
+		await expect.element(screen.getByTestId("kilo-providers-model-context-0")).toHaveValue("");
 	});
 
 	it("adds the models picked from the server's list, each with its own context", async () => {

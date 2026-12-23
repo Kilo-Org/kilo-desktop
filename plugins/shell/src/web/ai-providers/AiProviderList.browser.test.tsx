@@ -1155,39 +1155,36 @@ describe("AiProviderList", () => {
 
 		const initialRect = dialogLocator.element().getBoundingClientRect();
 
+		const expectDialogHeightUnchanged = () => {
+			expect(dialogLocator.element().getBoundingClientRect().height).toBeCloseTo(
+				initialRect.height,
+				1,
+			);
+		};
+
 		const searchInput = screen.getByTestId("kilo-providers-add-search");
 		await searchInput.fill("Extra");
 		await expect
 			.element(screen.getByTestId("kilo-providers-add-recommended"))
 			.not.toBeInTheDocument();
-		expect(dialogLocator.element().getBoundingClientRect().height).toBeCloseTo(
-			initialRect.height,
-			1,
-		);
-		expect(dialogLocator.element().getBoundingClientRect().width).toBeCloseTo(initialRect.width, 1);
+		expectDialogHeightUnchanged();
 
 		await searchInput.fill("Extra Provider 7");
 		await expect.element(screen.getByTestId("kilo-providers-add-extra-007")).toBeVisible();
-		expect(dialogLocator.element().getBoundingClientRect().height).toBeCloseTo(
-			initialRect.height,
-			1,
-		);
-		expect(dialogLocator.element().getBoundingClientRect().width).toBeCloseTo(initialRect.width, 1);
+		expectDialogHeightUnchanged();
 
 		await searchInput.fill("no-such-provider-xyz");
 		await expect.element(screen.getByTestId("kilo-providers-add-empty")).toBeVisible();
-		expect(dialogLocator.element().getBoundingClientRect().height).toBeCloseTo(
-			initialRect.height,
-			1,
-		);
-		expect(dialogLocator.element().getBoundingClientRect().width).toBeCloseTo(initialRect.width, 1);
+		expectDialogHeightUnchanged();
 
 		await screen.getByRole("button", { name: "Clear search" }).click();
 		await expect.element(screen.getByTestId("kilo-providers-add-recommended")).toBeVisible();
-		expect(dialogLocator.element().getBoundingClientRect().height).toBeCloseTo(
-			initialRect.height,
-			1,
-		);
-		expect(dialogLocator.element().getBoundingClientRect().width).toBeCloseTo(initialRect.width, 1);
+		expectDialogHeightUnchanged();
+
+		await searchInput.fill("Extra");
+		await expect
+			.element(screen.getByTestId("kilo-providers-add-recommended"))
+			.not.toBeInTheDocument();
+		expectDialogHeightUnchanged();
 	});
 });

@@ -203,7 +203,9 @@ export function AddProviderDialog({
 							ref={bodyRef}
 							className="flex min-h-0 flex-col gap-3"
 							style={
-								isSearching && lockedBodyHeight !== null ? { height: lockedBodyHeight } : undefined
+								isSearching && lockedBodyHeight !== null
+									? { height: `min(${lockedBodyHeight}px, calc(100dvh - 12rem))` }
+									: undefined
 							}
 						>
 							{!isSearching && recommended.length > 0 ? (

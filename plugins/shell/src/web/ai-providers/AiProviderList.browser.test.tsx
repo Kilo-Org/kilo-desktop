@@ -1063,6 +1063,32 @@ describe("AiProviderList", () => {
 		await vi.waitFor(() => expect(methods.saveCustomAiProvider).toHaveBeenCalledOnce());
 	});
 
+	it("doesn't judge the add row's limits until it has a model ID", async () => {
+		const { screen, methods } = await renderList(
+			savedWith({ modelId: "qwen", name: "Qwen", contextWindow: 65_536 }),
+		);
+		await screen.getByTestId("kilo-providers-toggle-vllm").click();
+		const editor = screen.getByTestId("kilo-providers-editor-vllm");
+		const context = editor.getByTestId("kilo-providers-model-context-input");
+		const id = editor.getByTestId("kilo-providers-model-id-input");
+		const error = editor.getByText(/must be a whole number/);
+
+		await context.fill("1.5");
+		await id.fill("llama");
+		await expect.element(error).toBeVisible();
+		await expect.element(context).toHaveAttribute("aria-invalid", "true");
+
+		await id.fill("");
+		await expect.element(error).not.toBeInTheDocument();
+		await expect.element(context).not.toHaveAttribute("aria-invalid");
+		await editor.getByTestId("kilo-providers-custom-save").click();
+		await vi.waitFor(() =>
+			expect(methods.saveCustomAiProvider.mock.calls[0]?.[0]?.models).toMatchObject([
+				{ modelId: "qwen", contextWindow: 65_536 },
+			]),
+		);
+	});
+
 	it("keeps a limit as typed and says what's wrong once its field is left", async () => {
 		const { screen, methods } = await renderList(savedWith({ modelId: "qwen", name: "Qwen" }));
 		await screen.getByTestId("kilo-providers-toggle-vllm").click();

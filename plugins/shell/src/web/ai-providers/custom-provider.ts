@@ -176,14 +176,14 @@ export function readTypedLimits(model: ModelRow): ModelRow {
 	return read;
 }
 
-/** What's wrong with the text in a limit's field, or null. */
+/** What's wrong with the text in a limit's field, or null. A row without an id isn't saved, so nothing is. */
 export function typedLimitError(model: ModelRow, field: LimitField): string | null {
-	const text = model.typed?.[field];
-	if (text === undefined || parseTokenLimit(text, field) !== null) return null;
-	const { name, min, max } = LIMIT_FIELDS[field];
 	const id = model.id.trim();
+	const text = model.typed?.[field];
+	if (!id || text === undefined || parseTokenLimit(text, field) !== null) return null;
+	const { name, min, max } = LIMIT_FIELDS[field];
 	const range = `${min.toLocaleString("en-US")} to ${max.toLocaleString("en-US")}`;
-	return `${name}${id ? ` for "${modelLabel(id)}"` : ""} must be a whole number from ${range}`;
+	return `${name} for "${modelLabel(id)}" must be a whole number from ${range}`;
 }
 
 export function hasTypedLimitError(model: ModelRow): boolean {

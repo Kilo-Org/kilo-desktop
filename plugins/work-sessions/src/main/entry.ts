@@ -1,5 +1,6 @@
 import { definePlugin, type PluginEntry, type PluginSdk } from "@kilo-desktop/kernel";
 
+import { activateAgentTools } from "./agent-tools";
 import {
 	activateFileWatcher,
 	type FileWatcherLifecycle,
@@ -50,6 +51,7 @@ export function createWorkSessionsMainEntry(options: WorkSessionsMainOptions): P
 			activateWorkSessions(sdk, options.workSessions?.(sdk));
 			activatePanes(sdk, options.panes?.(sdk));
 			activateSaved(sdk, options.saved?.(sdk));
+			activateAgentTools(sdk);
 			sessionCleanup = activateSessionCleanup(sdk, options.sessionCleanup?.(sdk));
 		},
 		async start() {

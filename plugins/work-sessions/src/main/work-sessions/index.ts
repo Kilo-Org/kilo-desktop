@@ -64,7 +64,7 @@ export function activateWorkSessions(sdk: PluginSdk, options: WorkSessionsOption
 		return {
 			initialState: { workSessions: initial.workSessions },
 			methods: {
-				create: async ({ workspaceId, title, isolation }) => {
+				create: async ({ workspaceId, title, isolation, createdByChatId }) => {
 					const placement = await placeWorkSession(ctx, workspaceId ?? null, isolation);
 					const timestamp = now();
 					const trimmed = title?.trim();
@@ -84,6 +84,7 @@ export function activateWorkSessions(sdk: PluginSdk, options: WorkSessionsOption
 						...(placement ? { isolation: placement.isolation } : {}),
 						...(placement?.baseRef ? { baseRef: placement.baseRef } : {}),
 						...(placement?.created ? { copyCreated: true } : {}),
+						...(createdByChatId ? { createdByChatId } : {}),
 					};
 					try {
 						registry.add(workSession);
@@ -93,7 +94,7 @@ export function activateWorkSessions(sdk: PluginSdk, options: WorkSessionsOption
 					}
 					return workSession;
 				},
-				createChat: async ({ id, agent, model, title }) => {
+				createChat: async ({ id, agent, model, title, startedByChatId }) => {
 					const workSession = requireWorkSession(id);
 					const handle = chats.current();
 					if (!handle) {
@@ -114,8 +115,12 @@ export function activateWorkSessions(sdk: PluginSdk, options: WorkSessionsOption
 						...(model ? { model } : {}),
 						...(title ? { title } : {}),
 					});
+					if (startedByChatId) await recordAgentStarted(id, chat.id, startedByChatId);
 					chats.apply(chat);
 					return chat;
+				},
+				requestOpen: ({ id }) => {
+					provider.emit("open-requested", { workSessionId: requireWorkSession(id).id });
 				},
 				forkChat: async ({ id, chatId, messageId }) => {
 					const workSession = requireWorkSession(id);
@@ -126,7 +131,9 @@ export function activateWorkSessions(sdk: PluginSdk, options: WorkSessionsOption
 					if (!handle) {
 						throw new KernelError("UNAVAILABLE", "Chats are unavailable — Kilo is not running.");
 					}
+					const startedByChatId = workSession.agentStartedChats?.[chatId];
 					const chat = await handle.methods.fork({ id: chatId, messageId });
+					if (startedByChatId) await recordAgentStarted(id, chat.id, startedByChatId);
 					chats.apply(chat);
 					return chat;
 				},
@@ -187,6 +194,23 @@ export function activateWorkSessions(sdk: PluginSdk, options: WorkSessionsOption
 		const workSession = registry.find(id);
 		if (!workSession) throw new KernelError("NOT_FOUND", "Session not found.");
 		return workSession;
+	}
+	/** Marks a new chat as agent-started, or deletes it: unmarked, it could start more agents. */
+	async function recordAgentStarted(id: string, chatId: string, startedByChatId: string) {
+		try {
+			registry.change(id, {
+				agentStartedChats: {
+					...requireWorkSession(id).agentStartedChats,
+					[chatId]: startedByChatId,
+				},
+			});
+		} catch (error) {
+			// The caller never learns the chat's id, so only this can delete it.
+			await chats.write("delete a chat that couldn't be recorded", (handle) =>
+				handle.methods.delete({ id: chatId }),
+			);
+			throw error;
+		}
 	}
 	function workspaceFolders(workspaceId: string | null) {
 		if (!workspaceId) return [];

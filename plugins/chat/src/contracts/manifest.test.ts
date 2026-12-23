@@ -6,7 +6,10 @@ import { CORE_DEFINITIONS, toolWireName } from "@kilo-desktop/plugin-core/contra
 import shellManifest from "@kilo-desktop/plugin-shell/plugin.json";
 import { SHELL_DEFINITIONS } from "@kilo-desktop/plugin-shell/contracts";
 import workSessionsManifest from "@kilo-desktop/plugin-work-sessions/plugin.json";
-import { WORK_SESSIONS_DEFINITIONS } from "@kilo-desktop/plugin-work-sessions/contracts";
+import {
+	OPEN_WORK_SESSION_TOOL_KEY,
+	WORK_SESSIONS_DEFINITIONS,
+} from "@kilo-desktop/plugin-work-sessions/contracts";
 
 import manifest from "../../plugin.json";
 import {
@@ -21,6 +24,7 @@ import {
 	MEDIA_PANE_KIND,
 	OPEN_AGENT_TOOL_ID,
 	OPEN_AGENT_TOOL_NAME,
+	OPEN_WORK_SESSION_RENDERER_ID,
 	PEER_AGENT_TOOL_RENDERER_ID,
 	PLAN_PANE_KIND,
 	START_AGENT_PERMISSION_RENDERER_ID,
@@ -132,6 +136,10 @@ describe("kilo.chat manifest", () => {
 			expect.objectContaining({
 				id: START_AGENT_PERMISSION_RENDERER_ID,
 				tools: [`${CHAT_PLUGIN_ID}/${START_AGENT_TOOL_ID}`],
+			}),
+			expect.objectContaining({
+				id: OPEN_WORK_SESSION_RENDERER_ID,
+				tools: [OPEN_WORK_SESSION_TOOL_KEY],
 			}),
 		]);
 	});

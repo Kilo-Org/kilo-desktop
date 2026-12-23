@@ -137,6 +137,7 @@ function fakeWorkSessionsMain(initial: Record<string, WorkSessionPanes>, primary
 						return { deleted: true };
 					},
 					isolationOptions: () => null,
+					requestOpen: () => undefined,
 				},
 			}));
 			panes = sdk.domainObjects.provide(Panes, () => ({

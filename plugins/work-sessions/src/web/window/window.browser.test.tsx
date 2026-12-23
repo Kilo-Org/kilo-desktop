@@ -87,6 +87,20 @@ describe("the window object", () => {
 		await expect.element(page.getByTestId("session-workbench")).toBeVisible();
 	});
 
+	it("opens the work session main asks for", async () => {
+		const { window, main } = await renderWorkSessions({
+			workSessions: [workSession("a", { title: "Fix login" }), workSession("b")],
+			open: "b",
+		});
+
+		main.workSessions().emit("open-requested", { workSessionId: "a" });
+
+		await vi.waitFor(() => expect(window().getState().activeWorkSessionId).toBe("a"));
+		await expect
+			.element(page.getByTestId("session-breadcrumb").getByText("Fix login"))
+			.toBeVisible();
+	});
+
 	it("names a deleted workspace's work session by its folder", async () => {
 		await renderWorkSessions({
 			workSessions: [

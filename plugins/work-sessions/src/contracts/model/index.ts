@@ -1,3 +1,4 @@
+export * from "./agent-tools";
 export * from "./session-cleanup";
 export * from "./change-filter";
 export * from "./file-watcher";

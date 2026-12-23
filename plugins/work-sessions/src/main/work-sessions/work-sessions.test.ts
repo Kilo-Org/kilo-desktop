@@ -121,6 +121,60 @@ describe("work sessions", () => {
 		await vi.waitFor(() => expect(byId(id)?.workspaceId).toBeNull());
 	});
 
+	it("remembers which chat's agent created a session, after a restart too", async () => {
+		const storage = storageWithWorkspaces();
+		const first = await boot({ storage });
+		const { id } = await first.workSessions.methods.create({ createdByChatId: "ses_caller" });
+		const { id: byPerson } = await first.workSessions.methods.create({});
+
+		const second = await boot({ storage });
+
+		expect(second.byId(id)?.createdByChatId).toBe("ses_caller");
+		expect(second.byId(byPerson)).not.toHaveProperty("createdByChatId");
+	});
+
+	it("records the chats an agent started until they are deleted", async () => {
+		const { workSessions, core, byId } = await boot();
+		const { id } = await workSessions.methods.create({ workspaceId: "w1" });
+
+		const started = await workSessions.methods.createChat({ id, startedByChatId: "ses_caller" });
+		const byPerson = await workSessions.methods.createChat({ id });
+
+		expect(byId(id)?.agentStartedChats).toEqual({ [started.id]: "ses_caller" });
+		await vi.waitFor(() => expect(byId(id)?.chatIds).toEqual([started.id, byPerson.id]));
+
+		core.remove(started.id);
+		await vi.waitFor(() => expect(byId(id)?.agentStartedChats).toEqual({}));
+	});
+
+	it("deletes an agent-started chat whose session was removed while it was created", async () => {
+		const { workSessions, core, list } = await boot();
+		const { id } = await workSessions.methods.create({ workspaceId: "w1" });
+
+		const starting = workSessions.methods.createChat({ id, startedByChatId: "ses_caller" });
+		const removing = workSessions.methods.remove({ id });
+
+		await expect(starting).rejects.toMatchObject({ code: "NOT_FOUND" });
+		await removing;
+		expect(core.created).toHaveLength(1);
+		expect(core.deleted).toEqual(["ses_1"]);
+		expect(list()).toEqual([]);
+	});
+
+	it("asks the main window to open a session, and refuses one that doesn't exist", async () => {
+		const { workSessions } = await boot();
+		const { id } = await workSessions.methods.create({});
+		const requested: string[] = [];
+		workSessions.on("open-requested", ({ workSessionId }) => requested.push(workSessionId));
+
+		await workSessions.methods.requestOpen({ id });
+
+		expect(requested).toEqual([id]);
+		await expect(workSessions.methods.requestOpen({ id: "gone" })).rejects.toMatchObject({
+			code: "NOT_FOUND",
+		});
+	});
+
 	it("works without kilo.core: no chats, and creating one says why", async () => {
 		const errors: unknown[] = [];
 		const { workSessions } = await boot({
@@ -203,6 +257,45 @@ describe("forking chats", () => {
 		expect(core.forked).toEqual([{ id: source.id, messageId: "msg_2" }]);
 		expect(fork.workSessionId).toBe(id);
 		expect(byId(id)?.chatIds).toEqual([source.id, fork.id]);
+	});
+
+	it("keeps a fork of an agent-started chat marked as one, but not a fork of a person's", async () => {
+		const storage = storageWithWorkspaces();
+		const { workSessions, byId } = await boot({ storage });
+		const { id } = await workSessions.methods.create({ workspaceId: "w1" });
+		const started = await workSessions.methods.createChat({ id, startedByChatId: "ses_caller" });
+		const byPerson = await workSessions.methods.createChat({ id });
+		await vi.waitFor(() => expect(byId(id)?.chatIds).toEqual([started.id, byPerson.id]));
+
+		const fork = await workSessions.methods.forkChat({
+			id,
+			chatId: started.id,
+			messageId: "msg_2",
+		});
+		await workSessions.methods.forkChat({ id, chatId: byPerson.id, messageId: "msg_2" });
+
+		const marked = { [started.id]: "ses_caller", [fork.id]: "ses_caller" };
+		expect(byId(id)?.agentStartedChats).toEqual(marked);
+		const restarted = await boot({ storage });
+		expect(restarted.byId(id)?.agentStartedChats).toEqual(marked);
+	});
+
+	it("deletes a fork of an agent-started chat whose session was removed while it was made", async () => {
+		const { workSessions, core, byId } = await boot();
+		const { id } = await workSessions.methods.create({ workspaceId: "w1" });
+		const started = await workSessions.methods.createChat({ id, startedByChatId: "ses_caller" });
+		await vi.waitFor(() => expect(byId(id)?.chatIds).toEqual([started.id]));
+
+		const forking = workSessions.methods.forkChat({
+			id,
+			chatId: started.id,
+			messageId: "msg_2",
+		});
+		const removing = workSessions.methods.remove({ id });
+
+		await expect(forking).rejects.toMatchObject({ code: "NOT_FOUND" });
+		await removing;
+		expect(core.deleted.toSorted()).toEqual([started.id, "ses_fork_1"].toSorted());
 	});
 
 	it("refuses a chat that isn't in the work session, without forking it", async () => {

@@ -14,6 +14,7 @@ import {
 	ChatWindow,
 	ComposerAction,
 	MessageAction,
+	OPEN_WORK_SESSION_RENDERER_ID,
 	paneChatId,
 	PermissionRenderer,
 	START_AGENT_PERMISSION_RENDERER_ID,
@@ -24,6 +25,7 @@ import { createCompactCommand } from "./compaction/compact-command";
 import { BUILTIN_COMPOSER_ACTIONS } from "./composer/builtin-actions";
 import { BUILTIN_MESSAGE_ACTIONS } from "./thread/builtin-message-actions";
 import { activateComposerFocus, ComposerFocus } from "./composer-focus";
+import { openWorkSessionPermissionRenderer } from "./interactions/open-work-session-permission";
 import { startAgentPermissionRenderer } from "./interactions/peer-agent-permission";
 import { implementPermissionAutoAnswer } from "./interactions/visible-permissions";
 import { handOverLegacyChoices } from "./legacy-hand-over";
@@ -118,6 +120,11 @@ export const chatWebEntry = definePlugin({
 			PermissionRenderer,
 			START_AGENT_PERMISSION_RENDERER_ID,
 			startAgentPermissionRenderer,
+		);
+		sdk.extensions.implement(
+			PermissionRenderer,
+			OPEN_WORK_SESSION_RENDERER_ID,
+			openWorkSessionPermissionRenderer,
 		);
 		for (const id of LOCALLY_HANDLED_COMMANDS) {
 			sdk.extensions.implement(KernelCommand, id, () => undefined);

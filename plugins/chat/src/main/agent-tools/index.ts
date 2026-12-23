@@ -7,7 +7,11 @@ import {
 	type ChatSummary,
 	type ToolCallContext,
 } from "@kilo-desktop/plugin-core/contracts";
-import { Panes, WorkSessions } from "@kilo-desktop/plugin-work-sessions/contracts";
+import {
+	isAgentStartedChat,
+	Panes,
+	WorkSessions,
+} from "@kilo-desktop/plugin-work-sessions/contracts";
 
 import {
 	AGENT_PANE_KIND,
@@ -35,6 +39,9 @@ const SUBAGENT_CALL_DENIED =
 	"Subagents cannot open or start peer agent tabs. Return your findings to the parent agent instead.";
 const RECURSIVE_SPAWN_DENIED =
 	"A peer agent tab started by another agent cannot open or start further peer agent tabs.";
+const NOT_CREATED_BY_CALLER =
+	"This chat didn't create that session. Start agents in this session, or in one that desktop_work_sessions_open_work_session returned to you.";
+const SESSION_ARCHIVED = "That session is archived. Open a new one instead.";
 const FAN_OUT_LIMIT_EXCEEDED = `A chat can start at most ${MAX_PEER_AGENTS_PER_CALLER} active peer agent tabs.`;
 const OPEN_LIMIT_EXCEEDED = `A chat can open at most ${MAX_OPEN_AGENT_PANES_PER_CALLER} active agent tabs.`;
 
@@ -45,7 +52,8 @@ const OPEN_AGENT_DESCRIPTION =
 	"separate visible agent tab or tab group — use the task tool for internal delegated subtasks.";
 
 const START_AGENT_DESCRIPTION =
-	"Create a new peer chat in the calling chat's work session, open its interactive Agent tab " +
+	"Create a new peer chat in the calling chat's work session, or in one you opened with " +
+	"desktop_work_sessions_open_work_session (pass its workSessionId), open its interactive Agent tab " +
 	"(in a new side-by-side tab group by default), and immediately send it an initial prompt so it " +
 	"starts working in parallel. Accepts informal model names (for example, 'opus', 'claude sonnet', " +
 	"'gpt 5'), provider names, and reasoning effort variants when the user asks for a specific model. " +
@@ -115,6 +123,19 @@ class CallerSlotTracker {
 	}
 }
 
+/** Where `start_agent` starts: the caller's own work session, or one the caller created. */
+function targetWorkSession(
+	workSessions: DomainObjectHandle<typeof WorkSessions>,
+	caller: { readonly workSessionId: string; readonly chatId: string },
+	requested: string | undefined,
+): string {
+	if (!requested || requested === caller.workSessionId) return caller.workSessionId;
+	const target = workSessions.getState().workSessions.find(({ id }) => id === requested);
+	if (target?.createdByChatId !== caller.chatId) throw new Error(NOT_CREATED_BY_CALLER);
+	if (target.archived) throw new Error(SESSION_ARCHIVED);
+	return target.id;
+}
+
 async function buildSystemPrompt(
 	chats: DomainObjectHandle<typeof Chats>,
 	workSessionId: string,
@@ -132,12 +153,14 @@ async function buildSystemPrompt(
 }
 
 /**
- * In-session peer agent tools (`kilo.chat/open_agent` and `kilo.chat/start_agent`),
- * scoped strictly to the calling chat's stamped work session (never visual focus):
+ * Peer agent tools (`kilo.chat/open_agent` and `kilo.chat/start_agent`), scoped
+ * to the calling chat's stamped work session (never visual focus) and, for
+ * `start_agent`, the work sessions that chat created (`createdByChatId`):
  *
  * - Both tools fail closed when the caller chat is missing from `Chats` state, is
  *   a subagent (`parentId !== null`), or was itself started by `start_agent`
- *   (`spawnedChats`). Both enforce per-caller active limits via synchronous slot
+ *   (`spawnedChats`, and across restarts the work session's
+ *   `agentStartedChats`). Both enforce per-caller active limits via synchronous slot
  *   reservation (`CallerSlotTracker`) so concurrent tool calls cannot race past
  *   the cap.
  * - `open_agent` (`approval: "auto"`): opens a new `kilo.chat/agent` pane for the
@@ -151,7 +174,8 @@ async function buildSystemPrompt(
  *   active peer chats per caller, resolves informal model/provider/effort
  *   requests, creates a stamped peer chat via `WorkSessions.createChat`, opens
  *   its agent pane, assembles the same system prompt `AgentPane` uses, and sends
- *   the initial prompt via `Chats.prompt`. On failure, closes the pane and
+ *   the initial prompt via `Chats.prompt`. `activate` also shows the work session
+ *   when it isn't the caller's. On failure, closes the pane and
  *   deletes the chat, releasing the spawn guard and slot only after
  *   `Chats.delete` succeeds.
  */
@@ -191,6 +215,18 @@ export function activateAgentTools(sdk: PluginSdk): void {
 		}
 	};
 
+	/** Best effort: the agent is already working, so a failure here must not undo it. */
+	const showWorkSession = (
+		workSessions: DomainObjectHandle<typeof WorkSessions>,
+		workSessionId: string,
+	): Promise<void> =>
+		workSessions.methods.requestOpen({ id: workSessionId }).catch((error: unknown) => {
+			sdk.logger.warn("failed to show the session an agent was started in", {
+				workSessionId,
+				error: error instanceof Error ? error.message : String(error),
+			});
+		});
+
 	const assertRootCaller = (
 		context: ToolCallContext,
 		chats: DomainObjectHandle<typeof Chats>,
@@ -201,7 +237,10 @@ export function activateAgentTools(sdk: PluginSdk): void {
 		const caller = chats.getState().chats[context.chatId];
 		if (!caller) throw new Error(UNKNOWN_CALLER_SESSION);
 		if (caller.parentId !== null) throw new Error(SUBAGENT_CALL_DENIED);
-		if (spawnedChats.has(context.chatId)) throw new Error(RECURSIVE_SPAWN_DENIED);
+		const workSessions = sdk.domainObjects.get(WorkSessions)?.getState().workSessions ?? [];
+		if (spawnedChats.has(context.chatId) || isAgentStartedChat(workSessions, context.chatId)) {
+			throw new Error(RECURSIVE_SPAWN_DENIED);
+		}
 		return { workSessionId: context.workSessionId, chatId: context.chatId };
 	};
 
@@ -266,9 +305,11 @@ export function activateAgentTools(sdk: PluginSdk): void {
 				const chats = sdk.domainObjects.get(Chats);
 				if (!chats) throw new Error(CHATS_UNAVAILABLE);
 				const panes = sdk.domainObjects.get(Panes);
-				const { workSessionId, chatId: callerId } = assertRootCaller(context, chats, panes);
+				const caller = assertRootCaller(context, chats, panes);
+				const callerId = caller.chatId;
 				const workSessions = sdk.domainObjects.get(WorkSessions);
 				if (!workSessions || !panes) throw new Error(PANES_UNAVAILABLE);
+				const workSessionId = targetWorkSession(workSessions, caller, input.workSessionId);
 
 				const resolvedModel = resolveAgentModel(sdk.domainObjects.get(Models)?.getState(), {
 					model: input.model,
@@ -293,6 +334,7 @@ export function activateAgentTools(sdk: PluginSdk): void {
 				try {
 					created = await workSessions.methods.createChat({
 						id: workSessionId,
+						startedByChatId: callerId,
 						...(input.agent ? { agent: input.agent } : {}),
 						...(modelRef ? { model: modelRef } : {}),
 						...(input.title ? { title: input.title } : {}),
@@ -325,6 +367,9 @@ export function activateAgentTools(sdk: PluginSdk): void {
 						...(input.agent ? { agent: input.agent } : {}),
 						...(modelRef ? { model: modelRef } : {}),
 					});
+					if (activate && workSessionId !== caller.workSessionId) {
+						await showWorkSession(workSessions, workSessionId);
+					}
 					return {
 						workSessionId,
 						paneId: pane.id,

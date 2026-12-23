@@ -75,6 +75,7 @@ function workSessionsStandIn(initial: readonly WorkSession[]) {
 						setBranch: unused,
 						remove: unused,
 						isolationOptions: unused,
+						requestOpen: () => undefined,
 					},
 				}));
 			},

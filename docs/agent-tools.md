@@ -96,6 +96,24 @@ a stamp gets `workSessionId: null`, as does every external app. Session-bound to
 panes, reading terminals) refuse such calls; they never fall back to the visually focused work
 session.
 
+### Sessions and agents
+
+Two tools compose rather than one doing everything, so each layer keeps to what it knows:
+
+- `kilo.work-sessions/open_work_session` (`ask`) creates a work session in the calling chat's
+  workspace, with any panes a person could start one with (`launch.newSession` kinds, web pages,
+  workspace files). A Git workspace gets a new worktree unless told otherwise. It types nothing into
+  terminals and starts no agent. Failures after creation remove the work session and its worktree.
+- `kilo.chat/start_agent` (`ask`) prompts a new agent in the caller's work session or, with
+  `workSessionId`, in one the calling chat created.
+
+The work session saves who made it (`createdByChatId`) and which of its chats an agent started
+(`agentStartedChats`, which their forks join). From those, a chat can have at most three
+unarchived work sessions it created, can only start agents in its own, and an agent-started chat
+can start neither, also after a restart. Subagents are refused. Main can't navigate a window, so `show` goes through
+`WorkSessions.requestOpen`, whose `open-requested` event the main window follows; so does
+`start_agent`'s `activate` when the agent starts in another work session.
+
 ---
 
 ## 3. Exposure and trust

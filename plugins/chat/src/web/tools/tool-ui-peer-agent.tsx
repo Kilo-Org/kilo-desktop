@@ -1,7 +1,12 @@
 import { memo } from "react";
 
 import { useDomainObject, useDomainObjectState } from "@kilo-desktop/kernel/web";
-import { Panes, type PanesState } from "@kilo-desktop/plugin-work-sessions/contracts";
+import {
+	Panes,
+	WorkSessionsWindow,
+	type PanesState,
+	type WorkSessionsWindowState,
+} from "@kilo-desktop/plugin-work-sessions/contracts";
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
 import {
@@ -14,6 +19,7 @@ import { useResolvedToolCallStatus } from "../interactions/PendingInteractionsCo
 import type { ToolCallComponent } from "./tool-call";
 import { VerbObjectLabel } from "./tool-ui-activity-row";
 import { isCancelledToolStatus, isTerminalToolError, ToolStatusIcon } from "./tool-ui-shared";
+import { useShowWorkSession } from "./use-show-work-session";
 
 const PeerAgentToolUIImpl: ToolCallComponent = ({
 	toolCallId,
@@ -25,7 +31,14 @@ const PeerAgentToolUIImpl: ToolCallComponent = ({
 }) => {
 	const effectiveStatus = useResolvedToolCallStatus(status, toolCallId);
 	const panes = useDomainObject(Panes);
+	const showWorkSession = useShowWorkSession();
+	const activeWorkSessionId = useDomainObjectState(
+		WorkSessionsWindow,
+		(state: WorkSessionsWindowState) => state.activeWorkSessionId,
+	);
 	const parsedResult = readPeerAgentResult(result);
+	const elsewhere =
+		parsedResult !== undefined && parsedResult.workSessionId !== activeWorkSessionId;
 	const paneExists = useDomainObjectState(Panes, (state: PanesState) => {
 		if (!parsedResult) return false;
 		const sessionPanes = state.byWorkSession[parsedResult.workSessionId]?.panes;
@@ -59,8 +72,10 @@ const PeerAgentToolUIImpl: ToolCallComponent = ({
 
 	const focusPane = () => {
 		if (!panes || !parsedResult) return;
+		const { workSessionId, paneId } = parsedResult;
 		void panes.methods
-			.activate({ workSessionId: parsedResult.workSessionId, paneId: parsedResult.paneId })
+			.activate({ workSessionId, paneId })
+			.then(() => (elsewhere ? showWorkSession(workSessionId) : undefined))
 			.catch(() => undefined);
 	};
 

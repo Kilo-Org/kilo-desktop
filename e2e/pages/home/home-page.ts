@@ -11,10 +11,6 @@ export class HomePage {
 
 	async verifyFirstRun(): Promise<void> {
 		await expectElementToBeVisible(
-			getLocatorByTestId("home-consent"),
-			"Home should explain access before connection",
-		);
-		await expectElementToBeVisible(
 			getLocatorByTestId("home-connect-slack"),
 			"Slack should be available independently",
 		);

@@ -34,11 +34,33 @@ export const discoveryEvidence = z.discriminatedUnion("source", [
 ]);
 export const discoveryProposal = z.object({
 	title: z.string().trim().min(1).max(120),
-	why: z.string().trim().min(1).max(360),
+	/** What the title and the quoted message don't say. Empty when they say it all. */
+	why: z.string().trim().max(360),
+	// Labels the task's button. Falls back so a bad or missing label never drops a verified task.
+	action: z.string().trim().min(1).max(40).catch("Start session"),
+	/** The offered workspace the task belongs in; null when it needs none or none clearly fits. */
+	workspaceId: z.string().nullable().catch(null),
 	score: z.number().int().min(1).max(100),
 	evidence: z.array(discoveryEvidence).min(1).max(6),
 });
 export type DiscoveryProposal = z.infer<typeof discoveryProposal>;
+/** Copied by core from Slack's own response. The agent can choose which message, not its words. */
+export const discoveryMessage = z.object({
+	url: slackUrl,
+	/** A channel name without its #, or the other people in a direct message. */
+	conversation: z.string(),
+	direct: z.boolean(),
+	author: z.string(),
+	avatar: z.string().startsWith("data:image/").optional(),
+	/** Slack markup, with mentions labelled where the name is known. */
+	text: z.string(),
+});
+export type DiscoveryMessage = z.infer<typeof discoveryMessage>;
+/** A verified proposal as Home receives it. */
+export const discoverySuggestion = discoveryProposal.extend({
+	message: discoveryMessage.optional(),
+});
+export type DiscoverySuggestion = z.infer<typeof discoverySuggestion>;
 export const discoveryOutcome = sourceInput.extend({
 	status: z.enum(["complete", "failed", "reconnect"]),
 	label: z.string().optional(),
@@ -52,6 +74,10 @@ const request = z.object({
 		.max(2),
 	instructions: z.string().max(8000),
 	prior: z.array(discoveryProposal).max(10),
+	/** Where a task could be worked on. Names only: the agent never sees paths. */
+	workspaces: z
+		.array(z.object({ id: z.string(), name: z.string(), folders: z.array(z.string()) }))
+		.max(100),
 	model: modelRefSchema.optional(),
 });
 export type DiscoveryRequest = z.infer<typeof request>;
@@ -67,14 +93,16 @@ export const Discovery = defineDomainObject({
 		run: method(
 			request,
 			z.object({
-				proposals: z.array(discoveryProposal).max(10),
+				proposals: z.array(discoverySuggestion).max(10),
 				outcomes: z.array(discoveryOutcome),
+				/** Links of prior tasks this run never reread, so leaving them out says nothing. */
+				unchecked: z.array(z.string()).default([]),
 			}),
 		),
 		cancel: method(z.object({ id: z.string() }), z.undefined()),
 	},
 	events: {
-		proposal: z.object({ id: z.string(), proposal: discoveryProposal }),
+		proposal: z.object({ id: z.string(), proposal: discoverySuggestion }),
 		accessReduced: sourceInput.extend({ id: z.string(), scopes: grant.shape.scopes }),
 	},
 });

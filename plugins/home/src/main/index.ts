@@ -4,14 +4,15 @@
  * cancelled checks; identity changes swap the whole local checkpoint.
  */
 import { createHash, randomUUID } from "node:crypto";
+import path from "node:path";
 import { definePlugin, KernelError, KernelIdentity, mainHost } from "@kilo-desktop/kernel";
 import {
 	Discovery,
 	discoveryOwner,
-	modelKey,
 	Models,
-	type DiscoveryProposal,
+	type DiscoverySuggestion,
 } from "@kilo-desktop/plugin-core/contracts";
+import { Workspaces } from "@kilo-desktop/plugin-work-sessions/contracts";
 import { Tasks, type HomeState, type Run, type Source, type SourceState } from "../contracts";
 import { reconcile } from "./cards";
 import { instructions } from "./skills";
@@ -23,7 +24,6 @@ const disconnected = (source: Source): SourceState => ({
 });
 const empty = (): HomeState => ({
 	signedIn: false,
-	model: "Kilo's default model",
 	sources: [disconnected("slack"), disconnected("jira")],
 	cards: [],
 	runs: [],
@@ -47,10 +47,14 @@ export const homeMainEntry = definePlugin({
 						: undefined)
 				);
 			};
-			const modelName = () => {
-				const ref = model();
-				return ref ? modelKey(ref) : "Kilo's default model";
-			};
+			const workspaces = () =>
+				(ctx.domainObjects.get(Workspaces)?.getState().workspaces ?? [])
+					.slice(0, 100)
+					.map(({ id, name, folders }) => ({
+						id,
+						name,
+						folders: folders.map((folder) => path.basename(folder.path)),
+					}));
 			let owner = discoveryOwner(identity.getState().primary);
 			function checkpoint() {
 				if (!owner) return null;
@@ -69,7 +73,6 @@ export const homeMainEntry = definePlugin({
 				const restored: HomeState = {
 					...state,
 					signedIn: !!owner,
-					model: modelName(),
 					cards: state.cards.filter((card) => !expired(card.updatedAt)),
 					sources: state.sources.map((item) =>
 						item.status === "checking" || item.status === "authorizing"
@@ -110,7 +113,7 @@ export const homeMainEntry = definePlugin({
 			function finish(
 				run: Run,
 				outcomes: Run["outcomes"],
-				proposals: DiscoveryProposal[],
+				{ proposals, unchecked }: { proposals: DiscoverySuggestion[]; unchecked: string[] },
 				error?: string,
 			) {
 				const finishedAt = Date.now();
@@ -148,7 +151,7 @@ export const homeMainEntry = definePlugin({
 				);
 				const complete = outcomes.filter((o) => o.status === "complete").map((o) => o.source);
 				save({
-					cards: reconcile(retained, proposals, complete),
+					cards: reconcile(retained, proposals, complete, unchecked),
 					sources,
 					runs: [{ ...run, finishedAt, outcomes }, ...ctx.state.runs.slice(1)],
 				});
@@ -158,7 +161,7 @@ export const homeMainEntry = definePlugin({
 				finish(
 					run,
 					run.sources.map((source) => ({ source, status: "failed" })),
-					[],
+					{ proposals: [], unchecked: [] },
 					message,
 				);
 			}
@@ -200,10 +203,11 @@ export const homeMainEntry = definePlugin({
 						sources,
 						instructions,
 						prior: ctx.state.cards,
+						workspaces: workspaces(),
 						model: model(),
 					});
 					if (active !== run.id) return;
-					finish(run, result.outcomes, result.proposals);
+					finish(run, result.outcomes, result);
 				} catch (error) {
 					if (active !== run.id) return;
 					failed(
@@ -229,7 +233,6 @@ export const homeMainEntry = definePlugin({
 						store = checkpoint();
 						ctx.setState(restore());
 					});
-					models?.subscribe(() => ctx.setState({ ...ctx.state, model: modelName() }));
 					discovery?.on("proposal", ({ id, proposal }) => {
 						if (active === id) save({ cards: reconcile(ctx.state.cards, [proposal], []) });
 					});
@@ -299,6 +302,13 @@ export const homeMainEntry = definePlugin({
 					},
 					refresh: check,
 					cancel,
+					setWorkspace({ id, workspaceId }) {
+						save({
+							cards: ctx.state.cards.map((card) =>
+								card.id === id ? { ...card, workspaceId, workspaceChosen: true } : card,
+							),
+						});
+					},
 					clear() {
 						cancel();
 						save({ cards: [], runs: [] });

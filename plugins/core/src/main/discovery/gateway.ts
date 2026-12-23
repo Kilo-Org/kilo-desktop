@@ -1,23 +1,46 @@
-import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import {
+	Client,
+	StreamableHTTPClientTransport,
+	type CallToolResult,
+} from "@modelcontextprotocol/client";
 import { z } from "zod";
 
+import type { DiscoveryMessage } from "../../contracts";
 import type { Grant } from "./authorization";
-import { evidence, readText } from "./gateway-results";
+import { evidence, messageKey, readText, slackPages } from "./gateway-results";
 import { jiraReads, slackReads } from "./gateway-tools";
 import type { DiscoveryTool } from "./runner";
+import {
+	channelPlace,
+	nameMentions,
+	newestMessage,
+	pageShape,
+	searchedMessages,
+	searchedPerson,
+	threadMessages,
+	unnamedMentions,
+	type FoundMessage,
+	type Place,
+} from "./slack-messages";
+import { slackPhoto } from "./slack-photo";
 
 const endpoints = {
 	slack: "https://mcp.slack.com/mcp",
 	jira: "https://mcp.atlassian.com/v2/mcp",
 };
 
-/** A single run owns this client and its evidence. Closing stops dispatch, but
- * leaves the evidence available to verify the run's final proposals. */
+type Profile = { name?: string; photo?: string };
+
+/** A single run owns this client, its evidence and the messages it found. Closing
+ * stops dispatch, but leaves the evidence available to verify final proposals.
+ * Quote messages before closing: looking up their authors needs the client. */
 export async function openGateway(
 	source: "slack" | "jira",
 	grant: Grant,
 	signal: AbortSignal,
 	fetcher: typeof fetch = fetch,
+	/** Told the layout of the pages that should have held a cited message but didn't. */
+	unquoted: (shapes: string[][][]) => void = () => {},
 ) {
 	const results = evidence(grant.scopes);
 	const options = { signal, timeout: 15_000 };
@@ -53,22 +76,114 @@ export async function openGateway(
 	}
 	const reads = source === "slack" ? slackReads(grant.scopes) : jiraReads(grant.scopes, available);
 	let checked = false;
+	const messages = new Map<string, FoundMessage>();
+	const places = new Map<string, Place>();
+	const names = new Map<string, string>();
+	const people = new Map<string, Promise<Profile>>();
+	const self = grant.accountId.split(":").at(-1);
+
+	function remember(found: FoundMessage[]) {
+		for (const message of found) {
+			messages.set(message.key, message);
+			names.set(message.author.id, message.author.name);
+		}
+	}
+	/** A conversation read by Kilo itself, under the same limits as the agent's. */
+	async function readPages(name: "slack_read_thread" | "slack_read_channel", args: object) {
+		const parsed = reads.get(name)?.schema.safeParse(args);
+		if (!parsed?.success || !available.has(name)) return [];
+		return client
+			.callTool({ name, arguments: parsed.data }, { signal, timeout: 5_000 })
+			.then((result) => slackPages(result, grant.token, "messages"))
+			.catch(() => []);
+	}
+	async function findMessage(key: string) {
+		const [channel_id = "", stamp = ""] = key.split("/p");
+		if (messages.has(key)) return messages.get(key);
+		const dotted = (ts: string) => `${ts.slice(0, 10)}.${ts.slice(10)}`;
+		const thread = await readPages("slack_read_thread", { channel_id, message_ts: dotted(stamp) });
+		remember(thread.flatMap((page) => threadMessages(page, channel_id)));
+		if (messages.has(key)) return messages.get(key);
+		// One microsecond later, so the message is included whether or not `latest` is inclusive.
+		const latest = dotted(String(BigInt(stamp) + 1n));
+		const history = await readPages("slack_read_channel", { channel_id, latest, limit: 1 });
+		remember(history.flatMap((page) => newestMessage(page, channel_id)));
+		if (!messages.has(key)) unquoted([thread, history].map((pages) => pages.map(pageShape)));
+		return messages.get(key);
+	}
+	async function findPlace(channel_id: string, author: FoundMessage["author"]): Promise<Place> {
+		const known = places.get(channel_id);
+		if (known) return known;
+		if (channel_id.startsWith("D"))
+			return { direct: true, conversation: author.id === self ? "Direct message" : author.name };
+		const [page = ""] = await readPages("slack_read_channel", { channel_id, limit: 1 });
+		const place = channelPlace(page);
+		if (place) places.set(channel_id, place);
+		return place ?? { direct: false, conversation: "unknown channel" };
+	}
+	async function lookUp(id: string): Promise<Profile> {
+		const name = "slack_search_users";
+		if (!reads.has(name) || !available.has(name)) return {};
+		const lookup = { signal, timeout: 5_000 };
+		for (const query of [id, names.get(id)]) {
+			if (!query) continue;
+			const result = await client.callTool({ name, arguments: { query, limit: 5 } }, lookup);
+			const found = slackPages(result, grant.token, "results").flatMap((page) => {
+				const match = searchedPerson(page, id);
+				return match ? [match] : [];
+			})[0];
+			if (!found) continue;
+			const limit = AbortSignal.any([signal, AbortSignal.timeout(lookup.timeout)]);
+			const photo = await slackPhoto(found.photo, fetcher, limit).catch(() => undefined);
+			return { ...(found.name && { name: found.name }), ...(photo && { photo }) };
+		}
+		return {};
+	}
+	function person(id: string) {
+		const known = people.get(id) ?? lookUp(id).catch((): Profile => ({}));
+		people.set(id, known);
+		return known;
+	}
+	/** The message behind a link this run verified, or undefined if Slack no longer returns it. */
+	async function quote(url: string): Promise<DiscoveryMessage | undefined> {
+		const key = messageKey(url);
+		const message = await findMessage(key);
+		if (!message) return undefined;
+		const { author, text } = message;
+		const unknown = unnamedMentions(text).filter((id) => !names.has(id));
+		const [place, { photo }] = await Promise.all([
+			findPlace(key.split("/")[0]!, author),
+			person(author.id),
+			...unknown.slice(0, 3).map(async (id) => {
+				const { name } = await person(id);
+				if (name) names.set(id, name);
+			}),
+		]);
+		return {
+			...place,
+			url,
+			author: author.name,
+			text: nameMentions(text, (id) => names.get(id)),
+			...(photo && { avatar: photo }),
+		};
+	}
 	return {
 		tools: [...reads]
 			.filter(([name]) => available.has(name))
 			.map<DiscoveryTool>(([name, read]) => ({
 				name: source === "slack" ? name : `jira_${name}`,
 				description: read.description,
-				inputSchema: z.toJSONSchema(read.schema),
+				inputSchema: z.toJSONSchema(read.schema, { io: "input" }),
 				async execute(args: Record<string, unknown>) {
 					if (signal.aborted || revoked) throw failure();
 					const parsed = read.schema.safeParse(args);
 					if (!parsed.success) throw new Error("Invalid discovery arguments");
 					const site =
 						source === "jira" && !read.metadata ? results.site(parsed.data.cloudId) : undefined;
+					let result: CallToolResult;
 					let blocks: string[] | null;
 					try {
-						const result = await client.callTool({ name, arguments: parsed.data }, options);
+						result = await client.callTool({ name, arguments: parsed.data }, options);
 						blocks = readText(result, grant.token);
 					} catch {
 						throw failure();
@@ -85,6 +200,20 @@ export async function openGateway(
 					if (!read.metadata) {
 						if (site) results.jira(data, site);
 						else results.slack(blocks, name === "slack_read_thread");
+						if (typeof parsed.data.channel_id === "string") {
+							const channel = parsed.data.channel_id;
+							const pages = slackPages(result, grant.token, "messages");
+							results.history(pages, channel, name === "slack_read_thread");
+							remember(pages.flatMap((page) => threadMessages(page, channel)));
+						}
+						if (name.startsWith("slack_search_public")) {
+							for (const page of slackPages(result, grant.token, "results")) {
+								const found = searchedMessages(page, self);
+								remember(found.messages);
+								for (const [channel, place] of found.places) places.set(channel, place);
+								for (const { id, name } of found.people) if (name) names.set(id, name);
+							}
+						}
 						checked = true;
 					}
 					return JSON.stringify({ source, untrusted: true, data });
@@ -96,6 +225,7 @@ export async function openGateway(
 		hasEvidence: results.hasEvidence,
 		hasCrossLink: results.hasCrossLink,
 		linkedIssue: results.linkedIssue,
+		quote,
 		label: results.label,
 	};
 }

@@ -1,6 +1,3 @@
-import { ShieldCheckIcon } from "lucide-react";
-import { useId } from "react";
-
 import { Button } from "@kilo-desktop/ui/components/button";
 import { Spinner } from "@kilo-desktop/ui/components/spinner";
 import { cn } from "@kilo-desktop/ui/lib/utils";
@@ -23,6 +20,12 @@ export const time = new Intl.DateTimeFormat(undefined, {
 	hour: "numeric",
 	minute: "2-digit",
 });
+
+/** Slack's permalink encodes the message timestamp in microseconds. */
+export function sentAt(url: string) {
+	const timestamp = url.match(/\/p(\d{13})\d{3}$/)?.[1];
+	return timestamp && time.format(Number(timestamp));
+}
 
 export function SourceMark({
 	source,
@@ -104,10 +107,6 @@ export function Sources({
 	readonly connect: (source: Source) => void;
 	readonly disconnect: (source: Source) => void;
 }) {
-	const consent = useId();
-	const needsApproval = state.sources.some(
-		(item) => item.status === "disconnected" || item.status === "reconnect",
-	);
 	return (
 		<section aria-label="Sources" className="flex min-w-0 flex-col gap-4">
 			{!state.signedIn && <p role="status">Sign in to Kilo to connect a source.</p>}
@@ -119,7 +118,6 @@ export function Sources({
 							<Button
 								variant="outline"
 								size="sm"
-								aria-describedby={consent}
 								disabled={!state.signedIn}
 								data-qa-id={`home-connect-${item.source}`}
 								onClick={() => connect(item.source)}
@@ -141,18 +139,6 @@ export function Sources({
 					</li>
 				))}
 			</ul>
-			<div className="text-muted-foreground flex items-start gap-2.5 px-1 text-xs leading-relaxed">
-				<ShieldCheckIcon aria-hidden className="mt-0.5 size-4 shrink-0" />
-				<p id={consent} data-qa-id="home-consent">
-					<span className="text-foreground mb-1 block font-medium">
-						{needsApproval ? "Connecting starts a read-only check." : "Checks are read-only."}
-					</span>
-					Kilo sends relevant Slack messages and Jira issues and comments from connected sources to{" "}
-					<strong className="text-foreground font-medium">{state.model}</strong>. Slack may include
-					private channels, one-to-one and group DMs when permitted. Checks run only while Kilo is
-					running.
-				</p>
-			</div>
 		</section>
 	);
 }

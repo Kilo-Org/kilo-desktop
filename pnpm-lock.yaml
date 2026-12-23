@@ -2156,6 +2156,9 @@ importers:
       '@kilo-desktop/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
+      '@kilo-desktop/plugin-chat':
+        specifier: workspace:*
+        version: link:../chat
       '@kilo-desktop/plugin-core':
         specifier: workspace:*
         version: link:../core

@@ -5,6 +5,7 @@ import {
 	type DiscoverySource,
 	type DiscoveryProposal,
 	type DiscoveryRequest,
+	type DiscoverySuggestion,
 } from "../../contracts";
 import type { Grant } from "./authorization";
 import type { DiscoveryRunner, DiscoveryTool } from "./runner";
@@ -27,6 +28,8 @@ const maxCalls = 48;
 const REPORT_TOOL = "report_proposal";
 const READ_LIMIT_REACHED =
 	"Read limit reached, so this operation did not run. Do not call more read operations. Return your final result now using what you have already read, and report a source as failed if you could not finish checking it.";
+const NOT_PUBLISHED =
+	"Not published. The suggestion was malformed, or it cites a link that no read in this run returned, including links carried over from prior tasks. Read or search for the cited message or issue, then report it again with that exact link. Otherwise leave it out of your final result: a prior task you did not reread stays in Home as it is.";
 const linkWords = new Set(
 	"https slack enterprise atlassian com net archives browse thread_ts cid".split(" "),
 );
@@ -42,10 +45,10 @@ interface Investigation {
 	run: DiscoveryRunner;
 	grant: (source: DiscoverySource) => Promise<Grant | null>;
 	open: (source: DiscoverySource, grant: Grant, signal: AbortSignal) => Promise<Gateway>;
-	publish: (proposal: DiscoveryProposal) => void;
+	publish: (proposal: DiscoverySuggestion) => void;
 	reject: (rejection: Rejection) => void;
 	refresh: (source: DiscoverySource, scopes: string[]) => void;
-	trace: (name: string) => void;
+	trace: (name: string, failure?: string) => void;
 	signal: AbortSignal;
 }
 
@@ -56,8 +59,25 @@ export async function investigate(input: DiscoveryRequest, runtime: Investigatio
 	const reduced = new Set<DiscoverySource>();
 	const budget = new AbortController();
 	const signal = AbortSignal.any([runtime.signal, budget.signal]);
+	const workspaceIds = new Set(input.workspaces.map(({ id }) => id));
+	const refused: string[][] = [];
 	let calls = 0;
 	let reads = 0;
+	const seen = (source: DiscoverySource, url: string) =>
+		connected.get(source)?.gateway.hasEvidence(url) ?? false;
+	/** Omitting a prior task resolves it only if the run reread it and never tried to keep it. */
+	function uncheckedLinks() {
+		// A refusal the agent followed up by reading everything it cited no longer counts.
+		const known = (url: string) => seen("slack", url) || seen("jira", url);
+		const unread = new Set(refused.filter((urls) => !urls.every(known)).flat());
+		return input.prior
+			.filter(
+				({ evidence }) =>
+					!evidence.some(({ source, url }) => seen(source, url)) ||
+					evidence.some(({ url }) => unread.has(url)),
+			)
+			.flatMap(({ evidence }) => evidence.map(({ url }) => url));
+	}
 	function verified(proposal: DiscoveryProposal) {
 		const slack = connected.get("slack")?.gateway;
 		const threads = proposal.evidence.filter((e) => e.source === "slack");
@@ -74,13 +94,26 @@ export async function investigate(input: DiscoveryRequest, runtime: Investigatio
 	}
 	function accept(raw: unknown): DiscoveryProposal | null {
 		const parsed = discoveryProposal.safeParse(raw);
-		if (parsed.success && verified(parsed.data)) return parsed.data;
+		if (parsed.success && verified(parsed.data)) {
+			const { workspaceId } = parsed.data;
+			const known = workspaceId !== null && workspaceIds.has(workspaceId);
+			return { ...parsed.data, workspaceId: known ? workspaceId : null };
+		}
 		const cited = citations.safeParse(raw).data?.evidence ?? [];
+		refused.push(cited.map(({ url }) => url.replace(/[?#].*$/s, "")));
 		runtime.reject({
 			reason: parsed.success ? "unverified" : "malformed",
 			links: cited.map(({ url }) => linkShape(url)),
 		});
 		return null;
+	}
+	async function withMessage(proposal: DiscoveryProposal): Promise<DiscoverySuggestion> {
+		for (const { source, url } of proposal.evidence) {
+			if (source !== "slack") continue;
+			const message = await connected.get(source)?.gateway.quote(url);
+			if (message) return { ...proposal, message };
+		}
+		return proposal;
 	}
 	async function loadTools(): Promise<DiscoveryTool[]> {
 		signal.throwIfAborted();
@@ -115,8 +148,10 @@ export async function investigate(input: DiscoveryRequest, runtime: Investigatio
 			inputSchema: z.toJSONSchema(discoveryProposal),
 			async execute(args) {
 				const proposal = accept(args);
-				if (!proposal) throw new Error("Evidence not verified.");
-				runtime.publish(proposal);
+				if (!proposal) return NOT_PUBLISHED;
+				const suggestion = await withMessage(proposal);
+				signal.throwIfAborted();
+				runtime.publish(suggestion);
 				return "Published";
 			},
 		});
@@ -130,11 +165,18 @@ export async function investigate(input: DiscoveryRequest, runtime: Investigatio
 				}
 				if (tool.name !== REPORT_TOOL && ++reads > maxReads) return READ_LIMIT_REACHED;
 				runtime.trace(tool.name);
-				return tool.execute(args);
+				try {
+					return await tool.execute(args);
+				} catch (error) {
+					runtime.trace(tool.name, error instanceof Error ? error.message : "Unknown failure");
+					throw error;
+				}
 			},
 		}));
 	}
 	let result: z.infer<typeof reportSchema> | undefined;
+	const proposals: DiscoverySuggestion[] = [];
+	const invalid = new Set<DiscoverySource>();
 	try {
 		const output = await runtime.run({
 			system: input.instructions,
@@ -148,6 +190,7 @@ export async function investigate(input: DiscoveryRequest, runtime: Investigatio
 					runId: input.id,
 					now: new Date().toISOString(),
 					maxReads,
+					workspaces: input.workspaces,
 					approved: [...connected].map(([source, { scopes }]) => ({ source, scopes })),
 					prior: input.prior.filter((card) =>
 						card.evidence.every((e) => connected.has(e.source) && !reduced.has(e.source)),
@@ -156,6 +199,14 @@ export async function investigate(input: DiscoveryRequest, runtime: Investigatio
 		});
 		signal.throwIfAborted();
 		result = reportSchema.parse(output);
+		const accepted = result.proposals.flatMap((raw) => {
+			const proposal = accept(raw);
+			if (proposal) return [proposal];
+			const cited = citations.safeParse(raw).data?.evidence;
+			for (const { source } of cited?.length ? cited : input.sources) invalid.add(source);
+			return [];
+		});
+		proposals.push(...(await Promise.all(accepted.map(withMessage))));
 	} catch (error) {
 		if (!revoked.size && ![...connected.values()].some((item) => item.gateway.revoked()))
 			throw error;
@@ -163,14 +214,6 @@ export async function investigate(input: DiscoveryRequest, runtime: Investigatio
 		budget.abort();
 		await Promise.allSettled([...connected.values()].map(({ gateway }) => gateway.close()));
 	}
-	const invalid = new Set<DiscoverySource>();
-	const proposals = (result?.proposals ?? []).flatMap((raw) => {
-		const proposal = accept(raw);
-		if (proposal) return [proposal];
-		const cited = citations.safeParse(raw).data?.evidence;
-		for (const { source } of cited?.length ? cited : input.sources) invalid.add(source);
-		return [];
-	});
 	const outcomes = input.sources.map(({ source }) => {
 		const gateway = connected.get(source)?.gateway;
 		if (revoked.has(source) || gateway?.revoked()) return { source, status: "reconnect" as const };
@@ -187,5 +230,5 @@ export async function investigate(input: DiscoveryRequest, runtime: Investigatio
 			...(label ? { label } : {}),
 		};
 	});
-	return { outcomes, proposals };
+	return { outcomes, proposals, unchecked: uncheckedLinks() };
 }

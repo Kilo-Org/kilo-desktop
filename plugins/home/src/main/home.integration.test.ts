@@ -12,6 +12,12 @@ import {
 	type DiscoveryProposal,
 } from "@kilo-desktop/plugin-core/contracts";
 import core from "@kilo-desktop/plugin-core/plugin.json";
+import {
+	WORK_SESSIONS_DEFINITIONS,
+	Workspaces,
+	type Workspace,
+} from "@kilo-desktop/plugin-work-sessions/contracts";
+import workSessions from "@kilo-desktop/plugin-work-sessions/plugin.json";
 import manifest from "../../plugin.json";
 import { HOME_DEFINITIONS, Tasks } from "../contracts";
 import { homeMainEntry } from "./index";
@@ -20,6 +26,8 @@ const link = "https://team.atlassian.net/browse/APP-12";
 const handoff: DiscoveryProposal = {
 	title: "Draft the release handoff",
 	why: "Support needs the final migration steps.",
+	action: "Draft handoff",
+	workspaceId: null,
 	score: 70,
 	evidence: [
 		{
@@ -34,6 +42,13 @@ const issue: DiscoveryProposal = {
 	score: 95,
 	evidence: [{ source: "jira", url: link }],
 };
+const project = (id: string, name: string, path: string): Workspace => ({
+	id,
+	name,
+	folders: [{ id: `f-${id}`, path, isPrimary: true, position: 0 }],
+	createdAt: 1,
+	updatedAt: 1,
+});
 let kernel: MainKernel;
 function deferred() {
 	let resolve!: () => void;
@@ -81,6 +96,25 @@ async function boot(
 								cancel: () => {},
 								run,
 							},
+						}));
+					},
+				}),
+			},
+			{
+				manifest: workSessions,
+				definitions: WORK_SESSIONS_DEFINITIONS,
+				entry: definePlugin({
+					register(sdk) {
+						sdk.domainObjects.provide(Workspaces, () => ({
+							initialState: {
+								workspaces: [
+									project("w-app", "Example App", "/Users/person/code/example-app"),
+									project("w-site", "Website", "/Users/person/code/site"),
+								],
+								activeId: "w-site",
+								unavailableFolderIds: [],
+							},
+							methods: new Proxy({}, { get: () => () => undefined }) as never,
 						}));
 					},
 				}),
@@ -225,4 +259,65 @@ it("keeps a newly verified Jira result even when an earlier linked Slack grant e
 	await tasks.methods.connect({ source: "jira" });
 	expect(tasks.getState().cards).toMatchObject([issue]);
 	expect(tasks.getState().sources[0]?.status).toBe("reconnect");
+});
+
+it("offers workspaces by name without their paths and keeps the person's choice over later guesses", async () => {
+	const run = vi.fn<DomainObjectMethodImpls<typeof Discovery>["run"]>(() => ({
+		proposals: [{ ...issue, workspaceId: "w-app" }],
+		outcomes: [{ source: "jira", status: "complete" }],
+	}));
+	const { tasks } = await boot(run);
+	await tasks.methods.connect({ source: "jira" });
+	expect(run.mock.calls[0]![0].workspaces).toEqual([
+		{ id: "w-app", name: "Example App", folders: ["example-app"] },
+		{ id: "w-site", name: "Website", folders: ["site"] },
+	]);
+	const [card] = tasks.getState().cards;
+	expect(card).toMatchObject({ workspaceId: "w-app" });
+	await tasks.methods.setWorkspace({ id: card!.id, workspaceId: null });
+	await tasks.methods.refresh({});
+	expect(run.mock.calls[1]![0].prior).toMatchObject([{ workspaceId: null }]);
+	expect(tasks.getState().cards).toMatchObject([{ id: card!.id, workspaceId: null }]);
+});
+
+it("keeps the quoted message when a later check finds only its link", async () => {
+	const url = "https://team.slack.com/archives/C123/p1792000000000100";
+	const message = {
+		url,
+		conversation: "team",
+		direct: false,
+		author: "Ada",
+		text: "Please review",
+	};
+	const slack = { ...issue, why: "", evidence: [{ source: "slack" as const, url }] };
+	const run = vi
+		.fn<DomainObjectMethodImpls<typeof Discovery>["run"]>()
+		.mockResolvedValueOnce({
+			proposals: [{ ...slack, message }],
+			outcomes: [{ source: "slack", status: "complete" }],
+		})
+		.mockResolvedValueOnce({
+			proposals: [slack],
+			outcomes: [{ source: "slack", status: "complete" }],
+		});
+	const { tasks } = await boot(run);
+	await tasks.methods.connect({ source: "slack" });
+	await tasks.methods.refresh({});
+	expect(run.mock.calls[1]![0].prior[0]).not.toHaveProperty("message");
+	expect(tasks.getState().cards).toMatchObject([{ message }]);
+});
+
+it("keeps a saved task that a complete check never reread, and drops one it reread and left out", async () => {
+	const other = { ...issue, evidence: [{ source: "jira" as const, url: `${link}3` }] };
+	const complete = [{ source: "jira" as const, status: "complete" as const }];
+	const run = vi
+		.fn<DomainObjectMethodImpls<typeof Discovery>["run"]>()
+		.mockResolvedValueOnce({ proposals: [issue, other], outcomes: complete })
+		.mockResolvedValueOnce({ proposals: [], outcomes: complete, unchecked: [link] });
+	const { tasks } = await boot(run);
+	await tasks.methods.connect({ source: "jira" });
+	expect(tasks.getState().cards).toHaveLength(2);
+	await tasks.methods.refresh({});
+	expect(tasks.getState().cards).toMatchObject([{ evidence: [{ url: link }] }]);
+	expect(tasks.getState().sources[1]?.status).toBe("complete");
 });

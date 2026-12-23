@@ -264,7 +264,7 @@ Credentials at rest rely on operating-system account protections, and applicatio
 | Environments and models   | Python environments, packages, local models   | In the user's home and application data directories                 |
 | Workspaces                | Repositories and notebooks the user registers | User-selected folders edited in place                               |
 
-Local data is protected by operating-system account permissions and the disk encryption the user enables. Home stores source connection details, suggestions with supporting links, and recent check outcomes in local plugin storage, separated by Kilo account and organization. The keychain protection in section 5.4 applies to the grants, not to the suggestions.
+Local data is protected by operating-system account permissions and the disk encryption the user enables. Home stores source connection details, suggestions with supporting links, the Slack messages they quote with the author's name and photo, and recent check outcomes in local plugin storage, separated by Kilo account and organization. The keychain protection in section 5.4 applies to the grants, not to the suggestions.
 
 ### 6.3 What leaves the machine
 
@@ -329,7 +329,7 @@ sequenceDiagram
 
 Agent actions run through the CLI with the user's privileges. Which actions ask first is determined by each tool's approval policy and by the user's Kilo permission configuration, over which the application layers rules that make shell commands with unchecked write destinations, such as archive extraction, ask first; when the user turns on auto-approve, the chat answers permission requests on the user's behalf.
 
-**Home discovery** (`Feature-dependent`). Home checks connected sources when the user connects a source or requests a refresh, not on a schedule. The application configures a temporary Kilo session to deny tools by default, allowing structured output and the run's discovery tools. It limits run duration, tool calls per run, and runs per day.
+**Home discovery** (`Feature-dependent`). Home checks connected sources when the user connects a source or requests a refresh, not on a schedule. The application configures a temporary Kilo session to deny tools by default, allowing structured output and the run's discovery tools. It limits run duration, tool calls per run, and runs per day. The run also receives the names of the user's workspaces and their folders, so it can suggest where a task belongs. Quoted Slack messages are copied by the main process from the provider's response, not written by the agent; it also looks up the author and downloads their profile photo, without credentials and only from Slack's image host.
 
 The agent requests reads through the main process, which checks the source grant and validates arguments against a local allowlist of read operations for the official MCP service. It limits the size of results passed to the agent, checks suggested links against evidence from that run, and requests deletion of the temporary session when the run ends.
 

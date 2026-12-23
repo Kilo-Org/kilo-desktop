@@ -57,7 +57,8 @@ export function slackReads(scopes: string[]) {
 			...lookup,
 			filters: query.optional(),
 			only_my_channels: z.boolean().optional(),
-			content_types: z.literal("messages").optional(),
+			// Files are numbered as separate results, and nothing here can cite one.
+			content_types: z.literal("messages").default("messages"),
 			sort: z.enum(["score", "timestamp"]).optional(),
 			sort_dir: z.enum(["asc", "desc"]).optional(),
 			before: timestamp.optional(),
@@ -174,8 +175,7 @@ const page = { issueIdOrKey, maxResults, startAt: z.int().min(0).max(10000).opti
 export function jiraReads(scopes: string[], advertised: Set<string>) {
 	const reads = new Map<string, Read>();
 	reads.set("getAccessibleAtlassianResources", {
-		description:
-			"List authorized Jira sites. Use a returned site id as cloudId before reading issues.",
+		description: "List authorized Jira sites. Use a returned cloudId before reading issues.",
 		schema: z.strictObject({}),
 		metadata: true,
 	});

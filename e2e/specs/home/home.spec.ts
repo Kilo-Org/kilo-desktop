@@ -1,6 +1,6 @@
 import { test } from "../../fixtures/home.js";
 
-test("Home opens with both sources awaiting consent @packaged @smoke", async ({
+test("Home opens with both sources ready to connect @packaged @smoke", async ({
 	appShellPage,
 	homePage,
 }) => {

@@ -1,21 +1,23 @@
 import { randomUUID } from "node:crypto";
-import type { DiscoveryProposal } from "@kilo-desktop/plugin-core/contracts";
+import type { DiscoverySuggestion } from "@kilo-desktop/plugin-core/contracts";
 import type { Card, Source } from "../contracts";
 
-function references({ evidence }: DiscoveryProposal) {
+function references({ evidence }: DiscoverySuggestion) {
 	return evidence.flatMap((item) =>
 		item.source === "slack" && item.linkedJiraUrl ? [item.url, item.linkedJiraUrl] : [item.url],
 	);
 }
 
-/** A failed source keeps its last checkpoint. A completed one replaces its shortlist. */
+/** A failed source keeps its last checkpoint. A completed one drops the tasks it reread and left out. */
 export function reconcile(
 	cards: Card[],
-	proposals: DiscoveryProposal[],
+	proposals: DiscoverySuggestion[],
 	completed: Source[],
+	unchecked: string[] = [],
 ): Card[] {
 	const remaining = new Set(cards);
 	const checked = new Set(completed);
+	const unread = new Set(unchecked);
 	const updates: Card[] = [];
 	for (const proposal of proposals.toSorted((a, b) => a.score - b.score)) {
 		const refs = new Set(references(proposal));
@@ -29,8 +31,12 @@ export function reconcile(
 			matches.flatMap((card) => card.evidence).map((item) => [item.url, item]),
 		);
 		for (const item of proposal.evidence) evidence.set(item.url, item);
+		const chosen = matches.find((card) => card.workspaceChosen);
+		const message = proposal.message ?? matches.find((card) => card.message)?.message;
 		updates.push({
 			...proposal,
+			...(message && { message }),
+			...(chosen && { workspaceId: chosen.workspaceId, workspaceChosen: true }),
 			id: matches[0]?.id ?? randomUUID(),
 			updatedAt: Date.now(),
 			evidence: [...evidence.values()].slice(-6),
@@ -38,7 +44,9 @@ export function reconcile(
 	}
 	return [
 		...updates,
-		...[...remaining].filter((card) => card.evidence.some((item) => !checked.has(item.source))),
+		...[...remaining].filter((card) =>
+			card.evidence.some((item) => !checked.has(item.source) || unread.has(item.url)),
+		),
 	]
 		.sort((a, b) => b.score - a.score)
 		.slice(0, 10);

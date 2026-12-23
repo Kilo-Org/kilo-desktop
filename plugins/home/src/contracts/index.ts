@@ -2,7 +2,7 @@ import { z } from "zod";
 import { defineDomainObject, method, type PluginDefinitions } from "@kilo-desktop/kernel";
 import {
 	discoveryOutcome,
-	discoveryProposal,
+	discoverySuggestion,
 	discoverySource,
 } from "@kilo-desktop/plugin-core/contracts";
 
@@ -18,7 +18,12 @@ const sourceState = sourceInput.extend({
 	accountId: z.string().optional(),
 });
 export type SourceState = z.infer<typeof sourceState>;
-const card = discoveryProposal.extend({ id: z.string(), updatedAt: z.number() });
+const card = discoverySuggestion.extend({
+	id: z.string(),
+	updatedAt: z.number(),
+	/** The person picked `workspaceId`, so later checks keep it. */
+	workspaceChosen: z.boolean().optional(),
+});
 export type Card = z.infer<typeof card>;
 const run = z.object({
 	id: z.string(),
@@ -31,7 +36,6 @@ const run = z.object({
 export type Run = z.infer<typeof run>;
 const state = z.object({
 	signedIn: z.boolean(),
-	model: z.string(),
 	sources: z.array(sourceState),
 	cards: z.array(card),
 	runs: z.array(run),
@@ -48,6 +52,11 @@ export const Tasks = defineDomainObject({
 		disconnect: method(sourceInput, z.undefined()),
 		refresh: method(z.object({}), z.undefined()),
 		cancel: method(z.object({}), z.undefined()),
+		/** Where the task's session starts; null for no workspace. */
+		setWorkspace: method(
+			z.object({ id: z.string(), workspaceId: z.string().nullable() }),
+			z.undefined(),
+		),
 		clear: method(z.object({}), z.undefined()),
 	},
 });

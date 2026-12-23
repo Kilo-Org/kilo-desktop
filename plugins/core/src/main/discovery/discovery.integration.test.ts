@@ -44,6 +44,7 @@ it("only accepts Home in main and stops failed agent retries at the daily accoun
 		instructions: "Check",
 		sources: [{ source: "jira", accountId: "test", scopes: [] }],
 		prior: [],
+		workspaces: [],
 	});
 	const methods = main.sdkFor("kilo.home").domainObjects.get(Discovery)!.methods;
 	await expect(

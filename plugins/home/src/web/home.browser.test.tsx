@@ -31,6 +31,8 @@ const handoff: Card = {
 	id: "handoff",
 	title: "Send the release handoff",
 	why: "Support is waiting on the migration steps.",
+	action: "Draft handoff",
+	workspaceId: null,
 	updatedAt: 10,
 	score: 90,
 	evidence: [
@@ -39,7 +41,7 @@ const handoff: Card = {
 	],
 };
 
-it("discloses what goes to the model before either source can connect", async () => {
+it("requires sign-in before either source can connect", async () => {
 	const { command, methods, update } = await renderHome({ signedIn: false });
 	await command("show");
 	const slack = page.getByRole("button", { name: "Connect Slack" });
@@ -48,12 +50,6 @@ it("discloses what goes to the model before either source can connect", async ()
 	await expect.element(jira).toBeDisabled();
 	await expect.element(page.getByText(/Sign in to Kilo/)).toBeVisible();
 	update({ signedIn: true });
-	const consent = page.getByTestId("home-consent");
-	await expect.element(consent.getByText("Example/model-v2")).toBeVisible();
-	await expect.element(consent.filter({ hasText: "read-only" })).toBeVisible();
-	await expect.element(consent.filter({ hasText: "while Kilo is running" })).toBeVisible();
-	await expect.element(consent.filter({ hasText: "private channels" })).toBeVisible();
-	await expect.element(consent.filter({ hasText: "one-to-one and group DMs" })).toBeVisible();
 	await expect.element(slack).toBeEnabled();
 	expect(methods.connect).not.toHaveBeenCalled();
 	await jira.click();
@@ -168,7 +164,7 @@ it("keeps clearing local check history separate from disconnecting a source", as
 		.toHaveBeenCalledWith({ source: "slack" }, expect.anything());
 });
 
-it("counts one task as evidence arrives from both sources and hands each original to the OS", async () => {
+it("counts one task as evidence arrives from both sources and hands the original to the OS", async () => {
 	const { update, openExternal } = await renderHome({
 		sources: [workspace, { ...site, status: "checking" }],
 		runs: [{ ...check, sources: ["jira"] }],
@@ -179,12 +175,7 @@ it("counts one task as evidence arrives from both sources and hands each origina
 	await expect.element(page.getByRole("button", { name: handoff.title })).toBeVisible();
 	const task = page.getByRole("article", { name: handoff.title });
 	await expect.element(task.getByText(handoff.why)).toBeVisible();
-	const trigger = task.getByRole("button", { name: "2 sources" });
-	const sources = page.getByRole("dialog", { name: "Task sources" });
-	await expect.element(page.getByRole("button", { name: /Slack thread/ })).not.toBeInTheDocument();
-	await trigger.click();
-	await expect.element(sources.getByText("team.slack.com")).toBeVisible();
-	await sources.getByRole("button", { name: /Slack thread/ }).click();
+	await task.getByRole("button", { name: "Thread" }).click();
 	await expect
 		.poll(() => openExternal)
 		.toHaveBeenCalledWith("https://team.slack.com/archives/D123/p1234567890123456");
@@ -193,17 +184,16 @@ it("counts one task as evidence arrives from both sources and hands each origina
 		runs: [{ ...check, finishedAt: 11 }],
 	});
 	await expect.element(page.getByText(/Saved tasks may be out of date/)).toBeVisible();
+	update({ cards: [{ ...handoff, evidence: handoff.evidence.slice(1) }] });
 	openExternal.mockReturnValueOnce(false);
-	await sources.getByRole("button", { name: /Jira APP-12/ }).click();
+	await task.getByRole("button", { name: "APP-12" }).click();
 	await expect
 		.poll(() => openExternal)
 		.toHaveBeenCalledWith("https://team.atlassian.net/browse/APP-12");
-	await expect.element(sources.getByRole("alert")).toBeVisible();
-	await userEvent.keyboard("{Escape}");
-	await expect.element(trigger).toHaveFocus();
+	await expect.element(task.getByRole("alert")).toBeVisible();
 });
 
-it("syncs the selected task with keyboard and scroll position, including after leaving Home", async () => {
+it("shows only the selected task, starting with the first and remembering the choice on return", async () => {
 	const cards = [
 		"Prepare the handoff",
 		"Review the migration",
@@ -221,22 +211,22 @@ it("syncs the selected task with keyboard and scroll position, including after l
 	await command("show");
 	const first = page.getByRole("button", { name: "Prepare the handoff" });
 	const last = page.getByRole("button", { name: "Send the release notes" });
-	const stack = page.getByRole("region", { name: "Evidence" });
-	await expect.element(stack).toBeVisible();
+	const details = page.getByRole("article");
+	await expect.element(first).toHaveAttribute("aria-current", "true");
+	await expect.element(details).toHaveAccessibleName("Prepare the handoff");
 	expect(document.documentElement.scrollHeight).toBe(document.documentElement.clientHeight);
-	await first.click();
+	await page.getByRole("button", { name: "Review the migration" }).click();
+	await expect.element(details).toHaveAccessibleName("Review the migration");
 	await userEvent.keyboard("{ArrowDown}");
-	await expect.element(page.getByRole("button", { name: "Review the migration" })).toHaveFocus();
+	await expect.element(page.getByRole("button", { name: "Confirm ownership" })).toHaveFocus();
 	await userEvent.keyboard("{End}{Enter}");
 	await expect.element(last).toHaveAttribute("aria-current", "true");
-	await expect.poll(() => stack.element().scrollTop).toBeGreaterThan(0);
+	await expect.element(details).toHaveAccessibleName("Send the release notes");
 	await page.getByTestId("session-list-saved").click();
-	await expect.element(stack).not.toBeInTheDocument();
+	await expect.element(details).not.toBeInTheDocument();
 	await page.getByTestId("session-list-home").click();
 	await expect.element(last).toHaveAttribute("aria-current", "true");
-	await expect.poll(() => stack.element().scrollTop).toBeGreaterThan(0);
-	stack.element().scrollTop = 0;
-	await expect.element(first).toHaveAttribute("aria-current", "true");
+	await expect.element(details).toHaveAccessibleName("Send the release notes");
 });
 
 it("expands one task inline at a time when the work area is narrow", async () => {
@@ -256,15 +246,129 @@ it("expands one task inline at a time when the work area is narrow", async () =>
 	const first = page.getByRole("button", { name: handoff.title });
 	const second = page.getByRole("button", { name: issue.title });
 	await expect.element(first).toHaveAttribute("aria-expanded", "true");
-	await page.getByRole("button", { name: "2 sources" }).click();
-	await expect.element(page.getByRole("dialog", { name: "Task sources" })).toBeVisible();
-	await userEvent.keyboard("{Escape}");
 	await second.click();
 	await expect.element(first).toHaveAttribute("aria-expanded", "false");
 	await expect.element(page.getByText(handoff.why)).not.toBeInTheDocument();
 	await expect.element(page.getByText(issue.why)).toBeVisible();
 	await second.click();
 	await expect.element(page.getByRole("article")).not.toBeInTheDocument();
+});
+
+it.each([
+	["side by side", 1280],
+	["inline", 760],
+])("starts a session from the task's own action (%s)", async (_, width) => {
+	await page.viewport(width, 680);
+	const { command, startChat } = await renderHome({
+		cards: [handoff],
+		sources: [workspace, site],
+		runs: [{ ...check, finishedAt: 2 }],
+	});
+	await command("show");
+	const start = page
+		.getByRole("article", { name: handoff.title })
+		.getByRole("button", { name: "Draft handoff" });
+	startChat.mockRejectedValueOnce(new Error("offline"));
+	await start.click();
+	await expect
+		.element(page.getByRole("alert"))
+		.toHaveTextContent("Could not start a session. Try again.");
+	await start.click();
+	await expect.element(page.getByRole("alert")).not.toBeInTheDocument();
+	await expect.poll(() => startChat).toHaveBeenCalledTimes(2);
+	const { text, workspaceId } = startChat.mock.lastCall![0];
+	expect(workspaceId).toBeNull();
+	for (const part of [handoff.title, handoff.why, ...handoff.evidence.map(({ url }) => url)])
+		expect(text).toContain(part);
+});
+
+it("starts in the suggested workspace unless the person picks another or none", async () => {
+	const review = { ...handoff, action: "Review PR", workspaceId: "Example App" };
+	const { command, methods, startChat, update } = await renderHome({
+		cards: [review],
+		sources: [workspace, site],
+		runs: [{ ...check, finishedAt: 2 }],
+	});
+	methods.setWorkspace.mockImplementation(({ workspaceId }) =>
+		update({ cards: [{ ...review, workspaceId }] }),
+	);
+	await command("show");
+	const task = page.getByRole("article", { name: handoff.title });
+	const choose = task.getByRole("button", { name: "Choose workspace" });
+	await task.getByRole("button", { name: "Review PR in Example App" }).click();
+	await expect.poll(() => startChat.mock.lastCall?.[0].workspaceId).toBe("Example App");
+	await choose.click();
+	await page.getByRole("menuitemradio", { name: "Website" }).click();
+	await expect.element(page.getByRole("menu")).not.toBeInTheDocument();
+	expect(startChat).toHaveBeenCalledOnce();
+	await task.getByRole("button", { name: "Review PR in Website" }).click();
+	await expect.poll(() => startChat.mock.lastCall?.[0].workspaceId).toBe("Website");
+	await choose.click();
+	await page.getByRole("menuitemradio", { name: "No workspace" }).click();
+	await task.getByRole("button", { name: "Review PR", exact: true }).click();
+	await expect.poll(() => startChat.mock.lastCall?.[0].workspaceId).toBeNull();
+});
+
+it("treats a removed workspace as none and hides the choice when there is nothing to choose", async () => {
+	const { command } = await renderHome(
+		{
+			cards: [{ ...handoff, workspaceId: "Removed" }],
+			sources: [workspace, site],
+			runs: [{ ...check, finishedAt: 2 }],
+		},
+		{ workspaces: [] },
+	);
+	await command("show");
+	await expect
+		.element(page.getByRole("button", { name: "Draft handoff", exact: true }))
+		.toBeVisible();
+	await expect
+		.element(page.getByRole("button", { name: "Choose workspace" }))
+		.not.toBeInTheDocument();
+});
+
+const message = {
+	url: handoff.evidence[0]!.url,
+	conversation: "team-desktop",
+	direct: false,
+	author: "Ada Li",
+	text: "<@U1|Josh> can you review *both* PRs &amp; merge? <https://example.com/pr/1|PR 1>",
+};
+
+it.each([
+	["side by side", 1280],
+	["inline", 760],
+])("shows the Slack message itself and links to its thread (%s)", async (_, width) => {
+	await page.viewport(width, 680);
+	const { command, openExternal, startChat } = await renderHome({
+		cards: [{ ...handoff, why: "", message }],
+		sources: [workspace, site],
+		runs: [{ ...check, finishedAt: 2 }],
+	});
+	await command("show");
+	const task = page.getByRole("article", { name: handoff.title });
+	await expect.element(task.getByText("team-desktop", { exact: true })).toBeVisible();
+	await expect.element(task.getByText("Ada Li", { exact: true })).toBeVisible();
+	await expect
+		.element(task.getByRole("blockquote"))
+		.toHaveTextContent("@Josh can you review both PRs & merge? PR 1");
+	await task.getByRole("button", { name: "Thread" }).click();
+	await expect.poll(() => openExternal.mock.lastCall?.[0]).toBe(message.url);
+	await task.getByRole("button", { name: "Draft handoff" }).click();
+	await expect
+		.poll(() => startChat.mock.lastCall?.[0].text)
+		.toContain("> @Josh can you review both PRs & merge? PR 1");
+	expect(startChat.mock.lastCall![0].text).not.toContain("Context, written to me");
+});
+
+it("offers no session without the chat plugin", async () => {
+	const { command } = await renderHome(
+		{ cards: [handoff], sources: [workspace, site], runs: [{ ...check, finishedAt: 2 }] },
+		{ chat: false },
+	);
+	await command("show");
+	await expect.element(page.getByRole("article", { name: handoff.title })).toBeVisible();
+	await expect.element(page.getByRole("button", { name: "Draft handoff" })).not.toBeInTheDocument();
 });
 
 it("publishes new results without moving a row under the pointer and removes withdrawn evidence immediately", async () => {
@@ -285,10 +389,13 @@ it("publishes new results without moving a row under the pointer and removes wit
 	const first = list.getByRole("button").first();
 	await first.hover();
 	update({ cards: [issue, handoff] });
-	await expect.element(page.getByRole("article", { name: issue.title })).toBeVisible();
+	await expect.element(list.getByRole("button", { name: issue.title })).toBeVisible();
+	await expect.element(page.getByRole("article")).toHaveAccessibleName(handoff.title);
 	await expect.element(first).toHaveTextContent(handoff.title);
 	await page.getByRole("button", { name: "1 update" }).click();
 	await expect.element(first).toHaveTextContent(issue.title);
+	await expect.element(page.getByRole("article")).toHaveAccessibleName(issue.title);
+	await list.getByRole("button", { name: handoff.title }).click();
 	update({ cards: [issue], sources: [{ source: "slack", status: "reconnect", scopes: [] }, site] });
-	await expect.element(page.getByRole("article", { name: handoff.title })).not.toBeInTheDocument();
+	await expect.element(page.getByRole("article")).toHaveAccessibleName(issue.title);
 });

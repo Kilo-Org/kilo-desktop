@@ -91,11 +91,23 @@ export function provideDiscovery(sdk: PluginSdk, run: DiscoveryRunner) {
 							run,
 							signal,
 							open: (source, grant, abort) =>
-								openGateway(source, grant, abort, (url, init) =>
-									mainHost(sdk).net.fetch(url, init),
+								openGateway(
+									source,
+									grant,
+									abort,
+									(url, init) => mainHost(sdk).net.fetch(url, init),
+									(shapes) =>
+										ctx.logger.warn("Slack message not quoted", { runId: input.id, shapes }),
 								),
 							grant: (source) => auth.get(key, source, signal),
-							trace: (name) => ctx.logger.debug("Discovery operation", { runId: input.id, name }),
+							trace: (name, failure) =>
+								failure
+									? ctx.logger.warn("Discovery operation failed", {
+											runId: input.id,
+											name,
+											failure,
+										})
+									: ctx.logger.debug("Discovery operation", { runId: input.id, name }),
 							reject: (rejection) =>
 								ctx.logger.warn("Rejected discovery suggestion", { runId: input.id, ...rejection }),
 							publish: (proposal) => ctx.emit("proposal", { id: input.id, proposal }),

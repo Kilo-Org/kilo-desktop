@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, it, vi } from "vitest";
 import { z } from "zod";
-import type { DiscoveryRequest, DiscoverySource } from "../../contracts";
+import type { DiscoveryMessage, DiscoveryRequest, DiscoverySource } from "../../contracts";
 import { investigate } from "./investigate";
 import type { DiscoveryRunner } from "./runner";
 
@@ -11,11 +11,14 @@ const request: DiscoveryRequest = {
 	instructions: "Find work",
 	sources: [{ source: "jira", accountId: "jira-1", scopes: [] }],
 	prior: [],
+	workspaces: [{ id: "w-app", name: "Example App", folders: ["example-app"] }],
 };
 const issue = "https://work.atlassian.net/browse/TASK-12";
 const proposal = {
 	title: "Review the migration",
 	why: "The blocker was removed",
+	action: "Review and approve PR",
+	workspaceId: null,
 	score: 60,
 	evidence: [{ source: "jira", url: issue }],
 };
@@ -23,6 +26,9 @@ const outcomes = [{ source: "jira", status: "complete" }];
 
 function setup(run: DiscoveryRunner, source: DiscoverySource = "jira", link = issue) {
 	const execute = vi.fn(async () => "result");
+	const quote = vi.fn<(url: string) => Promise<DiscoveryMessage | undefined>>(
+		async () => undefined,
+	);
 	const open = vi.fn(async () => ({
 		tools: [
 			{
@@ -37,26 +43,30 @@ function setup(run: DiscoveryRunner, source: DiscoverySource = "jira", link = is
 		hasEvidence: (url: string) => url === link,
 		hasCrossLink: () => false,
 		linkedIssue: () => undefined,
+		quote,
 		label: () => undefined,
 		close: async () => {},
 	}));
 	const publish = vi.fn();
 	const reject = vi.fn();
+	const trace = vi.fn();
 	return {
+		trace,
 		open,
 		execute,
+		quote,
 		publish,
 		reject,
-		check: () =>
+		check: (prior: DiscoveryRequest["prior"] = []) =>
 			investigate(
-				{ ...request, sources: [{ source, accountId: "account-1", scopes: [] }] },
+				{ ...request, prior, sources: [{ source, accountId: "account-1", scopes: [] }] },
 				{
 					run,
 					open,
 					publish,
 					reject,
 					signal: new AbortController().signal,
-					trace: () => {},
+					trace,
 					refresh: vi.fn(),
 					grant: async () => ({
 						accountId: "account-1",
@@ -118,7 +128,8 @@ it("publishes only proposals backed by a successful read from this run", async (
 		const tools = await loadTools();
 		expect(prompt()).not.toContain("private-token");
 		const report = tools.find((tool) => tool.name === "report_proposal")!;
-		await expect(report.execute(proposal)).rejects.toThrow();
+		await expect(report.execute(proposal)).resolves.toMatch(/^Not published/);
+		expect(publish).not.toHaveBeenCalled();
 		await tools.find((tool) => tool.name === "jira_read")!.execute({});
 		await report.execute(proposal);
 		return { proposals: [proposal], outcomes };
@@ -140,7 +151,7 @@ it("does not accept unsupported citations or a quiet report without a substantiv
 			outcomes,
 		};
 	});
-	const failed = { outcomes: [{ source: "jira", status: "failed" }], proposals: [] };
+	const failed = { outcomes: [{ source: "jira", status: "failed" }], proposals: [], unchecked: [] };
 	await expect(quiet.check()).resolves.toEqual(failed);
 	await expect(fabricated.check()).resolves.toEqual(failed);
 });
@@ -153,9 +164,40 @@ it("refuses reads past the limit, even concurrent ones, but keeps what the agent
 		await tools.find((tool) => tool.name === "report_proposal")!.execute(proposal);
 		return { proposals: [proposal], outcomes };
 	});
-	await expect(check()).resolves.toEqual({ proposals: [proposal], outcomes });
+	await expect(check()).resolves.toEqual({ proposals: [proposal], outcomes, unchecked: [] });
 	expect(execute).toHaveBeenCalledTimes(24);
 	expect(publish).toHaveBeenCalledTimes(1);
+});
+
+it.each([undefined, "Review ".repeat(10)])(
+	"keeps a verified suggestion whose action label is %j",
+	async (action) => {
+		const { check } = setup(async ({ loadTools }) => {
+			const tools = await loadTools();
+			await tools[0]!.execute({});
+			return { proposals: [{ ...proposal, action }], outcomes };
+		});
+		await expect(check()).resolves.toEqual({
+			proposals: [{ ...proposal, action: "Start session" }],
+			outcomes,
+			unchecked: [],
+		});
+	},
+);
+
+it("offers the agent the workspaces and ignores one it made up", async () => {
+	const placed = { ...proposal, workspaceId: "w-app" };
+	const { check } = setup(async ({ loadTools, prompt }) => {
+		const tools = await loadTools();
+		expect(JSON.parse(prompt()).workspaces).toEqual(request.workspaces);
+		await tools[0]!.execute({});
+		return { proposals: [placed, { ...proposal, workspaceId: "w-invented" }], outcomes };
+	});
+	await expect(check()).resolves.toEqual({
+		proposals: [placed, proposal],
+		outcomes,
+		unchecked: [],
+	});
 });
 
 it("does not spend the read limit on publishing suggestions", async () => {
@@ -205,6 +247,38 @@ it.each([
 	expect(publish.mock.calls[0]?.[0].evidence[0].url).toBe(link);
 });
 
+it("attaches the provider's own message, never one the agent wrote", async () => {
+	const url = "https://team.slack.com/archives/C123/p1792000000000100";
+	const message = {
+		url,
+		conversation: "team",
+		direct: false,
+		author: "Ada",
+		text: "Please review",
+	};
+	const slack = {
+		...proposal,
+		why: "",
+		evidence: [{ source: "slack", url }],
+		message: { ...message, text: "Invented" },
+	};
+	const { check, publish, quote } = setup(
+		async ({ loadTools }) => {
+			const tools = await loadTools();
+			await tools[0]!.execute({});
+			await tools.find((tool) => tool.name === "report_proposal")!.execute(slack);
+			return { proposals: [slack], outcomes: [{ source: "slack", status: "complete" }] };
+		},
+		"slack",
+		url,
+	);
+	quote.mockResolvedValueOnce(message);
+	const { proposals } = await check();
+	expect(publish.mock.calls[0]?.[0].message).toEqual(message);
+	expect(proposals).toHaveLength(1);
+	expect(proposals[0]).not.toHaveProperty("message");
+});
+
 it("drops only the malformed suggestion, keeps the source incomplete, and reports no private text", async () => {
 	const malformed = {
 		...proposal,
@@ -219,8 +293,44 @@ it("drops only the malformed suggestion, keeps the source incomplete, and report
 	await expect(check()).resolves.toEqual({
 		proposals: [proposal],
 		outcomes: [{ source: "jira", status: "failed" }],
+		unchecked: [],
 	});
 	expect(reject.mock.calls).toEqual([
 		[{ reason: "malformed", links: ["https://x.x.com/browse/x?x=x"] }],
 	]);
+});
+
+it("separates prior tasks the run reread and left out from ones it never read again", async () => {
+	const task = (...urls: string[]) => ({
+		...proposal,
+		evidence: urls.map((url) => ({ source: "jira" as const, url })),
+	});
+	const [unread, other] = [issue.replace("12", "13"), issue.replace("12", "14")];
+	const { check } = setup(async ({ loadTools }) => {
+		const tools = await loadTools();
+		await tools[0]!.execute({});
+		const report = tools.find((tool) => tool.name === "report_proposal")!;
+		await expect(report.execute(task(issue, unread))).resolves.toMatch(/^Not published/);
+		return { proposals: [], outcomes };
+	});
+	const resolved = setup(async ({ loadTools }) => {
+		await (await loadTools())[0]!.execute({});
+		return { proposals: [], outcomes };
+	});
+	await expect(resolved.check([task(issue)])).resolves.toMatchObject({ outcomes, unchecked: [] });
+	await expect(check([task(other)])).resolves.toMatchObject({ outcomes, unchecked: [other] });
+	await expect(check([task(issue, unread)])).resolves.toMatchObject({
+		outcomes,
+		unchecked: [issue, unread],
+	});
+});
+
+it("reports why a read failed without hiding the failure from the agent", async () => {
+	const { check, execute, trace } = setup(async ({ loadTools }) => {
+		await expect((await loadTools())[0]!.execute({})).rejects.toThrow("Discovery read failed");
+		return { proposals: [], outcomes };
+	});
+	execute.mockRejectedValueOnce(new Error("Discovery read failed"));
+	await check();
+	expect(trace).toHaveBeenLastCalledWith(expect.any(String), "Discovery read failed");
 });

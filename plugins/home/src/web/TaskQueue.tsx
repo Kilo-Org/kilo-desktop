@@ -1,17 +1,18 @@
-import { ArrowUpRightIcon, ChevronDownIcon, ChevronRightIcon } from "lucide-react";
-import { type KeyboardEvent, type ReactNode, useLayoutEffect, useRef, useState } from "react";
+import { ChevronRightIcon } from "lucide-react";
+import { type KeyboardEvent, type ReactNode, useState } from "react";
 
-import { KernelOs } from "@kilo-desktop/kernel";
-import { type RendererKernel, useDomainObject, useKernel } from "@kilo-desktop/kernel/web";
+import { type RendererKernel, useKernel } from "@kilo-desktop/kernel/web";
 import { Button } from "@kilo-desktop/ui/components/button";
-import { Popover, PopoverContent, PopoverTrigger } from "@kilo-desktop/ui/components/popover";
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
 import type { Card } from "../contracts";
-import { SourceMark, sourceTint, time } from "./Sources";
+import { SlackMessage } from "./SlackMessage";
+import { SourceLink } from "./SourceLink";
+import { SourceMark, sourceTint } from "./Sources";
+import { StartSession } from "./StartSession";
 
 // Switching views unmounts Home. Keep only a cursor per window, never task content.
-const positions = new WeakMap<RendererKernel, { id: string; top: number }>();
+const selections = new WeakMap<RendererKernel, string>();
 
 function moveFocus(event: KeyboardEvent<HTMLButtonElement>, index: number, count: number) {
 	const destinations: Record<string, number> = {
@@ -29,87 +30,39 @@ function moveFocus(event: KeyboardEvent<HTMLButtonElement>, index: number, count
 		[next]?.focus();
 }
 
-function TaskSources({ card }: { readonly card: Card }) {
-	const os = useDomainObject(KernelOs);
-	const [failed, setFailed] = useState<string>();
-	const open = async (url: string) => {
-		setFailed(undefined);
-		const opened = await os?.methods.openExternal({ url }).catch(() => false);
-		if (!opened) setFailed(url);
-	};
+function TaskBody({ card }: { readonly card: Card }) {
 	return (
-		<Popover onOpenChange={() => setFailed(undefined)}>
-			<PopoverTrigger
-				data-qa-id={`home-sources-${card.id}`}
-				render={<Button size="xs" variant="ghost" className="text-muted-foreground" />}
-			>
-				{card.evidence.length} {card.evidence.length === 1 ? "source" : "sources"}
-				<ChevronDownIcon data-icon="inline-end" />
-			</PopoverTrigger>
-			<PopoverContent
-				aria-label="Task sources"
-				align="end"
-				className="max-h-(--available-height) w-80 max-w-(--available-width) gap-0 overflow-y-auto p-1"
-			>
-				{card.evidence.map(({ source, url }, index) => {
-					// Slack's permalink encodes the message timestamp in microseconds.
-					const timestamp = url.match(/\/p(\d{13})\d{3}$/)?.[1];
-					const sent = timestamp && time.format(Number(timestamp));
-					return (
-						<div key={url}>
-							<Button
-								variant="ghost"
-								className="h-auto w-full justify-start gap-2.5 rounded-md px-2.5 py-2 text-left whitespace-normal"
-								disabled={!os}
-								title={url}
-								data-qa-id={`home-evidence-${card.id}-${index}`}
-								onClick={() => void open(url)}
-							>
-								<SourceMark source={source} />
-								<span className="min-w-0 flex-1 wrap-anywhere">
-									<span className="flex flex-wrap items-baseline justify-between gap-x-2">
-										{source === "slack" ? "Slack thread" : `Jira ${url.split("/").at(-1)}`}
-										{sent && (
-											<span className="text-muted-foreground text-xs font-normal tabular-nums">
-												{sent}
-											</span>
-										)}
-									</span>
-									<span className="text-muted-foreground block text-xs font-normal">
-										{new URL(url).hostname}
-									</span>
-								</span>
-								<ArrowUpRightIcon aria-hidden className="text-muted-foreground" />
-							</Button>
-							{failed === url && (
-								<p role="alert" className="text-destructive px-2.5 pb-2 text-xs">
-									Could not open the link. Try again.
-								</p>
-							)}
-						</div>
-					);
-				})}
-			</PopoverContent>
-		</Popover>
+		<>
+			{card.message ? (
+				<>
+					<SlackMessage message={card.message} />
+					{card.why && <p className="text-muted-foreground">{card.why}</p>}
+				</>
+			) : (
+				<div className="flex items-start justify-between gap-3">
+					<p className="text-foreground/85 min-w-0 flex-1">{card.why}</p>
+					<SourceLink url={card.evidence[0]!.url} />
+				</div>
+			)}
+			<StartSession card={card} />
+		</>
 	);
 }
 
-function TaskCard({ card, active }: { readonly card: Card; readonly active: boolean }) {
+function TaskCard({ card }: { readonly card: Card }) {
 	const source = card.evidence[0]!.source;
 	return (
 		<article
 			aria-label={card.title}
-			className={cn(
-				"bg-card overflow-hidden rounded-lg border",
-				active ? "border-foreground/20" : "border-border-subtle",
-			)}
+			className="bg-card border-border-subtle overflow-hidden rounded-lg border"
 		>
-			<header className={cn("flex items-start gap-2 py-2 pr-2 pl-3.5", sourceTint[source])}>
+			<header className={cn("flex items-start gap-2.5 px-4 py-3", sourceTint[source])}>
 				<SourceMark source={source} className="mt-1" />
-				<h2 className="min-w-0 flex-1 py-0.5 font-semibold text-pretty">{card.title}</h2>
-				<TaskSources card={card} />
+				<h2 className="min-w-0 flex-1 text-base font-semibold text-pretty">{card.title}</h2>
 			</header>
-			<p className="text-foreground/85 px-3.5 py-3">{card.why}</p>
+			<div className="flex flex-col gap-4 p-4">
+				<TaskBody card={card} />
+			</div>
 		</article>
 	);
 }
@@ -122,11 +75,8 @@ export function TaskQueue({
 	readonly children: ReactNode;
 }) {
 	const kernel = useKernel();
-	const stack = useRef<HTMLElement>(null);
 	const [compact, setCompact] = useState(false);
-	const [selected, setSelected] = useState<string | null | undefined>(
-		() => positions.get(kernel)?.id,
-	);
+	const [selected, setSelected] = useState<string | null | undefined>(() => selections.get(kernel));
 	// Hold only the visible order while reading. Content and removals always come from Tasks.
 	const [order, setOrder] = useState<string[]>([]);
 	const byId = new Map(ranked.map((card) => [card.id, card]));
@@ -146,26 +96,9 @@ export function TaskQueue({
 		observer.observe(element);
 		return () => observer.disconnect();
 	}
-	useLayoutEffect(() => {
-		const saved = positions.get(kernel);
-		if (split && stack.current && saved && cards.some((card) => card.id === saved.id)) {
-			stack.current.scrollTop = saved.top;
-		}
-	}, [kernel, cards, split]);
 	function select(id: string) {
-		positions.set(kernel, { id, top: stack.current?.scrollTop ?? 0 });
+		selections.set(kernel, id);
 		setSelected(id);
-	}
-	function syncSelection() {
-		const element = stack.current;
-		// A row click can land at the scroll limit with several cards still visible.
-		if (!element || element.scrollTop === positions.get(kernel)?.top) return;
-		const atEnd = element.scrollHeight - element.clientHeight - element.scrollTop < 1;
-		const top = element.getBoundingClientRect().top + 48;
-		const current = atEnd
-			? cards.at(-1)
-			: cards.find((_, i) => element.children[i]!.getBoundingClientRect().bottom > top);
-		if (current) select(current.id);
 	}
 	return (
 		<div ref={measure} className="mx-auto flex min-h-0 w-full max-w-6xl flex-1 gap-6">
@@ -207,26 +140,24 @@ export function TaskQueue({
 												compact ? "min-w-0 flex-1" : "aria-[current=true]:bg-state-selected-strong",
 											)}
 											onKeyDown={(event) => moveFocus(event, index, cards.length)}
-											onClick={() => {
-												if (expanded) {
-													setSelected(null);
-													return;
-												}
-												stack.current?.children[index]?.scrollIntoView({ block: "start" });
-												select(card.id);
-											}}
+											onClick={() => (expanded ? setSelected(null) : select(card.id))}
 										>
 											<SourceMark source={source} />
 											<span className="flex-1">{card.title}</span>
-											{compact && active !== card && (
-												<ChevronRightIcon className="size-4 shrink-0" aria-hidden />
+											{!expanded && (
+												<ChevronRightIcon
+													className={cn("size-4 shrink-0", split && active !== card && "invisible")}
+													aria-hidden
+												/>
 											)}
 										</button>
-										{expanded && <TaskSources card={card} />}
 									</div>
 									{expanded && (
-										<article aria-label={card.title} className="text-foreground/85 p-3">
-											{card.why}
+										<article
+											aria-label={card.title}
+											className="flex flex-col gap-3 p-3 [&_blockquote]:line-clamp-4"
+										>
+											<TaskBody card={card} />
 										</article>
 									)}
 								</li>
@@ -242,7 +173,6 @@ export function TaskQueue({
 						className="self-start"
 						onClick={() => {
 							setOrder([...byId.keys()]);
-							stack.current?.scrollTo({ top: 0 });
 							select(ranked[0]!.id);
 						}}
 					>
@@ -250,18 +180,15 @@ export function TaskQueue({
 					</Button>
 				)}
 			</div>
-			{split && (
+			{split && active && (
 				<section
-					aria-label="Evidence"
-					ref={stack}
-					onScroll={syncSelection}
+					key={active.id}
+					aria-label="Task details"
 					onPointerEnter={holdOrder}
 					onFocus={holdOrder}
-					className="grid min-w-0 flex-1 scroll-pt-4 [scrollbar-width:thin] auto-rows-max gap-3 overflow-y-auto overscroll-contain py-4 pr-6"
+					className="min-w-0 flex-1 [scrollbar-width:thin] overflow-y-auto overscroll-contain py-4 pr-6"
 				>
-					{cards.map((card) => (
-						<TaskCard key={card.id} card={card} active={active === card} />
-					))}
+					<TaskCard card={active} />
 				</section>
 			)}
 		</div>

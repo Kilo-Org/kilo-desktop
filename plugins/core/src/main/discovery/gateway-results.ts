@@ -44,6 +44,22 @@ function failed(value: unknown) {
 	);
 }
 
+function clean(text: string, token: string) {
+	return text
+		.replaceAll(token, "[redacted]")
+		.replace(/\b(?:Bearer\s+[^\s"']+|xox[baprs]-[\w-]+)/gi, "[redacted]")
+		.replace(/[\p{Cc}\p{Bidi_Control}]/gu, (char) => (char === "\n" ? char : " "));
+}
+
+/** Slack sends a page as text inside a JSON envelope: a search as results, a history as messages. */
+export function slackPages(result: CallToolResult, token: string, field: "results" | "messages") {
+	const values = result.content.map((block) => (block.type === "text" ? parse(block.text) : null));
+	return [...values, result.structuredContent].flatMap((value) => {
+		const page = record(value) ? value[field] : value;
+		return typeof page === "string" ? [clean(page, token)] : [];
+	});
+}
+
 export function readText(result: CallToolResult, token: string) {
 	const values = result.content.flatMap((block) =>
 		block.type === "text" && block.text.trim() ? [parse(block.text.trim())] : [],
@@ -68,10 +84,7 @@ export function readText(result: CallToolResult, token: string) {
 			typeof value === "string"
 				? value
 				: JSON.stringify(value, (key, field) => (credentials.test(key) ? undefined : field));
-		const text = raw
-			.replaceAll(token, "[redacted]")
-			.replace(/\b(?:Bearer\s+[^\s"']+|xox[baprs]-[\w-]+)/gi, "[redacted]")
-			.replace(/[\p{Cc}\p{Bidi_Control}]/gu, (char) => (char === "\n" ? char : " "));
+		const text = clean(raw, token);
 		if (text.length > remaining) {
 			output.push(`${text.slice(0, remaining)}\n[truncated]`);
 			break;
@@ -89,12 +102,17 @@ function messages(block: string): string[] {
 	return rows.map((row) => JSON.stringify(row));
 }
 
-// Store only canonical evidence, never the messages. Slack may supply a
+/** `C123/p1792000000000100`, which is all a channel or thread read reveals of a permalink. */
+export const messageKey = (url: string) => url.replace(/^.*\/archives\//, "");
+
+// Store only canonical evidence here, never the messages. Slack may supply a
 // cross-source link, but a key alone there doesn't identify a Jira tenant.
 export function evidence(scopes: string[]) {
 	const links = new Set<string>();
 	const related: { slack: Set<string>; jira: Set<string> }[] = [];
 	const hosts = new Set<string>();
+	/** Messages seen in a channel or thread, which Slack lists by timestamp and never links. */
+	const read = new Set<string>();
 	const sites = new Map<string, string>();
 	return {
 		slack(blocks: string[], thread: boolean) {
@@ -105,22 +123,50 @@ export function evidence(scopes: string[]) {
 					if (!url || (channel && !slackChannelAllowed(channel, scopes))) continue;
 					links.add(url);
 					if (host) hosts.add(host);
-					(host ? slack : jira).add(url);
+					if (host) slack.add(messageKey(url));
+					else jira.add(url);
 				}
 				if (jira.size && (thread || slack.size === 1)) related.push({ slack, jira });
 			}
 		},
+		// Message text can imitate a timestamp line. At worst that vouches for a
+		// dead link in the channel this run was already allowed to read.
+		history(pages: string[], channel: string, thread: boolean) {
+			const sections = thread
+				? [pages.join("\n")]
+				: pages.flatMap((page) => page.split(/^(?==== Message from )/m));
+			for (const text of sections) {
+				const slack = new Set(
+					[...text.matchAll(/^Message TS: (\d{10})\.(\d{6})[ \t]*$/gm)].map(
+						([, seconds, micros]) => `${channel}/p${seconds}${micros}`,
+					),
+				);
+				const jira = new Set(
+					[...text.matchAll(evidenceLink)].flatMap(([, url, host]) => (url && !host ? [url] : [])),
+				);
+				for (const key of slack) read.add(key);
+				for (const url of jira) links.add(url);
+				if (jira.size && slack.size && (thread || slack.size === 1)) related.push({ slack, jira });
+			}
+		},
 		resources(text: string) {
-			const site = z.object({
-				id: z.string().regex(/^[\w-]{1,128}$/),
-				url: z.string().regex(/^https:\/\/[a-z0-9-]{1,63}\.atlassian\.net\/?$/),
-			});
+			const id = z.string().regex(/^[\w-]{1,128}$/);
+			const url = z.string().regex(/^https:\/\/[a-z0-9-]{1,63}\.atlassian\.net\/?$/);
+			// Atlassian renamed id to cloudId when it wrapped its answers in data.
+			const site = z.union([
+				z.object({ cloudId: id, url }),
+				z.object({ id, url }).transform((entry) => ({ cloudId: entry.id, url: entry.url })),
+			]);
 			for (const block of text.split("\n")) {
-				const value = parse(block);
+				const parsed = parse(block);
+				const value = record(parsed) ? (parsed.data ?? parsed) : parsed;
 				const resources = record(value) ? (value.resources ?? value) : value;
 				for (const entry of Array.isArray(resources) ? resources : [resources]) {
 					const resource = site.safeParse(entry);
-					if (resource.success) sites.set(resource.data.id, new URL(resource.data.url).hostname);
+					if (!resource.success) continue;
+					// Atlassian also accepts a site's hostname wherever it takes a cloudId.
+					const host = new URL(resource.data.url).hostname;
+					sites.set(resource.data.cloudId, host).set(host, host);
 				}
 			}
 		},
@@ -144,12 +190,16 @@ export function evidence(scopes: string[]) {
 				if (key) links.add(base + key);
 			}
 		},
-		hasEvidence: (url: string) => links.has(url),
+		hasEvidence(url: string) {
+			if (links.has(url)) return true;
+			const [, host] = /^https:\/\/([^/]+)\/archives\//.exec(url) ?? [];
+			return host !== undefined && hosts.has(host) && read.has(messageKey(url));
+		},
 		hasCrossLink: (slackUrl: string, jiraUrl: string) =>
-			related.some(({ slack, jira }) => slack.has(slackUrl) && jira.has(jiraUrl)),
+			related.some(({ slack, jira }) => slack.has(messageKey(slackUrl)) && jira.has(jiraUrl)),
 		linkedIssue(slackUrl: string) {
 			const links = new Set(
-				related.flatMap(({ slack, jira }) => (slack.has(slackUrl) ? [...jira] : [])),
+				related.flatMap(({ slack, jira }) => (slack.has(messageKey(slackUrl)) ? [...jira] : [])),
 			);
 			return links.size === 1 ? links.values().next().value : undefined;
 		},

@@ -11,12 +11,14 @@
 	"requires": {
 		"kernel/os": "optional",
 		"kernel/identity": "optional",
+		"kilo.chat/composer": "optional",
 		"kilo.core/account": "optional",
 		"kilo.core/discovery": "optional",
 		"kilo.core/models": "optional",
 		"kilo.work-sessions/navigation-item": "optional",
 		"kilo.work-sessions/window": "optional",
-		"kilo.work-sessions/work-sessions-view": "optional"
+		"kilo.work-sessions/work-sessions-view": "optional",
+		"kilo.work-sessions/workspaces": "optional"
 	},
 	"domainObjects": [
 		{

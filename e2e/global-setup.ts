@@ -19,6 +19,11 @@ import { chatAttachmentStubReplies } from "./testdata/chat/attachments.js";
 import { chatChromeStubReplies, chatChromeStubTitles } from "./testdata/chat/chrome-controls.js";
 import { chatFileMentionStubReplies } from "./testdata/chat/file-mentions.js";
 import { chatFirstSendFailureStubErrors } from "./testdata/chat/first-send-failures.js";
+import {
+	chatFollowUpFailureStubErrors,
+	chatFollowUpFailureStubReplies,
+	chatFollowUpFailureStubTitles,
+} from "./testdata/chat/follow-up-failure.js";
 import { chatMultiTurnStubReplies, chatMultiTurnStubTitles } from "./testdata/chat/multi-turn.js";
 import * as responseActions from "./testdata/chat/response-actions.js";
 import { chatSendKeysStubReplies } from "./testdata/chat/send-keys.js";
@@ -28,6 +33,7 @@ import { sessionNegativeStubHolds } from "./testdata/work-sessions/session-negat
 
 const CHAT_COMPLETION_ERRORS: Record<string, ChatCompletionsStubError> = {
 	...chatFirstSendFailureStubErrors,
+	...chatFollowUpFailureStubErrors,
 };
 
 /**
@@ -65,6 +71,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
 			...chatSmokeStubReplies,
 			...chatFileMentionStubReplies,
 			...chatMultiTurnStubReplies,
+			...chatFollowUpFailureStubReplies,
 			...responseActions.stubReplies,
 		},
 		{
@@ -72,6 +79,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
 			...chatChromeStubTitles,
 			...chatActiveLayoutStubTitles,
 			...chatMultiTurnStubTitles,
+			...chatFollowUpFailureStubTitles,
 		},
 		CHAT_COMPLETION_ERRORS,
 		sessionNegativeStubHolds,

@@ -80,9 +80,9 @@ export type ChatCompletionsStub = {
  * no provider API keys exist in CI (see `kilo-gateway-stub.ts` for the
  * equivalent pattern used for the Kilo Gateway catalog).
  *
- * Reply and title selection are keyed on the newest user message's typed
- * text (`lastUserPromptText`), so a follow-up resolves to its own reply even
- * though the request history still carries earlier markers. They never key
+ * Reply, title and error selection are keyed on the newest user message's
+ * typed text (`lastUserPromptText`), so a follow-up resolves to its own reply
+ * or error even though the request history still carries earlier markers. They never key
  * on attachment content: a user message is always sent as a plain `text` part
  * regardless of attachment wire shape, so matching on it is deterministic
  * across every fixture type. Content fidelity (did the right bytes/filename
@@ -133,7 +133,7 @@ export async function startChatCompletionsStub(
 				if (requests.length > REQUEST_LOG_LIMIT) requests.shift();
 			},
 			getError: (captured) => {
-				const error = resolveMatch(captured.promptText, errors);
+				const error = resolveMatch(captured.lastUserPromptText, errors);
 				if (!error || captured.isTitleRequest) return undefined;
 				const previous = errorsByPrompt.get(captured.promptText);
 				if (previous) {

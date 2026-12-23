@@ -1059,41 +1059,31 @@ describe("custom AI providers' context limits", () => {
 		expect(savedLimit(fake)?.limit?.context).toBe(10_000);
 	});
 
-	it("waits for running chats before changing Kilo's config", async () => {
+	it.each([
+		["running chats", chatsState("busy")],
+		["the chats to be read", chatsState("idle", false)],
+	])("waits for %s before changing Kilo's config", async (_, chats) => {
 		const server = llamaServer(65_536);
 		const fake = fakeWith(entry());
-		const { models, setChats } = await bootModels({
-			fake,
-			fetch: server.fetch,
-			chats: chatsState("busy"),
-		});
-		await vi.waitFor(() => expect(server.fetch).toHaveBeenCalledTimes(1));
-		// Runs don't overlap, so the server being asked again means the first one finished.
-		await models.methods.refresh(undefined);
-		await vi.waitFor(() => expect(server.fetch).toHaveBeenCalledTimes(2));
+		const readConfig = vi.spyOn(fake.client, "readGlobalConfig");
+		const { setChats } = await bootModels({ fake, fetch: server.fetch, chats });
+		// The run reads the config again once the server answered, then checks the
+		// chats without waiting for anything else: the next macrotask is after that.
+		await vi.waitFor(() =>
+			expect(readConfig.mock.invocationCallOrder.at(-1)).toBeGreaterThan(
+				server.fetch.mock.invocationCallOrder[0] ?? Infinity,
+			),
+		);
+		await new Promise((resolve) => setImmediate(resolve));
 		expect(fake.calls.update).toEqual([]);
+		expect(server.fetch).toHaveBeenCalledTimes(1);
 
+		// With no run left, only the chats finishing can start another.
 		setChats(chatsState("idle"));
 
 		await vi.waitFor(() => expect(savedLimit(fake)?.limit?.context).toBe(65_536));
+		expect(server.fetch).toHaveBeenCalledTimes(2);
 		expect(fake.calls.update).toHaveLength(1);
-	});
-
-	it("waits for the chats to be read before changing Kilo's config", async () => {
-		const server = llamaServer(65_536);
-		const fake = fakeWith(entry());
-		const { models, setChats } = await bootModels({
-			fake,
-			fetch: server.fetch,
-			chats: chatsState("idle", false),
-		});
-		await vi.waitFor(() => expect(server.fetch).toHaveBeenCalledTimes(1));
-		await models.methods.refresh(undefined);
-		await vi.waitFor(() => expect(server.fetch).toHaveBeenCalledTimes(2));
-		expect(fake.calls.update).toEqual([]);
-
-		setChats(chatsState("idle"));
-		await vi.waitFor(() => expect(savedLimit(fake)?.limit?.context).toBe(65_536));
 	});
 
 	it("leaves the limit alone when the server is down or its context can't fit the max output", async () => {

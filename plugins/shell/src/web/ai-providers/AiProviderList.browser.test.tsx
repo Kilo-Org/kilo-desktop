@@ -876,6 +876,18 @@ describe("AiProviderList", () => {
 		await expect.element(unknown).not.toBeInTheDocument();
 	});
 
+	it("doesn't take an object's own members for a detected context", async () => {
+		const { screen } = await renderList(savedWith({ modelId: "constructor", name: "Odd" }));
+		await screen.getByTestId("kilo-providers-toggle-vllm").click();
+		const editor = screen.getByTestId("kilo-providers-editor-vllm");
+		await editor.getByTestId("kilo-providers-detect-context-0").click();
+
+		await expect
+			.element(editor.getByTestId("kilo-providers-model-context-unknown-0"))
+			.toBeInTheDocument();
+		await expect.element(editor.getByTestId("kilo-providers-model-context-0")).toHaveValue("");
+	});
+
 	it("ignores a context size that arrives after the server's URL was changed", async () => {
 		const { screen, methods } = await renderList();
 		let answer!: (result: { contextWindows: Record<string, number> }) => void;

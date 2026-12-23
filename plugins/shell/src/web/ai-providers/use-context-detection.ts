@@ -72,6 +72,8 @@ export function useContextDetection(input: {
 				modelIds: rows.map((row) => row.id),
 			})
 			.catch(() => ({ contextWindows: {} as Record<string, number> }));
+		// A Map, so a model named like an Object.prototype member isn't found by accident.
+		const detectedContexts = new Map(Object.entries(contextWindows));
 
 		const asked = new Map(rows.map((row) => [row.rowID, limitText(row, "contextWindow")]));
 		updateForm((current) => {
@@ -79,7 +81,7 @@ export function useContextDetection(input: {
 			return {
 				...current,
 				models: current.models.map((row) => {
-					const detected = contextWindows[row.id];
+					const detected = detectedContexts.get(row.id);
 					const untouched = asked.get(row.rowID) === limitText(row, "contextWindow");
 					return detected !== undefined && untouched ? withDetectedContext(row, detected) : row;
 				}),
@@ -89,7 +91,7 @@ export function useContextDetection(input: {
 			const others = Object.entries(current).filter(
 				([rowID, detection]) => !asked.has(rowID) || detection.connection !== connection,
 			);
-			const unknown = rows.filter((row) => contextWindows[row.id] === undefined);
+			const unknown = rows.filter((row) => !detectedContexts.has(row.id));
 			return { ...mark("unknown", unknown), ...Object.fromEntries(others) };
 		});
 	};

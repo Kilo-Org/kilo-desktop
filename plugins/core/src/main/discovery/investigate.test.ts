@@ -1,7 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { expect, it, vi } from "vitest";
 import { z } from "zod";
-import type { DiscoveryMessage, DiscoveryRequest, DiscoverySource } from "../../contracts";
+import type {
+	DiscoveryIssue,
+	DiscoveryMessage,
+	DiscoveryRequest,
+	DiscoverySource,
+} from "../../contracts";
 import { investigate } from "./investigate";
 import type { DiscoveryRunner } from "./runner";
 
@@ -26,6 +31,7 @@ const outcomes = [{ source: "jira", status: "complete" }];
 
 function setup(run: DiscoveryRunner, source: DiscoverySource = "jira", link = issue) {
 	const execute = vi.fn(async () => "result");
+	const preview = vi.fn<(url: string) => DiscoveryIssue | undefined>();
 	const quote = vi.fn<(url: string) => Promise<DiscoveryMessage | undefined>>(
 		async () => undefined,
 	);
@@ -43,6 +49,7 @@ function setup(run: DiscoveryRunner, source: DiscoverySource = "jira", link = is
 		hasEvidence: (url: string) => url === link,
 		hasCrossLink: () => false,
 		linkedIssue: () => undefined,
+		issue: preview,
 		quote,
 		label: () => undefined,
 		close: async () => {},
@@ -54,6 +61,7 @@ function setup(run: DiscoveryRunner, source: DiscoverySource = "jira", link = is
 		trace,
 		open,
 		execute,
+		preview,
 		quote,
 		publish,
 		reject,
@@ -136,6 +144,24 @@ it("publishes only proposals backed by a successful read from this run", async (
 	});
 	await expect(check()).resolves.toMatchObject({ proposals: [proposal], outcomes });
 	expect(publish.mock.calls).toEqual([[proposal]]);
+});
+
+it("uses Jira's preview, never fields supplied by the agent, for progress and final results", async () => {
+	const forged = {
+		...proposal,
+		evidence: [{ source: "jira", url: issue, issue: { summary: "Invented" } }],
+	};
+	const { check, preview, publish } = setup(async ({ loadTools }) => {
+		const tools = await loadTools();
+		await tools[0]!.execute({});
+		await tools.find((tool) => tool.name === "report_proposal")!.execute(forged);
+		return { proposals: [forged], outcomes };
+	});
+	const details = { summary: "Review migration" };
+	preview.mockReturnValue(details);
+	const verified = { ...proposal, evidence: [{ source: "jira", url: issue, issue: details }] };
+	await expect(check()).resolves.toMatchObject({ proposals: [verified] });
+	expect(publish).toHaveBeenCalledWith(verified);
 });
 
 it("does not accept unsupported citations or a quiet report without a substantive read", async () => {

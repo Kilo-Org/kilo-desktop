@@ -198,7 +198,7 @@ export async function openGateway(
 						}
 					}
 					if (!read.metadata) {
-						if (site) results.jira(data, site);
+						if (site) results.jira(blocks, site, name === "executeRead" ? parsed.data.name : name);
 						else results.slack(blocks, name === "slack_read_thread");
 						if (typeof parsed.data.channel_id === "string") {
 							const channel = parsed.data.channel_id;
@@ -225,6 +225,7 @@ export async function openGateway(
 		hasEvidence: results.hasEvidence,
 		hasCrossLink: results.hasCrossLink,
 		linkedIssue: results.linkedIssue,
+		issue: results.issue,
 		quote,
 		label: results.label,
 	};

@@ -4,7 +4,6 @@ import { Avatar, AvatarFallback, AvatarImage } from "@kilo-desktop/ui/components
 
 import type { Card } from "../contracts";
 import { slackTokens, type SlackToken } from "./slack-text";
-import { SourceLink } from "./SourceLink";
 import { sentAt } from "./Sources";
 
 const tokenStyle: Record<SlackToken["kind"], string | undefined> = {
@@ -27,33 +26,30 @@ export function SlackMessage({ message }: { readonly message: NonNullable<Card["
 	const { url, conversation, direct, author, avatar, text } = message;
 	const Conversation = direct ? MessageCircleIcon : HashIcon;
 	return (
-		<figure className="flex flex-col gap-3">
-			<div className="flex items-center gap-1.5">
-				<Conversation aria-hidden className="text-muted-foreground size-3.5 shrink-0" />
-				<span className="min-w-0 flex-1 truncate font-medium">{conversation}</span>
-				<SourceLink url={url} />
-			</div>
-			<div className="flex items-start gap-2.5">
-				<Avatar className="rounded-md after:rounded-md">
+		<figure className="bg-background border-border flex flex-col gap-2.5 rounded-lg border p-3 @sm:p-4">
+			<figcaption className="flex flex-wrap items-center gap-x-2 gap-y-1">
+				<Avatar size="sm" className="rounded-md after:rounded-md">
 					{avatar && <AvatarImage src={avatar} alt="" className="rounded-md" />}
 					<AvatarFallback aria-hidden className="rounded-md text-xs">
 						{initials(author)}
 					</AvatarFallback>
 				</Avatar>
-				<div className="min-w-0 flex-1">
-					<figcaption className="flex flex-wrap items-baseline gap-x-2">
-						<span className="font-semibold">{author}</span>
-						<span className="text-muted-foreground text-xs tabular-nums">{sentAt(url)}</span>
-					</figcaption>
-					<blockquote className="text-foreground/85 wrap-anywhere whitespace-pre-line">
-						{slackTokens(text).map(({ offset, kind, text: content }) => (
-							<span key={offset} className={tokenStyle[kind]}>
-								{content}
-							</span>
-						))}
-					</blockquote>
-				</div>
-			</div>
+				<span className="font-semibold">{author}</span>
+				<span className="text-muted-foreground inline-flex min-w-0 items-center gap-0.5">
+					<Conversation aria-hidden className="size-3.5 shrink-0" />
+					<span>{conversation}</span>
+				</span>
+				<span className="text-muted-foreground text-xs tabular-nums @lg:ml-auto">
+					{sentAt(url)}
+				</span>
+			</figcaption>
+			<blockquote className="wrap-anywhere whitespace-pre-line">
+				{slackTokens(text).map(({ offset, kind, text: content }) => (
+					<span key={offset} className={tokenStyle[kind]}>
+						{content}
+					</span>
+				))}
+			</blockquote>
 		</figure>
 	);
 }

@@ -14,6 +14,7 @@ import {
 	DialogTrigger,
 } from "@kilo-desktop/ui/components/dialog";
 import { Spinner } from "@kilo-desktop/ui/components/spinner";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@kilo-desktop/ui/components/tooltip";
 
 import { type HomeState, Tasks } from "../contracts";
 import { ConfirmAction } from "./ConfirmAction";
@@ -155,68 +156,64 @@ export function HomeView() {
 		<section
 			data-qa-id="home-view"
 			aria-label="Home"
-			className="flex min-h-0 min-w-0 flex-1 flex-col text-sm wrap-anywhere"
+			className="@container min-h-0 min-w-0 flex-1 [scrollbar-gutter:stable_both-edges] overflow-y-auto overscroll-contain text-sm wrap-anywhere"
 		>
-			<div className="@container flex flex-wrap items-center justify-between gap-2 px-4 py-2.5">
-				<div className="text-muted-foreground flex flex-wrap items-center gap-2 text-xs tabular-nums">
-					{checking ? (
-						<Button
-							size="xs"
-							variant="ghost"
-							data-qa-id="home-cancel"
-							onClick={() => run(tasks.methods.cancel({}))}
-						>
-							<Spinner aria-hidden /> Cancel check
-						</Button>
-					) : (
-						<>
-							{last > 0 && state.runs.length > 0 && (
-								<span className="hidden @md:inline">Last checked {time.format(last)}</span>
-							)}
+			<div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-5 py-6 @lg:px-8 @lg:py-12">
+				<header className="flex flex-wrap items-center justify-between gap-3">
+					<div className="flex min-w-0 flex-col gap-1">
+						<h1 className="text-2xl font-semibold tracking-tight">
+							{welcome}
+							{name && `, ${name}`}
+						</h1>
+						<p role="status" className="text-muted-foreground">
+							{summary(state)}
+						</p>
+						{alert}
+					</div>
+					<div className="flex flex-wrap items-center gap-1">
+						{checking ? (
 							<Button
-								size="xs"
+								size="sm"
 								variant="ghost"
-								disabled={!state.signedIn}
-								data-qa-id="home-refresh"
-								onClick={() => run(kernel.commands.execute("kilo.home/refresh"))}
+								data-qa-id="home-cancel"
+								onClick={() => run(tasks.methods.cancel({}))}
 							>
-								<RefreshCwIcon data-icon="inline-start" /> Check again
+								<Spinner aria-hidden /> Cancel check
 							</Button>
-						</>
-					)}
-				</div>
-				<Dialog>
-					<DialogTrigger
-						data-qa-id="home-customize"
-						render={<Button size="sm" variant="outline" />}
-					>
-						<SlidersHorizontalIcon data-icon="inline-start" /> Customize
-					</DialogTrigger>
-					<DialogContent className="max-h-[90dvh] overflow-y-auto p-5 wrap-anywhere sm:max-w-md">
-						<DialogHeader>
-							<DialogTitle>Customize Home</DialogTitle>
-							<DialogDescription>Choose where Kilo looks for tasks.</DialogDescription>
-						</DialogHeader>
-						{connections}
-					</DialogContent>
-				</Dialog>
-			</div>
-			<TaskQueue cards={state.cards}>
-				<header className="flex flex-col gap-1">
-					<h1 className="text-2xl font-semibold tracking-tight">
-						{welcome}
-						{name && (
-							<>
-								, <span className="text-muted-foreground">{name}</span>
-							</>
+						) : (
+							<Tooltip>
+								<TooltipTrigger
+									render={<Button size="sm" variant="ghost" />}
+									disabled={!state.signedIn}
+									data-qa-id="home-refresh"
+									onClick={() => run(kernel.commands.execute("kilo.home/refresh"))}
+								>
+									<RefreshCwIcon data-icon="inline-start" /> Check again
+								</TooltipTrigger>
+								{last > 0 && state.runs.length > 0 && (
+									<TooltipContent>Last checked {time.format(last)}</TooltipContent>
+								)}
+							</Tooltip>
 						)}
-					</h1>
-					<p role="status" className="text-muted-foreground">
-						{summary(state)}
-					</p>
-					{alert}
+						<Dialog>
+							<DialogTrigger
+								data-qa-id="home-customize"
+								render={<Button size="sm" variant="outline" />}
+							>
+								<SlidersHorizontalIcon data-icon="inline-start" /> Customize
+							</DialogTrigger>
+							<DialogContent className="max-h-[90dvh] overflow-y-auto p-5 wrap-anywhere sm:max-w-md">
+								<DialogHeader>
+									<DialogTitle>Customize Home</DialogTitle>
+									<DialogDescription>Choose where Kilo looks for tasks.</DialogDescription>
+								</DialogHeader>
+								{connections}
+							</DialogContent>
+						</Dialog>
+					</div>
 				</header>
-			</TaskQueue>
+				{state.cards.length > 0 && <TaskQueue cards={state.cards} />}
+			</div>
 		</section>
 	);
 }

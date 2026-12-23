@@ -24,14 +24,13 @@ const slackUrl = bareUrl
 	.max(512)
 	.regex(/^https:\/\/[a-z0-9-]+(?:\.enterprise)?\.slack\.com\/archives\/[A-Z0-9]+\/p\d+$/);
 
-export const discoveryEvidence = z.discriminatedUnion("source", [
-	z.object({
-		source: z.literal("slack"),
-		url: slackUrl,
-		linkedJiraUrl: jiraUrl.nullable().optional(),
-	}),
-	z.object({ source: z.literal("jira"), url: jiraUrl }),
-]);
+const slackEvidence = z.object({
+	source: z.literal("slack"),
+	url: slackUrl,
+	linkedJiraUrl: jiraUrl.nullable().optional(),
+});
+const jiraEvidence = z.object({ source: z.literal("jira"), url: jiraUrl });
+export const discoveryEvidence = z.discriminatedUnion("source", [slackEvidence, jiraEvidence]);
 export const discoveryProposal = z.object({
 	title: z.string().trim().min(1).max(120),
 	/** What the title and the quoted message don't say. Empty when they say it all. */
@@ -56,8 +55,26 @@ export const discoveryMessage = z.object({
 	text: z.string(),
 });
 export type DiscoveryMessage = z.infer<typeof discoveryMessage>;
+/** Display fields from Jira, attached to the exact citation only after verification. */
+const discoveryIssue = z.object({
+	summary: z.string().min(1).max(512),
+	description: z.string().max(2000).optional(),
+	status: z.string().max(128).optional(),
+	priority: z.string().max(128).optional(),
+	assignee: z.string().max(128).optional(),
+});
+export type DiscoveryIssue = z.infer<typeof discoveryIssue>;
 /** A verified proposal as Home receives it. */
 export const discoverySuggestion = discoveryProposal.extend({
+	evidence: z
+		.array(
+			z.discriminatedUnion("source", [
+				slackEvidence,
+				jiraEvidence.extend({ issue: discoveryIssue.optional() }),
+			]),
+		)
+		.min(1)
+		.max(6),
 	message: discoveryMessage.optional(),
 });
 export type DiscoverySuggestion = z.infer<typeof discoverySuggestion>;

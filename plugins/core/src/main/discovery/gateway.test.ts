@@ -287,6 +287,91 @@ it("binds Jira issue keys to the site selected by agent-driven reads, not guesse
 	expect(gateway.hasEvidence("https://other.atlassian.net/browse/APP-12")).toBe(false);
 	expect(gateway.hasEvidence(`${site.url}/browse/APP-11`)).toBe(false);
 	expect(gateway.hasEvidence(`${site.url}/browse/APP-99`)).toBe(false);
+	expect(gateway.issue(`${site.url}/browse/APP-12`)).toEqual({ summary: "Not APP-11" });
+	expect(gateway.issue("https://other.atlassian.net/browse/APP-12")).toBeUndefined();
+	await gateway.close();
+});
+
+it("quotes only the cited Jira issue's display fields from a successful read", async () => {
+	const url = `${site.url}/browse/APP-12`;
+	serve(["getAccessibleAtlassianResources", "getJiraIssue"], ({ name }) =>
+		name === "getAccessibleAtlassianResources"
+			? text(JSON.stringify([site]))
+			: text(
+					JSON.stringify({
+						data: {
+							key: "APP-12",
+							fields: {
+								summary: "Restore the export menu",
+								description: `Export is missing.\nRelated: APP-13 ${grant.token}`,
+								status: { name: "In progress" },
+								priority: "High",
+								assignee: { displayName: "Ada Li", emailAddress: "private@example.com" },
+								parent: { key: "APP-13", fields: { summary: "Not this issue" } },
+							},
+						},
+					}),
+				),
+	);
+	const gateway = await openGateway("jira", jiraGrant, new AbortController().signal);
+	await tool(gateway, "jira_getAccessibleAtlassianResources")({});
+	await tool(gateway, "jira_getJiraIssue")({ cloudId: site.id, issueIdOrKey: "APP-12" });
+	expect(gateway.issue(url)).toEqual({
+		summary: "Restore the export menu",
+		description: "Export is missing.\nRelated: APP-13 [redacted]",
+		status: "In progress",
+		priority: "High",
+		assignee: "Ada Li",
+	});
+	expect(gateway.issue(`${site.url}/browse/APP-13`)).toBeUndefined();
+	await gateway.close();
+});
+
+it("reads bounded text from Jira documents and rich descriptions in a wrapped search", async () => {
+	serve(["getAccessibleAtlassianResources", "discover", "executeRead"], ({ name }) => {
+		if (name === "getAccessibleAtlassianResources") return text(JSON.stringify([site]));
+		if (name === "discover") return text('{"results":[{"name":"searchJiraIssuesUsingJql"}]}');
+		return {
+			content: [],
+			structuredContent: {
+				data: {
+					issues: [
+						{
+							key: "APP-1",
+							fields: {
+								summary: "Export",
+								description: {
+									type: "doc",
+									content: [
+										{ type: "paragraph", content: [{ type: "text", text: "First line" }] },
+										{ type: "paragraph", content: [{ type: "text", text: "Second line" }] },
+									],
+								},
+							},
+						},
+						{
+							key: "APP-2",
+							summary: "Import",
+							description: "<p>Check <strong>both</strong> &amp; retry.</p><p>Then confirm.</p>",
+						},
+						{ key: "APP-3", summary: "Long", description: "a".repeat(5000) },
+					],
+				},
+			},
+		};
+	});
+	const gateway = await openGateway("jira", jiraGrant, new AbortController().signal);
+	await tool(gateway, "jira_getAccessibleAtlassianResources")({});
+	await tool(gateway, "jira_discover")({ query: "search Jira" });
+	await tool(
+		gateway,
+		"jira_executeRead",
+	)({ cloudId: site.id, name: "searchJiraIssuesUsingJql", inputs: { jql: "project=APP" } });
+	expect(gateway.issue(`${site.url}/browse/APP-1`)?.description).toBe("First line\nSecond line");
+	expect(gateway.issue(`${site.url}/browse/APP-2`)?.description).toBe(
+		"Check both & retry.\nThen confirm.",
+	);
+	expect(gateway.issue(`${site.url}/browse/APP-3`)?.description).toHaveLength(2000);
 	await gateway.close();
 });
 

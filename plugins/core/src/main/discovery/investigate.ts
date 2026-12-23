@@ -107,13 +107,18 @@ export async function investigate(input: DiscoveryRequest, runtime: Investigatio
 		});
 		return null;
 	}
-	async function withMessage(proposal: DiscoveryProposal): Promise<DiscoverySuggestion> {
+	async function withDetails(proposal: DiscoveryProposal): Promise<DiscoverySuggestion> {
+		const evidence = proposal.evidence.map((item) => {
+			if (item.source !== "jira") return item;
+			const issue = connected.get("jira")?.gateway.issue(item.url);
+			return issue ? { ...item, issue } : item;
+		});
 		for (const { source, url } of proposal.evidence) {
 			if (source !== "slack") continue;
 			const message = await connected.get(source)?.gateway.quote(url);
-			if (message) return { ...proposal, message };
+			if (message) return { ...proposal, evidence, message };
 		}
-		return proposal;
+		return { ...proposal, evidence };
 	}
 	async function loadTools(): Promise<DiscoveryTool[]> {
 		signal.throwIfAborted();
@@ -149,7 +154,7 @@ export async function investigate(input: DiscoveryRequest, runtime: Investigatio
 			async execute(args) {
 				const proposal = accept(args);
 				if (!proposal) return NOT_PUBLISHED;
-				const suggestion = await withMessage(proposal);
+				const suggestion = await withDetails(proposal);
 				signal.throwIfAborted();
 				runtime.publish(suggestion);
 				return "Published";
@@ -206,7 +211,7 @@ export async function investigate(input: DiscoveryRequest, runtime: Investigatio
 			for (const { source } of cited?.length ? cited : input.sources) invalid.add(source);
 			return [];
 		});
-		proposals.push(...(await Promise.all(accepted.map(withMessage))));
+		proposals.push(...(await Promise.all(accepted.map(withDetails))));
 	} catch (error) {
 		if (!revoked.size && ![...connected.values()].some((item) => item.gateway.revoked()))
 			throw error;

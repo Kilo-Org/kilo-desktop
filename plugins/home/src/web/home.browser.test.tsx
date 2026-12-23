@@ -172,10 +172,11 @@ it("counts one task as evidence arrives from both sources and hands the original
 	await page.getByTestId("session-list-home").click();
 	update({ cards: [handoff] });
 	await expect.element(page.getByTestId("session-list-home-count")).toHaveTextContent("1");
-	await expect.element(page.getByRole("button", { name: handoff.title })).toBeVisible();
+	await page.getByRole("button", { name: handoff.title }).click();
 	const task = page.getByRole("article", { name: handoff.title });
-	await expect.element(task.getByText(handoff.why)).toBeVisible();
-	await task.getByRole("button", { name: "Thread" }).click();
+	await expect.element(page.getByText(handoff.why)).toBeVisible();
+	await expect.element(task.getByRole("button", { name: "Open APP-12" })).toBeVisible();
+	await task.getByRole("button", { name: "Open thread" }).click();
 	await expect
 		.poll(() => openExternal)
 		.toHaveBeenCalledWith("https://team.slack.com/archives/D123/p1234567890123456");
@@ -186,14 +187,14 @@ it("counts one task as evidence arrives from both sources and hands the original
 	await expect.element(page.getByText(/Saved tasks may be out of date/)).toBeVisible();
 	update({ cards: [{ ...handoff, evidence: handoff.evidence.slice(1) }] });
 	openExternal.mockReturnValueOnce(false);
-	await task.getByRole("button", { name: "APP-12" }).click();
+	await task.getByRole("button", { name: "Open APP-12" }).click();
 	await expect
 		.poll(() => openExternal)
 		.toHaveBeenCalledWith("https://team.atlassian.net/browse/APP-12");
 	await expect.element(task.getByRole("alert")).toBeVisible();
 });
 
-it("shows only the selected task, starting with the first and remembering the choice on return", async () => {
+it("navigates the feed by keyboard and remembers the expanded task on return", async () => {
 	const cards = [
 		"Prepare the handoff",
 		"Review the migration",
@@ -212,25 +213,29 @@ it("shows only the selected task, starting with the first and remembering the ch
 	const first = page.getByRole("button", { name: "Prepare the handoff" });
 	const last = page.getByRole("button", { name: "Send the release notes" });
 	const details = page.getByRole("article");
-	await expect.element(first).toHaveAttribute("aria-current", "true");
-	await expect.element(details).toHaveAccessibleName("Prepare the handoff");
+	await expect.element(first).toHaveAttribute("aria-expanded", "false");
+	await expect.element(details).not.toBeInTheDocument();
 	expect(document.documentElement.scrollHeight).toBe(document.documentElement.clientHeight);
 	await page.getByRole("button", { name: "Review the migration" }).click();
 	await expect.element(details).toHaveAccessibleName("Review the migration");
 	await userEvent.keyboard("{ArrowDown}");
 	await expect.element(page.getByRole("button", { name: "Confirm ownership" })).toHaveFocus();
 	await userEvent.keyboard("{End}{Enter}");
-	await expect.element(last).toHaveAttribute("aria-current", "true");
+	await expect.element(last).toHaveAttribute("aria-expanded", "true");
 	await expect.element(details).toHaveAccessibleName("Send the release notes");
 	await page.getByTestId("session-list-saved").click();
 	await expect.element(details).not.toBeInTheDocument();
 	await page.getByTestId("session-list-home").click();
-	await expect.element(last).toHaveAttribute("aria-current", "true");
+	await expect.element(last).toHaveAttribute("aria-expanded", "true");
 	await expect.element(details).toHaveAccessibleName("Send the release notes");
+	await last.click();
+	await page.getByTestId("session-list-saved").click();
+	await page.getByTestId("session-list-home").click();
+	await expect.element(last).toHaveAttribute("aria-expanded", "false");
 });
 
-it("expands one task inline at a time when the work area is narrow", async () => {
-	await page.viewport(760, 680);
+it.each([1280, 760])("expands one task inline at a time at %i px", async (width) => {
+	await page.viewport(width, 680);
 	const issue = {
 		...handoff,
 		id: "issue",
@@ -245,26 +250,26 @@ it("expands one task inline at a time when the work area is narrow", async () =>
 	await command("show");
 	const first = page.getByRole("button", { name: handoff.title });
 	const second = page.getByRole("button", { name: issue.title });
+	await expect.element(first.getByText(handoff.why)).toBeVisible();
+	await first.click();
 	await expect.element(first).toHaveAttribute("aria-expanded", "true");
 	await second.click();
 	await expect.element(first).toHaveAttribute("aria-expanded", "false");
-	await expect.element(page.getByText(handoff.why)).not.toBeInTheDocument();
-	await expect.element(page.getByText(issue.why)).toBeVisible();
+	const row = page.getByRole("listitem").filter({ has: second });
+	await expect.element(row.getByRole("article")).toHaveAccessibleName(issue.title);
+	await expect.element(second.getByText(issue.why)).toBeVisible();
 	await second.click();
 	await expect.element(page.getByRole("article")).not.toBeInTheDocument();
 });
 
-it.each([
-	["side by side", 1280],
-	["inline", 760],
-])("starts a session from the task's own action (%s)", async (_, width) => {
-	await page.viewport(width, 680);
+it("starts a session from the task's own action", async () => {
 	const { command, startChat } = await renderHome({
 		cards: [handoff],
 		sources: [workspace, site],
 		runs: [{ ...check, finishedAt: 2 }],
 	});
 	await command("show");
+	await page.getByRole("button", { name: handoff.title }).click();
 	const start = page
 		.getByRole("article", { name: handoff.title })
 		.getByRole("button", { name: "Draft handoff" });
@@ -293,6 +298,7 @@ it("starts in the suggested workspace unless the person picks another or none", 
 		update({ cards: [{ ...review, workspaceId }] }),
 	);
 	await command("show");
+	await page.getByRole("button", { name: review.title }).click();
 	const task = page.getByRole("article", { name: handoff.title });
 	const choose = task.getByRole("button", { name: "Choose workspace" });
 	await task.getByRole("button", { name: "Review PR in Example App" }).click();
@@ -319,6 +325,7 @@ it("treats a removed workspace as none and hides the choice when there is nothin
 		{ workspaces: [] },
 	);
 	await command("show");
+	await page.getByRole("button", { name: handoff.title }).click();
 	await expect
 		.element(page.getByRole("button", { name: "Draft handoff", exact: true }))
 		.toBeVisible();
@@ -335,24 +342,23 @@ const message = {
 	text: "<@U1|Josh> can you review *both* PRs &amp; merge? <https://example.com/pr/1|PR 1>",
 };
 
-it.each([
-	["side by side", 1280],
-	["inline", 760],
-])("shows the Slack message itself and links to its thread (%s)", async (_, width) => {
-	await page.viewport(width, 680);
+it("shows the sender when there is no summary and expands the original Slack message", async () => {
 	const { command, openExternal, startChat } = await renderHome({
 		cards: [{ ...handoff, why: "", message }],
 		sources: [workspace, site],
 		runs: [{ ...check, finishedAt: 2 }],
 	});
 	await command("show");
+	const row = page.getByRole("button", { name: handoff.title });
+	await expect.element(row.getByText("From Ada Li")).toBeVisible();
+	await row.click();
 	const task = page.getByRole("article", { name: handoff.title });
 	await expect.element(task.getByText("team-desktop", { exact: true })).toBeVisible();
 	await expect.element(task.getByText("Ada Li", { exact: true })).toBeVisible();
 	await expect
 		.element(task.getByRole("blockquote"))
 		.toHaveTextContent("@Josh can you review both PRs & merge? PR 1");
-	await task.getByRole("button", { name: "Thread" }).click();
+	await task.getByRole("button", { name: "Open thread" }).click();
 	await expect.poll(() => openExternal.mock.lastCall?.[0]).toBe(message.url);
 	await task.getByRole("button", { name: "Draft handoff" }).click();
 	await expect
@@ -361,12 +367,45 @@ it.each([
 	expect(startChat.mock.lastCall![0].text).not.toContain("Context, written to me");
 });
 
+it("shows the original issue and keeps both sources accessible on a linked task", async () => {
+	const issue = {
+		summary: "Restore the export menu",
+		status: "In progress",
+		priority: "High",
+		assignee: "Ada Li",
+		description: "Export is missing from the file menu.",
+	};
+	const url = "https://team.atlassian.net/browse/APP-12";
+	const { command, openExternal } = await renderHome({
+		cards: [
+			{
+				...handoff,
+				message,
+				evidence: [...handoff.evidence.slice(0, 1), { source: "jira", url, issue }],
+			},
+		],
+		sources: [workspace, site],
+		runs: [{ ...check, finishedAt: 2 }],
+	});
+	await command("show");
+	await page.getByRole("button", { name: handoff.title }).click();
+	const task = page.getByRole("article", { name: handoff.title });
+	const preview = task.getByRole("figure", { name: "APP-12" });
+	for (const value of Object.values(issue))
+		await expect.element(preview.getByText(value, { exact: false })).toBeVisible();
+	await expect.element(task.getByText(message.conversation)).toBeVisible();
+	await expect.element(task.getByRole("button", { name: "Open thread" })).toBeVisible();
+	await task.getByRole("button", { name: "Open APP-12" }).click();
+	await expect.poll(() => openExternal.mock.lastCall?.[0]).toBe(url);
+});
+
 it("offers no session without the chat plugin", async () => {
 	const { command } = await renderHome(
 		{ cards: [handoff], sources: [workspace, site], runs: [{ ...check, finishedAt: 2 }] },
 		{ chat: false },
 	);
 	await command("show");
+	await page.getByRole("button", { name: handoff.title }).click();
 	await expect.element(page.getByRole("article", { name: handoff.title })).toBeVisible();
 	await expect.element(page.getByRole("button", { name: "Draft handoff" })).not.toBeInTheDocument();
 });
@@ -387,15 +426,16 @@ it("publishes new results without moving a row under the pointer and removes wit
 	await command("show");
 	const list = page.getByRole("list", { name: "Tasks" });
 	const first = list.getByRole("button").first();
-	await first.hover();
+	await first.click();
 	update({ cards: [issue, handoff] });
 	await expect.element(list.getByRole("button", { name: issue.title })).toBeVisible();
 	await expect.element(page.getByRole("article")).toHaveAccessibleName(handoff.title);
-	await expect.element(first).toHaveTextContent(handoff.title);
+	await expect.element(first).toHaveAccessibleName(handoff.title);
 	await page.getByRole("button", { name: "1 update" }).click();
-	await expect.element(first).toHaveTextContent(issue.title);
+	await expect.element(first).toHaveAccessibleName(issue.title);
 	await expect.element(page.getByRole("article")).toHaveAccessibleName(issue.title);
 	await list.getByRole("button", { name: handoff.title }).click();
 	update({ cards: [issue], sources: [{ source: "slack", status: "reconnect", scopes: [] }, site] });
-	await expect.element(page.getByRole("article")).toHaveAccessibleName(issue.title);
+	await expect.element(page.getByRole("article")).not.toBeInTheDocument();
+	await expect.element(first).toHaveAccessibleName(issue.title);
 });

@@ -15,15 +15,18 @@ export function SourceLink({ url }: { readonly url: string }) {
 		if (!opened) setFailed(true);
 	};
 	return (
-		<div className="-mr-1.5 flex shrink-0 flex-col items-end">
+		<div className="flex min-w-0 flex-col items-start gap-1">
 			<Button
-				size="xs"
-				variant="ghost"
-				className="text-muted-foreground"
+				size="sm"
+				variant="outline"
+				className="max-w-full"
+				data-qa-id={url.includes("/browse/") ? "home-open-issue" : "home-open-thread"}
 				disabled={!os}
 				onClick={() => void open()}
 			>
-				{url.includes("/browse/") ? url.split("/").at(-1) : "Thread"}
+				<span className="truncate">
+					{url.includes("/browse/") ? `Open ${url.split("/").at(-1)}` : "Open thread"}
+				</span>
 				<ArrowUpRightIcon data-icon="inline-end" aria-hidden />
 			</Button>
 			{failed && (

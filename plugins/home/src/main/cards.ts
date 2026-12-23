@@ -30,7 +30,11 @@ export function reconcile(
 		const evidence = new Map(
 			matches.flatMap((card) => card.evidence).map((item) => [item.url, item]),
 		);
-		for (const item of proposal.evidence) evidence.set(item.url, item);
+		for (const item of proposal.evidence) {
+			const prior = evidence.get(item.url);
+			if (item.source === "jira" && !item.issue && prior?.source === "jira") continue;
+			evidence.set(item.url, item);
+		}
 		const chosen = matches.find((card) => card.workspaceChosen);
 		const message = proposal.message ?? matches.find((card) => card.message)?.message;
 		updates.push({

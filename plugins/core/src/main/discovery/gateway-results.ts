@@ -1,6 +1,7 @@
 import type { CallToolResult } from "@modelcontextprotocol/client";
 import { z } from "zod";
 
+import type { DiscoveryIssue } from "../../contracts";
 import { slackChannelAllowed } from "./gateway-tools";
 
 const maxCharacters = 20_000;
@@ -105,9 +106,61 @@ function messages(block: string): string[] {
 /** `C123/p1792000000000100`, which is all a channel or thread read reveals of a permalink. */
 export const messageKey = (url: string) => url.replace(/^.*\/archives\//, "");
 
-// Store only canonical evidence here, never the messages. Slack may supply a
-// cross-source link, but a key alone there doesn't identify a Jira tenant.
+function displayName(value: unknown) {
+	const name = record(value) ? (value.displayName ?? value.name) : value;
+	return typeof name === "string" ? name.trim().slice(0, 128) || undefined : undefined;
+}
+
+// The preview is inert text, even when Jira sends rich content instead of Markdown.
+function issueText(node: unknown, depth = 0): string {
+	if (typeof node === "string") {
+		if (!/^\s*<(?:p|div|ul|ol|h[1-6]|table|pre|blockquote)\b/i.test(node)) return node;
+		return node
+			.replace(/<(?:br\b[^>]*|\/(?:p|div|li|h[1-6]|tr|pre|blockquote))>/gi, "\n")
+			.replace(/<[^<>]+>/g, "")
+			.replaceAll("&lt;", "<")
+			.replaceAll("&gt;", ">")
+			.replaceAll("&amp;", "&");
+	}
+	if (!record(node) || depth > 16) return "";
+	if (node.type === "text" && typeof node.text === "string") return node.text;
+	if (node.type === "hardBreak") return "\n";
+	if (!Array.isArray(node.content)) return "";
+	const body = node.content.map((child) => issueText(child, depth + 1)).join("");
+	if (node.type === "listItem") return `- ${body}`;
+	return node.type === "paragraph" || node.type === "heading" ? `${body}\n` : body;
+}
+
+// Never infer an issue preview from a mention in another issue's description or comments.
+function rememberIssues(block: string, base: string, issues: Map<string, DiscoveryIssue>) {
+	const parsed = parse(block);
+	const data = record(parsed) ? (parsed.data ?? parsed) : parsed;
+	const rows = record(data) ? (data.issues ?? data.issue ?? data) : data;
+	for (const row of Array.isArray(rows) ? rows : [rows]) {
+		if (!record(row)) continue;
+		const key = row.key ?? row.issueKey;
+		if (typeof key !== "string" || !/^[A-Z][A-Z0-9_]*-[1-9]\d*$/.test(key)) continue;
+		const fields = record(row.fields) ? { ...row, ...row.fields } : row;
+		const summary = fields.summary;
+		if (typeof summary !== "string" || !summary.trim()) continue;
+		const description = issueText(fields.description).trim();
+		const issue: DiscoveryIssue = {
+			...issues.get(base + key),
+			summary: summary.trim().slice(0, 512),
+		};
+		if ("description" in fields)
+			issue.description =
+				description.length > 2000 ? `${description.slice(0, 1997)}...` : description || undefined;
+		for (const field of ["status", "priority", "assignee"] as const) {
+			if (field in fields) issue[field] = displayName(fields[field]);
+		}
+		issues.set(base + key, issue);
+	}
+}
+
+// Slack may supply a cross-source link, but a key alone there doesn't identify a Jira tenant.
 export function evidence(scopes: string[]) {
+	const issues = new Map<string, DiscoveryIssue>();
 	const links = new Set<string>();
 	const related: { slack: Set<string>; jira: Set<string> }[] = [];
 	const hosts = new Set<string>();
@@ -178,9 +231,13 @@ export function evidence(scopes: string[]) {
 				);
 			return host;
 		},
-		jira(text: string, host: string) {
+		jira(blocks: string[], host: string, operation: unknown) {
 			hosts.add(host);
 			const base = `https://${host}/browse/`;
+			if (operation === "getJiraIssue" || operation === "searchJiraIssuesUsingJql") {
+				for (const block of blocks) rememberIssues(block, base, issues);
+			}
+			const text = blocks.join("\n");
 			for (const [, url] of text.matchAll(evidenceLink)) {
 				if (url?.startsWith(base)) links.add(url);
 			}
@@ -190,6 +247,7 @@ export function evidence(scopes: string[]) {
 				if (key) links.add(base + key);
 			}
 		},
+		issue: (url: string) => issues.get(url),
 		hasEvidence(url: string) {
 			if (links.has(url)) return true;
 			const [, host] = /^https:\/\/([^/]+)\/archives\//.exec(url) ?? [];

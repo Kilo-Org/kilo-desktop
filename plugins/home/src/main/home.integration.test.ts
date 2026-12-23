@@ -280,6 +280,21 @@ it("offers workspaces by name without their paths and keeps the person's choice 
 	expect(tasks.getState().cards).toMatchObject([{ id: card!.id, workspaceId: null }]);
 });
 
+it("keeps the Jira preview through a link-only refresh without sending it back as prior work", async () => {
+	const preview = { summary: "Migration checklist", status: "In progress" };
+	const evidence = [{ source: "jira" as const, url: link, issue: preview }];
+	const outcomes = [{ source: "jira" as const, status: "complete" as const }];
+	const run = vi
+		.fn<DomainObjectMethodImpls<typeof Discovery>["run"]>()
+		.mockResolvedValueOnce({ proposals: [{ ...issue, evidence }], outcomes })
+		.mockResolvedValueOnce({ proposals: [issue], outcomes });
+	const { tasks } = await boot(run);
+	await tasks.methods.connect({ source: "jira" });
+	await tasks.methods.refresh({});
+	expect(run.mock.calls[1]![0].prior[0]?.evidence).toEqual(issue.evidence);
+	expect(tasks.getState().cards[0]?.evidence).toEqual(evidence);
+});
+
 it("keeps the quoted message when a later check finds only its link", async () => {
 	const url = "https://team.slack.com/archives/C123/p1792000000000100";
 	const message = {

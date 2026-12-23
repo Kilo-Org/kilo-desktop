@@ -2,13 +2,13 @@
 
 ## Document metadata
 
-| Field            | Value                                                                                                                                                                                                                                                                                                             |
-| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Audience         | Customer security reviewers, technical due-diligence teams, and readers of the source code                                                                                                                                                                                                                        |
-| Document version | 1.11                                                                                                                                                                                                                                                                                                              |
-| Document owner   | Kilo engineering                                                                                                                                                                                                                                                                                                  |
-| Codebase version | General review: 0195dc5b (2026-11-10); release credential update: 2026-12-02; conda credentials update: 2026-12-03; NVIDIA model catalog update: 2026-12-03; conda policy lookups update: 2026-12-07; user plugins update: 2026-12-08; conda TLS trust update: 2026-12-11; Kilo Home discovery update: 2026-12-23 |
-| Review cadence   | Quarterly, and before material trust-boundary, data-flow, or distribution changes                                                                                                                                                                                                                                 |
+| Field            | Value                                                                                                                                                                                                                                                                                                                   |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Audience         | Customer security reviewers, technical due-diligence teams, and readers of the source code                                                                                                                                                                                                                              |
+| Document version | 1.12                                                                                                                                                                                                                                                                                                                    |
+| Document owner   | Kilo engineering                                                                                                                                                                                                                                                                                                        |
+| Codebase version | General review: 0195dc5b (2026-11-10); release credential update: 2026-12-02; conda credentials update: 2026-12-03; NVIDIA model catalog update: 2026-12-03; conda policy lookups update: 2026-12-07; user plugins update: 2026-12-08; conda TLS trust update: 2026-12-11; Kilo Home discovery and previews: 2026-12-23 |
+| Review cadence   | Quarterly, and before material trust-boundary, data-flow, or distribution changes                                                                                                                                                                                                                                       |
 
 ## Version history
 
@@ -26,6 +26,7 @@
 | 1.9     | 2026-12-08 | User plugins: users can run their own application plugins as trusted code, off by default and approved per plugin for its exact files.                                                                  |
 | 1.10    | 2026-12-11 | Conda TLS trust: the bundled conda bridge validates package-channel certificates against the operating-system certificate store by default, above system-wide conda configuration and below the user's. |
 | 1.11    | 2026-12-23 | Kilo Home: documented user-authorized discovery through official MCP services, limits on agent reads, model inputs, and local storage.                                                                  |
+| 1.12    | 2026-12-23 | Kilo Home: clarified local storage of Jira issue previews alongside quoted Slack messages.                                                                                                              |
 
 ## Maintainer agent update prompt
 
@@ -264,7 +265,7 @@ Credentials at rest rely on operating-system account protections, and applicatio
 | Environments and models   | Python environments, packages, local models   | In the user's home and application data directories                 |
 | Workspaces                | Repositories and notebooks the user registers | User-selected folders edited in place                               |
 
-Local data is protected by operating-system account permissions and the disk encryption the user enables. Home stores source connection details, suggestions with supporting links, the Slack messages they quote with the author's name and photo, and recent check outcomes in local plugin storage, separated by Kilo account and organization. The keychain protection in section 5.4 applies to the grants, not to the suggestions.
+Local data is protected by operating-system account permissions and the disk encryption the user enables. Home stores source connection details, suggestions with supporting links, and recent check outcomes in local plugin storage, separated by Kilo account and organization. Suggestions can include quoted Slack messages with the author's name and photo, and Jira issue previews with the summary, description excerpt, status, priority and assignee. The keychain protection in section 5.4 applies to the grants, not to the suggestions.
 
 ### 6.3 What leaves the machine
 

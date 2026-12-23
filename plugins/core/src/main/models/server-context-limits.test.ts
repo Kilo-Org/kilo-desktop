@@ -69,6 +69,11 @@ describe("readServerContextLimits", () => {
 				{ fetch },
 			),
 		).resolves.toEqual({ "org/loaded:Q4": 32_768 });
+		expect(requestedUrls(fetch)).toEqual([
+			"http://host:8080/props",
+			"http://host:8080/props?model=org%2Floaded%3AQ4&autoload=false",
+			"http://host:8080/props?model=unloaded&autoload=false",
+		]);
 	});
 
 	it("asks a router about a few models at a time", async () => {

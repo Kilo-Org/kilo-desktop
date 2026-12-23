@@ -7,7 +7,7 @@ import { CHAT_TELEMETRY_EVENTS } from "../../contracts";
 import { READING_EVENT_IDS } from "./reading-telemetry";
 
 /** kilo.chat's telemetry events that aren't Reading Mode's. */
-const OTHER_EVENTS = ["chat-forked", "unverified-completion-shown"];
+const OTHER_EVENTS = ["chat-forked", "unverified-completion-shown", "completion-claimed"];
 
 const declared = manifest.contributes.extensions["kernel/telemetry-event"] ?? [];
 

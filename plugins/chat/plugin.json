@@ -549,6 +549,10 @@
 				{
 					"id": "unverified-completion-shown",
 					"name": "Unverified Completion Shown"
+				},
+				{
+					"id": "completion-claimed",
+					"name": "Completion Claimed"
 				}
 			],
 			"kilo.work-sessions/saved-source": [

@@ -273,11 +273,12 @@ export async function activateModels(sdk: PluginSdk, options: ModelsOptions): Pr
 					assertCredentialCaller(caller);
 					assertManagedHere(aiProviderId);
 					abortOAuth(aiProviderId);
-					await mutate(async (client) => {
-						await disconnectAiProvider(client, aiProviderId);
-						derivedLimits.contexts.replace(aiProviderId, {});
-						derivedLimits.outputs.replace(aiProviderId, {});
-					});
+					await mutate((client) =>
+						disconnectAiProvider(client, aiProviderId, () => {
+							derivedLimits.contexts.replace(aiProviderId, {});
+							derivedLimits.outputs.replace(aiProviderId, {});
+						}),
+					);
 				},
 				saveCustomAiProvider: async (provider, caller) => {
 					assertCredentialCaller(caller);
@@ -289,11 +290,12 @@ export async function activateModels(sdk: PluginSdk, options: ModelsOptions): Pr
 							`"${provider.aiProviderId}" is already an AI provider; choose another id.`,
 						);
 					}
-					await mutate(async (client) => {
-						await saveCustomAiProvider(client, provider);
-						derivedLimits.contexts.replace(provider.aiProviderId, limitsFromServer(provider));
-						derivedLimits.outputs.replace(provider.aiProviderId, reservedOutputs(provider));
-					});
+					await mutate((client) =>
+						saveCustomAiProvider(client, provider, () => {
+							derivedLimits.contexts.replace(provider.aiProviderId, limitsFromServer(provider));
+							derivedLimits.outputs.replace(provider.aiProviderId, reservedOutputs(provider));
+						}),
+					);
 				},
 				customAiProvider: async ({ aiProviderId }, caller) => {
 					assertCredentialCaller(caller);

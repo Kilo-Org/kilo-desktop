@@ -71,22 +71,32 @@ export async function completeAiProviderOAuth(
 	);
 }
 
-/** Removes the stored key, and the provider's config entry when it is a custom one. */
+/**
+ * Removes the stored key, and the provider's config entry when it is a custom
+ * one. `onWritten` is as for `saveCustomAiProvider`.
+ */
 export async function disconnectAiProvider(
 	client: KiloModelsClient,
 	aiProviderId: string,
+	onWritten?: () => void,
 ): Promise<void> {
 	const config = await client.readGlobalConfig();
 	const entry = config.provider?.[aiProviderId];
 	const custom = isRecord(entry) && isCustomProviderPackage(entry.npm);
 	await client.removeApiKey(aiProviderId);
 	if (custom) await client.updateGlobalConfig({ provider: { [aiProviderId]: null } });
+	onWritten?.();
 	await client.disposeInstances();
 }
 
+/**
+ * `onWritten` runs as soon as the config is written, before Kilo reloads: what
+ * is kept about the saved provider must match it even when reloading fails.
+ */
 export async function saveCustomAiProvider(
 	client: KiloModelsClient,
 	provider: CustomAiProviderInput,
+	onWritten?: () => void,
 ): Promise<void> {
 	const id = provider.aiProviderId;
 	const config = await client.readGlobalConfig();
@@ -100,6 +110,7 @@ export async function saveCustomAiProvider(
 	await client.updateGlobalConfig({
 		provider: { [id]: withCustomProviderDeletions(existing, entry.value) },
 	});
+	onWritten?.();
 	await client.disposeInstances();
 }
 

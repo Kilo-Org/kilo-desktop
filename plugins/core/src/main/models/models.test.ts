@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import {
+	KernelError,
 	definePlugin,
 	type DomainObjectProvider,
 	type PluginRegistration,
@@ -1123,6 +1124,40 @@ describe("custom AI providers' context limits", () => {
 		await vi.waitFor(() =>
 			expect(savedLimit(fake)?.limit).toEqual({ context: 65_536, output: 13_107 }),
 		);
+	});
+
+	it("remembers whose limits it saved even when Kilo can't reload afterwards", async () => {
+		const { asShell, fake } = await bootModels({ fetch: llamaServer(null).fetch });
+		const failReload = () =>
+			vi
+				.spyOn(fake.client, "disposeInstances")
+				.mockRejectedValueOnce(new KernelError("UNAVAILABLE", "reload failed"));
+		const shown = async () =>
+			(await asShell.methods.customAiProvider({ aiProviderId: "llama" }))?.models[0];
+		const detected = { contextWindow: 65_536, detectedContextWindow: 65_536 };
+		await asShell.methods.saveCustomAiProvider(provider(detected));
+
+		failReload();
+		await expect(
+			asShell.methods.saveCustomAiProvider(
+				provider({ contextWindow: 65_536, maxOutputTokens: 13_107 }),
+			),
+		).rejects.toThrow("reload failed");
+		expect(await shown()).toEqual({
+			modelId: "qwen",
+			name: "Qwen",
+			contextWindow: 65_536,
+			maxOutputTokens: 13_107,
+		});
+
+		await asShell.methods.saveCustomAiProvider(provider(detected));
+		failReload();
+		await expect(asShell.methods.disconnectAiProvider({ aiProviderId: "llama" })).rejects.toThrow(
+			"reload failed",
+		);
+		fake.config = { provider: { llama: entry({ context: 65_536, output: 13_107 }) } };
+		expect(await shown()).toMatchObject({ maxOutputTokens: 13_107 });
+		expect(await shown()).not.toHaveProperty("detectedContextWindow");
 	});
 
 	it("never changes a limit a person set", async () => {

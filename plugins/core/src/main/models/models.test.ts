@@ -981,7 +981,13 @@ describe("custom AI providers' context limits", () => {
 		options: { baseURL: LLAMA_URL },
 		models: { qwen: { name: "Qwen", ...(limit ? { limit } : {}) } },
 	});
-	const provider = (model: { contextWindow?: number; detectedContextWindow?: number } = {}) => ({
+	const provider = (
+		model: {
+			contextWindow?: number;
+			detectedContextWindow?: number;
+			maxOutputTokens?: number;
+		} = {},
+	) => ({
 		aiProviderId: "llama",
 		name: "Llama",
 		baseUrl: LLAMA_URL,
@@ -1040,6 +1046,47 @@ describe("custom AI providers' context limits", () => {
 		await vi.waitFor(() =>
 			expect(savedLimit(fake)?.limit).toEqual({ context: 32_768, output: 6_553 }),
 		);
+	});
+
+	it("keeps a max output a person set, even one equal to what Kilo would reserve", async () => {
+		const server = llamaServer(160_000);
+		const { asShell, models, fake } = await bootModels({ fetch: server.fetch });
+		await asShell.methods.saveCustomAiProvider(
+			provider({
+				contextWindow: 160_000,
+				detectedContextWindow: 160_000,
+				maxOutputTokens: 32_000,
+			}),
+		);
+		const saved = await asShell.methods.customAiProvider({ aiProviderId: "llama" });
+		expect(saved?.models[0]).toMatchObject({ contextWindow: 160_000, maxOutputTokens: 32_000 });
+
+		server.context = 131_072;
+		await models.methods.refresh(undefined);
+
+		await vi.waitFor(() =>
+			expect(savedLimit(fake)?.limit).toEqual({ context: 131_072, output: 32_000 }),
+		);
+	});
+
+	it("shows no max output for one Kilo reserved, until a person sets it", async () => {
+		const server = llamaServer(65_536);
+		const { asShell, fake } = await bootModels({ fake: fakeWith(entry()), fetch: server.fetch });
+		const shown = async () =>
+			(await asShell.methods.customAiProvider({ aiProviderId: "llama" }))?.models[0];
+		await vi.waitFor(async () =>
+			expect(await shown()).toMatchObject({ detectedContextWindow: 65_536 }),
+		);
+		expect(savedLimit(fake)?.limit?.output).toBe(13_107);
+		expect(await shown()).not.toHaveProperty("maxOutputTokens");
+
+		await asShell.methods.saveCustomAiProvider(
+			provider({ contextWindow: 65_536, maxOutputTokens: 13_107 }),
+		);
+		expect(await shown()).toMatchObject({ maxOutputTokens: 13_107 });
+
+		await asShell.methods.saveCustomAiProvider(provider({ contextWindow: 65_536 }));
+		expect(await shown()).not.toHaveProperty("maxOutputTokens");
 	});
 
 	it("never changes a limit a person set", async () => {

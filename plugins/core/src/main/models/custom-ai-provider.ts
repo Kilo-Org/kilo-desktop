@@ -200,16 +200,12 @@ export function reservedOutput(context: number): number {
 	return Math.max(1, Math.min(32_000, Math.floor(context * 0.2)));
 }
 
-/**
- * A saved model's limits as a person set them; an unset one is absent. An
- * output equal to the reserve isn't theirs, so it follows the context.
- */
+/** A saved model's limits; an unset one is absent. */
 export function savedLimits(model: unknown): { context?: number; output?: number } {
 	const limit = isRecord(model) && isRecord(model.limit) ? model.limit : {};
 	const context = positive(limit.context);
 	const output = positive(limit.output);
-	const reserved = context !== undefined && output === reservedOutput(context);
-	return { ...(context ? { context } : {}), ...(output && !reserved ? { output } : {}) };
+	return { ...(context ? { context } : {}), ...(output ? { output } : {}) };
 }
 
 /** The limits to write for a model; undefined when neither is set. */

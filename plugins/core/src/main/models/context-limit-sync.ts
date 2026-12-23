@@ -5,9 +5,10 @@ import {
 	apiFormatOf,
 	isCustomProviderPackage,
 	limitEntry,
+	reservedOutput,
 	savedLimits,
 } from "./custom-ai-provider";
-import type { DetectedContextLimits } from "./detected-context-limits";
+import type { DerivedLimits } from "./derived-limits";
 import type { KiloGlobalConfig, KiloModelsClient, KiloProviderList } from "./kilo-models-client";
 import { readServerContextLimits, type ServerContextOptions } from "./server-context-limits";
 
@@ -43,7 +44,7 @@ export interface AiProvidersRead {
 }
 
 export interface ContextLimitSyncOptions extends ServerContextOptions {
-	readonly detected: DetectedContextLimits;
+	readonly derived: DerivedLimits;
 	readonly logger: Pick<KernelLogger, "info" | "warn">;
 	/** Whether another plugin or the account manages this provider. */
 	readonly managedElsewhere: (aiProviderId: string) => boolean;
@@ -56,7 +57,7 @@ interface CustomProvider {
 	readonly apiFormat: CustomAiProviderApiFormat;
 	readonly baseUrl: string;
 	readonly headers: Readonly<Record<string, string>>;
-	/** Each model's limits as a person set or the server told them; an unset one is absent. */
+	/** Each model's limits; an unset one is absent, and so is an output Kilo reserved. */
 	readonly models: ReadonlyMap<string, { readonly context?: number; readonly output?: number }>;
 }
 
@@ -66,7 +67,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 	return !!value && typeof value === "object" && !Array.isArray(value);
 }
 
-function customProvider(entry: unknown): CustomProvider | undefined {
+function customProvider(
+	entry: unknown,
+	reservedOutputOf: (modelId: string) => number | undefined,
+): CustomProvider | undefined {
 	if (!isRecord(entry) || !isCustomProviderPackage(entry.npm)) return undefined;
 	const options = isRecord(entry.options) ? entry.options : {};
 	if (typeof options.baseURL !== "string") return undefined;
@@ -80,21 +84,28 @@ function customProvider(entry: unknown): CustomProvider | undefined {
 		models: new Map(
 			Object.entries(isRecord(entry.models) ? entry.models : {})
 				.filter(([, model]) => isRecord(model))
-				.map(([modelId, model]) => [modelId, savedLimits(model)]),
+				.map(([modelId, model]) => {
+					const { output, ...limits } = savedLimits(model);
+					const isTheirs = output !== undefined && output !== reservedOutputOf(modelId);
+					return [modelId, isTheirs ? { ...limits, output } : limits];
+				}),
 		),
 	};
 }
 
 export function createContextLimitSync(options: ContextLimitSyncOptions): ContextLimitSync {
-	const { detected, logger } = options;
+	const { derived, logger } = options;
 	let disposed = false;
 	let running = false;
 	let next: AiProvidersRead | undefined;
 	let rereading = false;
 	let waitingForChats = false;
 
+	const readProvider = (aiProviderId: string, entry: unknown) =>
+		customProvider(entry, (modelId) => derived.outputs.get(aiProviderId, modelId));
+
 	const follows = (aiProviderId: string, modelId: string, context: number | undefined) =>
-		context === undefined || context === detected.get(aiProviderId, modelId);
+		context === undefined || context === derived.contexts.get(aiProviderId, modelId);
 
 	/** The followed models of a provider whose server runs them with another context. */
 	async function changesFor(
@@ -148,7 +159,9 @@ export function createContextLimitSync(options: ContextLimitSyncOptions): Contex
 
 	async function run({ client, list, config }: AiProvidersRead): Promise<void> {
 		const providers = Object.entries(config.provider ?? {}).flatMap(([aiProviderId, entry]) => {
-			const provider = options.managedElsewhere(aiProviderId) ? undefined : customProvider(entry);
+			const provider = options.managedElsewhere(aiProviderId)
+				? undefined
+				: readProvider(aiProviderId, entry);
 			return provider ? [{ aiProviderId, provider }] : [];
 		});
 		const found = await Promise.all(
@@ -168,7 +181,7 @@ export function createContextLimitSync(options: ContextLimitSyncOptions): Contex
 		const changes: LimitChanges = Object.fromEntries(
 			changed
 				.map(({ aiProviderId, provider, limits }) => {
-					const now = customProvider(latest.provider?.[aiProviderId]);
+					const now = readProvider(aiProviderId, latest.provider?.[aiProviderId]);
 					return [aiProviderId, applicable(limits, aiProviderId, provider, now)] as const;
 				})
 				.filter(([, limits]) => Object.keys(limits).length > 0),
@@ -186,19 +199,30 @@ export function createContextLimitSync(options: ContextLimitSyncOptions): Contex
 		config: KiloGlobalConfig,
 		changes: LimitChanges,
 	): Promise<void> {
-		const provider = Object.fromEntries(
-			Object.entries(changes).map(([aiProviderId, limits]) => {
-				const saved = customProvider(config.provider?.[aiProviderId]);
-				const models = Object.entries(limits).map(([modelId, context]) => [
-					modelId,
-					{ limit: limitEntry(context, saved?.models.get(modelId)?.output) },
-				]);
-				return [aiProviderId, { models: Object.fromEntries(models) }];
-			}),
-		);
+		const provider: Record<string, unknown> = {};
+		const reserved: Record<string, Record<string, number>> = {};
+		for (const [aiProviderId, limits] of Object.entries(changes)) {
+			const saved = readProvider(aiProviderId, config.provider?.[aiProviderId]);
+			const contexts = Object.entries(limits);
+			const outputOf = (modelId: string) => saved?.models.get(modelId)?.output;
+			provider[aiProviderId] = {
+				models: Object.fromEntries(
+					contexts.map(([modelId, context]) => [
+						modelId,
+						{ limit: limitEntry(context, outputOf(modelId)) },
+					]),
+				),
+			};
+			reserved[aiProviderId] = Object.fromEntries(
+				contexts
+					.filter(([modelId]) => outputOf(modelId) === undefined)
+					.map(([modelId, context]) => [modelId, reservedOutput(context)]),
+			);
+		}
 		await client.updateGlobalConfig({ provider });
 		for (const [aiProviderId, limits] of Object.entries(changes)) {
-			detected.record(aiProviderId, limits);
+			derived.contexts.record(aiProviderId, limits);
+			derived.outputs.record(aiProviderId, reserved[aiProviderId] ?? {});
 		}
 		logger.info("Updated context limits from custom AI providers' servers", changes);
 		rereading = true;

@@ -338,12 +338,6 @@ describe("limits of a model with only a context", () => {
 	])("reserves part of a context of %i for the reply", (context, output) => {
 		const entry = saved(context);
 		expect(entry.models.m?.limit).toEqual({ context, output });
-		// The reserve is Kilo's, so the form shows no max output.
-		expect(fromKiloProviderEntry("vllm", entry, false)?.models[0]).toEqual({
-			modelId: "m",
-			name: "M",
-			contextWindow: context,
-		});
 	});
 
 	it("keeps a max output a person set", () => {

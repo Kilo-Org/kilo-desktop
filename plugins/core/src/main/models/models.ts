@@ -30,7 +30,8 @@ import {
 	saveCustomAiProvider,
 } from "./ai-provider-mutations";
 import { createContextLimitSync } from "./context-limit-sync";
-import { openDetectedContextLimits } from "./detected-context-limits";
+import { reservedOutput } from "./custom-ai-provider";
+import { openDerivedLimits } from "./derived-limits";
 import { fetchGatewayModelDetails, GATEWAY_CATALOG_FRESH_MS } from "./gateway-catalog";
 import type { CreateKiloModelsClient, KiloModelsClient } from "./kilo-models-client";
 import { openModelPreferences, type SavedPreferenceSources } from "./preferences";
@@ -69,8 +70,8 @@ import { listServerModels } from "./server-models";
  * A custom AI provider's context limits can come from its server: the form
  * asks for them (`detectCustomModelContext`), and after every read
  * `context-limit-sync.ts` brings the saved ones up to date. Which limits came
- * from a server is kept in kv (`detected-context-limits.ts`), so one a person
- * typed is never replaced.
+ * from a server, and which outputs Kilo reserved, is kept in kv
+ * (`derived-limits.ts`), so one a person typed is never replaced.
  *
  * Preferences live in kilo.core's kv (see `preferences.ts`); the gateway
  * catalog is public presentation data, read on demand and shared by every
@@ -128,6 +129,17 @@ function accountKey(state: AccountState, previous: AccountKey | undefined): Acco
 	};
 }
 
+/** The outputs Kilo reserves in a saved provider, by model id: a context without a max output. */
+function reservedOutputs(provider: CustomAiProvider): Record<string, number> {
+	return Object.fromEntries(
+		provider.models.flatMap(({ modelId, contextWindow, maxOutputTokens }) =>
+			contextWindow !== undefined && maxOutputTokens === undefined
+				? [[modelId, reservedOutput(contextWindow)] as const]
+				: [],
+		),
+	);
+}
+
 /** The limits a saved provider took from its server, by model id. */
 function limitsFromServer(provider: CustomAiProvider): Record<string, number> {
 	return Object.fromEntries(
@@ -147,11 +159,11 @@ export async function activateModels(sdk: PluginSdk, options: ModelsOptions): Pr
 		options.savedPreferences ?? {},
 		sdk.logger,
 	);
-	const detectedLimits = openDetectedContextLimits(mainHost(sdk).storage);
+	const derivedLimits = openDerivedLimits(mainHost(sdk).storage);
 	const contextLimits = createContextLimitSync({
 		fetch: options.fetch,
 		env: options.env,
-		detected: detectedLimits,
+		derived: derivedLimits,
 		logger: sdk.logger,
 		managedElsewhere: (aiProviderId) =>
 			aiProviderId === KILO_AI_PROVIDER_ID || contributedAiProviders().has(aiProviderId),
@@ -263,7 +275,8 @@ export async function activateModels(sdk: PluginSdk, options: ModelsOptions): Pr
 					abortOAuth(aiProviderId);
 					await mutate(async (client) => {
 						await disconnectAiProvider(client, aiProviderId);
-						detectedLimits.replace(aiProviderId, {});
+						derivedLimits.contexts.replace(aiProviderId, {});
+						derivedLimits.outputs.replace(aiProviderId, {});
 					});
 				},
 				saveCustomAiProvider: async (provider, caller) => {
@@ -278,13 +291,14 @@ export async function activateModels(sdk: PluginSdk, options: ModelsOptions): Pr
 					}
 					await mutate(async (client) => {
 						await saveCustomAiProvider(client, provider);
-						detectedLimits.replace(provider.aiProviderId, limitsFromServer(provider));
+						derivedLimits.contexts.replace(provider.aiProviderId, limitsFromServer(provider));
+						derivedLimits.outputs.replace(provider.aiProviderId, reservedOutputs(provider));
 					});
 				},
 				customAiProvider: async ({ aiProviderId }, caller) => {
 					assertCredentialCaller(caller);
 					const provider = await readCustomAiProvider(await connectClient(), aiProviderId);
-					return provider && withDetectedLimits(provider);
+					return provider && withLimitOrigins(provider);
 				},
 				detectCustomModelContext: async (input, caller) => {
 					assertCredentialCaller(caller);
@@ -337,14 +351,24 @@ export async function activateModels(sdk: PluginSdk, options: ModelsOptions): Pr
 		return windows;
 	}
 
-	function withDetectedLimits(provider: CustomAiProvider): CustomAiProvider {
+	/** The provider as the form shows it: which contexts are the server's, and no output Kilo reserved. */
+	function withLimitOrigins(provider: CustomAiProvider): CustomAiProvider {
+		const { aiProviderId } = provider;
 		return {
 			...provider,
-			models: provider.models.map((model) => {
-				const detectedContextWindow = detectedLimits.get(provider.aiProviderId, model.modelId);
-				return detectedContextWindow !== undefined && detectedContextWindow === model.contextWindow
-					? { ...model, detectedContextWindow }
-					: model;
+			models: provider.models.map(({ maxOutputTokens, ...model }) => {
+				const { modelId, contextWindow } = model;
+				const isDetected =
+					contextWindow !== undefined &&
+					contextWindow === derivedLimits.contexts.get(aiProviderId, modelId);
+				const isTheirs =
+					maxOutputTokens !== undefined &&
+					maxOutputTokens !== derivedLimits.outputs.get(aiProviderId, modelId);
+				return {
+					...model,
+					...(isDetected ? { detectedContextWindow: contextWindow } : {}),
+					...(isTheirs ? { maxOutputTokens } : {}),
+				};
 			}),
 		};
 	}

@@ -126,7 +126,8 @@ export async function startChatCompletionsStub(
 	gates: readonly string[] = [],
 ): Promise<ChatCompletionsStub> {
 	const requests: CapturedCompletionRequest[] = [];
-	const waitingGates = new Map<string, () => void>();
+	const waitingGates = new Map<string, Array<() => void>>();
+	const releasedGates = new Set<string>();
 	/**
 	 * Every non-title request's newest user message text, kept for the whole
 	 * run. `requests` is a bounded log shared by all workers, so marker counts
@@ -169,14 +170,39 @@ export async function startChatCompletionsStub(
 			gateFor: (captured) =>
 				!captured.isTitleRequest &&
 				gates.some((marker) => captured.lastUserPromptText.includes(marker)),
-			waitAtGate: (promptText) =>
-				new Promise<void>((resolve) => waitingGates.set(promptText, resolve)),
+			waitAtGate: (promptText, signal) =>
+				new Promise<void>((resolve) => {
+					if ([...releasedGates].some((marker) => promptText.includes(marker))) {
+						resolve();
+						return;
+					}
+					const waiters = waitingGates.get(promptText) ?? [];
+					const release = () => {
+						const current = waitingGates.get(promptText);
+						if (current) {
+							const remaining = current.filter((entry) => entry !== release);
+							if (remaining.length > 0) waitingGates.set(promptText, remaining);
+							else waitingGates.delete(promptText);
+						}
+						signal.removeEventListener("abort", release);
+						resolve();
+					};
+					waiters.push(release);
+					waitingGates.set(promptText, waiters);
+					if (signal.aborted) release();
+					else signal.addEventListener("abort", release, { once: true });
+				}),
 			releaseGate: (requested) => {
-				for (const [promptText, release] of waitingGates) {
+				releasedGates.add(requested);
+				let released = 0;
+				for (const [promptText, waiters] of [...waitingGates]) {
 					if (!promptText.includes(requested)) continue;
-					waitingGates.delete(promptText);
-					release();
+					for (const release of [...waiters]) {
+						release();
+						released += 1;
+					}
 				}
+				return released;
 			},
 		}).catch((error: unknown) => {
 			logger.warn(
@@ -227,17 +253,17 @@ async function handle(
 		isHeld: (captured: CapturedCompletionRequest) => boolean;
 		needsApproval: (captured: CapturedCompletionRequest) => boolean;
 		gateFor: (captured: CapturedCompletionRequest) => boolean;
-		waitAtGate: (promptText: string) => Promise<void>;
-		releaseGate: (requested: string) => void;
+		waitAtGate: (promptText: string, signal: AbortSignal) => Promise<void>;
+		releaseGate: (requested: string) => number;
 	},
 ): Promise<void> {
 	const url = new URL(request.url ?? "/", "http://stub");
 
 	if (request.method === "POST" && url.pathname === CHAT_COMPLETIONS_STUB_INTROSPECTION_PATH) {
 		const marker = url.searchParams.get("release");
-		if (marker) options.releaseGate(marker);
+		const released = marker ? options.releaseGate(marker) : 0;
 		response.writeHead(200, { "content-type": "application/json" });
-		response.end(JSON.stringify({ released: Boolean(marker) }));
+		response.end(JSON.stringify({ released }));
 		return;
 	}
 
@@ -284,7 +310,11 @@ async function handle(
 		return;
 	}
 
-	if (options.gateFor(captured)) await options.waitAtGate(captured.lastUserPromptText);
+	if (options.gateFor(captured)) {
+		const closed = new AbortController();
+		response.once("close", () => closed.abort());
+		await options.waitAtGate(captured.lastUserPromptText, closed.signal);
+	}
 
 	const reply = options.getReply(captured);
 	if (parsed?.stream) {

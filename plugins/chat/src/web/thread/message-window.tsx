@@ -241,12 +241,15 @@ const WindowedMessage = memo(function WindowedMessage({
 	store,
 	id,
 	inTail,
+	keepMounted,
 	extendsTranscript,
 	Message,
 }: {
 	store: MessageWindowStore | null;
 	id: string;
 	inTail: boolean;
+	/** Something outside the window needs this message in the DOM (an active reply highlight). */
+	keepMounted: boolean;
 	/** Whether this message lengthened the transcript when it first rendered. */
 	extendsTranscript: boolean;
 	Message: ComponentType;
@@ -256,7 +259,7 @@ const WindowedMessage = memo(function WindowedMessage({
 		store ? (listener) => store.subscribe(id, listener) : NEVER_SUBSCRIBED,
 		() => (store ? store.isMounted(id) : true),
 	);
-	const mounted = !store || inTail || windowed;
+	const mounted = !store || inTail || windowed || keepMounted;
 	// Decided once, on mount: a message restored from its placeholder, or one
 	// that replaced another in place, appears without the entrance animation.
 	const [animatesEntrance, setAnimatesEntrance] = useState(extendsTranscript);
@@ -290,14 +293,21 @@ const WindowedMessage = memo(function WindowedMessage({
 	);
 });
 
+const NO_ACTIVE_MESSAGE_IDS: ReadonlySet<string> = new Set();
+
 /**
  * The thread's messages, each rendered by `Message`, windowed to those near
- * the viewport (see the module comment); `disabled` mounts them all.
+ * the viewport (see the module comment); `disabled` mounts them all and
+ * `activeMessageIds` stay mounted wherever they are for an active reply
+ * highlight.
  */
-export const WindowedMessages: FC<{ Message: ComponentType; disabled?: boolean }> = ({
-	Message,
-	disabled = false,
-}) => {
+export const WindowedMessages: FC<{
+	Message: ComponentType;
+	disabled?: boolean;
+	activeMessageIds?: readonly string[];
+}> = ({ Message, disabled = false, activeMessageIds = [] }) => {
+	const activeIds =
+		activeMessageIds.length === 0 ? NO_ACTIVE_MESSAGE_IDS : new Set(activeMessageIds);
 	const [store] = useState(createMessageWindowStore);
 	const ids = useMessageIds();
 	// A message past the length of the transcript as last rendered extends it.
@@ -318,6 +328,7 @@ export const WindowedMessages: FC<{ Message: ComponentType; disabled?: boolean }
 			store={active}
 			id={id}
 			inTail={index >= tailStart}
+			keepMounted={activeIds.has(id)}
 			extendsTranscript={index >= settledLength}
 			Message={Message}
 		/>

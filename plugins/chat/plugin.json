@@ -118,6 +118,11 @@
 			"description": "A button or More-menu item on an agent reply."
 		},
 		{
+			"id": "reply-highlight",
+			"kind": "additive",
+			"description": "Highlights a passage in an agent reply, such as the sentence being read aloud."
+		},
+		{
 			"id": "mcp-app",
 			"kind": "additive",
 			"description": "An interactive MCP App widget shown for a tool's calls."

@@ -527,7 +527,8 @@ surface is built or changed.
 
 Extension points that exist with no bundled contributor yet are kept on
 purpose as third-party surfaces: `kilo.core/mcp-server`, `kilo.chat/mcp-app`,
-`kilo.shell/right-sidebar-panel`, `kernel/quit` and `kernel/window-close`
+`kilo.chat/reply-highlight`, `kilo.shell/right-sidebar-panel`, `kernel/quit`
+and `kernel/window-close`
 (candidates: a running turn, an unsaved notebook, running terminal processes).
 
 ---
@@ -633,6 +634,8 @@ open, delete what it settles.
 | Message actions follow-ups                                           | kilo.chat's Copy, Bookmark, Read and Export now ship through `kilo.chat/message-action`. User messages (fork, revert, copy) and text selections have no action point yet.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | Agent-opened sessions follow-ups                                     | Not yet: choosing another workspace or an existing worktree, reporting progress while a large repository's worktree is made (the call may outlast Kilo's MCP tool timeout), a saved count for `start_agent`'s limit (its limit, unlike its recursion guard, resets on restart), an agent-started marker in the chat's own stamp (saved on the work session, it is lost when the work session is deleted but its chat's deletion fails and the chat is adopted again), and carrying the caller's directory over when its work session has no workspace. `work-session-template` could later carry panes and a first prompt together.                                                                                                                                                                                                                                                                                                        |
 
+| Reply highlight follow-ups | One active passage per contribution, painted under one chat-owned highlight name; no scrolling into view, colour customization or separate highlight kinds. The contributor owns the quote and when it changes. |
+
 ---
 
 ## Decision log
@@ -711,6 +714,7 @@ ones, are gone. Names are today's.
 | 92  | Preview and Stable share one profile; saved data stays readable by older builds (additive changes only)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | 93  | Actions on a finished agent reply are `kilo.chat/message-action` contributions, in the action bar or its More menu; the bar stays mounted (faded out) so actions keep their state, and an action can pin it open while it runs. kilo.chat ships its own Copy, Bookmark, Read and Export through it                                                                                                                                                                                                                                                                                                                                                 |
 | 94  | Agents open work sessions with kilo.work-sessions' `open_work_session` (panes only) and hand them work with kilo.chat's `start_agent` (`workSessionId`): two composed tools, so the lower layer never learns prompts or models. Who created a work session and which chats agents started are saved on it, and both tools' guards read them                                                                                                                                                                                                                                                                                                        |
+| 95  | Highlighting a passage in an agent reply is a `kilo.chat/reply-highlight` contribution: the contributor supplies only the reply message id and text quote (plus optional context and start hint), made once per transcript from `{ workSessionId, chatId }`; kilo.chat anchors the quote in rendered reply text, paints it with the CSS Custom Highlight API under `kilo-reply-highlight` (priority `-2`, below saved highlights and find), clears it when the source reports null, keeps the actively highlighted reply mounted through windowing, and paints it in the Focus reader.                                                             |
 
 ---
 

@@ -13,6 +13,7 @@ import {
 	KiloServer,
 	type ChatSummary,
 	type CreateChatInput,
+	type PermissionReply,
 } from "@kilo-desktop/plugin-core/contracts";
 import shellManifest from "@kilo-desktop/plugin-shell/plugin.json";
 import {
@@ -171,6 +172,10 @@ export class FakeCore {
 	/** Announces one of kilo.core's chat events, e.g. `user-message` or `turn-started`. */
 	emit(...args: Parameters<DomainObjectProvider<typeof Chats>["emit"]>) {
 		this.#provider?.emit(...args);
+	}
+	/** kilo.core announced how a permission request was answered. */
+	replied(reply: PermissionReply) {
+		this.#provider?.emit("permission-replied", reply);
 	}
 	remove(id: string) {
 		const gone = this.chats.find((candidate) => candidate.id === id)!;

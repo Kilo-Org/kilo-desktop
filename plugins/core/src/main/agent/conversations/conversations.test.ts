@@ -752,6 +752,48 @@ describe("acting on chats", () => {
 		expect(events).toEqual(["deleted ses_a"]);
 	});
 
+	it("announces how each permission request was answered", async () => {
+		const chats = new FakeKiloChats();
+		chats.chats = [desktopChat("ses_a", { directory: "/projects/a" })];
+		chats.permissionRequestsByDirectory["/projects/a"] = [
+			{ id: "per_1", chatId: "ses_a", permission: "bash", patterns: ["pnpm test"], metadata: {} },
+		];
+		const { conversations, whenReady } = await boot({ chats });
+		await whenReady();
+		const replies: unknown[] = [];
+		conversations.on("permission-replied", (reply) => replies.push(reply));
+
+		await conversations.methods.replyPermission({
+			chatId: "ses_a",
+			permissionId: "per_1",
+			reply: "reject",
+			interactive: true,
+		});
+		await conversations.methods.replyPermission({
+			chatId: "ses_a",
+			permissionId: "per_gone",
+			reply: "once",
+		});
+
+		expect(replies).toEqual([
+			{
+				chatId: "ses_a",
+				permissionId: "per_1",
+				permission: "bash",
+				patterns: ["pnpm test"],
+				reply: "reject",
+				interactive: true,
+			},
+			{
+				chatId: "ses_a",
+				permissionId: "per_gone",
+				patterns: [],
+				reply: "once",
+				interactive: false,
+			},
+		]);
+	});
+
 	it("answers the agent's prompts only for kilo.chat", async () => {
 		const chats = new FakeKiloChats();
 		chats.chats = [desktopChat("ses_a", { directory: "/projects/a" })];

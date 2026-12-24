@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -724,5 +724,132 @@ describe("kilo.marketplace in main", () => {
 		await expect(
 			mainSdk.invoke("marketplace.reconnectMcp", { id: "missing" }),
 		).rejects.toMatchObject({ code: "NOT_FOUND" });
+	});
+});
+
+describe("a workspace's tools", () => {
+	let folder: string;
+	afterEach(async () => {
+		if (folder) await rm(folder, { recursive: true, force: true });
+	});
+
+	it("lists the App library's tools and the workspace's own, by where Kilo found them", async () => {
+		folder = await mkdtemp(path.join(tmpdir(), "kilo-workspace-tools-"));
+		await mkdir(path.join(folder, ".kilo", "command"), { recursive: true });
+		await writeFile(path.join(folder, ".kilo", "command", "plugin-plan.md"), "Plan a plugin");
+		const fetch = vi.fn(async (input: string | URL | Request) => {
+			const url = new URL(String(input));
+			const directory = url.searchParams.get("directory");
+			if (url.pathname === "/kilocode/marketplace") {
+				return json({
+					items: [],
+					installed: {
+						global: directory === "/runtime" ? { "mcp:github": { type: "mcp" } } : {},
+						project:
+							directory === folder
+								? { "mcp:playwright": { type: "mcp" } }
+								: { "mcp:elsewhere": { type: "mcp" } },
+					},
+				});
+			}
+			if (url.pathname === "/agent") return json([]);
+			if (url.pathname === "/skill") {
+				return json([
+					{
+						name: "impeccable",
+						description: "Design polish",
+						location: "/home/me/.config/kilo/skills/impeccable/SKILL.md",
+					},
+					{
+						name: "write-plugin",
+						description: "Plugins",
+						location: `${folder}/.agents/skills/write-plugin/SKILL.md`,
+					},
+					{ name: "kilo-config", location: "builtin" },
+				]);
+			}
+			if (url.pathname === "/command") {
+				return json([
+					{ name: "review-pr", description: "Reviews the open pull request" },
+					{ name: "plugin-plan", description: "Plans a plugin" },
+					{ name: "paper_design", source: "mcp" },
+					{ name: "impeccable", description: "Design polish" },
+				]);
+			}
+			if (url.pathname === "/mcp")
+				return json({ github: { status: "connected" }, playwright: { status: "disabled" } });
+			throw new Error(`Unexpected request: ${url}`);
+		});
+		const { invoke } = await bootMarketplace({
+			fetch,
+			workspaces: [
+				{ id: "app", name: "App", folders: [{ path: folder, isPrimary: true }] },
+				{ id: "other", name: "Other", folders: [{ path: "/workspaces/other", isPrimary: true }] },
+			],
+		});
+
+		const { tools } = (await invoke("marketplace.workspaceTools", { workspaceId: "app" })) as {
+			tools: Array<Record<string, unknown>>;
+		};
+
+		expect(
+			tools.map(({ type, id, origin, removable, detail, status }) => ({
+				type,
+				id,
+				origin,
+				removable,
+				detail,
+				status,
+			})),
+		).toEqual([
+			{
+				type: "mcp",
+				id: "github",
+				origin: "app",
+				removable: false,
+				detail: undefined,
+				status: { status: "connected" },
+			},
+			{
+				type: "mcp",
+				id: "playwright",
+				origin: "workspace",
+				removable: true,
+				detail: undefined,
+				status: { status: "disabled" },
+			},
+			{
+				type: "skill",
+				id: "impeccable",
+				origin: "app",
+				removable: false,
+				detail: undefined,
+				status: undefined,
+			},
+			{
+				type: "skill",
+				id: "write-plugin",
+				origin: "workspace",
+				removable: false,
+				detail: ".agents/skills/write-plugin",
+				status: undefined,
+			},
+			{
+				type: "command",
+				id: "review-pr",
+				origin: "app",
+				removable: false,
+				detail: undefined,
+				status: undefined,
+			},
+			{
+				type: "command",
+				id: "plugin-plan",
+				origin: "workspace",
+				removable: false,
+				detail: ".kilo/command/plugin-plan.md",
+				status: undefined,
+			},
+		]);
 	});
 });

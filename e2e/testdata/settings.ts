@@ -52,8 +52,12 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
 	{ id: "privacy", title: "Privacy" },
 	// kilo.shell's `user-plugins` flag; `package:e2e` forces it on.
 	{ id: "user-plugins", title: "Plugins" },
+	{ id: "agents", title: "Agents" },
+	{ id: "memory", title: "Memory & Instructions" },
+	{ id: "models", title: "Models" },
+	{ id: "permissions", title: "Permissions" },
+	{ id: "kilo-marketplace", title: "Tools & Skills" },
 	{ id: "ai-providers", title: "AI Providers" },
-	{ id: "kilo-marketplace", title: "Agent Behavior" },
 	{
 		id: "local-model-server",
 		title: "Local Model Server",

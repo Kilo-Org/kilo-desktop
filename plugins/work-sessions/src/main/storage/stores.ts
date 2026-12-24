@@ -1,6 +1,11 @@
 import { mainHost, type KvStore, type PluginSdk } from "@kilo-desktop/kernel";
 
-import type { WorkSession, WorkSessionPanes, Workspace } from "../../contracts/model";
+import type {
+	PermissionDecision,
+	WorkSession,
+	WorkSessionPanes,
+	Workspace,
+} from "../../contracts/model";
 import type { LayoutPresetsState } from "../../contracts/ui/layout-presets";
 
 /**
@@ -51,12 +56,25 @@ export interface PersistedNewFolderLocation extends Record<string, unknown> {
 	lastParentPath: string;
 }
 
+/** Permission decisions per workspace, newest first, capped at `PERMISSION_LOG_LIMIT`. */
+export interface PersistedPermissionLog extends Record<string, unknown> {
+	byWorkspace: Record<string, PermissionDecision[]>;
+}
+
+export const PERMISSION_LOG_NAMESPACE = "permission-log";
 export const WORKSPACES_NAMESPACE = "workspaces";
 export const NEW_FOLDER_LOCATION_NAMESPACE = "new-folder-location";
 export const WORK_SESSIONS_NAMESPACE = "work-sessions";
 export const PANES_NAMESPACE = "panes";
 export const LAYOUT_PRESETS_NAMESPACE = "layout-presets";
 export const ADOPTION_NAMESPACE = "adoption";
+
+export function permissionLogStore(sdk: PluginSdk): KvStore<PersistedPermissionLog> {
+	return mainHost(sdk).storage.kv<PersistedPermissionLog>({
+		namespace: PERMISSION_LOG_NAMESPACE,
+		defaults: { byWorkspace: {} },
+	});
+}
 
 export function workspacesStore(sdk: PluginSdk): KvStore<PersistedWorkspaces> {
 	return mainHost(sdk).storage.kv<PersistedWorkspaces>({

@@ -24,6 +24,7 @@ import {
 	SavedItems,
 	WorkSessions,
 	WorkSessionsWindow,
+	WorkspaceConfig,
 	Workspaces,
 	type Authorization,
 	type OpenPaneInput,
@@ -84,6 +85,11 @@ export interface FakeWorkSessionsMainOptions {
 	readonly panes?: Readonly<Record<string, WorkSessionPanes>>;
 	/** Folder ids reported missing. */
 	readonly unavailableFolderIds?: readonly string[];
+	/** Provides kilo.work-sessions' workspace settings (`WorkspaceConfig`), recording agent switches. */
+	readonly workspaceConfig?: boolean;
+	/** Agents the workspace starts with switched off. */
+	readonly disabledAgents?: readonly string[];
+	readonly globalDefaultAgent?: string;
 	/** What `authorize` answers; allowed by default. */
 	readonly authorize?: (path: string) => Authorization;
 }
@@ -103,6 +109,9 @@ export function fakeWorkSessionsMain(options: FakeWorkSessionsMainOptions = {}) 
 		update: vi.fn(),
 		close: vi.fn(),
 		authorize: vi.fn(),
+		setAgentEnabled:
+			vi.fn<(input: { workspaceId: string; name: string; enabled: boolean }) => void>(),
+		setDefaultAgent: vi.fn<(input: { workspaceId: string | null; agent: string | null }) => void>(),
 		setLayout: vi.fn(),
 	};
 	let workSessions!: DomainObjectProvider<typeof WorkSessions>;
@@ -163,6 +172,62 @@ export function fakeWorkSessionsMain(options: FakeWorkSessionsMainOptions = {}) 
 				revealInFileManager: () => ({ revealed: true }),
 			},
 		}));
+		if (options.workspaceConfig) {
+			let disabled: string[] = [...(options.disabledAgents ?? [])];
+			let globalDefault: string | null = options.globalDefaultAgent ?? null;
+			let ownDefault: string | null = null;
+			sdk.domainObjects.provide(WorkspaceConfig, () => ({
+				initialState: {},
+				methods: new Proxy(
+					{
+						agentDisabledIn: () => ({ workspaceIds: [] }),
+						setAgentEnabled: (input: { workspaceId: string; name: string; enabled: boolean }) => {
+							calls.setAgentEnabled({
+								workspaceId: input.workspaceId,
+								name: input.name,
+								enabled: input.enabled,
+							});
+							disabled = input.enabled
+								? disabled.filter((name) => name !== input.name)
+								: [...disabled.filter((name) => name !== input.name), input.name];
+						},
+						disabledAgents: () => ({ names: disabled }),
+						defaultAgent: ({ workspaceId }: { workspaceId: string | null }) =>
+							workspaceId === null
+								? { own: globalDefault, inherited: null }
+								: { own: ownDefault, inherited: globalDefault },
+						setDefaultAgent: ({
+							workspaceId,
+							agent,
+						}: {
+							workspaceId: string | null;
+							agent: string | null;
+						}) => {
+							calls.setDefaultAgent({ workspaceId, agent });
+							if (workspaceId === null) globalDefault = agent;
+							else ownDefault = agent;
+							return workspaceId === null
+								? { own: globalDefault, inherited: null }
+								: { own: ownDefault, inherited: globalDefault };
+						},
+						globalOverrides: () => ({
+							overrides: {
+								model: [],
+								smallModel: [],
+								effort: [],
+								instructions: [],
+								permissions: [],
+								mcp: [],
+								memoryModel: [],
+								commitPrompt: [],
+								defaultAgent: ownDefault ? [{ workspaceId: "w-app", value: ownDefault }] : [],
+							},
+						}),
+					},
+					{ get: (target, key) => (target as Record<PropertyKey, unknown>)[key] ?? unused },
+				) as never,
+			}));
+		}
 	}
 
 	function provideWorkSessions(sdk: PluginSdk) {

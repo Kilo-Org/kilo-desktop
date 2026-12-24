@@ -37,6 +37,7 @@ export function normalizeSearchText(text: string): string {
 		.normalize("NFKD")
 		.replace(/\p{M}/gu, "")
 		.toLowerCase()
+		.replaceAll("&", " and ")
 		.replace(/[^\p{L}\p{N}]+/gu, " ")
 		.trim();
 }

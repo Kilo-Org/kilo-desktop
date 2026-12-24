@@ -61,7 +61,7 @@ export function MissingCommandAlert({
 	return (
 		<Alert variant="destructive" data-qa-id="marketplace-install-missing-command">
 			<CircleAlertIcon aria-hidden="true" />
-			<AlertTitle>This MCP server won't start yet</AlertTitle>
+			<AlertTitle>This tool won't start yet</AlertTitle>
 			<AlertDescription>{missingCommandMessage(missing.command)}</AlertDescription>
 			<div className="col-start-2 mt-2 grid min-w-0 gap-2">
 				<InstallCommandList commands={missing.installCommands} />
@@ -99,7 +99,7 @@ export function MissingCommandFix({ command, qaId }: { command: string; qaId: st
 					<DialogHeader>
 						<DialogTitle>{command} was not found</DialogTitle>
 						<DialogDescription>
-							Kilo Desktop needs {command} to start this MCP server. {installAdvice(command)}
+							Kilo Desktop needs {command} to start this tool. {installAdvice(command)}
 						</DialogDescription>
 					</DialogHeader>
 					{installCommands.length > 0 ? (

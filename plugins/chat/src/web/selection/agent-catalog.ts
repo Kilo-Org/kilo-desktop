@@ -78,6 +78,19 @@ export function isCssColor(value: string | undefined): value is string {
 }
 
 /**
+ * The icon and colour an agent shows with, as in the agent picker: the
+ * built-ins' own, otherwise the agent's configured colour on the bot icon.
+ */
+export function agentAppearance(
+	name: string,
+	color: string | undefined,
+): { icon: LucideIcon; color: string | undefined } {
+	const builtIn = SWITCHER_AGENTS.find((entry) => entry.name === canonicalizeAgentName(name));
+	if (builtIn) return { icon: builtIn.icon, color: "color" in builtIn ? builtIn.color : undefined };
+	return { icon: BotIcon, color: isCssColor(color) ? color : undefined };
+}
+
+/**
  * Prettify a kebab/snake/space-delimited agent id into a display name.
  * "docs-writer" → "Docs Writer", "my_agent" → "My Agent"
  */

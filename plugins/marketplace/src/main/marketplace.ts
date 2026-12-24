@@ -17,6 +17,7 @@ import { readFile } from "node:fs/promises";
 import which from "which";
 import { z } from "zod";
 import { parse as parseYaml } from "yaml";
+import { readWorkspaceInventory, workspaceToolsFrom } from "./workspace-tools";
 import { CliMarketplaceClient, CliMarketplaceError, type KiloConnection } from "./cli-marketplace";
 
 export interface MarketplaceWorkspace {
@@ -120,12 +121,12 @@ function displayName(id: string): string {
  */
 function assertReviewed(item: McpMarketplaceItem, input: MarketplaceMutationInput): void {
 	if (input.reviewedContent === undefined) {
-		throw new KernelError("BUSINESS", "Review this MCP’s configuration before installing it.");
+		throw new KernelError("BUSINESS", "Review this tool’s configuration before installing it.");
 	}
 	if (mcpInstallContent(item, input.method) !== input.reviewedContent) {
 		throw new KernelError(
 			"BUSINESS",
-			"This MCP’s configuration changed since you reviewed it. Check the updated configuration, then install again.",
+			"This tool’s configuration changed since you reviewed it. Check the updated configuration, then install again.",
 		);
 	}
 }
@@ -702,13 +703,38 @@ export function createMarketplaceApi(deps: MarketplaceDependencies): Marketplace
 					headers: { authorization: basicAuthHeader(connection) },
 				});
 				if (!response.ok) {
-					throw new KernelError("BUSINESS", "Kilo could not start MCP sign-in.");
+					throw new KernelError("BUSINESS", "Kilo could not start sign-in for this tool.");
 				}
 				const status = marketplaceMcpStatusSchema.parse(await response.json());
 				if (status.status === "failed" || status.status === "needs_client_registration") {
 					throw new KernelError("BUSINESS", status.error);
 				}
 				return { ok: true as const };
+			} catch (error) {
+				return operationError(error);
+			}
+		},
+		workspaceTools: async ({ workspaceId }) => {
+			try {
+				const target = await resolveWorkspace(workspaceId);
+				const connection = await deps.connect();
+				const authorization = Buffer.from(`${connection.username}:${connection.password}`).toString(
+					"base64",
+				);
+				const get = async (pathname: string) => {
+					const url = new URL(pathname, connection.baseUrl);
+					url.searchParams.set("directory", target.directory);
+					const response = await deps.fetch(url, {
+						headers: { authorization: `Basic ${authorization}` },
+					});
+					if (!response.ok) throw new Error(`Kilo ${pathname} returned ${response.status}.`);
+					return (await response.json()) as unknown;
+				};
+				const [listed, inventory] = await Promise.all([
+					snapshot(workspaceId),
+					readWorkspaceInventory(get),
+				]);
+				return { tools: await workspaceToolsFrom(target, listed, inventory, displayName) };
 			} catch (error) {
 				return operationError(error);
 			}
@@ -750,15 +776,15 @@ export function createMarketplaceApi(deps: MarketplaceDependencies): Marketplace
 					}),
 				]);
 				if (primaryResponse.status === 404) {
-					throw new KernelError("NOT_FOUND", `MCP server "${id}" is not configured.`);
+					throw new KernelError("NOT_FOUND", `Tool "${id}" is not configured.`);
 				}
 				if (!primaryResponse.ok) {
-					throw new KernelError("BUSINESS", `Kilo could not reconnect MCP "${id}".`);
+					throw new KernelError("BUSINESS", `Kilo could not reconnect the tool "${id}".`);
 				}
 				const statuses = await mcpStatusesForDirectory(connection, primaryDir);
 				const status: MarketplaceMcpStatus = statuses[id] ?? {
 					status: "failed",
-					error: "MCP server status was unavailable after reconnect.",
+					error: "Tool status was unavailable after reconnecting.",
 				};
 				return { ok: true as const, id, status };
 			} catch (error) {

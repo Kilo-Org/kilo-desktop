@@ -31,7 +31,12 @@
 		"kilo.shell/reading-usage": "optional",
 		"kilo.shell/appearance": "optional",
 		"kilo.work-sessions/saved-items": "optional",
-		"kilo.work-sessions/saved-source": "optional"
+		"kilo.work-sessions/saved-source": "optional",
+		"kilo.work-sessions/model-picker": "optional",
+		"kilo.shell/settings-section": "optional",
+		"kilo.core/agent-settings": "optional",
+		"kilo.work-sessions/workspace-config": "optional",
+		"kilo.work-sessions/workspace-settings-page": "optional"
 	},
 	"permissions": {
 		"host": ["clipboard", "os", "windows"],
@@ -571,6 +576,28 @@
 					"label": "Bookmarked chat",
 					"presentation": "bookmark",
 					"filter": "chats"
+				}
+			],
+			"kilo.work-sessions/model-picker": [
+				{
+					"id": "composer"
+				}
+			],
+			"kilo.shell/settings-section": [
+				{
+					"id": "agents",
+					"title": "Agents",
+					"description": "Agents you can use in any workspace.",
+					"category": "kilo.shell/ai",
+					"priority": 110
+				}
+			],
+			"kilo.work-sessions/workspace-settings-page": [
+				{
+					"id": "agents",
+					"title": "Agents",
+					"group": "ai",
+					"fills": "agents"
 				}
 			]
 		}

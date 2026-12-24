@@ -27,6 +27,8 @@ import { provideAgentCatalog } from "./agent-catalog";
 import { CONFIG_INSPECTION_PLUGINS, onlyCallers } from "./callers";
 import { inspectKiloConfig } from "./config-inspection";
 import { trackAiProviders, trackKiloExtensions, trackServerEnv } from "./contributions";
+import { activateAgentSettings } from "./agent-settings";
+import { activateProjectMemory } from "./project-memory";
 import { ContributedEnvManager } from "./ContributedEnvManager";
 import { provideConversations, type KiloChatClient } from "./conversations";
 import { provideGeneration } from "./conversations/generation";
@@ -380,6 +382,17 @@ export async function activateAgent(
 	});
 	const serverEnv = trackServerEnv(sdk, { contributedEnv });
 	const { mcpServers, agentExtensions } = trackKiloExtensions(sdk, { configuration });
+	activateProjectMemory(sdk, { connect: () => server.ensureRunning() });
+	activateAgentSettings(sdk, {
+		configuration,
+		kiloConfig,
+		userConfigDirectory: options.userConfigDirectory,
+		reloadAgents: async () => {
+			if (!server.isRunning) return;
+			const connection = await server.ensureRunning();
+			await disposeInstance(connection, connection.globalDirectory);
+		},
+	});
 
 	const applyConsent = (allowed: boolean) =>
 		server

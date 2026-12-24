@@ -8,7 +8,7 @@ import {
 	FolderIcon,
 	FolderOpenIcon,
 	MessageSquareIcon,
-	PencilIcon,
+	SettingsIcon,
 	PinIcon,
 	PlusIcon,
 	SearchIcon,
@@ -1226,8 +1226,8 @@ const WorkspaceShelfActions: FC<{
 				</Tooltip>
 				<DropdownMenuContent align="end" side="right">
 					<DropdownMenuItem onClick={() => openEdit(workspace)}>
-						<PencilIcon />
-						Edit
+						<SettingsIcon />
+						Workspace settings
 					</DropdownMenuItem>
 					<DropdownMenuItem variant="destructive" onClick={() => openDelete(workspace)}>
 						<Trash2Icon />

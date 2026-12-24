@@ -9,18 +9,18 @@ const CODE_CLASS =
 
 const WARNINGS: Record<McpConfigPreview["kind"], { title: string; description: string }> = {
 	local: {
-		title: "This MCP is started via a command on your computer",
+		title: "This tool is started via a command on your computer",
 		description:
 			"Kilo starts it with your user’s permissions, so it can access your files and network. Only install it if you trust the source.",
 	},
 	remote: {
-		title: "This MCP connects to an external server",
+		title: "This tool connects to an external server",
 		description:
 			"Kilo sends this server your requests and whatever its tools are given, which can include your code and files. Only install it if you trust the source.",
 	},
 	raw: {
-		title: "This MCP adds custom configuration",
-		description: "Kilo adds this to its MCP settings. Only install it if you trust the source.",
+		title: "This tool adds custom configuration",
+		description: "Kilo adds this to its tool settings. Only install it if you trust the source.",
 	},
 };
 

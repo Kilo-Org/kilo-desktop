@@ -29,6 +29,7 @@
 		"execa": "catalog:",
 		"jsonc-parser": "^3.3.1",
 		"lodash": "catalog:",
+		"yaml": "^2.9.0",
 		"zod": "catalog:"
 	},
 	"optionalDependencies": {

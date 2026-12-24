@@ -10,3 +10,5 @@ export * from "./window";
 export * from "./work-session-surfaces";
 export * from "./pane-windows";
 export * from "./workspace-source";
+export * from "./model-picker";
+export * from "./workspace-settings-page";

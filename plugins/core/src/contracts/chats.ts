@@ -168,6 +168,19 @@ const chatEvent = z.object({ chat: chatSummarySchema });
 const permissionEvent = z.object({ chatId: z.string(), permissionId: z.string() });
 const questionEvent = z.object({ chatId: z.string(), questionId: z.string() });
 
+/** How a permission request was answered, announced once the server has the answer. */
+export const permissionReplySchema = z.object({
+	chatId: z.string(),
+	permissionId: z.string(),
+	/** What was asked for, when the request could still be read before answering. */
+	permission: z.string().optional(),
+	patterns: z.array(z.string()),
+	reply: z.enum(["once", "always", "reject"]),
+	/** The person chose it; false for an automatic answer (auto-approve). */
+	interactive: z.boolean(),
+});
+export type PermissionReply = z.output<typeof permissionReplySchema>;
+
 /**
  * Every chat this app created on the Kilo server and its subagent chats,
  * shared by every window. `ready` is false until the list has been read from
@@ -274,6 +287,8 @@ export const Chats = defineDomainObject({
 		"work-completed": z.object({ chatId: z.string() }),
 		"permission-requested": permissionEvent,
 		"permission-resolved": permissionEvent,
+		/** A permission request was answered through `replyPermission`, and how. */
+		"permission-replied": permissionReplySchema,
 		"question-requested": questionEvent,
 		"question-resolved": questionEvent,
 	},

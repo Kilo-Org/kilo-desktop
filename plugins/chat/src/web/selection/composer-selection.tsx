@@ -52,7 +52,7 @@ const selectSignInExpired = (account: AccountState) => account.signInExpired;
  * once it lists Kilo models (read in main, refreshed when older than a few
  * minutes). Pending until kilo.core has read the AI providers.
  */
-function useModelCatalog() {
+export function useModelCatalog() {
 	const handle = useDomainObject(Models);
 	const models = useDomainObjectState(Models, selectModels);
 	const providerReady = useDomainObjectState(KiloAccount, selectProviderReady);

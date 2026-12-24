@@ -9,4 +9,5 @@ export * from "./saved";
 export * from "./vcs";
 export * from "./work-session-folders";
 export * from "./work-sessions";
+export * from "./workspace-config";
 export * from "./workspaces";

@@ -32,8 +32,9 @@ import {
 } from "../origin-database";
 import { readOriginWorkspaces } from "./import-origin";
 import { revealInFileManager } from "./reveal";
+import { activateWorkspaceConfig, type WorkspaceConfigOptions } from "./workspace-config";
 
-export interface WorkspacesOptions {
+export interface WorkspacesOptions extends WorkspaceConfigOptions {
 	readonly createId?: () => string;
 	readonly now?: () => number;
 	/** Origin's kilo-ui database, imported once. */
@@ -299,6 +300,7 @@ export function activateWorkspaces(sdk: PluginSdk, options: WorkspacesOptions = 
 		publish();
 	}
 
+	activateWorkspaceConfig(sdk, options);
 	publish();
 	void checkFolders();
 	const folderTimer = setInterval(

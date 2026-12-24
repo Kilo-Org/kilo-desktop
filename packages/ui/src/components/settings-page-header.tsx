@@ -8,9 +8,13 @@ import {
 	useState,
 	type ComponentProps,
 	type ReactNode,
+	type Ref,
 } from "react";
 import { createPortal } from "react-dom";
+import { ArrowUpRightIcon, XIcon } from "lucide-react";
 
+import { Button } from "@kilo-desktop/ui/components/button";
+import { DialogClose } from "@kilo-desktop/ui/components/dialog";
 import { useStableValue } from "@kilo-desktop/ui/hooks/use-stable";
 import { scrollIntoNearestView } from "@kilo-desktop/ui/lib/scroll-into-view";
 import { cn } from "@kilo-desktop/ui/lib/utils";
@@ -35,11 +39,108 @@ export type SettingsHeaderSlots = {
 
 const SettingsHeaderSlotsContext = createContext<SettingsHeaderSlots | null>(null);
 
-/**
- * Shell-only: the Settings modal's header. With it, `SettingsPageHeader`
- * renders into the modal header instead of atop the page.
- */
+/** Renders the page title and actions in the dialog header instead of the scroll area. */
 export const SettingsHeaderSlotsProvider = SettingsHeaderSlotsContext.Provider;
+
+export const SETTINGS_DIALOG_CLASS =
+	"top-[calc(50%+var(--shell-titlebar-height,2.5rem)/2)] flex h-[min(50rem,calc(100dvh-var(--shell-titlebar-height,2.5rem)-4rem))] w-[min(64rem,calc(100vw-4rem))] max-w-none gap-0 overflow-hidden p-0 [--settings-surface:var(--dialog-surface)] data-open:animate-none! sm:max-w-none";
+
+export const SETTINGS_SEARCH_CLASS =
+	"[&_[data-sidebar=search]]:bg-foreground/[0.05] hover:[&_[data-sidebar=search]]:bg-foreground/[0.07] focus-within:[&_[data-sidebar=search]]:bg-foreground/[0.08] focus-within:[&_[data-sidebar=search]]:ring-foreground/15 [&_[data-sidebar=search]]:gap-2 [&_[data-sidebar=search]]:rounded-lg focus-within:[&_[data-sidebar=search]]:ring-1";
+
+/** Settings labels use & but users may type either spelling. */
+export function settingsSearchText(text: string) {
+	return text.toLowerCase().replaceAll("&", " and ").trim().replace(/\s+/g, " ");
+}
+
+export function matchesSettingsLabel(label: string, needle: string) {
+	return settingsSearchText(label).includes(needle);
+}
+
+export function GlobalSettingsButton({
+	label,
+	onClick,
+	...props
+}: {
+	label: string;
+	onClick: () => void;
+	"data-qa-id"?: string;
+}) {
+	return (
+		<Button
+			{...props}
+			type="button"
+			variant="ghost"
+			size="icon-xs"
+			className="text-muted-foreground hover:text-foreground -my-1 size-5 align-middle"
+			aria-label={label}
+			title={label}
+			onClick={onClick}
+		>
+			<ArrowUpRightIcon aria-hidden />
+		</Button>
+	);
+}
+
+/** The fixed header and scrollable column shared by app and workspace settings. */
+export function SettingsPageFrame({
+	children,
+	breadcrumbs,
+	scroller,
+}: {
+	children: ReactNode;
+	breadcrumbs?: (titleSlot: (element: HTMLElement | null) => void) => ReactNode;
+	scroller?: Ref<HTMLDivElement>;
+}) {
+	const [title, setTitle] = useState<HTMLElement | null>(null);
+	const [description, setDescription] = useState<HTMLElement | null>(null);
+	const [actions, setActions] = useState<HTMLElement | null>(null);
+	return (
+		<div className="flex min-h-0 min-w-0 flex-1 flex-col" data-qa-id="settings-page">
+			<header className="flex shrink-0 items-center justify-between gap-4 pt-3 pr-7 pb-1.5 pl-4">
+				<div className="flex min-h-8 min-w-0 flex-1 items-center pl-4">
+					{breadcrumbs ? (
+						breadcrumbs(setTitle)
+					) : (
+						<div
+							ref={setTitle}
+							className="text-foreground flex min-w-0 items-center gap-2 text-sm font-semibold"
+						/>
+					)}
+				</div>
+				<div className="flex shrink-0 items-center gap-2">
+					<div ref={setActions} className="peer flex shrink-0 items-center gap-2 empty:hidden" />
+					<span
+						aria-hidden="true"
+						className="bg-border-subtle h-4 w-px shrink-0 peer-empty:hidden"
+					/>
+					<DialogClose
+						aria-label="Close settings"
+						data-qa-id="settings-close"
+						className="text-muted-foreground hover:text-foreground -mr-1.5"
+						render={<Button variant="ghost" size="icon-sm" />}
+					>
+						<XIcon />
+					</DialogClose>
+				</div>
+			</header>
+			<div
+				ref={scroller}
+				className="scroll-fade-y mb-2 flex min-h-0 flex-1 [scrollbar-gutter:stable] flex-col overflow-x-hidden overflow-y-auto pt-1.5 pr-4 pb-7 pl-4"
+			>
+				<div className="flex min-w-0 flex-1 flex-col has-[[data-settings-fill]]:min-h-0">
+					<div
+						ref={setDescription}
+						className="text-muted-foreground mb-4 min-w-0 pl-4 text-sm leading-normal text-pretty empty:hidden"
+					/>
+					<SettingsHeaderSlotsProvider value={{ title, description, actions }}>
+						{children}
+					</SettingsHeaderSlotsProvider>
+				</div>
+			</div>
+		</div>
+	);
+}
 
 /**
  * Page header for a settings section. Every section renders one as the first

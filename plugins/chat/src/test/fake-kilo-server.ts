@@ -360,6 +360,31 @@ export class FakeKiloServer {
 			const own = recorded.directory ? this.agentsByDirectory[recorded.directory] : undefined;
 			return json(own ?? this.agents);
 		}
+		if (first === "agent-builder" && request.method === "PUT") {
+			const body = recorded.body as Record<string, unknown>;
+			const name = decodeURIComponent(id!);
+			const [providerID, ...modelID] = typeof body.model === "string" ? body.model.split("/") : [];
+			const saved = {
+				name,
+				mode: body.mode ?? "all",
+				description: body.description,
+				prompt: body.prompt,
+				...(body.color ? { color: body.color } : {}),
+				...(providerID ? { model: { providerID, modelID: modelID.join("/") } } : {}),
+			};
+			this.agents = [...this.agents.filter((agent) => agent.name !== name), saved];
+			return json({
+				id: name,
+				scope: "global",
+				path: `/home/.config/kilo/agent/${name}.md`,
+				markdown: "",
+			});
+		}
+		if (url.pathname === "/kilocode/agent/remove") {
+			const { name } = recorded.body as { name: string };
+			this.agents = this.agents.filter((agent) => agent.name !== name);
+			return json(true);
+		}
 		if (url.pathname === "/provider") return json(this.providers);
 		if (url.pathname === "/config") {
 			const project = recorded.directory ? this.configByDirectory[recorded.directory] : undefined;

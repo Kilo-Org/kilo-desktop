@@ -246,7 +246,7 @@ describe("session list", () => {
 		await expect.element(page.getByTestId("workbench-launcher")).toBeVisible();
 	});
 
-	it("edits, deletes and adds workspaces through the workspace commands", async () => {
+	it("opens settings for, deletes and adds workspaces through the workspace commands", async () => {
 		await renderWorkSessions({
 			workspaces: [workspace("w-app", "App")],
 			localStorage: {
@@ -255,13 +255,13 @@ describe("session list", () => {
 		});
 
 		await list().getByTestId("session-list-workspace-actions-w-app").click({ force: true });
-		await page.getByRole("menuitem", { name: "Edit" }).click();
+		await page.getByRole("menuitem", { name: "Workspace settings" }).click();
 		await expect
 			.element(
-				page.getByTestId("workspace-form-dialog").getByRole("heading", { name: "Edit workspace" }),
+				page.getByTestId("workspace-settings-dialog").getByRole("heading", { name: "Overview" }),
 			)
 			.toBeVisible();
-		await page.getByRole("button", { name: "Cancel" }).click();
+		await userEvent.keyboard("{Escape}");
 
 		await list().getByTestId("session-list-workspace-actions-w-app").click({ force: true });
 		await page.getByRole("menuitem", { name: "Delete" }).click();

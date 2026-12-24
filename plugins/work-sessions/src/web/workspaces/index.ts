@@ -15,9 +15,9 @@ import { WorkspaceDialogsDialog } from "./WorkspaceDialogs";
 /**
  * The workspaces area: the workspace dialogs (a `kilo.shell/dialog`, opened
  * by the add / manage / edit / delete commands through kilo.shell's
- * navigation), the Local folder source of the New workspace dialog (through
- * its own `workspace-source` point) and the onboarding step that creates the
- * first workspace.
+ * navigation; "edit" opens the workspace's settings), the Local folder source
+ * of the New workspace dialog (through its own `workspace-source` point) and
+ * the onboarding step that creates the first workspace.
  */
 export function activateWorkspaces(sdk: PluginSdk): void {
 	sdk.extensions.implement(Dialog, "workspace-dialogs", WorkspaceDialogsDialog);
@@ -34,7 +34,14 @@ export function activateWorkspaces(sdk: PluginSdk): void {
 	command("manage-workspaces", () => ({ mode: "manage" }));
 	command("edit-workspace", (args) => {
 		const workspace = workspaceFromArgs(sdk, args);
-		return workspace ? { mode: "edit", workspaceId: workspace.id } : null;
+		if (!workspace) return null;
+		const page =
+			typeof args === "object" &&
+			args !== null &&
+			typeof (args as { page?: unknown }).page === "string"
+				? (args as { page: string }).page
+				: undefined;
+		return { mode: "edit", workspaceId: workspace.id, ...(page ? { page } : {}) };
 	});
 	command("delete-workspace", (args) => {
 		const workspace = workspaceFromArgs(sdk, args);

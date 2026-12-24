@@ -10,6 +10,8 @@ import { AiProviderPoint, Model, Models } from "./models";
 import { KiloServer } from "./server";
 import { SessionInfo } from "./session-info";
 import { AgentExtension, McpServer, ServerEnv, Tool, ToolApproval } from "./tools";
+import { KiloAgentSettings } from "./agent-settings";
+import { KiloProjectMemory } from "./project-memory";
 import { KiloWorkStyle } from "./work-style";
 
 export * from "./account";
@@ -23,6 +25,8 @@ export * from "./models";
 export * from "./server";
 export * from "./session-info";
 export * from "./tools";
+export * from "./agent-settings";
+export * from "./project-memory";
 export * from "./work-style";
 
 /**
@@ -56,6 +60,8 @@ export const CORE_DEFINITIONS: PluginDefinitions = {
 		Models,
 		ExternalApps,
 		KiloWorkStyle,
+		KiloAgentSettings,
+		KiloProjectMemory,
 	],
 	entities: [Chat, Model],
 };

@@ -69,7 +69,7 @@ const DEFAULT_EFFORT = "__default__";
 const selectWorkspaces = (state: WorkspacesState) => state.workspaces.length;
 
 /**
- * Settings → Agents → one agent: its finer controls. My agents save as each
+ * Settings → AI → Agents → one agent: its finer controls. My agents save as each
  * control changes (text when its field is left), into the agent's file; the
  * organization's and Kilo's built-ins are shown read-only, to duplicate.
  * Disabled is the app's switch (every workspace in Kilo Desktop).
@@ -193,7 +193,7 @@ export function AgentPage({
 				/>
 			</Group>
 
-			<Group title="Limits and tuning" description="Most agents work well with the defaults">
+			<Group title="Limits & tuning" description="Most agents work well with the defaults">
 				<Row
 					title="Step limit"
 					description="Stop after this many tool rounds and summarize what's left"

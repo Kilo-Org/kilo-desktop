@@ -7,7 +7,7 @@ import { KiloAgentSettings, KiloServer } from "@kilo-desktop/plugin-core/contrac
 
 import { directoryClient } from "../runtime/kilo-client";
 import { permissionFor, type AgentAccess } from "./agent-access";
-import { groupAgentLibrary } from "./agent-library";
+import { groupAgentLibrary, type LibraryAgent } from "./agent-library";
 
 /** What an agent saved from the Agents page holds (`agent/<name>.md` in the Kilo config folder). */
 export interface AgentDraft {
@@ -120,6 +120,41 @@ export function useAgentLibrary() {
 				throw failure(error, "Could not save the agent.");
 			}
 			await refresh();
+		},
+		/** The picker shows a simplified access preset, not the rules to save in a repo. */
+		shareExisting: async (agents: readonly LibraryAgent[], folder: string) => {
+			if (!server) throw new Error("Kilo isn't available.");
+			const connection = await server.methods.connect(undefined);
+			const global = directoryClient(connection, connection.globalDirectory);
+			const { data } = await global.config.get({}, { throwOnError: true });
+			const project = directoryClient(connection, folder);
+			const copies = agents.map((agent) => {
+				const source = data.agent?.[agent.name];
+				if (!source || (source.tools && Object.keys(source.tools).length)) {
+					throw new Error(
+						`Can't safely copy permissions for ${agent.displayName}. Add it without sharing instead.`,
+					);
+				}
+				const permission = source.permission;
+				const steps = source.steps ?? source.maxSteps;
+				return {
+					path_id: agent.name,
+					body_id: agent.name,
+					scope: "project" as const,
+					description: agent.description ?? "",
+					prompt: agent.prompt ?? "",
+					mode: agent.mode,
+					...(agent.model ? { model: agent.model } : {}),
+					...(agent.color ? { color: agent.color } : {}),
+					...(steps !== undefined ? { steps } : {}),
+					...(permission
+						? { permission: typeof permission === "string" ? { "*": permission } : permission }
+						: {}),
+				};
+			});
+			await Promise.all(
+				copies.map((copy) => project.agentBuilder.save(copy, { throwOnError: true })),
+			);
 		},
 		/** Saves a copy into a workspace folder's repo (`.kilo/agent/`), for its team. */
 		shareTo: async (draft: AgentDraft, folder: string) => {

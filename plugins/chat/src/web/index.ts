@@ -5,7 +5,6 @@ import { Chats, KiloServer } from "@kilo-desktop/plugin-core/contracts";
 import { SettingsSection } from "@kilo-desktop/plugin-shell/contracts";
 import { BotIcon } from "lucide-react";
 import {
-	AgentLibrary,
 	WorkspaceSettingsPage,
 	ModelPicker,
 	PaneKind,
@@ -101,7 +100,6 @@ export const chatWebEntry = definePlugin({
 			component: AgentsSettings,
 			icon: BotIcon,
 		});
-		sdk.extensions.implement(AgentLibrary, "agents", AgentsSettings);
 		sdk.extensions.implement(WorkspaceSettingsPage, "agents", {
 			component: WorkspaceAgentsPage,
 			icon: BotIcon,

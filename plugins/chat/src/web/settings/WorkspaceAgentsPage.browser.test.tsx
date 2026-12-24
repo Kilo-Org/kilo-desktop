@@ -58,7 +58,17 @@ async function renderPage(options: { disabled?: string[] } = {}) {
 const added = () => page.getByTestId("workspace-agents-added");
 const global = () => page.getByTestId("workspace-agents-global");
 
-describe("Workspace settings → Agents", () => {
+describe("Workspace settings → AI → Agents", () => {
+	it("opens global Agents from both the default and the agent menu", async () => {
+		const { host } = await renderPage();
+		await page.getByRole("button", { name: "Open Global Agents" }).click();
+		await global().getByRole("button", { name: "Ask actions" }).click();
+		await page.getByRole("menuitem", { name: "Open Global Agents" }).click();
+		await vi.waitFor(() => expect(host.shell.calls.openSettings).toHaveBeenCalledTimes(2));
+		expect(host.shell.calls.openSettings).toHaveBeenNthCalledWith(1, "kilo.chat/agents");
+		expect(host.shell.calls.openSettings).toHaveBeenNthCalledWith(2, "kilo.chat/agents");
+	});
+
 	it("lists the library agents this workspace uses, the repo's own, and the global ones", async () => {
 		await renderPage({ disabled: ["planner"] });
 
@@ -72,8 +82,26 @@ describe("Workspace settings → Agents", () => {
 		await expect.element(global().getByText("From Anaconda")).toBeVisible();
 	});
 
+	it("offers sharing instead of adding when every library agent is already here", async () => {
+		const { host, server } = await renderPage();
+		server.config = { agent: { planner: { permission: { bash: "deny" } } } };
+		await page.getByRole("button", { name: "Share agents" }).click();
+		const dialog = page.getByTestId("workspace-add-agents");
+		await expect.element(dialog.getByRole("heading", { name: "Share agents" })).toBeVisible();
+		await expect.element(dialog.getByRole("switch")).not.toBeInTheDocument();
+		const share = dialog.getByRole("button", { name: "Share", exact: true });
+		await expect.element(share).toBeDisabled();
+		await dialog.getByRole("checkbox", { name: "Planner" }).click();
+		await share.click();
+		await expect.element(dialog).not.toBeInTheDocument();
+		expect(server.requests.some(({ path }) => path === "/agent-builder/planner")).toBe(true);
+		expect(host.workSessions.calls.setAgentEnabled).not.toHaveBeenCalled();
+	});
+
 	it("removes an agent from this workspace and adds one back, sharing it with the repo", async () => {
 		const { host, server } = await renderPage({ disabled: ["planner"] });
+		const permission = { bash: "deny", edit: { "*": "ask", "private/*": "deny" } };
+		server.config = { agent: { planner: { permission, steps: 12 } } };
 
 		await added().getByRole("button", { name: "Code reviewer actions" }).click();
 		await page.getByRole("menuitem", { name: "Remove from workspace" }).click();
@@ -88,8 +116,8 @@ describe("Workspace settings → Agents", () => {
 		await page.getByRole("button", { name: "Add agents" }).click();
 		const dialog = page.getByTestId("workspace-add-agents");
 		await dialog.getByRole("checkbox", { name: "Planner" }).click();
-		await dialog.getByText("Also share with this repo's team").click();
-		await dialog.getByRole("button", { name: "Add" }).click();
+		await dialog.getByRole("switch", { name: "Share with team" }).click();
+		await dialog.getByRole("button", { name: "Add & share" }).click();
 
 		await vi.waitFor(() =>
 			expect(host.workSessions.calls.setAgentEnabled).toHaveBeenLastCalledWith({
@@ -104,6 +132,25 @@ describe("Workspace settings → Agents", () => {
 				(request.body as { scope?: string }).scope === "project",
 		);
 		expect(shared.map((request) => request.directory)).toEqual(["/projects/app"]);
+		expect(shared[0]?.body).toMatchObject({ permission, steps: 12 });
+	});
+
+	it("keeps the selection and allows adding without sharing if permissions are unavailable", async () => {
+		const { host, server } = await renderPage({ disabled: ["planner"] });
+		await page.getByRole("button", { name: "Add agents" }).click();
+		const dialog = page.getByTestId("workspace-add-agents");
+		await dialog.getByRole("checkbox", { name: "Planner" }).click();
+		const share = dialog.getByRole("switch", { name: "Share with team" });
+		await share.click();
+		await dialog.getByRole("button", { name: "Add & share" }).click();
+		await expect
+			.element(dialog.getByText(/Can't safely copy permissions for Planner/))
+			.toBeVisible();
+		expect(server.requests.some(({ path }) => path === "/agent-builder/planner")).toBe(false);
+		expect(host.workSessions.calls.setAgentEnabled).not.toHaveBeenCalled();
+		await share.click();
+		await dialog.getByRole("button", { name: "Add" }).click();
+		await expect.element(added().getByText("Planner")).toBeVisible();
 	});
 
 	it("overrides the default agent here and makes another agent the default", async () => {
@@ -129,6 +176,13 @@ describe("Workspace settings → Agents", () => {
 				agent: "plugin-reviewer",
 			}),
 		);
+		await added().getByRole("button", { name: "Plugin reviewer actions" }).click();
+		const remove = page.getByRole("menuitem", { name: "Remove from workspace" });
+		await expect.element(remove).toHaveAttribute("aria-disabled", "true");
+		await remove.hover();
+		await expect
+			.element(page.getByRole("tooltip"))
+			.toHaveTextContent("Make another agent the default first.");
 	});
 
 	it("hides a global agent in this workspace only", async () => {

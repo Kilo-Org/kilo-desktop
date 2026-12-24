@@ -46,8 +46,8 @@ test.afterAll(() => {
 	server.close();
 });
 
-test.describe("Agent Behavior settings @smoke", () => {
-	test("installs and removes a global MCP", async ({ appShellPage, marketplacePage }) => {
+test.describe("Tools & Skills settings @smoke", () => {
+	test("installs and removes an app-wide tool", async ({ appShellPage, marketplacePage }) => {
 		await appShellPage.verifyShellIsLoaded();
 		await appShellPage.openSettings();
 		await marketplacePage.openFromSettings();

@@ -41,7 +41,7 @@ import { useInstructionFiles } from "./useInstructionFiles";
 import { useProjectMemory } from "./useProjectMemory";
 import { OriginLabel } from "./WorkspaceModels";
 import { timeAgo, useNow } from "./WorkspacePermissions";
-import { GlobalDefaultsLink } from "./settings-scope";
+import { GlobalSettingsLink } from "./settings-scope";
 
 const GROUP_LABELS: Record<MemoryNote["group"], string> = {
 	project: "Project",
@@ -55,7 +55,7 @@ type Editing = { note?: MemoryNote };
  * Workspace settings → Memory & Instructions: Kilo's memory notes for this
  * workspace (kept on this computer, outside the repo), then what agents read
  * and use: the memory model, instruction files and the commit message
- * prompt, each from this workspace or inherited from Global Defaults.
+ * prompt, each from this workspace or inherited from global settings.
  */
 export function WorkspaceMemoryInstructions({ workspace }: { workspace: Workspace }) {
 	const scope = { kind: "workspace", workspace } as const;
@@ -123,7 +123,7 @@ export function WorkspaceMemoryInstructions({ workspace }: { workspace: Workspac
 							</SummaryCard.Actions>
 						</SummaryCard.Row>
 					</li>
-					{notes.length === 0 ? (
+					{memory.memory && notes.length === 0 ? (
 						<li className="text-muted-foreground px-4 py-3 text-sm">
 							{enabled
 								? "No notes yet. Agents add them as they learn about the project, or add one with New memory."
@@ -141,7 +141,7 @@ export function WorkspaceMemoryInstructions({ workspace }: { workspace: Workspac
 						/>
 					))}
 				</ul>
-				{memory.error ? <FieldError>{memory.error}</FieldError> : null}
+				{!editing && memory.error ? <FieldError>{memory.error}</FieldError> : null}
 			</SettingsSection>
 			<SettingsGroup title="Instructions">
 				<SummaryCard.Group>
@@ -166,7 +166,12 @@ export function WorkspaceMemoryInstructions({ workspace }: { workspace: Workspac
 						if (!enabled && !(await memory.setEnabled(true))) return;
 						if (await memory.save(text, group, editing.note?.key)) setEditing(null);
 					}}
-					onClose={() => setEditing(null)}
+					onClose={() => {
+						memory.resetChange();
+						setEditing(null);
+					}}
+					enabled={enabled}
+					error={memory.error}
 					busy={memory.busy}
 				/>
 			) : null}
@@ -233,11 +238,15 @@ function MemoryNoteRow({
 
 function MemoryNoteDialog({
 	note,
+	enabled,
+	error,
 	busy,
 	onSave,
 	onClose,
 }: {
 	note?: MemoryNote;
+	enabled: boolean;
+	error: string | null;
 	busy: boolean;
 	onSave(text: string, group: MemoryNote["group"]): void;
 	onClose(): void;
@@ -258,10 +267,15 @@ function MemoryNoteDialog({
 				<form onSubmit={submit} className="grid gap-4">
 					<DialogHeader>
 						<DialogTitle>{note ? "Edit memory" : "New memory"}</DialogTitle>
-						<DialogDescription>One fact agents should know about this project.</DialogDescription>
+						<DialogDescription>
+							{enabled
+								? "One fact agents should know about this project."
+								: "Saving this note will turn on memory for this workspace."}
+						</DialogDescription>
 					</DialogHeader>
 					<Textarea
 						aria-label="Memory"
+						disabled={busy}
 						autoFocus
 						value={text}
 						onChange={(event) => setText(event.target.value)}
@@ -269,6 +283,7 @@ function MemoryNoteDialog({
 						placeholder="Tests boot real kernels with createTestKernelPair"
 					/>
 					<Select
+						disabled={busy}
 						value={group}
 						items={items}
 						onValueChange={(next) => next && setGroup(next as MemoryNote["group"])}
@@ -284,6 +299,7 @@ function MemoryNoteDialog({
 							))}
 						</SelectContent>
 					</Select>
+					{error ? <FieldError>{error}</FieldError> : null}
 					<DialogFooter>
 						<Button type="button" variant="outline" disabled={busy} onClick={onClose}>
 							Cancel
@@ -298,7 +314,7 @@ function MemoryNoteDialog({
 	);
 }
 
-/** Instruction files, as one field of the Instructions card: this workspace's, then Global Defaults'. */
+/** Workspace instructions load before global instructions. */
 function InstructionFilesField({
 	files,
 	canAdd,
@@ -316,8 +332,8 @@ function InstructionFilesField({
 				<SummaryCard.Content>
 					<SummaryCard.Title>Instruction files</SummaryCard.Title>
 					<SummaryCard.Description className="flex items-center gap-1">
-						This workspace's files load first, then Global Defaults' files.
-						<GlobalDefaultsLink page="memory" label="Open instructions in Global Defaults" />
+						This workspace's files load first, then Global files.
+						<GlobalSettingsLink page="memory" label="Open Global instruction files" />
 					</SummaryCard.Description>
 				</SummaryCard.Content>
 				{canAdd ? (

@@ -25,7 +25,7 @@ import { KernelProvider } from "@kilo-desktop/kernel/web";
 import chatManifest from "@kilo-desktop/plugin-chat/plugin.json";
 import { CHAT_DEFINITIONS, Composer } from "@kilo-desktop/plugin-chat/contracts";
 import shellManifest from "@kilo-desktop/plugin-shell/plugin.json";
-import { SHELL_DEFINITIONS } from "@kilo-desktop/plugin-shell/contracts";
+import { Navigation, SHELL_DEFINITIONS } from "@kilo-desktop/plugin-shell/contracts";
 import workSessionsManifest from "@kilo-desktop/plugin-work-sessions/plugin.json";
 import {
 	WORK_SESSIONS_DEFINITIONS,
@@ -222,6 +222,23 @@ export async function bootMarketplaceHost(options: MarketplaceHostOptions) {
 	});
 
 	const shell = { manifest: shellManifest, definitions: SHELL_DEFINITIONS };
+	const openSettings = vi.fn();
+	const shellMain = definePlugin({
+		register(sdk) {
+			sdk.domainObjects.provide(Navigation, () => ({
+				initialState: { windows: {} },
+				methods: {
+					openSettings: (input) => openSettings(input),
+					navigate: unused,
+					goHome: unused,
+					openDialog: unused,
+					openTakeover: unused,
+					closeTakeover: unused,
+					reportLocation: unused,
+				},
+			}));
+		},
+	});
 	const chat: PluginRegistration[] = options.startNewChat
 		? [
 				{
@@ -233,7 +250,7 @@ export async function bootMarketplaceHost(options: MarketplaceHostOptions) {
 		: [];
 	const { main, renderer } = await createTestKernelPair({
 		main: [
-			shell,
+			{ ...shell, entry: shellMain },
 			workSessionsMain(
 				options.activeWorkspaceId ?? null,
 				options.activeWorkSession,
@@ -288,6 +305,7 @@ export async function bootMarketplaceHost(options: MarketplaceHostOptions) {
 	return {
 		main,
 		renderer,
+		openSettings,
 		queryClient,
 		tracked,
 		openExternal,

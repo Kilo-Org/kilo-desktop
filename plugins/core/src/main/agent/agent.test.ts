@@ -3,6 +3,7 @@ import path from "node:path";
 
 import { parse } from "jsonc-parser";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { parse as parseYaml } from "yaml";
 
 import { KernelDaemons, type PluginSdk } from "@kilo-desktop/kernel";
 import { type MainKernel } from "@kilo-desktop/kernel/main";
@@ -881,6 +882,42 @@ describe("editing the user's own agents", () => {
 			changes: { variant: null, hidden: null },
 		});
 		expect(await read()).not.toMatch(/variant|hidden/);
+	});
+
+	it.each([
+		["deny", { "*": "deny" }],
+		["{ edit: allow, '*': deny, webfetch: deny }", { "*": "deny", webfetch: "deny" }],
+	])(
+		"keeps unrelated restrictions when changing write access from %s",
+		async (permission, kept) => {
+			const { settings, read } = await bootWithAgent(
+				`---\npermission: ${permission}\n---\nPlan.\n`,
+			);
+
+			await settings.methods.updateAgent({
+				name: "planner",
+				changes: { permission: { edit: "allow", bash: "ask" } },
+			});
+
+			const { permission: rules } = parseYaml((await read()).split("---")[1]!);
+			expect(rules).toEqual({ ...kept, edit: "allow", bash: "ask" });
+			expect(Object.keys(rules).indexOf("edit")).toBeGreaterThan(Object.keys(rules).indexOf("*"));
+		},
+	);
+
+	it("keeps both fields when two settings autosave together", async () => {
+		const { settings, read } = await bootWithAgent("---\nmode: primary\n---\nPlan.\n");
+
+		await Promise.all([
+			settings.methods.updateAgent({ name: "planner", changes: { steps: 12 } }),
+			settings.methods.updateAgent({ name: "planner", changes: { hidden: true } }),
+		]);
+
+		expect(parseYaml((await read()).split("---")[1]!)).toEqual({
+			mode: "primary",
+			steps: 12,
+			hidden: true,
+		});
 	});
 
 	it("refuses an agent that has no file of its own", async () => {

@@ -4,7 +4,7 @@ import { KernelDialogs } from "@kilo-desktop/kernel";
 import { useDomainObject } from "@kilo-desktop/kernel/web";
 
 import { WorkspaceConfig, type InstructionFile } from "../../../contracts";
-import { scopeId, scopeKey, type SettingsScope } from "./settings-scope";
+import { scopeId, scopeKey, updateScopedSettings, type SettingsScope } from "./settings-scope";
 
 const errorMessage = (reason: unknown, fallback: string) =>
 	reason instanceof Error && reason.message ? reason.message : fallback;
@@ -29,7 +29,7 @@ export function useInstructionFiles(scope: SettingsScope) {
 	});
 	const change = useMutation({
 		mutationFn: (request: () => Promise<{ files: InstructionFile[] }>) => request(),
-		onSuccess: (result) => queryClient.setQueryData(queryKey, result.files),
+		onSuccess: (result) => updateScopedSettings(queryClient, queryKey, result.files),
 	});
 	const run = (request: () => Promise<{ files: InstructionFile[] }>) =>
 		change.mutateAsync(request).catch(() => undefined);

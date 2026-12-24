@@ -22,7 +22,7 @@ export * from "./schemas";
 /**
  * kilo.marketplace's public surface: Kilo's Marketplace of agents, skills and
  * MCP servers, installed into Kilo's global or a workspace's config, as the
- * `marketplace` domain object in main. Its page is the Agent Behavior
+ * `marketplace` domain object in main. Its page is the Tools & Skills
  * settings section.
  */
 export const MARKETPLACE_PLUGIN_ID = "kilo.marketplace";

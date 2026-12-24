@@ -36,7 +36,6 @@
 		"kilo.shell/settings-section": "optional",
 		"kilo.core/agent-settings": "optional",
 		"kilo.work-sessions/workspace-config": "optional",
-		"kilo.work-sessions/agent-library": "optional",
 		"kilo.work-sessions/workspace-settings-page": "optional"
 	},
 	"permissions": {
@@ -532,16 +531,11 @@
 					"priority": 110
 				}
 			],
-			"kilo.work-sessions/agent-library": [
-				{
-					"id": "agents"
-				}
-			],
 			"kilo.work-sessions/workspace-settings-page": [
 				{
 					"id": "agents",
 					"title": "Agents",
-					"group": "behavior",
+					"group": "ai",
 					"fills": "agents"
 				}
 			]

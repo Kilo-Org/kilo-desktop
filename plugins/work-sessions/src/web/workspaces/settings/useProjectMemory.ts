@@ -49,6 +49,7 @@ export function useProjectMemory(workspace: Workspace) {
 				? message(read.error, "Kilo's memory couldn't be read.")
 				: null,
 		busy: change.isPending,
+		resetChange: change.reset,
 		setEnabled: (enabled: boolean) =>
 			memory && directory
 				? run(() => memory.methods.setEnabled({ directory, enabled }))

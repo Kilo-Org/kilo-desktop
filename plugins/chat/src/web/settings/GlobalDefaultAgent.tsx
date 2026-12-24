@@ -27,7 +27,7 @@ import { KILO_DEFAULT_AGENT } from "./useWorkspaceAgents";
 const selectWorkspaces = (state: WorkspacesState) => state.workspaces;
 
 /**
- * Global Defaults → Agents: the agent every workspace starts sessions with
+ * Settings → AI → Agents: the agent every workspace starts sessions with
  * (`default_agent` in the global kilo.json) and which workspaces choose their
  * own, each opening that workspace's Agents page.
  */
@@ -52,7 +52,11 @@ export function GlobalDefaultAgent({ library }: { library: AgentLibrary }) {
 	const save = useMutation({
 		mutationFn: (agent: string | null) =>
 			config!.methods.setDefaultAgent({ workspaceId: null, agent }),
-		onSettled: () => queryClient.invalidateQueries({ queryKey }),
+		onSettled: () =>
+			Promise.all([
+				queryClient.invalidateQueries({ queryKey }),
+				queryClient.invalidateQueries({ queryKey: ["kilo.chat", "workspace-agents"] }),
+			]),
 	});
 	if (!read.data) return null;
 	const agents = [

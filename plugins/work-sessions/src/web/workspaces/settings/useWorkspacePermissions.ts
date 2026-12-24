@@ -9,7 +9,7 @@ import {
 	type PermissionRuleEntry,
 	type PermissionRules,
 } from "../../../contracts";
-import { scopeId, scopeKey, type SettingsScope } from "./settings-scope";
+import { scopeId, scopeKey, updateScopedSettings, type SettingsScope } from "./settings-scope";
 
 const message = (reason: unknown, fallback: string) =>
 	reason instanceof Error && reason.message ? reason.message : fallback;
@@ -52,7 +52,7 @@ export function useWorkspacePermissions(scope: SettingsScope) {
 	}, [config, workspaceId, queryClient]);
 	const changeRules = useMutation({
 		mutationFn: (request: () => Promise<PermissionRules>) => request(),
-		onSuccess: (next) => queryClient.setQueryData(rulesKey, next),
+		onSuccess: (next) => updateScopedSettings(queryClient, rulesKey, next),
 	});
 	const save = (request: () => Promise<PermissionRules>) =>
 		changeRules.mutateAsync(request).then(

@@ -24,7 +24,7 @@ export interface Override {
 
 /**
  * Which workspaces override each Global Default (their kilo.json sets their
- * own value), read fresh each time Global Defaults opens, and a way to open
+ * own value), read fresh when a global AI section opens, and a way to open
  * one of those workspaces' settings on the page that holds the setting.
  */
 export function useGlobalOverrides() {

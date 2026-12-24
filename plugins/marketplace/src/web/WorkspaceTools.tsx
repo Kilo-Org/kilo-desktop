@@ -3,6 +3,7 @@ import { CircleAlertIcon, CommandIcon, PlusIcon, SearchIcon, Trash2Icon } from "
 import { useDeferredValue, useEffect, useState } from "react";
 
 import { useDomainObject } from "@kilo-desktop/kernel/web";
+import { Navigation } from "@kilo-desktop/plugin-shell/contracts";
 import {
 	WorkspaceConfig,
 	type WorkspaceMcpServer,
@@ -17,6 +18,7 @@ import {
 	InputGroupInput,
 } from "@kilo-desktop/ui/components/input-group";
 import {
+	GlobalSettingsButton,
 	SettingsPageHeader,
 	SettingsSection,
 } from "@kilo-desktop/ui/components/settings-page-header";
@@ -25,6 +27,7 @@ import { Switch } from "@kilo-desktop/ui/components/switch";
 import { Toggle } from "@kilo-desktop/ui/components/toggle";
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
+import { MARKETPLACE_PLUGIN_ID, MARKETPLACE_SETTINGS_SECTION } from "../contracts/index";
 import type { MarketplaceItem, WorkspaceTool } from "../contracts/schemas";
 import { marketplaceQueryOptions, useMarketplace, useMarketplaceMutation } from "./marketplace";
 import {
@@ -33,20 +36,20 @@ import {
 	MarketplaceCatalogDialog,
 	TypeIcon,
 } from "./MarketplaceSettings";
-import { installedScopes } from "./marketplace-filter";
+import { installedScopes, selectToolsAndSkills } from "./marketplace-filter";
 
 type ToolType = WorkspaceTool["type"];
 type Origin = "app" | "overridden" | "workspace";
 
-const SECTIONS: ReadonlyArray<{ type: ToolType; title: string; filter: string }> = [
-	{ type: "mcp", title: "MCP servers", filter: "MCPs" },
-	{ type: "skill", title: "Skills", filter: "Skills" },
-	{ type: "command", title: "Commands", filter: "Commands" },
+const SECTIONS: ReadonlyArray<{ type: ToolType; title: string }> = [
+	{ type: "mcp", title: "Tools" },
+	{ type: "skill", title: "Skills" },
+	{ type: "command", title: "Commands" },
 ];
 
 const ORIGIN_STYLE: Record<Origin, { label: string; text: string; dot: string }> = {
 	app: {
-		label: "From App library",
+		label: "Global",
 		text: "text-muted-foreground",
 		dot: "border-muted-foreground border-[1.5px]",
 	},
@@ -69,7 +72,7 @@ function ToolIcon({ type }: { type: ToolType }) {
 }
 
 /**
- * Workspace settings → Tools (kilo.work-sessions' `workspace-settings-page`):
+ * Workspace settings → Tools & Skills (kilo.work-sessions' `workspace-settings-page`):
  * the MCP servers, skills and commands agents have in one workspace, from the
  * App library or the workspace's own. Only MCP servers can be turned off for
  * one workspace (`mcp.<name>.enabled` in its kilo.json), so only they toggle;
@@ -77,6 +80,7 @@ function ToolIcon({ type }: { type: ToolType }) {
  * the Kilo Marketplace, installing into this workspace.
  */
 export function WorkspaceTools({ workspace }: WorkspaceSettingsPageProps) {
+	const navigation = useDomainObject(Navigation);
 	const client = useMarketplace();
 	const config = useDomainObject(WorkspaceConfig);
 	const [search, setSearch] = useState("");
@@ -93,6 +97,7 @@ export function WorkspaceTools({ workspace }: WorkspaceSettingsPageProps) {
 	});
 	const catalog = useQuery({
 		...marketplaceQueryOptions(client, "list", input),
+		select: selectToolsAndSkills,
 		enabled: browsing || installing !== null,
 	});
 	const remove = useMarketplaceMutation("remove", { invalidates: ["list", "workspaceTools"] });
@@ -140,8 +145,23 @@ export function WorkspaceTools({ workspace }: WorkspaceSettingsPageProps) {
 	return (
 		<div className="flex min-w-0 flex-col gap-6" data-qa-id="workspace-tools">
 			<SettingsPageHeader
-				title="Tools"
-				description="Everything agents can call in this workspace."
+				title="Tools & Skills"
+				description={
+					<>
+						Manage tools, skills and commands for this workspace.{" "}
+						{navigation && (
+							<GlobalSettingsButton
+								label="Open Global Tools & Skills"
+								data-qa-id="workspace-tools-open-settings"
+								onClick={() => {
+									void navigation.methods.openSettings({
+										section: `${MARKETPLACE_PLUGIN_ID}/${MARKETPLACE_SETTINGS_SECTION}`,
+									});
+								}}
+							/>
+						)}
+					</>
+				}
 				actions={
 					<Button type="button" size="sm" onClick={() => setBrowsing(true)}>
 						<PlusIcon data-icon="inline-start" aria-hidden />
@@ -184,7 +204,7 @@ export function WorkspaceTools({ workspace }: WorkspaceSettingsPageProps) {
 							}
 						>
 							<ToolIcon type={section.type} />
-							{section.filter}
+							{section.title}
 							<span className="text-2xs tabular-nums opacity-60">{count(section.type)}</span>
 						</Toggle>
 					))}
@@ -201,9 +221,9 @@ export function WorkspaceTools({ workspace }: WorkspaceSettingsPageProps) {
 			{switchError ? <FieldError>{switchError}</FieldError> : null}
 			{remove.error ? <FieldError>{remove.error.message}</FieldError> : null}
 
-			{tools.isPending ? null : visible.length === 0 ? (
+			{!tools.data ? null : visible.length === 0 ? (
 				<p className={cn(SUMMARY_CARD_SURFACE, "text-muted-foreground px-4 py-3 text-sm")}>
-					{all.length === 0
+					{tools.data.tools.length === 0
 						? "No tools yet. Add one from the Kilo Marketplace."
 						: "No tools match. Try a different search or filter."}
 				</p>
@@ -253,7 +273,7 @@ export function WorkspaceTools({ workspace }: WorkspaceSettingsPageProps) {
 				snapshot={catalog.data}
 				isPending={catalog.isPending}
 				error={catalog.error}
-				types={["mcp", "skill"]}
+				workspaceId={workspace.id}
 				onInstall={(item) => {
 					setBrowsing(false);
 					setInstalling(item);
@@ -266,6 +286,7 @@ export function WorkspaceTools({ workspace }: WorkspaceSettingsPageProps) {
 					installed={installedScopes(installing, catalog.data.installed)}
 					targets={catalog.data.targets}
 					defaultWorkspaceId={workspace.id}
+					workspaceOnly
 					onInstalled={() => void tools.refetch()}
 					onClose={() => setInstalling(null)}
 				/>

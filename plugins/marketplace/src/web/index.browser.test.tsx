@@ -7,6 +7,7 @@ import { type KernelLogger } from "@kilo-desktop/kernel";
 import { createTestKernelPair } from "@kilo-desktop/kernel/testing";
 import { KernelProvider } from "@kilo-desktop/kernel/web";
 import { SettingsSection } from "@kilo-desktop/plugin-shell/contracts";
+import { expectSettingTargets, renderShell } from "@kilo-desktop/plugin-shell/testing";
 import { TooltipProvider } from "@kilo-desktop/ui/components/tooltip";
 
 import manifest from "../../plugin.json";
@@ -30,7 +31,25 @@ function recordingLogger() {
 }
 
 describe("kilo.marketplace's renderer entry", () => {
-	it("contributes the Agent Behavior settings section", async () => {
+	it("finds Tools & Skills by name or MCP and focuses the installed list search", async () => {
+		const { renderer } = await renderShell([
+			{ manifest, definitions: MARKETPLACE_DEFINITIONS, web: marketplaceWebEntry },
+		]);
+		await page.getByTestId("nav-settings").click();
+		await page.getByTestId("settings-search").fill("Tools and Skills");
+		await expect
+			.element(page.getByTestId("settings-section-kilo-marketplace"))
+			.toHaveTextContent("Tools & Skills");
+		await page.getByTestId("settings-search").fill("MCP");
+		await page
+			.getByTestId("settings-results")
+			.getByRole("link", { name: /Tools & Skills/ })
+			.click();
+		await expect.element(page.getByTestId("marketplace-search")).toHaveFocus();
+		await expectSettingTargets(renderer, "kilo.marketplace");
+	});
+
+	it("contributes the Tools & Skills settings section", async () => {
 		const host = await bootMarketplaceHost({
 			handlers: {
 				list: unused,
@@ -46,7 +65,10 @@ describe("kilo.marketplace's renderer entry", () => {
 
 		const [section] = host.renderer.extensions.list(SettingsSection);
 		expect(section?.key).toBe("kilo.marketplace/kilo-marketplace");
-		expect(section?.metadata).toMatchObject({ title: "Agent Behavior", category: "kilo.shell/ai" });
+		expect(section?.metadata).toMatchObject({
+			title: "Tools & Skills",
+			category: "kilo.shell/ai",
+		});
 		expect(section?.implementation?.component).toBe(MarketplaceSettings);
 	});
 

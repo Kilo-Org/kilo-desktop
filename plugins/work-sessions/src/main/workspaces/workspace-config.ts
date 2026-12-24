@@ -58,8 +58,8 @@ const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ?
  * Reads a workspace's own kilo.json on request (nothing is cached: the file
  * belongs to the user and changes outside the app). Its settings are reported
  * as differences from the app because project config overrides global config
- * in the Kilo CLI. The only write is the workspace's `instructions` list,
- * edited in place so the rest of the file (comments included) is untouched.
+ * in the Kilo CLI. Edits are serialized by folder so overlapping saves from
+ * different settings pages or windows don't overwrite each other.
  * Instruction files are listed the way the CLI reads them: files found by
  * name, then `instructions` entries, workspace before global.
  */
@@ -334,8 +334,12 @@ export function activateWorkspaceConfig(
 				await reload(workspaceId);
 			},
 			removeInstructionFile: async ({ workspaceId, entry }) => {
-				await editInstructions(folderOf(workspaceId), (entries) =>
-					entries.filter((candidate) => candidate !== entry),
+				const folder = folderOf(workspaceId);
+				const target = instructionPath(folder, entry);
+				await editInstructions(folder, (entries) =>
+					entries.filter((candidate) =>
+						target === null ? candidate !== entry : instructionPath(folder, candidate) !== target,
+					),
 				);
 				await reload(workspaceId);
 				return listFiles(workspaceId);
@@ -353,6 +357,12 @@ function entryFor(folder: string, file: string): string {
 }
 
 const isPattern = (entry: string) => /^[a-z]+:\/\//i.test(entry) || /[*?[\]{}]/.test(entry);
+
+function instructionPath(folder: string, entry: unknown): string | null {
+	return typeof entry === "string" && entry && !isPattern(entry)
+		? path.resolve(folder, entry.replace(/^~(?=\/)/, homedir()))
+		: null;
+}
 
 async function exists(file: string): Promise<boolean> {
 	try {
@@ -383,11 +393,7 @@ async function instructionFilesIn(
 		: undefined;
 	const listed: unknown[] =
 		isRecord(parsed) && Array.isArray(parsed.instructions) ? parsed.instructions : [];
-	const resolved = listed.map((entry) =>
-		typeof entry === "string" && entry && !isPattern(entry)
-			? path.resolve(folder, entry.replace(/^~(?=\/)/, homedir()))
-			: null,
-	);
+	const resolved = listed.map((entry) => instructionPath(folder, entry));
 	const listedExists = await Promise.all(resolved.map((file) => (file ? exists(file) : false)));
 	for (const [index, entry] of listed.entries()) {
 		if (typeof entry !== "string" || !entry) continue;
@@ -410,16 +416,32 @@ async function instructionFilesIn(
 
 type ConfigEdit = readonly [path: readonly (string | number)[], value: unknown];
 
+const pendingEdits = new Map<string, Promise<void>>();
+
+async function editConfig(
+	folder: string,
+	edits: (config: Record<string, unknown>) => readonly ConfigEdit[],
+): Promise<void> {
+	const previous = pendingEdits.get(folder) ?? Promise.resolve();
+	const current = previous.catch(() => {}).then(() => applyConfigEdits(folder, edits));
+	pendingEdits.set(folder, current);
+	try {
+		await current;
+	} finally {
+		if (pendingEdits.get(folder) === current) pendingEdits.delete(folder);
+	}
+}
+
 /**
  * Applies edits to the folder's kilo.json in place (undefined removes a
  * value), creating kilo.json when there is none. Refuses a file it can't
  * parse rather than overwrite it.
  */
-async function editConfig(
+async function applyConfigEdits(
 	folder: string,
 	edits: (config: Record<string, unknown>) => readonly ConfigEdit[],
 ): Promise<void> {
-	const found = await firstReadable(folder);
+	const found = await findConfig(folder, "edit");
 	const filePath = found?.path ?? path.join(folder, "kilo.json");
 	let contents = found?.contents ?? "{}\n";
 	const errors: ParseError[] = [];
@@ -522,12 +544,22 @@ async function summarize(primaryFolder: string): Promise<WorkspaceConfigSummary>
 }
 
 async function firstReadable(folder: string) {
+	await pendingEdits.get(folder)?.catch(() => {});
+	return findConfig(folder, "read");
+}
+
+async function findConfig(folder: string, mode: "read" | "edit") {
 	for (const candidate of CONFIG_CANDIDATES) {
 		const filePath = path.join(folder, candidate);
 		try {
 			return { path: filePath, contents: await readFile(filePath, "utf8") };
-		} catch {
-			// Not there; try the next place the CLI looks.
+		} catch (error) {
+			if (mode === "edit" && (error as NodeJS.ErrnoException).code !== "ENOENT") {
+				throw new KernelError(
+					"UNAVAILABLE",
+					`${candidate} couldn't be read, so no settings were changed.`,
+				);
+			}
 		}
 	}
 	return null;

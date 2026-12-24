@@ -36,6 +36,7 @@ import {
 	SettingsSection,
 } from "@kilo-desktop/ui/components/settings-page-header";
 import { SUMMARY_CARD_SURFACE, SummaryCard } from "@kilo-desktop/ui/components/summary-card";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@kilo-desktop/ui/components/tooltip";
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
 import { agentAppearance } from "../selection/agent-catalog";
@@ -58,15 +59,12 @@ const MODE_LABELS: Record<LibraryAgent["mode"], string> = {
 type Dialog = { kind: "new"; copy?: LibraryAgent };
 
 /**
- * Settings → Agents (kilo.shell's `settings-section`): the agents available
+ * Settings → AI → Agents (kilo.shell's `settings-section`): the agents available
  * in every workspace, as Kilo lists them. My agents live in the user's Kilo
  * config folder and can be edited, duplicated and deleted; the organization's
  * can be duplicated; built-ins can be duplicated or turned off in the app.
  */
-export function AgentsSettings({
-	title,
-	showDefaultAgent = false,
-}: { title?: string; showDefaultAgent?: boolean } = {}) {
+export function AgentsSettings() {
 	const agents = useAgentLibrary();
 	const { catalog } = useModelCatalog();
 	const [dialog, setDialog] = useState<Dialog | null>(null);
@@ -165,7 +163,6 @@ export function AgentsSettings({
 	return (
 		<div className="flex min-w-0 flex-col gap-6" data-qa-id="agents-settings">
 			<SettingsPageHeader
-				{...(title ? { title } : {})}
 				actions={
 					<Button
 						type="button"
@@ -188,7 +185,7 @@ export function AgentsSettings({
 			{actionError ? <FieldError>{actionError}</FieldError> : null}
 			{agents.library ? (
 				<>
-					{showDefaultAgent ? <GlobalDefaultAgent library={agents.library} /> : null}
+					<GlobalDefaultAgent library={agents.library} />
 					<AgentSection title="My agents" description="Saved on this machine. Only you see these.">
 						{agents.library.mine.length > 0 ? (
 							rowsFor("mine", agents.library.mine)
@@ -336,7 +333,7 @@ function AgentRow({
 						>
 							<EllipsisIcon />
 						</DropdownMenuTrigger>
-						<DropdownMenuContent align="end" className="w-56">
+						<DropdownMenuContent align="end" className="w-40">
 							{section === "mine" ? (
 								<DropdownMenuItem onClick={onOpen}>
 									<PencilIcon />
@@ -361,14 +358,20 @@ function AgentRow({
 							{section === "builtIn" ? (
 								<>
 									{agent.disabled ? null : <DropdownMenuSeparator />}
-									<DropdownMenuItem onClick={() => onSetDisabled(!agent.disabled)}>
-										<BanIcon />
-										{agent.disabled ? "Enable" : "Disable"}
-									</DropdownMenuItem>
-									<p className="text-muted-foreground px-2 py-1.5 text-xs leading-snug">
-										Built-in agents can't be deleted. Disabling hides it in every workspace in Kilo
-										Desktop. Kilo restarts to apply it.
-									</p>
+									<Tooltip>
+										<TooltipTrigger
+											render={<DropdownMenuItem onClick={() => onSetDisabled(!agent.disabled)} />}
+										>
+											<BanIcon />
+											{agent.disabled ? "Enable" : "Disable"}
+										</TooltipTrigger>
+										<TooltipContent role="tooltip" side="right">
+											{agent.disabled
+												? "Makes this agent available in all workspaces."
+												: "Hides this agent in all workspaces."}{" "}
+											Kilo will restart to apply the change.
+										</TooltipContent>
+									</Tooltip>
 								</>
 							) : null}
 						</DropdownMenuContent>

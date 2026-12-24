@@ -45,9 +45,22 @@ describe("kilo.marketplace manifest", () => {
 		expect(contributions("kilo.shell/settings-section")).toEqual([
 			expect.objectContaining({
 				id: MARKETPLACE_SETTINGS_SECTION,
-				title: "Agent Behavior",
+				title: "Tools & Skills",
+				priority: 100,
 				category: "kilo.shell/ai",
 			}),
+		]);
+		expect(contributions("kilo.shell/setting")).toMatchObject([
+			{ section: MARKETPLACE_SETTINGS_SECTION, keywords: expect.arrayContaining(["MCPs"]) },
+		]);
+		expect(contributions("kilo.work-sessions/workspace-settings-page")).toMatchObject([
+			{
+				id: "tools",
+				title: "Tools & Skills",
+				group: "ai",
+				fills: "tools",
+				keywords: expect.arrayContaining(["MCPs"]),
+			},
 		]);
 		expect(contributions("kernel/telemetry-event")).toEqual([
 			{ id: MARKETPLACE_TELEMETRY_EVENTS.tabViewed, name: "Marketplace Tab Viewed" },

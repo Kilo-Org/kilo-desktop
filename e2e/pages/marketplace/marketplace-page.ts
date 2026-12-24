@@ -28,10 +28,19 @@ export class MarketplacePage {
 	private readonly removeConfirm = () => getLocatorByTestId("marketplace-remove-confirm");
 
 	async openFromSettings(): Promise<void> {
+		await expectElementToHaveText(
+			this.nav(),
+			"Tools & Skills",
+			"Settings should list Tools & Skills",
+		);
 		await click(this.nav());
-		await expectElementToBeVisible(this.section(), "Agent Behavior settings should be visible");
+		await expectElementToBeVisible(this.section(), "Tools & Skills settings should be visible");
 		await click(this.add());
 		await expectElementToBeVisible(this.catalog(), "Kilo Marketplace should be visible");
+		await expectElementToBeHidden(
+			getLocatorByTestId("marketplace-type-agent"),
+			"Agents should not be offered",
+		);
 		await click(this.mcps());
 		await expectElementToBeVisible(this.item(), {
 			message: "Fake Marketplace MCP should be visible",

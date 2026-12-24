@@ -59,7 +59,13 @@ const modelPickerPlugin = {
 			extensions: {
 				"kilo.work-sessions/model-picker": [{ id: "test" }],
 				"kilo.work-sessions/workspace-settings-page": [
-					{ id: "tools", title: "Tools", group: "tools-and-context", fills: "tools" },
+					{
+						id: "tools",
+						title: "Tools & Skills",
+						group: "ai",
+						fills: "tools",
+						keywords: ["MCPs"],
+					},
 				],
 			},
 		},
@@ -195,8 +201,8 @@ function fakeWorkspacesMain(
 							set([...workspaces.state.workspaces, created], workspaces.state.activeId);
 							return created;
 						},
-						update: (input) => {
-							calls.update(input);
+						update: async (input) => {
+							await calls.update(input);
 							fail();
 							const updated = { ...APP, ...input, folders: APP.folders } as Workspace;
 							set(
@@ -302,11 +308,12 @@ function fakeWorkspacesMain(
 						setModels: ({ workspaceId, ...changes }) => {
 							calls.setModels(changes);
 							calls.setModelsIn(workspaceId);
-							const next = { ...models.workspace };
+							const scope = workspaceId === null ? "global" : "workspace";
+							const next = { ...models[scope] };
 							for (const [key, value] of Object.entries(changes)) {
 								if (value !== undefined) next[key as keyof typeof next] = value;
 							}
-							models = { ...models, workspace: next };
+							models = { ...models, [scope]: next };
 							return models;
 						},
 						instructionFiles: listed,
@@ -555,6 +562,23 @@ describe("Workspace settings", () => {
 		);
 	});
 
+	it("keeps a pending rename when the same click picks a colour", async () => {
+		const { calls } = await openSettings();
+		let finishRename!: () => void;
+		calls.update.mockReturnValueOnce(
+			new Promise<void>((resolve) => {
+				finishRename = resolve;
+			}),
+		);
+		await settings().getByRole("textbox", { name: "Name" }).fill("Renamed");
+		await settings().getByRole("button", { name: "Green", exact: true }).click();
+		finishRename();
+		await vi.waitFor(() => expect(calls.update).toHaveBeenCalledTimes(2));
+		expect(calls.update).toHaveBeenLastCalledWith(
+			expect.objectContaining({ name: "Renamed", color: "#34D399" }),
+		);
+	});
+
 	it("saves a new identity colour as soon as it is picked", async () => {
 		const { calls } = await openSettings();
 
@@ -639,6 +663,19 @@ describe("Workspace settings", () => {
 		await expect.element(settings().getByRole("textbox", { name: "Name" })).toHaveValue("Docs");
 	});
 
+	it("keeps the page but not a draft permission rule when switching workspaces", async () => {
+		await openSettings({ workspaces: [APP, DOCS] });
+		await settings().getByRole("button", { name: "Permissions" }).click();
+		await settings().getByRole("button", { name: "Add rule" }).click();
+		const pattern = settings().getByRole("textbox", { name: "Pattern" });
+		await pattern.fill("git status*");
+		await settings().getByTestId("workspace-settings-picker").click();
+		await page.getByRole("menuitemradio", { name: "Docs" }).click();
+
+		await expect.element(settings().getByRole("heading", { name: "Permissions" })).toBeVisible();
+		await expect.element(pattern).not.toBeInTheDocument();
+	});
+
 	it("shows pages that aren't ready yet as coming soon", async () => {
 		await openSettings();
 
@@ -672,7 +709,7 @@ describe("Workspace settings", () => {
 
 		await expect.element(settings().getByText("No kilo.json")).toBeVisible();
 		await expect
-			.element(settings().getByText("Nothing yet. Every setting comes from Global Defaults."))
+			.element(settings().getByText("No overrides. This workspace uses Global AI settings."))
 			.toBeVisible();
 	});
 
@@ -735,6 +772,22 @@ describe("Workspace settings", () => {
 			expect(calls.removeInstructionFile).toHaveBeenCalledWith("docs/style.md");
 		});
 
+		it("shows save errors inside the memory editor and keeps the note for retry", async () => {
+			const { memoryCalls } = await openPage();
+			memoryCalls.remember.mockImplementationOnce(() => {
+				throw new KernelError("VALIDATION", "Memory is read-only.");
+			});
+			await settings().getByRole("button", { name: "New memory" }).click();
+			const editor = page.getByTestId("memory-note-dialog");
+			const note = editor.getByRole("textbox", { name: "Memory" });
+			await note.fill("Use pnpm");
+			await editor.getByRole("button", { name: "Save" }).click();
+			await expect.element(editor.getByText("Memory is read-only.")).toBeVisible();
+			await expect.element(note).toHaveValue("Use pnpm");
+			await editor.getByRole("button", { name: "Save" }).click();
+			await expect.element(settings().getByText("Use pnpm")).toBeVisible();
+		});
+
 		it("turns memory on, then adds, edits and forgets notes", async () => {
 			const { memoryCalls } = await openPage({ instructionFiles: [] });
 			const memory = settings().getByTestId("workspace-memory");
@@ -766,7 +819,7 @@ describe("Workspace settings", () => {
 			await expect.element(memory.getByText("Use pnpm 10, never npm")).not.toBeInTheDocument();
 		});
 
-		it("inherits the memory model from Global Defaults and overrides the commit prompt", async () => {
+		it("inherits the global memory model and overrides the commit prompt", async () => {
 			const { calls } = await openPage({
 				instructionFiles: [],
 				memorySettings: {
@@ -775,9 +828,9 @@ describe("Workspace settings", () => {
 				},
 			});
 			const model = settings().getByRole("group", { name: "Memory model" });
-			await expect.element(model.getByText("Global Defaults: anthropic/sonnet")).toBeVisible();
+			await expect.element(model.getByText("Global: anthropic/sonnet")).toBeVisible();
 			await expect
-				.element(model.getByRole("button", { name: "Open in Global Defaults" }))
+				.element(model.getByRole("button", { name: "Open Global Memory & Instructions" }))
 				.toBeVisible();
 
 			await settings()
@@ -832,7 +885,7 @@ describe("Workspace settings", () => {
 				defaultAgent: "code",
 			});
 			const row = settings().getByRole("group", { name: "Default model" });
-			await expect.element(row.getByText("Global Defaults: anthropic/sonnet")).toBeVisible();
+			await expect.element(row.getByText("Global: anthropic/sonnet")).toBeVisible();
 			await expect
 				.element(row.getByRole("combobox", { name: "Default model", exact: true }))
 				.toBeDisabled();
@@ -932,7 +985,7 @@ describe("Workspace settings", () => {
 			const rows = settings().getByTestId("workspace-permission-rule");
 
 			await expect.element(rows.nth(0).getByText("This workspace")).toBeVisible();
-			await expect.element(rows.nth(1).getByText("Global Defaults")).toBeVisible();
+			await expect.element(rows.nth(1).getByText("Global")).toBeVisible();
 			await expect
 				.element(settings().getByRole("button", { name: "Remove edit *" }))
 				.not.toBeInTheDocument();
@@ -953,7 +1006,7 @@ describe("Workspace settings", () => {
 			await openPermissions({ permissionRules: { workspace: [], global } });
 
 			await expect.element(settings().getByText("cmd6 *")).not.toBeInTheDocument();
-			await settings().getByRole("button", { name: "Show all 8 Global Defaults rules" }).click();
+			await settings().getByRole("button", { name: "Show all 8 Global rules" }).click();
 			await expect.element(settings().getByText("cmd6 *")).toBeVisible();
 		});
 
@@ -1006,13 +1059,42 @@ describe("Workspace settings", () => {
 		});
 	});
 
+	it("opens a direct link to the plugin filling Tools", async () => {
+		const { host } = await renderApp({ workspaces: [APP] });
+		await host.renderer.commands.execute("kilo.work-sessions/edit-workspace", {
+			workspaceId: APP.id,
+			page: "tools",
+		});
+		await expect.element(settings().getByText("Tools for App")).toBeVisible();
+	});
+
 	it("shows another plugin's page in place of the Tools placeholder", async () => {
 		await openSettings();
 
-		await settings().getByRole("button", { name: "Tools", exact: true }).click();
+		await settings().getByRole("button", { name: "Tools & Skills", exact: true }).click();
 
 		await expect.element(settings().getByText("Tools for App")).toBeVisible();
 		await expect.element(settings().getByText("Coming soon")).not.toBeInTheDocument();
+	});
+
+	it("keeps Overview above the five AI pages in global settings order", async () => {
+		await openSettings();
+		const nav = settings().getByRole("navigation", { name: "Workspace settings" });
+		expect(
+			nav
+				.getByRole("button")
+				.elements()
+				.map((button) => button.textContent),
+		).toEqual([
+			"App",
+			"Overview",
+			"Agents",
+			"Memory & Instructions",
+			"Models",
+			"Permissions",
+			"Tools & Skills",
+		]);
+		await expect.element(nav.getByText("AI", { exact: true })).toBeVisible();
 	});
 
 	it("has no Environment page", async () => {
@@ -1023,15 +1105,35 @@ describe("Workspace settings", () => {
 			.not.toBeInTheDocument();
 	});
 
+	it("can clear an empty search with Escape and open a matching page with Enter", async () => {
+		await openSettings();
+		const search = settings().getByRole("searchbox", { name: "Search workspace settings" });
+		await search.fill("absent");
+		await expect.element(settings().getByText("No matching pages")).toBeVisible();
+		await userEvent.keyboard("{Escape}");
+		await expect.element(search).toHaveValue("");
+		await search.fill("perm");
+		await userEvent.keyboard("{Enter}");
+		await expect.element(settings().getByRole("heading", { name: "Permissions" })).toBeVisible();
+		await expect.element(settings().getByRole("button", { name: "Overview" })).toBeVisible();
+	});
+
 	it("filters pages by search", async () => {
 		await openSettings();
 
-		await settings().getByRole("searchbox", { name: "Search workspace settings" }).fill("agen");
+		const search = settings().getByRole("searchbox", { name: "Search workspace settings" });
+		await search.fill("agen");
 
 		await expect.element(settings().getByRole("button", { name: "Agents" })).toBeVisible();
 		await expect
 			.element(settings().getByRole("button", { name: "Models" }))
 			.not.toBeInTheDocument();
+		for (const term of ["MCP", "Tools and Skills", "Tools & Skills"]) {
+			await search.fill(term);
+			await expect
+				.element(settings().getByRole("button", { name: "Tools & Skills" }))
+				.toBeVisible();
+		}
 	});
 });
 
@@ -1556,14 +1658,14 @@ describe("onboarding workspace step", () => {
 	});
 });
 
-describe("Global Defaults", () => {
+describe("Global AI settings", () => {
 	const MODELS = {
 		workspace: { model: null, smallModel: null, effort: null },
 		global: { model: "anthropic/sonnet", smallModel: null, effort: null },
 		defaultAgent: "code",
 	};
 
-	it("opens Settings › Global Defaults › Models from an inherited model in workspace settings", async () => {
+	it("opens Models directly from an inherited model in workspace settings", async () => {
 		await page.viewport(1280, 900);
 		const { host } = await renderApp({ workspaces: [APP], models: MODELS });
 		await host.renderer.commands.execute("kilo.work-sessions/edit-workspace", {
@@ -1572,13 +1674,61 @@ describe("Global Defaults", () => {
 		});
 		await expect.element(settings().getByRole("heading", { name: "Models" })).toBeVisible();
 
-		await settings().getByRole("button", { name: "Open Default model in Global Defaults" }).click();
-
-		await expect.element(settings()).not.toBeInTheDocument();
-		await expect.element(page.getByTestId("global-models")).toBeVisible();
+		const original = settings().element();
+		await settings()
+			.getByRole("button", { name: /Open Default model in global settings/i })
+			.click();
+		const models = page.getByTestId("global-models");
+		await expect.element(models).toBeVisible();
+		expect(original.isConnected).toBe(true);
+		await models
+			.getByRole("combobox", { name: "Default model", exact: true })
+			.selectOptions("anthropic/opus");
+		await page.getByTestId("settings-modal").getByTestId("settings-close").click();
+		await expect.element(page.getByTestId("settings-modal")).not.toBeInTheDocument();
+		await expect.element(settings().getByText("Global: anthropic/opus")).toBeVisible();
 	});
 
-	it("lists the pages with who overrides them, and opens that workspace on the page", async () => {
+	it("links workspace instruction files directly to Memory & Instructions", async () => {
+		await page.viewport(1280, 900);
+		const { host } = await renderApp({ workspaces: [APP], instructionFiles: [] });
+		await host.renderer.commands.execute("kilo.work-sessions/edit-workspace", {
+			workspaceId: APP.id,
+			page: "memory",
+		});
+		await settings().getByRole("button", { name: "Open Global instruction files" }).click();
+		await expect.element(page.getByTestId("global-instructions")).toBeVisible();
+		await expect
+			.element(page.getByTestId("settings-modal").getByTestId("settings-section-heading"))
+			.toHaveTextContent("Memory & Instructions");
+		await userEvent.keyboard("{Escape}");
+		await expect.element(page.getByTestId("settings-modal")).not.toBeInTheDocument();
+		await expect
+			.element(settings().getByRole("heading", { name: "Memory & Instructions" }))
+			.toBeVisible();
+	});
+
+	it("links workspace rules to the global Permissions section", async () => {
+		await page.viewport(1280, 900);
+		const { host } = await renderApp({
+			workspaces: [APP],
+			permissionRules: { workspace: [], global: [] },
+		});
+		await host.renderer.commands.execute("kilo.work-sessions/edit-workspace", {
+			workspaceId: APP.id,
+			page: "permissions",
+		});
+		await settings().getByRole("button", { name: "Add rule" }).click();
+		const pattern = settings().getByRole("textbox", { name: "Pattern" });
+		await pattern.fill("git status*");
+		await settings().getByRole("button", { name: "Open Global Permissions" }).click();
+		await expect.element(page.getByTestId("global-permissions")).toBeVisible();
+		await page.getByTestId("settings-modal").getByTestId("settings-close").click();
+		await expect.element(page.getByTestId("settings-modal")).not.toBeInTheDocument();
+		await expect.element(pattern).toHaveValue("git status*");
+	});
+
+	it("shows AI sections in the sidebar and opens a workspace from its model override", async () => {
 		await page.viewport(1280, 900);
 		const { host } = await renderApp({
 			workspaces: [APP],
@@ -1588,27 +1738,25 @@ describe("Global Defaults", () => {
 		await host.renderer
 			.sdkFor("kilo.work-sessions")
 			.domainObjects.get(Navigation)!
-			.methods.openSettings({ section: "kilo.work-sessions/global-defaults" });
-
-		const landing = page.getByTestId("global-defaults");
-		await expect
-			.element(landing.getByRole("button", { name: "Open Memory & Instructions" }))
-			.toBeVisible();
-		await landing.getByTestId("global-default-overrides").click();
+			.methods.openSettings({ section: "kilo.work-sessions/models" });
+		const sidebar = page.getByTestId("settings-sidebar");
+		await expect.element(sidebar.getByText("Memory & Instructions")).toBeVisible();
+		await expect.element(sidebar.getByText("Permissions")).toBeVisible();
+		await expect.element(sidebar.getByText("Global Defaults")).not.toBeInTheDocument();
+		await page.getByTestId("global-models").getByTestId("global-default-overrides").click();
 		await page.getByRole("button", { name: /App/ }).click();
 
 		await expect.element(settings().getByRole("heading", { name: "Models" })).toBeVisible();
 	});
 
-	it("saves a global model to Global Defaults, not a workspace", async () => {
+	it("saves a global model without changing the workspace", async () => {
 		await page.viewport(1280, 900);
 		const { host, calls } = await renderApp({ workspaces: [APP], models: MODELS });
 		await host.renderer
 			.sdkFor("kilo.work-sessions")
 			.domainObjects.get(Navigation)!
 			.methods.openSettings({
-				section: "kilo.work-sessions/global-defaults",
-				setting: "kilo.work-sessions/global-defaults-models",
+				section: "kilo.work-sessions/models",
 			});
 		const models = page.getByTestId("global-models");
 
@@ -1632,8 +1780,7 @@ describe("Global Defaults", () => {
 			.sdkFor("kilo.work-sessions")
 			.domainObjects.get(Navigation)!
 			.methods.openSettings({
-				section: "kilo.work-sessions/global-defaults",
-				setting: "kilo.work-sessions/global-defaults-memory",
+				section: "kilo.work-sessions/memory",
 			});
 		const model = page.getByRole("group", { name: "Memory model" });
 

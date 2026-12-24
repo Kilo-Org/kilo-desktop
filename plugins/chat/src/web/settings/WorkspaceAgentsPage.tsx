@@ -5,6 +5,7 @@ import {
 	PlusIcon,
 	RotateCcwIcon,
 	SettingsIcon,
+	Share2Icon,
 	ShieldIcon,
 	StarIcon,
 	EyeIcon,
@@ -42,10 +43,12 @@ import {
 	SelectValue,
 } from "@kilo-desktop/ui/components/select";
 import {
+	GlobalSettingsButton,
 	SettingsPageHeader,
 	SettingsSection,
 } from "@kilo-desktop/ui/components/settings-page-header";
 import { SUMMARY_CARD_SURFACE, SummaryCard } from "@kilo-desktop/ui/components/summary-card";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@kilo-desktop/ui/components/tooltip";
 import { Switch } from "@kilo-desktop/ui/components/switch";
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
@@ -56,29 +59,28 @@ import { prettyAgentName, type LibraryAgent } from "./agent-library";
 import { useWorkspaceAgents, type RepoAgent } from "./useWorkspaceAgents";
 
 const AGENTS_SECTION = "kilo.chat/agents";
-const GLOBAL_DEFAULTS_SECTION = "kilo.work-sessions/global-defaults";
-const GLOBAL_DEFAULTS_AGENTS = "kilo.work-sessions/global-defaults-agents";
 
 /**
- * Workspace settings → Agents (kilo.work-sessions' `workspace-settings-page`,
+ * Workspace settings → AI → Agents (kilo.work-sessions' `workspace-settings-page`,
  * in place of its placeholder): the agent new sessions start with here, the
  * library agents this workspace uses (and the repo's own), and the global
  * ones (built-in and the organization's), each switchable off here only.
  */
-export function WorkspaceAgentsPage({ workspace, onLeave }: WorkspaceSettingsPageProps) {
+export function WorkspaceAgentsPage({ workspace }: WorkspaceSettingsPageProps) {
 	const agents = useWorkspaceAgents(workspace);
 	const navigation = useDomainObject(Navigation);
 	const { catalog } = useModelCatalog();
 	const [adding, setAdding] = useState(false);
 	const modelName = (id: string | undefined) =>
 		id ? (catalog?.models.find((entry) => entry.id === id)?.name ?? id) : undefined;
-	const openSettings = navigation
-		? (section: string, setting?: string) => {
-				onLeave?.();
-				void navigation.methods.openSettings({ section, ...(setting ? { setting } : {}) });
+	const openAgentsSettings = navigation
+		? () => {
+				void navigation.methods.openSettings({ section: AGENTS_SECTION });
 			}
 		: undefined;
 	const added = agents.mine.filter(agents.isOn);
+	const shareOnly = added.length > 0 && added.length === agents.mine.length;
+	const ActionIcon = shareOnly ? Share2Icon : PlusIcon;
 	const selectable = [
 		...added,
 		...agents.repo.filter((agent) => agents.isOn(agent) && agent.mode !== "subagent"),
@@ -92,7 +94,7 @@ export function WorkspaceAgentsPage({ workspace, onLeave }: WorkspaceSettingsPag
 	return (
 		<div className="flex min-w-0 flex-col gap-6" data-qa-id="workspace-agents">
 			<SettingsPageHeader title="Agents" />
-			{agents.error ? <FieldError>{agents.error}</FieldError> : null}
+			{!adding && agents.error ? <FieldError>{agents.error}</FieldError> : null}
 			{agents.ready ? (
 				<>
 					<SummaryCard.Group>
@@ -103,11 +105,7 @@ export function WorkspaceAgentsPage({ workspace, onLeave }: WorkspaceSettingsPag
 							nameOf={nameOf}
 							busy={agents.busy}
 							onChange={(agent) => void agents.setDefault(agent)}
-							onChangeForAll={
-								openSettings
-									? () => openSettings(GLOBAL_DEFAULTS_SECTION, GLOBAL_DEFAULTS_AGENTS)
-									: undefined
-							}
+							onChangeForAll={openAgentsSettings}
 						/>
 						<SummaryCard.Row className="opacity-60">
 							<SummaryCard.Content>
@@ -130,14 +128,14 @@ export function WorkspaceAgentsPage({ workspace, onLeave }: WorkspaceSettingsPag
 								disabled={agents.busy || agents.mine.length === 0}
 								onClick={() => setAdding(true)}
 							>
-								<PlusIcon data-icon="inline-start" aria-hidden />
-								Add agents
+								<ActionIcon data-icon="inline-start" aria-hidden />
+								{shareOnly ? "Share agents" : "Add agents"}
 							</Button>
 						}
 					>
 						<p className="text-muted-foreground -mt-1 px-4 text-xs">
 							Agents from your library that this workspace uses. To change one, edit it in Settings
-							› Agents.
+							› AI › Agents.
 						</p>
 						<ul className={SUMMARY_CARD_SURFACE} data-qa-id="workspace-agents-added">
 							{added.length + agents.repo.length === 0 ? (
@@ -185,7 +183,7 @@ export function WorkspaceAgentsPage({ workspace, onLeave }: WorkspaceSettingsPag
 
 					<SettingsSection title="Global agents">
 						<p className="text-muted-foreground -mt-1 px-4 text-xs">
-							Available in every workspace. Manage them in Settings › Agents.
+							Available in every workspace. Manage them in Settings › AI › Agents.
 						</p>
 						<ul className={SUMMARY_CARD_SURFACE} data-qa-id="workspace-agents-global">
 							{agents.global.map((agent) => (
@@ -198,7 +196,7 @@ export function WorkspaceAgentsPage({ workspace, onLeave }: WorkspaceSettingsPag
 									busy={agents.busy}
 									onMakeDefault={() => void agents.setDefault(agent.name)}
 									onSetOn={(on) => void agents.setEnabled(agent.name, on)}
-									onManage={openSettings ? () => openSettings(AGENTS_SECTION) : undefined}
+									onManage={openAgentsSettings}
 								/>
 							))}
 						</ul>
@@ -208,12 +206,17 @@ export function WorkspaceAgentsPage({ workspace, onLeave }: WorkspaceSettingsPag
 			{adding ? (
 				<AddAgentsDialog
 					mine={agents.mine}
+					shareOnly={shareOnly}
+					error={agents.error}
 					isOn={agents.isOn}
 					busy={agents.busy}
 					onAdd={async (selected, share) => {
 						if (await agents.add(selected, share)) setAdding(false);
 					}}
-					onClose={() => setAdding(false)}
+					onClose={() => {
+						agents.resetChange();
+						setAdding(false);
+					}}
 				/>
 			) : null}
 		</div>
@@ -260,17 +263,7 @@ function DefaultAgentRow({
 						{own === null ? `Global: ${nameOf(inherited ?? "code")}` : "Overridden"}
 					</span>
 					{onChangeForAll ? (
-						<>
-							<span aria-hidden>·</span>
-							<button
-								type="button"
-								onClick={onChangeForAll}
-								className="text-foreground decoration-foreground/30 flex items-center gap-0.5 underline underline-offset-2"
-							>
-								Change for all
-								<ArrowUpRightIcon className="size-3" aria-hidden />
-							</button>
-						</>
+						<GlobalSettingsButton label="Open Global Agents" onClick={onChangeForAll} />
 					) : null}
 				</span>
 			</SummaryCard.Content>
@@ -386,15 +379,24 @@ function AddedRow({
 									Make default agent
 								</DropdownMenuItem>
 							) : null}
-							<DropdownMenuItem variant="destructive" disabled={isDefault} onClick={onRemove}>
-								<MinusIcon />
-								Remove from workspace
-							</DropdownMenuItem>
-							{isDefault ? (
-								<p className="text-muted-foreground px-2 py-1.5 text-xs">
+							<Tooltip disabled={!isDefault}>
+								<TooltipTrigger
+									render={
+										<DropdownMenuItem
+											variant="destructive"
+											disabled={isDefault}
+											className="data-disabled:pointer-events-auto"
+											onClick={onRemove}
+										/>
+									}
+								>
+									<MinusIcon />
+									Remove from workspace
+								</TooltipTrigger>
+								<TooltipContent role="tooltip" side="right">
 									Make another agent the default first.
-								</p>
-							) : null}
+								</TooltipContent>
+							</Tooltip>
 						</DropdownMenuContent>
 					</DropdownMenu>
 				</SummaryCard.Actions>
@@ -478,7 +480,7 @@ function GlobalRow({
 								<DropdownMenuSeparator />
 								<DropdownMenuItem onClick={onManage}>
 									<SettingsIcon />
-									Manage in Settings
+									Open Global Agents
 									<ArrowUpRightIcon className="ml-auto" />
 								</DropdownMenuItem>
 							</>
@@ -492,38 +494,62 @@ function GlobalRow({
 
 function AddAgentsDialog({
 	mine,
+	shareOnly,
+	error,
 	isOn,
 	busy,
 	onAdd,
 	onClose,
 }: {
 	mine: readonly LibraryAgent[];
+	shareOnly: boolean;
+	error: string | null;
 	isOn(agent: { name: string }): boolean;
 	busy: boolean;
 	onAdd(agents: LibraryAgent[], share: boolean): void;
 	onClose(): void;
 }) {
 	const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
-	const [share, setShare] = useState(false);
-	const picked = mine.filter((agent) => selected.has(agent.name));
-	const doesSomething = picked.some((agent) => !isOn(agent)) || (share && picked.length > 0);
+	const [share, setShare] = useState(shareOnly);
+	const available = share ? mine : mine.filter((agent) => !isOn(agent));
+	const picked = available.filter((agent) => selected.has(agent.name));
+	const adding = picked.some((agent) => !isOn(agent));
+	const action = !share
+		? "Add"
+		: shareOnly || (picked.length > 0 && !adding)
+			? "Share"
+			: "Add & share";
+	const shareHint = (
+		<>
+			Saves a copy in <code className="font-mono">.kilo/agent</code>. Commit the files to share them
+			with your team.
+		</>
+	);
 	return (
 		<Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
 			<DialogContent className="sm:max-w-md" data-qa-id="workspace-add-agents">
 				<DialogHeader>
-					<DialogTitle>Add agents</DialogTitle>
+					<DialogTitle>{shareOnly ? "Share agents" : "Add agents"}</DialogTitle>
 					<DialogDescription>
-						Pick agents from your library to use in this workspace.
+						{shareOnly ? shareHint : "Choose agents from your library to use in this workspace."}
 					</DialogDescription>
 				</DialogHeader>
-				<ul className="-mx-1 max-h-72 overflow-y-auto">
-					{mine.map((agent) => {
-						const here = isOn(agent);
+				<ul className={cn(SUMMARY_CARD_SURFACE, "max-h-72 overflow-y-auto")}>
+					{available.map((agent) => {
+						const here = !shareOnly && isOn(agent);
 						return (
 							<li key={agent.name}>
-								<label className="hover:bg-state-hover flex cursor-pointer items-center gap-2.5 rounded-md px-2 py-2">
+								<label className="hover:bg-state-hover flex cursor-pointer items-center gap-2.5 px-3 py-2.5">
+									<span className="flex size-4 shrink-0 items-center justify-center [&>svg]:size-4">
+										<AgentIcon name={agent.name} color={agent.color} />
+									</span>
+									<span className="min-w-0 flex-1 truncate text-sm">{agent.displayName}</span>
+									{here ? (
+										<span className="text-muted-foreground text-xs">Already added</span>
+									) : null}
 									<Checkbox
 										aria-label={agent.displayName}
+										disabled={busy}
 										checked={selected.has(agent.name)}
 										onCheckedChange={(checked) =>
 											setSelected((current) => {
@@ -534,38 +560,42 @@ function AddAgentsDialog({
 											})
 										}
 									/>
-									<span className="flex size-4 items-center justify-center [&>svg]:size-4">
-										<AgentIcon name={agent.name} color={agent.color} />
-									</span>
-									<span className="min-w-0 flex-1 truncate text-sm">{agent.displayName}</span>
-									{here ? (
-										<span className="text-muted-foreground text-xs">In this workspace</span>
-									) : null}
 								</label>
 							</li>
 						);
 					})}
 				</ul>
-				<label className="flex items-center gap-2 text-sm">
-					<Checkbox checked={share} onCheckedChange={(checked) => setShare(checked === true)} />
-					Also share with this repo's team
-				</label>
-				{share ? (
-					<p className="text-muted-foreground -mt-2 pl-6 text-xs">
-						Saves a copy in the repo's <code className="font-mono">.kilo/agent</code> folder. Commit
-						it to share.
-					</p>
+				{!shareOnly ? (
+					<label className="flex cursor-pointer items-center justify-between gap-4 text-sm">
+						<span className="flex flex-col gap-1">
+							Share with team
+							<span className="text-muted-foreground text-xs">{shareHint}</span>
+						</span>
+						<Switch
+							aria-label="Share with team"
+							disabled={busy}
+							checked={share}
+							onCheckedChange={(checked) => {
+								setShare(checked);
+								if (!checked)
+									setSelected(
+										new Set(picked.filter((agent) => !isOn(agent)).map((agent) => agent.name)),
+									);
+							}}
+						/>
+					</label>
 				) : null}
+				{error ? <FieldError>{error}</FieldError> : null}
 				<DialogFooter>
 					<Button type="button" variant="outline" disabled={busy} onClick={onClose}>
 						Cancel
 					</Button>
 					<Button
 						type="button"
-						disabled={busy || !doesSomething}
+						disabled={busy || picked.length === 0}
 						onClick={() => onAdd(picked, share)}
 					>
-						{busy ? "Adding…" : "Add"}
+						{busy ? "Saving…" : action}
 					</Button>
 				</DialogFooter>
 			</DialogContent>

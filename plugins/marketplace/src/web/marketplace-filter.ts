@@ -1,4 +1,22 @@
-import type { MarketplaceInstalled, MarketplaceItem } from "../contracts/schemas";
+import type {
+	MarketplaceInstalled,
+	MarketplaceItem,
+	MarketplaceSnapshot,
+	MarketplaceType,
+} from "../contracts/schemas";
+
+function isToolOrSkill({ type }: { type: MarketplaceType }) {
+	return type === "mcp" || type === "skill";
+}
+
+export function selectToolsAndSkills(snapshot: MarketplaceSnapshot): MarketplaceSnapshot {
+	return {
+		...snapshot,
+		items: snapshot.items.filter(isToolOrSkill),
+		installed: snapshot.installed.filter(isToolOrSkill),
+		included: snapshot.included.filter(isToolOrSkill),
+	};
+}
 
 export type MarketplaceStatusFilter = "all" | "installed";
 

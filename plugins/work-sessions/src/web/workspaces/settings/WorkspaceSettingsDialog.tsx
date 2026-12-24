@@ -6,7 +6,6 @@ import {
 	FolderIcon,
 	LayoutDashboardIcon,
 	PlugIcon,
-	SearchIcon,
 	ShieldCheckIcon,
 	type LucideIcon,
 } from "lucide-react";
@@ -30,13 +29,19 @@ import {
 	EmptyTitle,
 } from "@kilo-desktop/ui/components/empty";
 import {
-	InputGroup,
-	InputGroupAddon,
-	InputGroupInput,
-} from "@kilo-desktop/ui/components/input-group";
-import { SettingsPageHeader } from "@kilo-desktop/ui/components/settings-page-header";
+	SidebarGroupLabel,
+	SidebarMenuButton,
+	SidebarSearch,
+} from "@kilo-desktop/ui/components/sidebar";
+import {
+	SettingsPageFrame,
+	SettingsPageHeader,
+	SETTINGS_DIALOG_CLASS,
+	SETTINGS_SEARCH_CLASS,
+	settingsSearchText,
+	matchesSettingsLabel,
+} from "@kilo-desktop/ui/components/settings-page-header";
 import { SUMMARY_CARD_EMPTY } from "@kilo-desktop/ui/components/summary-card";
-import { cn } from "@kilo-desktop/ui/lib/utils";
 
 import type { Contribution } from "@kilo-desktop/kernel";
 import { RenderContribution, useExtensions } from "@kilo-desktop/kernel/web";
@@ -49,14 +54,13 @@ import {
 import { workspaceGlyphStyle } from "../workspace-glyph-style";
 import { WorkspaceMemoryInstructions } from "./WorkspaceMemoryInstructions";
 import { WorkspaceModels } from "./WorkspaceModels";
-import { LeaveForGlobalDefaults } from "./settings-scope";
 import { WorkspaceOverview } from "./WorkspaceOverview";
 import { WorkspacePermissions } from "./WorkspacePermissions";
 
 type BuiltInPageId = "overview" | "memory" | "models" | "agents" | "permissions" | "tools";
 /** A built-in page's id, or a contributed page's contribution key. */
 type PageId = string;
-type GroupId = "workspace" | "behavior" | "tools-and-context";
+type GroupId = "workspace" | "ai";
 
 type Page = {
 	id: PageId;
@@ -67,7 +71,7 @@ type Page = {
 	/** A contributed page (another plugin's `workspace-settings-page`). */
 	contributed?: WorkspaceSettingsPageImplementation;
 	/** Its contribution, to render it as its own plugin. */
-	contribution?: Contribution;
+	contribution?: Contribution<typeof WorkspaceSettingsPage>;
 	/** The built-in placeholder a contributed page replaces. */
 	fills?: BuiltInPageId;
 };
@@ -80,18 +84,11 @@ const BUILT_IN_GROUPS: readonly (Omit<PageGroup, "pages"> & {
 	{
 		id: "workspace",
 		title: "Workspace",
-		pages: [
-			{ id: "overview", title: "Overview", icon: LayoutDashboardIcon },
-			{
-				id: "memory",
-				title: "Memory & Instructions",
-				icon: BookOpenIcon,
-			},
-		],
+		pages: [{ id: "overview", title: "Overview", icon: LayoutDashboardIcon }],
 	},
 	{
-		id: "behavior",
-		title: "Behavior",
+		id: "ai",
+		title: "AI",
 		pages: [
 			{
 				id: "agents",
@@ -99,6 +96,7 @@ const BUILT_IN_GROUPS: readonly (Omit<PageGroup, "pages"> & {
 				icon: BotIcon,
 				upcoming: "The default agent and per-agent models.",
 			},
+			{ id: "memory", title: "Memory & Instructions", icon: BookOpenIcon },
 			{
 				id: "models",
 				title: "Models",
@@ -109,17 +107,11 @@ const BUILT_IN_GROUPS: readonly (Omit<PageGroup, "pages"> & {
 				title: "Permissions",
 				icon: ShieldCheckIcon,
 			},
-		],
-	},
-	{
-		id: "tools-and-context",
-		title: "Tools and context",
-		pages: [
 			{
 				id: "tools",
-				title: "Tools",
+				title: "Tools & Skills",
 				icon: PlugIcon,
-				upcoming: "The MCPs, skills, commands and plugins that are turned on.",
+				upcoming: "Manage tools and skills for this workspace.",
 			},
 		],
 	},
@@ -148,7 +140,7 @@ function usePageGroups(): readonly PageGroup[] {
 				.map((contribution) => [contribution.metadata.fills, contribution]),
 		);
 		const pages: Page[] = group.pages.map((page) => {
-			const filling = filled.get(page.id as "tools");
+			const filling = page.id === "agents" || page.id === "tools" ? filled.get(page.id) : undefined;
 			return filling ? pageFor(filling) : page;
 		});
 		for (const contribution of contributions) {
@@ -160,17 +152,7 @@ function usePageGroups(): readonly PageGroup[] {
 	});
 }
 
-/** The page a built-in id names now: itself, or the contributed page filling it. */
-function resolvePageId(groups: readonly PageGroup[], id: BuiltInPageId): PageId {
-	const pages = groups.flatMap((group) => group.pages);
-	return pages.find((page) => page.fills === id)?.id ?? id;
-}
-
-/**
- * Workspace settings, opened from a workspace's menu: a page nav (search and
- * a workspace switcher) beside the open page. Only Overview is built; the
- * rest are placeholders until per-workspace settings can be stored.
- */
+/** Direct links and Overview use built-in ids even when a plugin fills the page. */
 export function WorkspaceSettingsDialog({
 	workspace,
 	initialPage = "overview",
@@ -190,64 +172,64 @@ export function WorkspaceSettingsDialog({
 	const groups = usePageGroups();
 	const pages = groups.flatMap((group) => group.pages);
 	const [pageId, setPageId] = useState<PageId>(initialPage);
-	const page = pages.find((candidate) => candidate.id === pageId) ?? pages[0]!;
+	const page =
+		pages.find((candidate) => candidate.id === pageId || candidate.fills === pageId) ?? pages[0]!;
 	const pageTitles = Object.fromEntries(
 		BUILT_IN_GROUPS.flatMap((group) => group.pages).map((builtIn) => [builtIn.id, builtIn.title]),
 	) as Record<BuiltInPageId, string>;
 
 	return (
-		<LeaveForGlobalDefaults onLeave={onClose}>
-			<Dialog open onOpenChange={(open) => !open && onClose()}>
-				<DialogContent
-					data-qa-id="workspace-settings-dialog"
-					className="flex h-[min(50rem,calc(100dvh-4rem))] w-[min(64rem,calc(100vw-4rem))] max-w-none gap-0 overflow-hidden p-0 sm:max-w-none"
-				>
-					<DialogTitle className="sr-only">{`${workspace.name} settings`}</DialogTitle>
-					<nav aria-label="Workspace settings" className="flex w-52 shrink-0 flex-col gap-3 p-3">
-						<SettingsNav
-							groups={groups}
-							pageId={page.id}
-							onPageChange={setPageId}
-							switcher={
-								<WorkspaceSwitcher
-									workspace={workspace}
-									workspaces={workspaces}
-									onWorkspaceChange={onWorkspaceChange}
-								/>
-							}
-						/>
-					</nav>
-					<div className="scroll-fade-y min-w-0 flex-1 [scrollbar-gutter:stable] overflow-y-auto pt-12 pr-4 pb-7 pl-4">
-						<div className="mx-auto w-full max-w-3xl">
-							{page.id === "overview" ? (
-								<WorkspaceOverview
-									workspace={workspace}
-									unavailableFolderIds={unavailableFolderIds}
-									pageTitles={pageTitles}
-									onOpenPage={(id) => setPageId(resolvePageId(groups, id))}
-								/>
-							) : page.id === "memory" ? (
-								<WorkspaceMemoryInstructions workspace={workspace} />
-							) : page.id === "models" ? (
-								<WorkspaceModels workspace={workspace} />
-							) : page.id === "permissions" ? (
-								<WorkspacePermissions workspace={workspace} />
-							) : page.contributed ? (
-								<RenderContribution
-									contribution={page.contribution!}
-									props={{ workspace, onLeave: onClose }}
-									select={(implementation: WorkspaceSettingsPageImplementation) =>
-										implementation.component
-									}
-								/>
-							) : (
-								<UpcomingPage page={page} />
-							)}
-						</div>
+		<Dialog open onOpenChange={(open) => !open && onClose()}>
+			<DialogContent
+				data-qa-id="workspace-settings-dialog"
+				showCloseButton={false}
+				className={SETTINGS_DIALOG_CLASS}
+			>
+				<DialogTitle className="sr-only">{`${workspace.name} settings`}</DialogTitle>
+				<nav aria-label="Workspace settings" className="flex w-52 shrink-0 flex-col gap-3 p-3">
+					<SettingsNav
+						groups={groups}
+						pageId={page.id}
+						onPageChange={setPageId}
+						switcher={
+							<WorkspaceSwitcher
+								workspace={workspace}
+								workspaces={workspaces}
+								onWorkspaceChange={onWorkspaceChange}
+							/>
+						}
+					/>
+				</nav>
+				<SettingsPageFrame key={`${workspace.id}:${page.id}`}>
+					<div className="min-w-0">
+						{page.id === "overview" ? (
+							<WorkspaceOverview
+								workspace={workspace}
+								unavailableFolderIds={unavailableFolderIds}
+								pageTitles={pageTitles}
+								onOpenPage={setPageId}
+							/>
+						) : page.id === "memory" ? (
+							<WorkspaceMemoryInstructions workspace={workspace} />
+						) : page.id === "models" ? (
+							<WorkspaceModels workspace={workspace} />
+						) : page.id === "permissions" ? (
+							<WorkspacePermissions workspace={workspace} />
+						) : page.contributed ? (
+							<RenderContribution
+								contribution={page.contribution!}
+								props={{ workspace }}
+								select={(implementation: WorkspaceSettingsPageImplementation) =>
+									implementation.component
+								}
+							/>
+						) : (
+							<UpcomingPage page={page} />
+						)}
 					</div>
-				</DialogContent>
-			</Dialog>
-		</LeaveForGlobalDefaults>
+				</SettingsPageFrame>
+			</DialogContent>
+		</Dialog>
 	);
 }
 
@@ -263,51 +245,70 @@ function SettingsNav({
 	switcher: ReactNode;
 }) {
 	const [query, setQuery] = useState("");
-	const needle = query.trim().toLowerCase();
+	const needle = settingsSearchText(query);
 	const filtered = groups
 		.map((group) => ({
 			...group,
-			pages: group.pages.filter((page) => page.title.toLowerCase().includes(needle)),
+			pages: group.pages.filter(
+				(page) =>
+					matchesSettingsLabel(page.title, needle) ||
+					page.contribution?.metadata.keywords?.some((keyword) =>
+						matchesSettingsLabel(keyword, needle),
+					),
+			),
 		}))
 		.filter((group) => group.pages.length > 0);
+	const selectPage = (id: PageId) => {
+		setQuery("");
+		onPageChange(id);
+	};
 
 	return (
 		<>
-			<InputGroup className="bg-foreground/[0.05] hover:bg-foreground/[0.07] focus-within:bg-foreground/[0.08] has-[[data-slot=input-group-control]:focus-visible]:ring-foreground/15 h-8 shrink-0 rounded-lg border-0 shadow-none has-[[data-slot=input-group-control]:focus-visible]:ring-1">
-				<InputGroupAddon>
-					<SearchIcon aria-hidden />
-				</InputGroupAddon>
-				<InputGroupInput
-					type="search"
+			<div className={SETTINGS_SEARCH_CLASS}>
+				<SidebarSearch
 					value={query}
 					onChange={(event) => setQuery(event.currentTarget.value)}
+					onKeyDown={(event) => {
+						if (event.nativeEvent.isComposing) return;
+						if (event.key === "Escape" && query) {
+							event.preventDefault();
+							event.stopPropagation();
+							setQuery("");
+						}
+						const first = filtered[0]?.pages[0];
+						if (event.key === "Enter" && needle && first) selectPage(first.id);
+					}}
 					aria-label="Search workspace settings"
 					placeholder="Search"
 					data-qa-id="workspace-settings-search"
 				/>
-			</InputGroup>
+			</div>
 			{switcher}
-			<div className="scroll-fade-y -mx-1 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-1">
+			<div className="scroll-fade-y -mx-1 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-1 pb-0.5">
+				{filtered.length === 0 ? (
+					<p role="status" className="text-muted-foreground px-2 py-1 text-sm">
+						No matching pages
+					</p>
+				) : null}
 				{filtered.map((group) => (
 					<div key={group.title} className="flex flex-col gap-px">
-						<div className="text-sidebar-foreground/60 flex h-6 items-center px-2 text-xs font-medium">
+						<SidebarGroupLabel className="text-sidebar-foreground/60 h-6 px-2 text-xs font-medium">
 							{group.title}
-						</div>
+						</SidebarGroupLabel>
 						{group.pages.map(({ id, title, icon: Icon }) => (
-							<button
+							<SidebarMenuButton
 								key={id}
+								isActive={id === pageId}
 								type="button"
 								aria-current={id === pageId ? "page" : undefined}
 								data-qa-id={`workspace-settings-page-${id.replace(/[^a-z0-9-]+/gi, "-")}`}
-								onClick={() => onPageChange(id)}
-								className={cn(
-									"hover:bg-state-hover flex h-8 items-center gap-2 rounded-lg px-2 text-left text-sm transition-colors [&_svg]:size-3.5 [&_svg]:shrink-0",
-									id === pageId && "bg-state-selected hover:bg-state-selected",
-								)}
+								onClick={() => selectPage(id)}
+								className="gap-2 rounded-lg"
 							>
 								<Icon aria-hidden />
 								<span className="truncate">{title}</span>
-							</button>
+							</SidebarMenuButton>
 						))}
 					</div>
 				))}
@@ -375,7 +376,7 @@ function UpcomingPage({ page }: { page: Page }) {
 					</EmptyMedia>
 					<EmptyTitle>Coming soon</EmptyTitle>
 					<EmptyDescription>
-						{page.upcoming} Until then, this workspace follows Global Defaults.
+						{page.upcoming} Until then, this workspace uses Global AI settings.
 					</EmptyDescription>
 				</EmptyHeader>
 			</Empty>

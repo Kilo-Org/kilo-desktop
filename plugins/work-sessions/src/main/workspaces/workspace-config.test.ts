@@ -200,6 +200,24 @@ describe("instruction files", () => {
 		expect(removed.files.map((file) => file.entry)).toEqual(["/elsewhere/rules.md"]);
 	});
 
+	it("removes instructions by their displayed paths in both scopes", async () => {
+		const { config, workspaceId } = await setUp(
+			{ "kilo.json": JSON.stringify({ instructions: ["./notes.md", "rules/*.md"] }) },
+			{ "kilo.json": JSON.stringify({ instructions: ["security.md"] }) },
+		);
+		const { files } = await config.instructionFiles({ workspaceId });
+		for (const file of files) {
+			if (file.path) {
+				await config.removeInstructionFile({
+					workspaceId: file.scope === "global" ? null : workspaceId,
+					entry: file.entry,
+				});
+			}
+		}
+		const remaining = await config.instructionFiles({ workspaceId });
+		expect(remaining.files.map((file) => file.entry)).toEqual(["rules/*.md"]);
+	});
+
 	it("creates kilo.json when the workspace has none", async () => {
 		const { dir, config, workspaceId } = await setUp({ "notes.md": "n" });
 
@@ -595,6 +613,27 @@ describe("Global Defaults", () => {
 			reloaded,
 		};
 	}
+
+	it("does not edit a fallback config when the preferred file cannot be read", async () => {
+		const { config, globalDir, read } = await setUp({}, { "kilo.json": "{}" });
+		await mkdir(path.join(globalDir, "kilo.jsonc"));
+
+		await expect(config.setDefaultAgent({ workspaceId: null, agent: "plan" })).rejects.toThrow(
+			/kilo.jsonc/,
+		);
+		expect(await read()).toEqual({});
+	});
+
+	it("keeps concurrent edits to different global settings", async () => {
+		const { config, read } = await setUp({}, { "kilo.json": "{}" });
+
+		await Promise.all([
+			config.setDefaultAgent({ workspaceId: null, agent: "plan" }),
+			config.setMemorySettings({ workspaceId: null, memoryModel: "a/fast" }),
+		]);
+
+		expect(await read()).toEqual({ default_agent: "plan", memory_model: "a/fast" });
+	});
 
 	it("reads and writes the global config, reloading every workspace", async () => {
 		const { dir, config, read, reloaded } = await setUp(

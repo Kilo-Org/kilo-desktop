@@ -11,7 +11,7 @@ import { cn } from "@kilo-desktop/ui/lib/utils";
 import type { ModelPickerProps, Workspace } from "../../../contracts";
 import { SettingsGroup, SummaryCard } from "./settings-ui";
 import { useWorkspaceModels } from "./useWorkspaceModels";
-import { GlobalDefaultsLink, useModelPicker } from "./settings-scope";
+import { GlobalSettingsLink, useModelPicker } from "./settings-scope";
 
 export type Origin = "inherited" | "overridden" | "workspace-only";
 
@@ -138,8 +138,8 @@ function ModelRow({
 			: "overridden";
 	const globalEffort = effort?.global ? ` · ${capitalize(effort.global)}` : "";
 	const globalText = globalValue
-		? `Global Defaults: ${nameOf(globalValue)}${globalEffort}`
-		: "Global Defaults: Kilo's default";
+		? `Global: ${nameOf(globalValue)}${globalEffort}`
+		: "Global: Kilo's default";
 
 	return (
 		<div role="group" aria-label={label} className="flex items-center gap-4 px-4 py-3">
@@ -147,19 +147,14 @@ function ModelRow({
 				<span className="text-sm font-medium">{label}</span>
 				<span className="text-muted-foreground flex min-w-0 items-center gap-1.5 text-xs">
 					{origin === "inherited" ? (
-						<>
-							<OriginLabel origin="inherited">{globalText}</OriginLabel>
-							<GlobalDefaultsLink page="models" label={`Open ${label} in Global Defaults`} />
-						</>
+						<OriginLabel origin="inherited">{globalText}</OriginLabel>
 					) : (
 						<>
 							<OriginLabel origin={origin} />
-							<span className="truncate">
-								· {globalValue ? globalText : "none in Global Defaults"}
-							</span>
-							<GlobalDefaultsLink page="models" label={`Open ${label} in Global Defaults`} />
+							<span className="truncate">· {globalValue ? globalText : "Global: not set"}</span>
 						</>
 					)}
+					<GlobalSettingsLink page="models" label={`Open ${label} in Global settings`} />
 				</span>
 			</div>
 			<div className="w-60 shrink-0">

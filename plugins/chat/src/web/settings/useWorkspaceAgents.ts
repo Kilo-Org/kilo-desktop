@@ -28,7 +28,7 @@ const message = (reason: unknown, fallback: string) =>
  * One workspace's agents: the library (every workspace has those) with the
  * ones its kilo.json switches off, the repo's own agents (Kilo lists them in
  * the workspace's folder but not globally), and its default agent next to
- * Global Defaults'. Switching and the default are kilo.work-sessions' to
+ * the global default. Switching and the default are kilo.work-sessions' to
  * write; sharing copies a library agent into the repo.
  */
 export function useWorkspaceAgents(workspace: Workspace) {
@@ -99,6 +99,7 @@ export function useWorkspaceAgents(workspace: Workspace) {
 				? message(read.error, "Could not read this workspace's agents.")
 				: (library.error?.message ?? null),
 		busy: change.isPending,
+		resetChange: change.reset,
 		mine: library.library?.mine ?? [],
 		global: [
 			...(library.library?.builtIn.filter((agent) => !agent.disabled) ?? []),
@@ -117,6 +118,7 @@ export function useWorkspaceAgents(workspace: Workspace) {
 		/** Adds library agents here (switching each back on), sharing copies with the repo when asked. */
 		add: (agents: readonly LibraryAgent[], share: boolean) =>
 			run(async () => {
+				if (share && folder) await library.shareExisting(agents, folder);
 				await Promise.all(
 					agents
 						.filter((entry) => off.has(entry.name))
@@ -128,25 +130,6 @@ export function useWorkspaceAgents(workspace: Workspace) {
 							}),
 						),
 				);
-				if (share && folder) {
-					await Promise.all(
-						agents.map((agent) =>
-							library.shareTo(
-								{
-									name: agent.name,
-									description: agent.description ?? "",
-									prompt: agent.prompt ?? "",
-									mode: agent.mode,
-									model: agent.model ?? null,
-									color: agent.color ?? null,
-									access: agent.access,
-									paths: agent.paths,
-								},
-								folder,
-							),
-						),
-					);
-				}
 			}),
 	};
 }

@@ -8,8 +8,6 @@ import type { Workspace } from "../model/workspaces";
 export interface WorkspaceSettingsPageProps {
 	/** The workspace whose settings are open. */
 	readonly workspace: Workspace;
-	/** Closes workspace settings, e.g. before opening Settings. */
-	readonly onLeave?: () => void;
 }
 
 export interface WorkspaceSettingsPageImplementation {
@@ -29,7 +27,8 @@ export const WorkspaceSettingsPage = defineExtensionPoint({
 	description: "A page in workspace settings.",
 	metadata: z.object({
 		title: z.string().min(1),
-		group: z.enum(["workspace", "behavior", "tools-and-context"]),
+		keywords: z.array(z.string().min(1)).optional(),
+		group: z.enum(["workspace", "ai"]),
 		/** The built-in placeholder page this page replaces. */
 		fills: z.enum(["tools", "agents"]).optional(),
 	}),

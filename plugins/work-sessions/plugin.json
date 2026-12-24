@@ -27,8 +27,7 @@
 		"kernel/keybindings": "optional",
 		"kernel/os": "optional",
 		"kernel/system": "optional",
-		"kilo.core/models": "optional",
-		"kilo.shell/settings-category": "optional"
+		"kilo.core/models": "optional"
 	},
 	"permissions": {
 		"host": ["dialogs", "windows", "notifications", "clipboard", "os"]
@@ -138,11 +137,6 @@
 		}
 	],
 	"extensionPoints": [
-		{
-			"id": "agent-library",
-			"kind": "exclusive",
-			"description": "The agent library Global Defaults shows."
-		},
 		{
 			"id": "model-picker",
 			"kind": "exclusive",
@@ -351,11 +345,25 @@
 					}
 				},
 				{
-					"id": "global-defaults",
-					"title": "Global Defaults",
-					"description": "The values every workspace starts with.",
-					"category": "kilo.work-sessions/workspaces",
-					"priority": 100
+					"id": "memory",
+					"title": "Memory & Instructions",
+					"description": "Set the memory model, instruction files and commit message prompt for all workspaces.",
+					"category": "kilo.shell/ai",
+					"priority": 108
+				},
+				{
+					"id": "models",
+					"title": "Models",
+					"description": "Choose the models agents use unless a workspace overrides them.",
+					"category": "kilo.shell/ai",
+					"priority": 106
+				},
+				{
+					"id": "permissions",
+					"title": "Permissions",
+					"description": "Control what agents can do without asking across all workspaces.",
+					"category": "kilo.shell/ai",
+					"priority": 104
 				}
 			],
 			"kilo.shell/setting": [
@@ -369,34 +377,22 @@
 					}
 				},
 				{
-					"id": "global-defaults-memory",
+					"id": "instruction-files",
 					"title": "Global instruction files",
-					"section": "global-defaults",
+					"section": "memory",
 					"keywords": ["AGENTS.md", "instructions", "memory"]
 				},
 				{
-					"id": "global-defaults-agents",
-					"title": "Global agents",
-					"section": "global-defaults",
-					"keywords": ["agents"]
-				},
-				{
-					"id": "global-defaults-models",
+					"id": "default-models",
 					"title": "Global default models",
-					"section": "global-defaults",
+					"section": "models",
 					"keywords": ["default model", "small model", "effort"]
 				},
 				{
-					"id": "global-defaults-permissions",
+					"id": "permission-rules",
 					"title": "Global auto-approve rules",
-					"section": "global-defaults",
+					"section": "permissions",
 					"keywords": ["permissions", "auto-approve", "rules"]
-				},
-				{
-					"id": "global-defaults-tools",
-					"title": "Global tools",
-					"section": "global-defaults",
-					"keywords": ["MCP", "skills"]
 				}
 			],
 			"kilo.shell/shortcuts-panel": [
@@ -1190,13 +1186,6 @@
 					"title": "Copy relative path",
 					"group": "path",
 					"order": 20
-				}
-			],
-			"kilo.shell/settings-category": [
-				{
-					"id": "workspaces",
-					"title": "Workspaces",
-					"priority": 150
 				}
 			]
 		}

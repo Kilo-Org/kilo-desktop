@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useDomainObject } from "@kilo-desktop/kernel/web";
 
 import { WorkspaceConfig, type WorkspaceModels } from "../../../contracts";
-import { scopeId, scopeKey, type SettingsScope } from "./settings-scope";
+import { scopeId, scopeKey, updateScopedSettings, type SettingsScope } from "./settings-scope";
 
 type ModelChanges = { model?: string | null; smallModel?: string | null; effort?: string | null };
 
@@ -28,7 +28,7 @@ export function useWorkspaceModels(scope: SettingsScope) {
 	});
 	const save = useMutation({
 		mutationFn: (changes: ModelChanges) => config!.methods.setModels({ workspaceId, ...changes }),
-		onSuccess: (next: WorkspaceModels) => queryClient.setQueryData(queryKey, next),
+		onSuccess: (next: WorkspaceModels) => updateScopedSettings(queryClient, queryKey, next),
 	});
 
 	return {

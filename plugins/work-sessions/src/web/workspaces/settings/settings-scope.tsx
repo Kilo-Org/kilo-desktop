@@ -1,73 +1,50 @@
-import { ArrowUpRightIcon } from "lucide-react";
-import { createContext, useContext, type ReactNode } from "react";
+import type { QueryClient } from "@tanstack/react-query";
+import type { ReactNode } from "react";
 
 import { RenderContribution, useDomainObject, useExtensions } from "@kilo-desktop/kernel/web";
 import { Navigation } from "@kilo-desktop/plugin-shell/contracts";
-import { Button } from "@kilo-desktop/ui/components/button";
+import { GlobalSettingsButton } from "@kilo-desktop/ui/components/settings-page-header";
 
 import { ModelPicker, type ModelPickerProps, type Workspace } from "../../../contracts";
 
-/** What a settings page edits: one workspace's own kilo.json, or Global Defaults (the global one). */
+/** What a settings page edits: one workspace's own kilo.json or the global one. */
 export type SettingsScope = { kind: "workspace"; workspace: Workspace } | { kind: "global" };
 
-/** The pages Global Defaults shares with workspace settings. */
-export type GlobalDefaultsPage = "memory" | "agents" | "models" | "permissions" | "tools";
-
-export const GLOBAL_DEFAULTS_SECTION = "kilo.work-sessions/global-defaults";
-/** The `kilo.shell/setting` for each Global Defaults page, so `openSettings` can open it. */
-export const globalDefaultsSetting = (page: GlobalDefaultsPage) =>
-	`kilo.work-sessions/global-defaults-${page}`;
-
-/** The workspace id a scope's domain methods take: `null` for Global Defaults. */
+/** The workspace id a scope's domain methods take: `null` for global settings. */
 export const scopeId = (scope: SettingsScope) =>
 	scope.kind === "global" ? null : scope.workspace.id;
 /** Re-read a scope's data when the workspace changes (a new primary folder means a new kilo.json). */
 export const scopeKey = (scope: SettingsScope) =>
 	scope.kind === "global" ? ["global"] : [scope.workspace.id, scope.workspace.updatedAt];
 
-/** Runs before leaving for Settings, e.g. closing workspace settings. */
-const LeaveContext = createContext<(() => void) | null>(null);
-
-export function LeaveForGlobalDefaults({
-	onLeave,
-	children,
-}: {
-	onLeave: () => void;
-	children: ReactNode;
-}) {
-	return <LeaveContext.Provider value={onLeave}>{children}</LeaveContext.Provider>;
-}
-
-/** Opens Settings › Global Defaults on a page; null where Settings can't be opened. */
-export function useOpenGlobalDefaults(): ((page: GlobalDefaultsPage) => void) | null {
-	const navigation = useDomainObject(Navigation);
-	const leave = useContext(LeaveContext);
-	if (!navigation) return null;
-	return (page) => {
-		leave?.();
-		void navigation.methods.openSettings({
-			section: GLOBAL_DEFAULTS_SECTION,
-			setting: globalDefaultsSetting(page),
+/** The workspace behind Global settings may be displaying an inherited value. */
+export function updateScopedSettings(client: QueryClient, key: readonly unknown[], value: unknown) {
+	client.setQueryData(key, value);
+	if (key[2] === "global") {
+		void client.invalidateQueries({
+			queryKey: key.slice(0, 2),
+			predicate: (query) => query.queryKey[2] !== "global",
 		});
-	};
+	}
 }
 
-/** The little arrow beside an inherited value, opening where it is set. */
-export function GlobalDefaultsLink({ page, label }: { page: GlobalDefaultsPage; label: string }) {
-	const open = useOpenGlobalDefaults();
-	if (!open) return null;
+/** Open the matching AI section directly from an inherited value. */
+export function GlobalSettingsLink({
+	page,
+	label,
+}: {
+	page: "memory" | "models" | "permissions";
+	label: string;
+}) {
+	const navigation = useDomainObject(Navigation);
+	if (!navigation) return null;
 	return (
-		<Button
-			type="button"
-			variant="ghost"
-			size="icon-xs"
-			className="text-muted-foreground hover:text-foreground -my-1 size-5"
-			aria-label={label}
-			title="Open in Settings › Global Defaults"
-			onClick={() => open(page)}
-		>
-			<ArrowUpRightIcon />
-		</Button>
+		<GlobalSettingsButton
+			label={label}
+			onClick={() => {
+				void navigation.methods.openSettings({ section: `kilo.work-sessions/${page}` });
+			}}
+		/>
 	);
 }
 

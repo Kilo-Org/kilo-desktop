@@ -10,6 +10,11 @@ import {
 	SidebarSearch,
 } from "@kilo-desktop/ui/components/sidebar";
 import { cn } from "@kilo-desktop/ui/lib/utils";
+import {
+	SETTINGS_SEARCH_CLASS,
+	settingsSearchText,
+	matchesSettingsLabel,
+} from "@kilo-desktop/ui/components/settings-page-header";
 
 import { SETTINGS_CATEGORY, type SettingsSectionImplementation } from "../../contracts";
 import { searchSettings, useSearchableSettings } from "./search";
@@ -84,11 +89,11 @@ export function SettingsSidebar() {
 	const [focusWithin, setFocusWithin] = useState(false);
 	useSearchShortcut(input);
 
-	const needle = query.trim().toLowerCase();
+	const needle = settingsSearchText(query);
 	const filtered =
 		needle === ""
 			? sections
-			: sections.filter((section) => section.metadata.title.toLowerCase().includes(needle));
+			: sections.filter((section) => matchesSettingsLabel(section.metadata.title, needle));
 	const groups = useSettingsGroups(filtered);
 	const results = searchSettings(query, searchable);
 	const [searchFocused, setSearchFocused] = useState(false);
@@ -115,7 +120,7 @@ export function SettingsSidebar() {
 			data-qa-id="settings-sidebar"
 		>
 			{sections.length > 0 ? (
-				<div className="[&_[data-sidebar=search]]:bg-foreground/[0.05] hover:[&_[data-sidebar=search]]:bg-foreground/[0.07] focus-within:[&_[data-sidebar=search]]:bg-foreground/[0.08] focus-within:[&_[data-sidebar=search]]:ring-foreground/15 mb-3 [&_[data-sidebar=search]]:gap-2 [&_[data-sidebar=search]]:rounded-lg focus-within:[&_[data-sidebar=search]]:ring-1">
+				<div className={cn(SETTINGS_SEARCH_CLASS, "mb-3")}>
 					<SidebarSearch
 						ref={input}
 						value={query}

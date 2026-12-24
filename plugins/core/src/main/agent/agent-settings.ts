@@ -50,17 +50,24 @@ export function activateAgentSettings(
 ): void {
 	let disabled = new Set<string>();
 	let pending: Promise<unknown> = Promise.resolve();
+	function enqueue(change: () => Promise<void>) {
+		const run = pending.then(change);
+		pending = run.catch(() => undefined);
+		return run;
+	}
 	const settings = sdk.domainObjects.provide(KiloAgentSettings, () => ({
 		initialState: { disabled: [] },
 		methods: {
-			updateAgent: async ({ name, changes }, caller) => {
+			updateAgent: ({ name, changes }, caller) => {
 				assertCaller(caller);
-				await updateAgentFile(options.userConfigDirectory, name, changes);
-				await options.reloadAgents();
+				return enqueue(async () => {
+					await updateAgentFile(options.userConfigDirectory, name, changes);
+					await options.reloadAgents();
+				});
 			},
 			setDisabled: ({ name, disabled: off }, caller) => {
 				assertCaller(caller);
-				const run = pending.then(async () => {
+				return enqueue(async () => {
 					const next = new Set(disabled);
 					if (off) next.add(name);
 					else next.delete(name);
@@ -74,8 +81,6 @@ export function activateAgentSettings(
 					disabled = next;
 					settings.setState({ disabled: [...next].toSorted() });
 				});
-				pending = run.catch(() => undefined);
-				return run;
 			},
 		},
 	}));

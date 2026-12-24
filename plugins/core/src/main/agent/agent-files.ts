@@ -51,7 +51,13 @@ export async function updateAgentFile(
 		if (value === undefined) continue;
 		if (key === "prompt") body = `${String(value).trim()}\n`;
 		else if (value === null) delete front[key];
-		else front[key] = value;
+		else if (key === "permission" && typeof value === "object") {
+			const current = front.permission;
+			const rules = typeof current === "string" ? { "*": current } : current;
+			// Kilo uses the last matching rule. Put edited tools after existing wildcards.
+			const kept = Object.entries(rules ?? {}).filter(([tool]) => !Object.hasOwn(value, tool));
+			front.permission = { ...Object.fromEntries(kept), ...value };
+		} else front[key] = value;
 	}
 	const yaml = Object.keys(front).length > 0 ? stringify(front).trimEnd() : "";
 	await writeFile(found.file, `---\n${yaml}${yaml ? "\n" : ""}---\n${body}`);

@@ -38,7 +38,10 @@ const SNAPSHOT: MarketplaceSnapshot = {
 			content: '{"type":"remote","url":"https://example.com/mcp"}',
 		},
 	],
-	targets: [{ id: "w-app", name: "agentic-desktop", directory: "/projects/app" }],
+	targets: [
+		{ id: "other", name: "Other", directory: "/projects/other" },
+		{ id: "w-app", name: "agentic-desktop", directory: "/projects/app" },
+	],
 	installed: [],
 	included: [],
 	mcpStatuses: {},
@@ -50,7 +53,7 @@ const SNAPSHOT: MarketplaceSnapshot = {
 
 async function renderTools(
 	tools: WorkspaceTool[],
-	options: { switches?: WorkspaceMcpServer[] } = {},
+	options: { switches?: WorkspaceMcpServer[]; snapshot?: MarketplaceSnapshot } = {},
 ) {
 	let current = tools;
 	let servers = options.switches ?? [];
@@ -68,11 +71,12 @@ async function renderTools(
 		return { ok: true as const };
 	});
 	const workspaceTools = vi.fn(async () => ({ tools: current }));
+	const install = vi.fn(async () => ({ ok: true as const }));
 	const host = await bootMarketplaceHost({
 		handlers: {
-			list: async () => SNAPSHOT,
+			list: async () => options.snapshot ?? SNAPSHOT,
 			refresh: async () => SNAPSHOT,
-			install: async () => ({ ok: true as const }),
+			install,
 			remove,
 			authenticateMcp: async () => ({ ok: true as const }),
 			checkCommands: async () => ({ missing: [] }),
@@ -86,11 +90,27 @@ async function renderTools(
 		mcpSwitches: { servers, set: setMcpEnabled },
 	});
 	host.render(<WorkspaceTools workspace={WORKSPACE} />);
-	await screen.findByRole("heading", { name: "Tools" });
-	return { setMcpEnabled, remove, workspaceTools };
+	await screen.findByRole("heading", { name: "Tools & Skills" });
+	return {
+		setMcpEnabled,
+		remove,
+		workspaceTools,
+		install,
+		openSettings: host.openSettings,
+	};
 }
 
-describe("a workspace's Tools page", () => {
+describe("a workspace's Tools & Skills page", () => {
+	it("opens Global Tools & Skills from the workspace", async () => {
+		const { openSettings } = await renderTools([]);
+		fireEvent.click(screen.getByRole("button", { name: "Open Global Tools & Skills" }));
+		await waitFor(() =>
+			expect(openSettings).toHaveBeenCalledExactlyOnceWith({
+				section: "kilo.marketplace/kilo-marketplace",
+			}),
+		);
+	});
+
 	it("groups the workspace's tools and says where each comes from", async () => {
 		await renderTools([
 			tool({ type: "mcp", id: "github", name: "GitHub" }),
@@ -110,9 +130,9 @@ describe("a workspace's Tools page", () => {
 			tool({ type: "command", id: "review-pr", name: "/review-pr", description: "Reviews the PR" }),
 		]);
 
-		const mcps = await screen.findByRole("region", { name: "MCP servers" });
+		const mcps = await screen.findByRole("region", { name: "Tools" });
 		expect(
-			within(within(mcps).getByRole("group", { name: "GitHub" })).getByText("From App library"),
+			within(within(mcps).getByRole("group", { name: "GitHub" })).getByText("Global"),
 		).toBeTruthy();
 		expect(
 			within(within(mcps).getByRole("group", { name: "Playwright" })).getByText("Workspace only"),
@@ -175,7 +195,7 @@ describe("a workspace's Tools page", () => {
 		]);
 		await screen.findByRole("group", { name: "GitHub" });
 
-		fireEvent.click(screen.getByRole("button", { name: /Skills/ }));
+		fireEvent.click(screen.getByRole("button", { name: /^Skills/ }));
 		await waitFor(() => expect(screen.queryByRole("group", { name: "GitHub" })).toBeNull());
 		fireEvent.click(screen.getByRole("button", { name: /^All/ }));
 		fireEvent.change(screen.getByRole("searchbox", { name: "Search tools in agentic-desktop" }), {
@@ -183,10 +203,24 @@ describe("a workspace's Tools page", () => {
 		});
 		await waitFor(() => expect(screen.queryByRole("group", { name: "impeccable" })).toBeNull());
 		expect(screen.getByRole("group", { name: "GitHub" })).toBeTruthy();
+		fireEvent.change(screen.getByRole("searchbox"), { target: { value: "missing" } });
+		await waitFor(() => expect(screen.queryByRole("group", { name: "GitHub" })).toBeNull());
+		expect(screen.getByText("No tools match. Try a different search or filter.")).toBeTruthy();
+	});
+
+	it("does not offer another destination for an item installed here", async () => {
+		await renderTools([], {
+			snapshot: {
+				...SNAPSHOT,
+				installed: [{ type: "mcp", id: "linear", scope: "workspace", workspaceId: WORKSPACE.id }],
+			},
+		});
+		fireEvent.click(screen.getByRole("button", { name: "Add to workspace" }));
+		await expect.element(page.getByTestId("marketplace-install-mcp-linear")).toBeDisabled();
 	});
 
 	it("adds MCPs and skills from the Kilo Marketplace", async () => {
-		await renderTools([]);
+		const { install } = await renderTools([]);
 		expect(
 			await screen.findByText("No tools yet. Add one from the Kilo Marketplace."),
 		).toBeTruthy();
@@ -197,5 +231,12 @@ describe("a workspace's Tools page", () => {
 		await expect.element(catalog.getByText("Linear")).toBeVisible();
 		await expect.element(catalog.getByTestId("marketplace-type-mcp")).toBeVisible();
 		await expect.element(catalog.getByTestId("marketplace-type-agent")).not.toBeInTheDocument();
+		await catalog.getByTestId("marketplace-install-mcp-linear").click();
+		await expect.element(page.getByTestId("marketplace-install-target")).toBeDisabled();
+		await page.getByTestId("marketplace-install-confirm").click();
+		await waitFor(() => expect(install).toHaveBeenCalled());
+		expect(install).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({ scope: "workspace", workspaceId: "w-app" }),
+		);
 	});
 });

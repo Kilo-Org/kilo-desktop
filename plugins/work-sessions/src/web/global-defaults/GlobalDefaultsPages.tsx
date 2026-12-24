@@ -1,9 +1,8 @@
 import { PlusIcon, RotateCcwIcon, XIcon } from "lucide-react";
 import { useState, type FormEvent, type ReactNode } from "react";
 
-import { useDomainObject, useDomainObjectState } from "@kilo-desktop/kernel/web";
+import { useDomainObjectState } from "@kilo-desktop/kernel/web";
 import { Models, type ModelsState } from "@kilo-desktop/plugin-core/contracts";
-import { Navigation } from "@kilo-desktop/plugin-shell/contracts";
 import { Badge } from "@kilo-desktop/ui/components/badge";
 import { Button } from "@kilo-desktop/ui/components/button";
 import { FieldError } from "@kilo-desktop/ui/components/field";
@@ -15,7 +14,11 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@kilo-desktop/ui/components/select";
-import { SettingsSection } from "@kilo-desktop/ui/components/settings-page-header";
+import {
+	SettingsPageHeader,
+	SettingsSection,
+	useSettingsTarget,
+} from "@kilo-desktop/ui/components/settings-page-header";
 import { SummaryCard } from "@kilo-desktop/ui/components/summary-card";
 
 import type { PermissionRuleEntry } from "../../contracts";
@@ -30,7 +33,7 @@ import { useGlobalOverrides } from "./useGlobalDefaults";
 const GLOBAL: SettingsScope = { kind: "global" };
 const selectModelNames = (state: ModelsState) => state.models;
 
-/** A row in a Global Defaults card: label and note, its control, and who overrides it. */
+/** A global setting, its control and the workspaces overriding it. */
 function DefaultRow({
 	title,
 	description,
@@ -57,6 +60,7 @@ function DefaultRow({
 }
 
 export function GlobalModels() {
+	const target = useSettingsTarget("kilo.work-sessions/default-models");
 	const { models, error, save } = useWorkspaceModels(GLOBAL);
 	const overrides = useGlobalOverrides();
 	const renderPicker = useModelPicker();
@@ -69,7 +73,6 @@ export function GlobalModels() {
 	const open = overrides.openWorkspace
 		? (workspaceId: string) => void overrides.openWorkspace?.(workspaceId, "models")
 		: undefined;
-	if (!models) return null;
 	const picker = (
 		label: string,
 		value: string | null,
@@ -102,69 +105,72 @@ export function GlobalModels() {
 	);
 	return (
 		<div className="flex min-w-0 flex-col gap-6" data-qa-id="global-models">
-			<SettingsSection title="Models">
-				<SummaryCard.Group>
-					<DefaultRow
-						title="Default model"
-						description={
-							models.workspace.model
-								? `Used when a session starts · effort is the ${models.defaultAgent} agent's`
-								: "Not set, so Kilo picks one"
-						}
-						control={
-							<>
-								{models.workspace.model
-									? reset("Default model", () => void change({ model: null, effort: null }))
-									: null}
-								{picker(
-									"Default model",
-									models.workspace.model,
-									(model) => void change({ model }),
-									{
-										value: models.workspace.effort,
-										onChange: (effort) => void change({ effort }),
-									},
-								)}
-							</>
-						}
-						badge={
-							<OverridesBadge
-								overrides={overrides.of("model", "effort")}
-								pageTitle="Models"
-								nameOf={nameOf}
-								onOpen={open}
-							/>
-						}
-					/>
-					<DefaultRow
-						title="Small model"
-						description="Titles, summaries and quick checks"
-						control={
-							<>
-								{models.workspace.smallModel
-									? reset("Small model", () => void change({ smallModel: null }))
-									: null}
-								{picker(
-									"Small model",
-									models.workspace.smallModel,
-									(smallModel) => void change({ smallModel }),
-								)}
-							</>
-						}
-						badge={
-							<OverridesBadge
-								overrides={overrides.of("smallModel")}
-								pageTitle="Models"
-								nameOf={nameOf}
-								onOpen={open}
-							/>
-						}
-					/>
-					<DefaultRow
-						title="Subagent model"
-						description="Coming soon. Set per agent for now, under Agents"
-					/>
-				</SummaryCard.Group>
+			<SettingsPageHeader description="Workspaces use these models unless they choose their own." />
+			<SettingsSection {...target} title="Default models">
+				{models ? (
+					<SummaryCard.Group>
+						<DefaultRow
+							title="Default model"
+							description={
+								models.workspace.model
+									? `Used when a session starts · effort is the ${models.defaultAgent} agent's`
+									: "Not set, so Kilo picks one"
+							}
+							control={
+								<>
+									{models.workspace.model
+										? reset("Default model", () => void change({ model: null, effort: null }))
+										: null}
+									{picker(
+										"Default model",
+										models.workspace.model,
+										(model) => void change({ model }),
+										{
+											value: models.workspace.effort,
+											onChange: (effort) => void change({ effort }),
+										},
+									)}
+								</>
+							}
+							badge={
+								<OverridesBadge
+									overrides={overrides.of("model", "effort")}
+									pageTitle="Models"
+									nameOf={nameOf}
+									onOpen={open}
+								/>
+							}
+						/>
+						<DefaultRow
+							title="Small model"
+							description="Titles, summaries and quick checks"
+							control={
+								<>
+									{models.workspace.smallModel
+										? reset("Small model", () => void change({ smallModel: null }))
+										: null}
+									{picker(
+										"Small model",
+										models.workspace.smallModel,
+										(smallModel) => void change({ smallModel }),
+									)}
+								</>
+							}
+							badge={
+								<OverridesBadge
+									overrides={overrides.of("smallModel")}
+									pageTitle="Models"
+									nameOf={nameOf}
+									onOpen={open}
+								/>
+							}
+						/>
+						<DefaultRow
+							title="Subagent model"
+							description="Coming soon. Set per agent for now, under Agents"
+						/>
+					</SummaryCard.Group>
+				) : null}
 			</SettingsSection>
 			{error ? <FieldError>{error}</FieldError> : null}
 		</div>
@@ -172,6 +178,7 @@ export function GlobalModels() {
 }
 
 export function GlobalInstructions() {
+	const target = useSettingsTarget("kilo.work-sessions/instruction-files");
 	const instructions = useInstructionFiles(GLOBAL);
 	const overrides = useGlobalOverrides();
 	const names = useDomainObjectState(Models, selectModelNames);
@@ -185,10 +192,8 @@ export function GlobalInstructions() {
 	};
 	return (
 		<div className="flex min-w-0 flex-col gap-6" data-qa-id="global-instructions">
+			<SettingsPageHeader description="Set instructions for all workspaces. Memory notes stay in their own workspace." />
 			<SettingsSection title="Instructions">
-				<p className="text-muted-foreground -mt-1 px-4 text-xs">
-					Memory notes belong to each workspace; turn memory on in a workspace's settings.
-				</p>
 				<SummaryCard.Group>
 					<MemoryDefaultsRows
 						scope={GLOBAL}
@@ -204,6 +209,7 @@ export function GlobalInstructions() {
 				</SummaryCard.Group>
 			</SettingsSection>
 			<SettingsSection
+				{...target}
 				title="Instruction files"
 				actions={
 					<span className="flex items-center gap-3">
@@ -228,7 +234,7 @@ export function GlobalInstructions() {
 				<SummaryCard.Group>
 					{instructions.files === null ? null : instructions.files.length === 0 ? (
 						<p className="text-muted-foreground px-4 py-3 text-sm">
-							No global instruction files yet. Add an AGENTS.md to your Kilo settings folder, or add
+							No Global instruction files yet. Add an AGENTS.md to your Kilo settings folder, or add
 							a file here.
 						</p>
 					) : (
@@ -244,7 +250,7 @@ export function GlobalInstructions() {
 									<SummaryCard.Description>
 										{file.source === "discovered"
 											? "Found by name. Delete or rename the file to stop agents reading it."
-											: "Listed in your global kilo.json"}
+											: "Listed in your Global kilo.json"}
 									</SummaryCard.Description>
 								</SummaryCard.Content>
 								<SummaryCard.Actions>
@@ -281,6 +287,7 @@ const ACTIONS: Record<PermissionRuleEntry["action"], string> = {
 };
 
 export function GlobalPermissions() {
+	const target = useSettingsTarget("kilo.work-sessions/permission-rules");
 	const permissions = useWorkspacePermissions(GLOBAL);
 	const overrides = useGlobalOverrides();
 	const [adding, setAdding] = useState(false);
@@ -290,7 +297,9 @@ export function GlobalPermissions() {
 	const rules = permissions.rules?.workspace ?? [];
 	return (
 		<div className="flex min-w-0 flex-col gap-6" data-qa-id="global-permissions">
+			<SettingsPageHeader description="Agents check workspace rules first, then these Global rules." />
 			<SettingsSection
+				{...target}
 				title="Auto-approve rules"
 				actions={
 					<span className="flex items-center gap-3">
@@ -313,9 +322,6 @@ export function GlobalPermissions() {
 					</span>
 				}
 			>
-				<p className="text-muted-foreground -mt-1 px-4 text-xs">
-					Checked after a workspace's own rules.
-				</p>
 				<SummaryCard.Group>
 					{adding ? (
 						<AddRule
@@ -425,42 +431,5 @@ function AddRule({
 				Add
 			</Button>
 		</form>
-	);
-}
-
-/** Global Defaults pages whose settings live elsewhere in Settings, linked there. */
-export function GlobalElsewhere({
-	title,
-	description,
-	section,
-	linkLabel,
-}: {
-	title: string;
-	description: string;
-	section: string;
-	linkLabel: string;
-}) {
-	const navigation = useDomainObject(Navigation);
-	return (
-		<SettingsSection title={title}>
-			<SummaryCard.Group>
-				<DefaultRow
-					title={title}
-					description={description}
-					control={
-						navigation ? (
-							<Button
-								type="button"
-								variant="outline"
-								size="sm"
-								onClick={() => void navigation.methods.openSettings({ section })}
-							>
-								{linkLabel}
-							</Button>
-						) : null
-					}
-				/>
-			</SummaryCard.Group>
-		</SettingsSection>
 	);
 }

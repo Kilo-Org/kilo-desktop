@@ -3,7 +3,7 @@
 	"id": "kilo.marketplace",
 	"displayName": "Kilo Marketplace",
 	"version": "1.0.0",
-	"description": "Browse and install agents, skills, and MCP servers into Kilo.",
+	"description": "Browse and install tools and skills for Kilo.",
 	"main": "./src/main/index.ts",
 	"web": "./src/web/index.ts",
 	"requires": {
@@ -14,6 +14,8 @@
 		"kilo.work-sessions/window": "optional",
 		"kilo.chat/composer": "optional",
 		"kilo.shell/settings-section": "optional",
+		"kilo.shell/setting": "optional",
+		"kilo.shell/navigation": "optional",
 		"kilo.work-sessions/workspace-config": "optional",
 		"kilo.work-sessions/workspace-settings-page": "optional"
 	},
@@ -32,10 +34,18 @@
 			"kilo.shell/settings-section": [
 				{
 					"id": "kilo-marketplace",
-					"title": "Agent Behavior",
-					"description": "Manage the agents, skills, and MCPs available to Kilo.",
+					"title": "Tools & Skills",
+					"description": "Manage tools and skills for all workspaces or individual workspaces.",
 					"category": "kilo.shell/ai",
 					"priority": 100
+				}
+			],
+			"kilo.shell/setting": [
+				{
+					"id": "installed-tools",
+					"title": "Installed tools & skills",
+					"section": "kilo-marketplace",
+					"keywords": ["MCPs", "MCP servers", "Marketplace", "Agent Behavior"]
 				}
 			],
 			"kernel/telemetry-event": [
@@ -59,8 +69,9 @@
 			"kilo.work-sessions/workspace-settings-page": [
 				{
 					"id": "tools",
-					"title": "Tools",
-					"group": "tools-and-context",
+					"title": "Tools & Skills",
+					"group": "ai",
+					"keywords": ["MCPs", "MCP servers", "Marketplace"],
 					"fills": "tools"
 				}
 			]

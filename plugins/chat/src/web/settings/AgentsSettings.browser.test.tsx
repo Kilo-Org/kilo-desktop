@@ -38,7 +38,7 @@ const row = (name: string) => page.getByRole("group", { name });
 const savedBody = (server: FakeKiloServer) =>
 	server.requests.filter((request) => request.path.startsWith("/agent-builder/")).at(-1)?.body;
 
-describe("Settings → Agents", () => {
+describe("Settings → AI → Agents", () => {
 	it("lists my agents, my organization's and Kilo's built-ins, leaving out hidden ones", async () => {
 		await renderAgents([
 			{ name: "code", mode: "primary", native: true, description: "Full edit access" },
@@ -257,7 +257,14 @@ describe("Settings → Agents", () => {
 		const { host } = await renderAgents([{ name: "ask", mode: "primary", native: true }]);
 
 		await row("Ask").getByRole("button", { name: "Ask actions" }).click();
-		await page.getByRole("menuitem", { name: "Disable" }).click();
+		const disable = page.getByRole("menuitem", { name: "Disable" });
+		await disable.hover();
+		await expect
+			.element(page.getByRole("tooltip"))
+			.toHaveTextContent(
+				"Hides this agent in all workspaces. Kilo will restart to apply the change.",
+			);
+		await disable.click();
 
 		await vi.waitFor(() =>
 			expect(host.core.calls.setAgentDisabled).toHaveBeenCalledWith({
@@ -267,7 +274,14 @@ describe("Settings → Agents", () => {
 		);
 		await expect.element(row("Ask").getByText("Disabled")).toBeVisible();
 
-		await row("Ask").getByRole("button", { name: "Ask actions" }).click();
+		row("Ask").getByRole("button", { name: "Ask actions" }).element().focus();
+		await userEvent.keyboard("{ArrowDown}");
+		await expect.element(page.getByRole("menuitem", { name: "Enable" })).toHaveFocus();
+		await expect
+			.element(page.getByRole("tooltip"))
+			.toHaveTextContent(
+				"Makes this agent available in all workspaces. Kilo will restart to apply the change.",
+			);
 		await page.getByRole("menuitem", { name: "Enable" }).click();
 		await vi.waitFor(() =>
 			expect(host.core.calls.setAgentDisabled).toHaveBeenLastCalledWith({
@@ -363,20 +377,15 @@ describe("Settings → Agents", () => {
 		expect(shared.map((request) => request.directory)).toEqual(["/projects/app"]);
 	});
 
-	it("sets the default agent every workspace starts with, in Global Defaults", async () => {
-		const server = new FakeKiloServer();
-		server.agents = [
-			{ name: "code", mode: "primary", native: true },
-			{ name: "ask", mode: "primary", native: true },
-		];
-		server.install();
+	it("sets the default agent for all workspaces alongside the library", async () => {
 		await page.viewport(1280, 900);
-		const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-		const host = await renderInKernel(
-			<QueryClientProvider client={client}>
-				<AgentsSettings showDefaultAgent />
-			</QueryClientProvider>,
-			{ core: { server }, workSessions: { workspaceConfig: true } },
+		const { host } = await renderAgents(
+			[
+				{ name: "code", mode: "primary", native: true },
+				{ name: "ask", mode: "primary", native: true },
+			],
+			undefined,
+			{ workspaceConfig: true },
 		);
 		const row = page.getByRole("group", { name: "Default agent" });
 		await expect.element(row.getByText("Used by all")).toBeVisible();

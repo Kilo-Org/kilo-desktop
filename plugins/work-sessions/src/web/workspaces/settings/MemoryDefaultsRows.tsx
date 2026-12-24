@@ -1,5 +1,5 @@
 import { RotateCcwIcon } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 
 import { useDomainObjectState } from "@kilo-desktop/kernel/web";
 import { Models, type ModelsState } from "@kilo-desktop/plugin-core/contracts";
@@ -7,7 +7,7 @@ import { Button } from "@kilo-desktop/ui/components/button";
 import { FieldError } from "@kilo-desktop/ui/components/field";
 import { Textarea } from "@kilo-desktop/ui/components/textarea";
 
-import { GlobalDefaultsLink, useModelPicker, type SettingsScope } from "./settings-scope";
+import { GlobalSettingsLink, useModelPicker, type SettingsScope } from "./settings-scope";
 import { SummaryCard } from "./settings-ui";
 import { useMemorySettings } from "./useMemorySettings";
 import { OriginLabel, type Origin } from "./WorkspaceModels";
@@ -15,10 +15,8 @@ import { OriginLabel, type Origin } from "./WorkspaceModels";
 const selectModelNames = (state: ModelsState) => state.models;
 
 /**
- * The memory model and commit message prompt rows, for a workspace (its own
- * value, else Global Defaults', with where it comes from and ↗ to Global
- * Defaults) or for Global Defaults itself (with `badge` saying who overrides
- * each). Both are kilo.json settings; Reset removes this scope's value.
+ * Workspace rows link to global settings; global rows show which workspaces
+ * override them. Reset removes this scope's value from kilo.json.
  */
 export function MemoryDefaultsRows({
 	scope,
@@ -45,9 +43,7 @@ export function MemoryDefaultsRows({
 		show: (value: string) => string,
 	) => {
 		if (!isWorkspace) return null;
-		const where = inherited
-			? `Global Defaults: ${show(inherited)}`
-			: `Global Defaults: ${kiloDefault}`;
+		const where = inherited ? `Global: ${show(inherited)}` : `Global: ${kiloDefault}`;
 		const kind = origin(own, inherited);
 		return (
 			<span className="flex min-w-0 items-center gap-1.5 text-xs">
@@ -57,11 +53,11 @@ export function MemoryDefaultsRows({
 					<>
 						<OriginLabel origin={kind} />
 						<span className="text-muted-foreground truncate">
-							· {inherited ? where : "none in Global Defaults"}
+							· {inherited ? where : "Global: not set"}
 						</span>
 					</>
 				)}
-				<GlobalDefaultsLink page="memory" label="Open in Global Defaults" />
+				<GlobalSettingsLink page="memory" label="Open Global Memory & Instructions" />
 			</span>
 		);
 	};
@@ -134,6 +130,7 @@ function CommitPromptRow({
 	reset: ReactNode;
 	badge: ReactNode;
 }) {
+	const promptId = useId();
 	const [draft, setDraft] = useState(value ?? "");
 	const [saved, setSaved] = useState(value);
 	if (saved !== value) {
@@ -141,10 +138,10 @@ function CommitPromptRow({
 		setDraft(value ?? "");
 	}
 	return (
-		<SummaryCard.Row role="group" aria-label="Commit message prompt" className="items-start">
+		<SummaryCard.Row role="group" aria-label="Commit message prompt" className="flex-wrap">
 			<SummaryCard.Content>
 				<SummaryCard.Title>
-					<label htmlFor="memory-commit-prompt">Commit message prompt</label>
+					<label htmlFor={promptId}>Commit message prompt</label>
 				</SummaryCard.Title>
 				{source ?? (
 					<SummaryCard.Description className="line-clamp-none">
@@ -152,21 +149,23 @@ function CommitPromptRow({
 					</SummaryCard.Description>
 				)}
 			</SummaryCard.Content>
-			<SummaryCard.Actions className="items-start gap-3">
-				{reset}
-				<Textarea
-					id="memory-commit-prompt"
-					value={draft}
-					placeholder={placeholder}
-					onChange={(event) => setDraft(event.target.value)}
-					onBlur={() => {
-						const next = draft.trim() || null;
-						if (next !== value) onSave(next);
-					}}
-					className="min-h-20 w-56 text-xs"
-				/>
-				{badge ? <span className="flex w-32 justify-end">{badge}</span> : null}
-			</SummaryCard.Actions>
+			{reset || badge ? (
+				<SummaryCard.Actions className="gap-3">
+					{reset}
+					{badge}
+				</SummaryCard.Actions>
+			) : null}
+			<Textarea
+				id={promptId}
+				value={draft}
+				placeholder={placeholder}
+				onChange={(event) => setDraft(event.target.value)}
+				onBlur={() => {
+					const next = draft.trim() || null;
+					if (next !== value) onSave(next);
+				}}
+				className="min-h-20 w-full text-xs"
+			/>
 		</SummaryCard.Row>
 	);
 }

@@ -41,12 +41,25 @@ export function parseMemoryItems(items: string): MemoryNote[] {
 
 type MemoryClient = ReturnType<typeof createKiloClient>["memory"];
 
+async function noteForKey(memory: MemoryClient, key: string): Promise<MemoryNote> {
+	const { data } = await memory.show({}, { throwOnError: true });
+	const matches = parseMemoryItems(data.items).filter((note) => note.key === key);
+	if (!matches.length) throw new Error("This note no longer exists.");
+	if (matches.length > 1) throw new Error("Multiple notes share this key. No notes were changed.");
+	return matches[0]!;
+}
+
+async function forgetNote(memory: MemoryClient, note: MemoryNote): Promise<void> {
+	const { data } = await memory.forget({ query: note.id }, { throwOnError: true });
+	if (!data.removed) throw new Error("Kilo could not remove the original note.");
+}
+
 /**
  * The `kilo.core/project-memory` domain object: Kilo's project memory for a
  * folder, read and changed through the Kilo server (`/memory/*`), which only
  * kilo.core talks to for other plugins. Every change returns the memory as
- * Kilo now has it. An edit is forget + remember under the same group, since
- * Kilo's own "correct" adds a separate correction instead.
+ * Kilo now has it. Kilo updates a note by file, section and key. Only a move
+ * needs a separate deletion, after the new note has been accepted.
  */
 export function activateProjectMemory(
 	sdk: PluginSdk,
@@ -98,11 +111,27 @@ export function activateProjectMemory(
 				),
 			remember: ({ directory, text, group, replaces }) =>
 				run(directory, async (memory) => {
-					if (replaces) await memory.forget({ query: replaces }, { throwOnError: true });
-					await memory.remember({ text, file: `${group}.md` }, { throwOnError: true });
+					const original = replaces ? await noteForKey(memory, replaces) : undefined;
+					const { data } = await memory.remember(
+						{
+							text,
+							file: `${group}.md`,
+							...(original && { key: original.key }),
+							...(original?.group === group && { section: original.section }),
+						},
+						{ throwOnError: true },
+					);
+					if (!data.added || data.skipped.length)
+						throw new Error("The note was not saved by Kilo.");
+					if (original && original.group !== group) {
+						await forgetNote(memory, original);
+					}
 				}),
 			forget: ({ directory, key }) =>
-				run(directory, (memory) => memory.forget({ query: key }, { throwOnError: true })),
+				run(directory, async (memory) => {
+					const note = await noteForKey(memory, key);
+					await forgetNote(memory, note);
+				}),
 		},
 	}));
 }

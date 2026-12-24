@@ -186,7 +186,7 @@ function ConfigFileSection({
 							<>
 								<SummaryCard.Title>No kilo.json</SummaryCard.Title>
 								<SummaryCard.Description>
-									This workspace follows Global Defaults for everything.
+									This workspace uses Global AI settings.
 								</SummaryCard.Description>
 							</>
 						)}
@@ -216,12 +216,12 @@ function OverridesSection({
 	onOpenPage(page: ConfigPage): void;
 }) {
 	return (
-		<SettingsGroup title="Different from Global Defaults" data-qa-id="workspace-config-overrides">
+		<SettingsGroup title="Workspace overrides" data-qa-id="workspace-config-overrides">
 			{error ? <FieldError>{error}</FieldError> : null}
 			{overrides.length === 0 ? (
 				error ? null : (
 					<p className={cn(SUMMARY_CARD_SURFACE, "text-muted-foreground px-4 py-3 text-sm")}>
-						Nothing yet. Every setting comes from Global Defaults.
+						No overrides. This workspace uses Global AI settings.
 					</p>
 				)
 			) : (

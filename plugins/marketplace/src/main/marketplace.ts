@@ -121,12 +121,12 @@ function displayName(id: string): string {
  */
 function assertReviewed(item: McpMarketplaceItem, input: MarketplaceMutationInput): void {
 	if (input.reviewedContent === undefined) {
-		throw new KernelError("BUSINESS", "Review this MCP’s configuration before installing it.");
+		throw new KernelError("BUSINESS", "Review this tool’s configuration before installing it.");
 	}
 	if (mcpInstallContent(item, input.method) !== input.reviewedContent) {
 		throw new KernelError(
 			"BUSINESS",
-			"This MCP’s configuration changed since you reviewed it. Check the updated configuration, then install again.",
+			"This tool’s configuration changed since you reviewed it. Check the updated configuration, then install again.",
 		);
 	}
 }
@@ -703,7 +703,7 @@ export function createMarketplaceApi(deps: MarketplaceDependencies): Marketplace
 					headers: { authorization: basicAuthHeader(connection) },
 				});
 				if (!response.ok) {
-					throw new KernelError("BUSINESS", "Kilo could not start MCP sign-in.");
+					throw new KernelError("BUSINESS", "Kilo could not start sign-in for this tool.");
 				}
 				const status = marketplaceMcpStatusSchema.parse(await response.json());
 				if (status.status === "failed" || status.status === "needs_client_registration") {
@@ -776,15 +776,15 @@ export function createMarketplaceApi(deps: MarketplaceDependencies): Marketplace
 					}),
 				]);
 				if (primaryResponse.status === 404) {
-					throw new KernelError("NOT_FOUND", `MCP server "${id}" is not configured.`);
+					throw new KernelError("NOT_FOUND", `Tool "${id}" is not configured.`);
 				}
 				if (!primaryResponse.ok) {
-					throw new KernelError("BUSINESS", `Kilo could not reconnect MCP "${id}".`);
+					throw new KernelError("BUSINESS", `Kilo could not reconnect the tool "${id}".`);
 				}
 				const statuses = await mcpStatusesForDirectory(connection, primaryDir);
 				const status: MarketplaceMcpStatus = statuses[id] ?? {
 					status: "failed",
-					error: "MCP server status was unavailable after reconnect.",
+					error: "Tool status was unavailable after reconnecting.",
 				};
 				return { ok: true as const, id, status };
 			} catch (error) {

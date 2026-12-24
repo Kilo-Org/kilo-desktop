@@ -3,11 +3,11 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useDomainObject } from "@kilo-desktop/kernel/web";
 
 import { WorkspaceConfig, type MemorySettings } from "../../../contracts";
-import { scopeId, scopeKey, type SettingsScope } from "./settings-scope";
+import { scopeId, scopeKey, updateScopedSettings, type SettingsScope } from "./settings-scope";
 
 type Changes = { memoryModel?: string | null; commitPrompt?: string | null };
 
-/** The memory model and commit message prompt of a workspace or Global Defaults. */
+/** The workspace or global memory model and commit message prompt. */
 export function useMemorySettings(scope: SettingsScope) {
 	const config = useDomainObject(WorkspaceConfig);
 	const queryClient = useQueryClient();
@@ -22,7 +22,7 @@ export function useMemorySettings(scope: SettingsScope) {
 	const save = useMutation({
 		mutationFn: (changes: Changes) =>
 			config!.methods.setMemorySettings({ workspaceId, ...changes }),
-		onSuccess: (next: MemorySettings) => queryClient.setQueryData(queryKey, next),
+		onSuccess: (next: MemorySettings) => updateScopedSettings(queryClient, queryKey, next),
 	});
 	return {
 		settings: read.data ?? null,

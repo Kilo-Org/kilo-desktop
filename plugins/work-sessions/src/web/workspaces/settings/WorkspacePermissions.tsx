@@ -24,7 +24,7 @@ import { cn } from "@kilo-desktop/ui/lib/utils";
 import type { PermissionDecision, PermissionRuleEntry, Workspace } from "../../../contracts";
 import { SettingsGroup, SUMMARY_CARD_SURFACE } from "./settings-ui";
 import { useWorkspacePermissions } from "./useWorkspacePermissions";
-import { GlobalDefaultsLink } from "./settings-scope";
+import { GlobalSettingsLink } from "./settings-scope";
 
 type Action = PermissionRuleEntry["action"];
 
@@ -41,7 +41,7 @@ const DECISION_STYLE: Record<PermissionDecision["decision"], { label: string; cl
 		blocked: { label: "Blocked", className: "text-destructive" },
 	};
 
-/** Global Defaults rules shown before "Show all", so the decision log stays in view. */
+/** Global rules shown before "Show all", so the decision log stays in view. */
 const COLLAPSED_APP_RULES = 5;
 
 const COLUMNS = "grid grid-cols-[6.5rem_minmax(0,1fr)_6rem_8.5rem_1.75rem] items-center gap-3";
@@ -88,8 +88,8 @@ export function WorkspacePermissions({ workspace }: { workspace: Workspace }) {
 				data-qa-id="workspace-permission-rules"
 				description={
 					<span className="flex items-center gap-1">
-						Workspace rules are checked first, then Global Defaults
-						<GlobalDefaultsLink page="permissions" label="Open rules in Global Defaults" />
+						Workspace rules are checked first, then Global rules.
+						<GlobalSettingsLink page="permissions" label="Open Global Permissions" />
 					</span>
 				}
 				actions={
@@ -152,8 +152,8 @@ export function WorkspacePermissions({ workspace }: { workspace: Workspace }) {
 							className="text-muted-foreground hover:bg-state-hover hover:text-foreground w-full px-4 py-3 text-left text-xs font-medium transition-colors"
 						>
 							{showAllGlobal
-								? "Show fewer Global Defaults rules"
-								: `Show all ${globalRules.length} Global Defaults rules`}
+								? "Show fewer Global rules"
+								: `Show all ${globalRules.length} Global rules`}
 						</button>
 					) : null}
 					{permissions.rules &&
@@ -211,7 +211,7 @@ function RuleRow({
 					)}
 					aria-hidden
 				/>
-				{isGlobal ? "Global Defaults" : "This workspace"}
+				{isGlobal ? "Global" : "This workspace"}
 			</td>
 			<td>
 				{onRemove ? (

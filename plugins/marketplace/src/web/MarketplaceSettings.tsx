@@ -41,7 +41,12 @@ import {
 	type McpMethod,
 	type McpParameter,
 } from "../contracts/index";
-import { filterMarketplaceItems, installedScopes, matchesSearch } from "./marketplace-filter";
+import {
+	filterMarketplaceItems,
+	installedScopes,
+	matchesSearch,
+	selectToolsAndSkills,
+} from "./marketplace-filter";
 import { mcpInstallContent } from "../contracts/mcp-config";
 import { McpConfigReview } from "./McpConfigReview";
 import { mcpConfigPreview } from "./mcp-config-preview";
@@ -49,6 +54,7 @@ import { mcpLaunchCommand, missingCommand } from "./mcp-commands";
 import { MissingCommandAlert, MissingCommandFix, useMissingCommand } from "./MissingCommandHelp";
 import {
 	SettingsPageHeader,
+	useSettingsTarget,
 	SettingsSection,
 } from "@kilo-desktop/ui/components/settings-page-header";
 import {
@@ -150,8 +156,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@kilo-desktop/ui/compon
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
 const TYPE_OPTIONS: Array<{ value: MarketplaceType; label: string; noun: string }> = [
-	{ value: "agent", label: "Agents", noun: "agents" },
-	{ value: "mcp", label: "MCPs", noun: "MCPs" },
+	{ value: "mcp", label: "Tools", noun: "tools" },
 	{ value: "skill", label: "Skills", noun: "skills" },
 ];
 const COUNT_CLASS = "inline-block text-2xs tabular-nums opacity-60";
@@ -193,6 +198,7 @@ type InstallDialogProps = {
 	installed: MarketplaceInstalled[];
 	targets: MarketplaceTarget[];
 	defaultWorkspaceId: string | null;
+	workspaceOnly?: boolean;
 	onInstalled(): void;
 	onClose(): void;
 };
@@ -490,12 +496,9 @@ function TypeToggles({
 	counts,
 	loading,
 	stableCountWidth,
-	types,
 	onToggle,
 	onClear,
 }: {
-	/** The types to offer; every type when left out. */
-	types?: readonly MarketplaceType[] | undefined;
 	selected: MarketplaceType | null;
 	total: number;
 	counts: Record<MarketplaceType, number>;
@@ -504,7 +507,6 @@ function TypeToggles({
 	onToggle(type: MarketplaceType): void;
 	onClear(): void;
 }) {
-	const offered = types ? new Set(types) : undefined;
 	return (
 		<div
 			role="group"
@@ -519,7 +521,7 @@ function TypeToggles({
 			>
 				All <TypeCount count={total} loading={loading} stableWidth={stableCountWidth} />
 			</Toggle>
-			{TYPE_OPTIONS.filter((option) => !offered || offered.has(option.value)).map((option) => (
+			{TYPE_OPTIONS.map((option) => (
 				<Toggle
 					key={option.value}
 					pressed={selected === option.value}
@@ -841,15 +843,24 @@ function MarketplaceCardActions({
 	item,
 	installations,
 	targets,
-	canInstall,
+	workspaceId,
 	onInstall,
 }: {
 	item: MarketplaceItem;
 	installations: MarketplaceInstalled[];
 	targets: MarketplaceTarget[];
-	canInstall: boolean;
+	workspaceId: string | undefined;
 	onInstall(item: MarketplaceItem): void;
 }) {
+	let disabledReason: string | null = null;
+	if (workspaceId) {
+		if (installedWorkspaceIds(installations).has(workspaceId))
+			disabledReason = "Installed in this workspace";
+		else if (!targets.some((target) => target.id === workspaceId))
+			disabledReason = "Workspace unavailable";
+	} else if (!hasInstallableLocation(installations, targets)) {
+		disabledReason = "Installed everywhere";
+	}
 	return (
 		<div className="ml-auto flex shrink-0 items-center gap-1.5">
 			{installations.length > 0 ? (
@@ -899,15 +910,15 @@ function MarketplaceCardActions({
 						variant="secondary"
 						size="icon-sm"
 						className="size-7 opacity-0 transition-opacity group-focus-within/catalog-card:opacity-100 group-hover/catalog-card:opacity-100 motion-reduce:transition-none [@media(hover:none)]:opacity-100"
-						disabled={!canInstall}
-						aria-label={canInstall ? `Install ${item.name}` : "Installed everywhere"}
+						disabled={disabledReason !== null}
+						aria-label={disabledReason ?? `Install ${item.name}`}
 						onClick={() => onInstall(item)}
 						data-qa-id={`marketplace-install-${item.type}-${item.id}`}
 					>
 						<PlusIcon aria-hidden />
 					</Button>
 				</TooltipTrigger>
-				<TooltipContent>{canInstall ? "Install" : "Installed everywhere"}</TooltipContent>
+				<TooltipContent>{disabledReason ?? "Install"}</TooltipContent>
 			</Tooltip>
 		</div>
 	);
@@ -917,16 +928,17 @@ function MarketplaceCatalogCard({
 	item,
 	installations,
 	targets,
+	workspaceId,
 	onInstall,
 	onOpenLink,
 }: {
 	item: MarketplaceItem;
 	installations: MarketplaceInstalled[];
 	targets: MarketplaceTarget[];
+	workspaceId: string | undefined;
 	onInstall(item: MarketplaceItem): void;
 	onOpenLink(url: string): void;
 }) {
-	const canInstall = hasInstallableLocation(installations, targets);
 	return (
 		<div
 			className={cn(
@@ -949,7 +961,7 @@ function MarketplaceCatalogCard({
 					item={item}
 					installations={installations}
 					targets={targets}
-					canInstall={canInstall}
+					workspaceId={workspaceId}
 					onInstall={onInstall}
 				/>
 			</div>
@@ -1484,12 +1496,13 @@ export function InstallDialog({
 	installed,
 	targets,
 	defaultWorkspaceId,
+	workspaceOnly = false,
 	onInstalled,
 	onClose,
 }: InstallDialogProps) {
 	const track = useTrack();
 	const queryClient = useQueryClient();
-	const install = useMarketplaceMutation("install", { invalidates: ["list"] });
+	const install = useMarketplaceMutation("install", { invalidates: ["list", "workspaceTools"] });
 	const methods = mcpMethods(item);
 	const globalInstalled = installed.some((entry) => entry.scope === "global");
 	const installedIds = installedWorkspaceIds(installed);
@@ -1498,7 +1511,7 @@ export function InstallDialog({
 		if (right.id === defaultWorkspaceId) return 1;
 		return 0;
 	});
-	const [globalSelected, setGlobalSelected] = useState(!globalInstalled);
+	const [globalSelected, setGlobalSelected] = useState(!workspaceOnly && !globalInstalled);
 	const [workspaceIds, setWorkspaceIds] = useState<string[]>(() =>
 		globalInstalled && availableTargets[0] ? [availableTargets[0].id] : [],
 	);
@@ -1511,26 +1524,29 @@ export function InstallDialog({
 	const parametersValid = required.every(
 		(parameter) => parameter.optional || Boolean(parameters[parameter.key]?.trim()),
 	);
-	const selectedTargets = workspaceIds.flatMap((workspaceId) => {
-		const target = availableTargets.find((entry) => entry.id === workspaceId);
-		return target ? [target] : [];
-	});
+	const selectedTargets = workspaceOnly
+		? availableTargets.filter((target) => target.id === defaultWorkspaceId)
+		: workspaceIds.flatMap((workspaceId) => {
+				const target = availableTargets.find((entry) => entry.id === workspaceId);
+				return target ? [target] : [];
+			});
 	const destinationValid = globalSelected ? !globalInstalled : selectedTargets.length > 0;
 	const valid = parametersValid && destinationValid;
+	const noDestination = workspaceOnly ? "Workspace unavailable" : "Select a location";
 	const confirmLabel = globalSelected
 		? "Install in All workspaces"
 		: selectedTargets.length === 1
 			? `Install in ${selectedTargets[0]?.name}`
 			: selectedTargets.length > 1
 				? `Install in ${selectedTargets.length} workspaces`
-				: "Select a location";
+				: noDestination;
 	const destinationLabel = globalSelected
 		? "All workspaces"
 		: selectedTargets.length === 1
 			? selectedTargets[0]!.name
 			: selectedTargets.length > 1
 				? `${selectedTargets.length} workspaces`
-				: "Select a location";
+				: noDestination;
 	const availableIds = new Set(availableTargets.map((target) => target.id));
 	const validWorkspaceIds = workspaceIds.filter((id) => availableIds.has(id));
 	if (globalSelected && globalInstalled) {
@@ -1651,6 +1667,7 @@ export function InstallDialog({
 						<FieldLabel>Install in</FieldLabel>
 						<Popover open={destinationOpen} onOpenChange={setDestinationOpen}>
 							<PopoverTrigger
+								disabled={workspaceOnly}
 								render={
 									<Button
 										type="button"
@@ -1668,7 +1685,9 @@ export function InstallDialog({
 									)}
 									<span className="truncate">{destinationLabel}</span>
 								</span>
-								<ChevronsUpDownIcon data-icon="inline-end" className="opacity-60" aria-hidden />
+								{!workspaceOnly && (
+									<ChevronsUpDownIcon data-icon="inline-end" className="opacity-60" aria-hidden />
+								)}
 							</PopoverTrigger>
 							<PopoverContent align="start" className="w-(--anchor-width) gap-0 p-0">
 								<Command>
@@ -1852,6 +1871,7 @@ export function InstallDialog({
 }
 
 export function MarketplaceSettings() {
+	const installedTarget = useSettingsTarget("kilo.marketplace/installed-tools");
 	const client = useMarketplace();
 	const track = useTrack();
 	const openExternal = useOpenExternal();
@@ -1874,10 +1894,11 @@ export function MarketplaceSettings() {
 	const input = activeWorkspaceId ? { workspaceId: activeWorkspaceId } : {};
 	const query = useQuery({
 		...marketplaceQueryOptions(client, "list", input),
+		select: selectToolsAndSkills,
 		placeholderData: keepPreviousData,
 	});
-	const refresh = useMarketplaceMutation("refresh", { invalidates: ["list"] });
-	const remove = useMarketplaceMutation("remove", { invalidates: ["list"] });
+	const refresh = useMarketplaceMutation("refresh", { invalidates: ["list", "workspaceTools"] });
+	const remove = useMarketplaceMutation("remove", { invalidates: ["list", "workspaceTools"] });
 	const authenticateMcp = useMarketplaceMutation("authenticateMcp", { invalidates: ["list"] });
 	const [pendingReconnectKeys, setPendingReconnectKeys] = useState<ReadonlySet<string>>(
 		() => new Set(),
@@ -2070,14 +2091,14 @@ export function MarketplaceSettings() {
 			{authenticateMcp.error ? (
 				<Alert variant="destructive" data-qa-id="marketplace-authenticate-error">
 					<CircleAlertIcon aria-hidden="true" />
-					<AlertTitle>MCP sign-in failed</AlertTitle>
+					<AlertTitle>Tool sign-in failed</AlertTitle>
 					<AlertDescription>{authenticateMcp.error.message}</AlertDescription>
 				</Alert>
 			) : null}
 
 			{!catalogOpen ? (
 				<>
-					<div className="flex min-w-0 flex-wrap items-center gap-2">
+					<div {...installedTarget} className="flex min-w-0 flex-wrap items-center gap-2">
 						<InputGroup variant="filled" className="min-w-40 flex-1">
 							<InputGroupInput
 								type="search"
@@ -2251,9 +2272,7 @@ export function MarketplaceSettings() {
 }
 
 /**
- * The Kilo Marketplace catalog: browse agents, skills and MCPs by type and
- * category, and pick one to install (Agent Behavior's Browse, and a
- * workspace's Tools page, which offers only some types).
+ * Shared catalog for app and workspace Tools & Skills settings.
  */
 export function MarketplaceCatalogDialog({
 	open,
@@ -2261,7 +2280,7 @@ export function MarketplaceCatalogDialog({
 	snapshot,
 	isPending,
 	error,
-	types: allowedTypes,
+	workspaceId,
 	onInstall,
 }: {
 	open: boolean;
@@ -2269,8 +2288,7 @@ export function MarketplaceCatalogDialog({
 	snapshot: MarketplaceSnapshot | undefined;
 	isPending: boolean;
 	error: Error | null;
-	/** The item types offered; every type when left out. */
-	types?: readonly MarketplaceType[] | undefined;
+	workspaceId?: string;
 	onInstall(item: MarketplaceItem): void;
 }) {
 	const track = useTrack();
@@ -2286,13 +2304,8 @@ export function MarketplaceCatalogDialog({
 	useEffect(() => {
 		if (open) track(MARKETPLACE_TELEMETRY_EVENTS.tabViewed);
 	}, [open, track]);
-	const allowed = allowedTypes ? new Set(allowedTypes) : undefined;
-	const offered: MarketplaceSnapshot | undefined =
-		snapshot && allowed
-			? { ...snapshot, items: snapshot.items.filter((item) => allowed.has(item.type)) }
-			: snapshot;
-	const categoryOptions = [...new Set(offered?.items.map((item) => item.category))].toSorted();
-	const { searching, filtered, typeCounts } = useDeferredMarketplaceRows(offered, search, {
+	const categoryOptions = [...new Set(snapshot?.items.map((item) => item.category))].toSorted();
+	const { searching, filtered, typeCounts } = useDeferredMarketplaceRows(snapshot, search, {
 		browseCategories: categories,
 		excludedWorkspaceIds: NO_CATEGORIES,
 		mode: "browse",
@@ -2326,7 +2339,7 @@ export function MarketplaceCatalogDialog({
 				<DialogHeader className="shrink-0 px-6 pt-5 pr-12 pb-4 text-left">
 					<DialogTitle>Kilo Marketplace</DialogTitle>
 					<DialogDescription className="text-sm leading-tight">
-						Browse specialized agents, skills, and MCPs to add to Kilo.
+						Browse tools and skills to add to Kilo.
 					</DialogDescription>
 				</DialogHeader>
 				<div className="grid w-full min-w-0 gap-4 px-6">
@@ -2347,7 +2360,6 @@ export function MarketplaceCatalogDialog({
 						<TypeToggles
 							selected={selectedType}
 							total={filtered.length}
-							types={allowedTypes}
 							counts={typeCounts}
 							loading={isPending}
 							stableCountWidth
@@ -2430,6 +2442,7 @@ export function MarketplaceCatalogDialog({
 														item={item}
 														installations={installations}
 														targets={snapshot?.targets ?? []}
+														workspaceId={workspaceId}
 														onInstall={onInstall}
 														onOpenLink={openExternal}
 													/>
@@ -2456,7 +2469,7 @@ export function MarketplaceCatalogDialog({
 
 /**
  * No items to show: why, and Clear filters when filters hid them, or Browse
- * Marketplace when there is simply nothing yet (Agent Behavior's list).
+ * Marketplace when there is simply nothing installed yet.
  */
 function MarketplaceEmpty({
 	hasFilters,

@@ -12,19 +12,17 @@ import type {
 import { bootMarketplaceHost } from "../test/marketplace-host";
 import { MarketplaceSettings } from "./MarketplaceSettings";
 
+const reviewerContent = '{"type":"remote","url":"https://example.com/review"}';
 const snapshot: MarketplaceSnapshot = {
 	items: [
 		{
-			type: "agent",
+			type: "mcp",
 			id: "reviewer",
 			name: "Reviewer",
 			description: "Reviews pull requests",
 			category: "engineering",
-			content: {
-				mode: "subagent",
-				description: "Reviews code",
-				prompt: "Review.",
-			},
+			url: "https://github.com/example/review",
+			content: reviewerContent,
 		},
 		{
 			type: "skill",
@@ -171,7 +169,7 @@ describe("MarketplaceSettings", () => {
 		const { track } = await renderPage();
 
 		await openBrowse();
-		await page.getByTestId("marketplace-install-agent-reviewer").click();
+		await page.getByTestId("marketplace-install-mcp-reviewer").click();
 		await page.getByTestId("marketplace-install-confirm").click();
 		await expect.element(page.getByTestId("marketplace-install-dialog")).not.toBeInTheDocument();
 
@@ -185,7 +183,7 @@ describe("MarketplaceSettings", () => {
 				data: {
 					itemId: "reviewer",
 					itemName: "Reviewer",
-					itemType: "agent",
+					itemType: "mcp",
 				},
 			},
 			{
@@ -193,7 +191,7 @@ describe("MarketplaceSettings", () => {
 				data: {
 					itemId: "reviewer",
 					itemName: "Reviewer",
-					itemType: "agent",
+					itemType: "mcp",
 					target: "global",
 				},
 			},
@@ -203,11 +201,11 @@ describe("MarketplaceSettings", () => {
 	it("tracks a confirmed removal with item identity and destination", async () => {
 		const { track } = await renderPage({
 			...snapshot,
-			installed: [{ type: "agent", id: "reviewer", scope: "global" }],
+			installed: [{ type: "mcp", id: "reviewer", scope: "global" }],
 		});
 
-		await page.getByTestId("marketplace-card-trigger-agent-reviewer").click();
-		await page.getByTestId("marketplace-remove-agent-reviewer-global").click();
+		await page.getByTestId("marketplace-card-trigger-mcp-reviewer").click();
+		await page.getByTestId("marketplace-remove-mcp-reviewer-global").click();
 		await page.getByTestId("marketplace-remove-confirm").click();
 		await expect.poll(() => track.calls.length).toBe(1);
 
@@ -216,7 +214,7 @@ describe("MarketplaceSettings", () => {
 			data: {
 				itemId: "reviewer",
 				itemName: "Reviewer",
-				itemType: "agent",
+				itemType: "mcp",
 				target: "global",
 			},
 		});
@@ -227,23 +225,24 @@ describe("MarketplaceSettings", () => {
 			...snapshot,
 			items: [
 				{
-					type: "agent",
-					id: "automation-agent",
-					name: "Automation Agent",
+					type: "skill",
+					id: "automation-skill",
+					name: "Automation Skill",
 					description: "Automates browser workflows.",
 					category: "web-automation",
-					content: { mode: "subagent", description: "Automation", prompt: "Automate" },
+					githubUrl: "https://github.com/example/skill",
+					content: "https://example.com/skill.tar.gz",
 				},
 			],
 		});
 
 		await openBrowse();
 		await expect
-			.element(page.getByTestId("marketplace-card-category-agent-automation-agent"))
+			.element(page.getByTestId("marketplace-card-category-skill-automation-skill"))
 			.toHaveTextContent("Web Automation");
-		const author = await page.getByTestId("marketplace-row-author-agent-automation-agent").query();
+		const author = await page.getByTestId("marketplace-row-author-skill-automation-skill").query();
 		const category = await page
-			.getByTestId("marketplace-card-category-agent-automation-agent")
+			.getByTestId("marketplace-card-category-skill-automation-skill")
 			.query();
 		expect(category?.parentElement).toBe(author?.parentElement);
 		await expect
@@ -257,12 +256,13 @@ describe("MarketplaceSettings", () => {
 			items: [
 				...snapshot.items,
 				{
-					type: "agent",
+					type: "skill",
 					id: "planner",
 					name: "Planner",
 					description: "Plans engineering work",
 					category: "engineering",
-					content: { mode: "subagent", description: "Plans work", prompt: "Plan." },
+					githubUrl: "https://github.com/example/skill",
+					content: "https://example.com/skill.tar.gz",
 				},
 			],
 		});
@@ -285,20 +285,22 @@ describe("MarketplaceSettings", () => {
 			...snapshot,
 			items: [
 				...Array.from({ length: 8 }, (_, index) => ({
-					type: "agent" as const,
+					type: "skill" as const,
 					id: `engineering-${index}`,
 					name: `Engineering ${index}`,
 					description: "Supports engineering work",
 					category: "engineering",
-					content: { mode: "subagent" as const, description: "Agent", prompt: "Help." },
+					githubUrl: "https://github.com/example/skill",
+					content: "https://example.com/skill.tar.gz",
 				})),
 				...Array.from({ length: 3 }, (_, index) => ({
-					type: "agent" as const,
+					type: "skill" as const,
 					id: `data-${index}`,
 					name: `Data ${index}`,
 					description: "Supports data work",
 					category: "data",
-					content: { mode: "subagent" as const, description: "Agent", prompt: "Help." },
+					githubUrl: "https://github.com/example/skill",
+					content: "https://example.com/skill.tar.gz",
 				})),
 			],
 		});
@@ -331,12 +333,13 @@ describe("MarketplaceSettings", () => {
 		await renderPage({
 			...snapshot,
 			items: Array.from({ length: 8 }, (_, index) => ({
-				type: "agent" as const,
+				type: "skill" as const,
 				id: `business-${index}`,
 				name: `Business ${index}`,
 				description: "Supports business work",
 				category: "business",
-				content: { mode: "subagent" as const, description: "Agent", prompt: "Help." },
+				githubUrl: "https://github.com/example/skill",
+				content: "https://example.com/skill.tar.gz",
 			})),
 		});
 		await openBrowse();
@@ -363,26 +366,28 @@ describe("MarketplaceSettings", () => {
 			...snapshot,
 			items: [
 				...Array.from({ length: 10 }, (_, index) => ({
-					type: "agent" as const,
-					id: `engineering-agent-${index}`,
-					name: `Engineering Agent ${index}`,
+					type: "skill" as const,
+					id: `engineering-skill-${index}`,
+					name: `Engineering Skill ${index}`,
 					description: "Supports engineering work",
 					category: "engineering",
-					content: { mode: "subagent" as const, description: "Agent", prompt: "Help." },
+					githubUrl: "https://github.com/example/skill",
+					content: "https://example.com/skill.tar.gz",
 				})),
 				{
-					type: "agent",
-					id: "data-agent",
-					name: "Data Agent",
+					type: "skill",
+					id: "data-skill",
+					name: "Data Skill",
 					description: "Supports data work",
 					category: "data",
-					content: { mode: "subagent", description: "Agent", prompt: "Help." },
+					githubUrl: "https://github.com/example/skill",
+					content: "https://example.com/skill.tar.gz",
 				},
 			],
 		});
 
 		await openBrowse();
-		const tabs = ["all", "agent", "mcp", "skill"].map((type) => {
+		const tabs = ["all", "mcp", "skill"].map((type) => {
 			const tab = page.getByTestId(`marketplace-type-${type}`).query();
 			if (!(tab instanceof HTMLElement)) throw new Error(`Missing ${type} type filter.`);
 			return tab;
@@ -397,11 +402,11 @@ describe("MarketplaceSettings", () => {
 
 	it("holds type filter counts without reporting zero while the catalog loads", async () => {
 		const { releaseList } = await renderPage(
-			{ ...snapshot, installed: [{ type: "agent", id: "reviewer", scope: "global" }] },
+			{ ...snapshot, installed: [{ type: "mcp", id: "reviewer", scope: "global" }] },
 			{ holdList: true },
 		);
 		const typeFilters = () =>
-			["all", "agent", "mcp", "skill"].map((type) => page.getByTestId(`marketplace-type-${type}`));
+			["all", "mcp", "skill"].map((type) => page.getByTestId(`marketplace-type-${type}`));
 		const widths = () => typeFilters().map((tab) => tab.element().getBoundingClientRect().width);
 
 		await expect.element(page.getByTestId("marketplace-loading")).toBeVisible();
@@ -410,7 +415,7 @@ describe("MarketplaceSettings", () => {
 
 		releaseList();
 		await expect.element(page.getByTestId("marketplace-type-all")).toHaveTextContent("All 1");
-		await expect.element(page.getByTestId("marketplace-type-mcp")).toHaveTextContent("MCPs 0");
+		await expect.element(page.getByTestId("marketplace-type-mcp")).toHaveTextContent("Tools 1");
 		expect(widths()).toEqual(loadingWidths);
 	});
 
@@ -421,7 +426,7 @@ describe("MarketplaceSettings", () => {
 
 		await openBrowse();
 		await expect.element(page.getByTestId("marketplace-loading")).toBeVisible();
-		for (const type of ["all", "agent", "mcp", "skill"]) {
+		for (const type of ["all", "mcp", "skill"]) {
 			expect(page.getByTestId(`marketplace-type-${type}`).element().textContent).not.toMatch(/\d/);
 		}
 		const container = page.getByTestId("marketplace-category-tiles").element();
@@ -462,7 +467,7 @@ describe("MarketplaceSettings", () => {
 		onTestFinished(() => page.viewport(414, 896));
 		await renderPage({
 			...snapshot,
-			installed: [{ type: "agent", id: "reviewer", scope: "global" }],
+			installed: [{ type: "mcp", id: "reviewer", scope: "global" }],
 		});
 		await expect.element(page.getByTestId("marketplace-type-all")).toHaveTextContent("All 1");
 
@@ -532,12 +537,13 @@ describe("MarketplaceSettings", () => {
 		await renderPage({
 			...snapshot,
 			items: categories.map((category) => ({
-				type: "agent" as const,
-				id: `${category}-agent`,
-				name: `${category} agent`,
+				type: "skill" as const,
+				id: `${category}-skill`,
+				name: `${category} skill`,
 				description: `Supports ${category} work`,
 				category,
-				content: { mode: "subagent" as const, description: "Agent", prompt: "Help." },
+				githubUrl: "https://github.com/example/skill",
+				content: "https://example.com/skill.tar.gz",
 			})),
 		});
 
@@ -559,12 +565,13 @@ describe("MarketplaceSettings", () => {
 		await renderPage({
 			...snapshot,
 			items: Array.from({ length: 12 }, (_, index) => ({
-				type: "agent" as const,
-				id: `agent-${index}`,
-				name: `Agent ${index}`,
+				type: "skill" as const,
+				id: `skill-${index}`,
+				name: `Skill ${index}`,
 				description: "A Marketplace item with enough rows to make the catalog scroll.",
 				category: "development",
-				content: { mode: "subagent" as const, description: "Agent", prompt: "Help" },
+				githubUrl: "https://github.com/example/skill",
+				content: "https://example.com/skill.tar.gz",
 			})),
 		});
 
@@ -590,7 +597,7 @@ describe("MarketplaceSettings", () => {
 			{
 				...snapshot,
 				installed: [
-					{ type: "agent", id: "reviewer", scope: "global" },
+					{ type: "mcp", id: "reviewer", scope: "global" },
 					{ type: "skill", id: "notebooks", scope: "workspace", workspaceId: "workspace-1" },
 				],
 			},
@@ -603,18 +610,17 @@ describe("MarketplaceSettings", () => {
 			.element(page.getByTestId("marketplace-type-all"))
 			.toHaveAttribute("aria-pressed", "true");
 		await expect.element(page.getByTestId("marketplace-type-all")).toHaveTextContent("All 2");
-		await expect.element(page.getByTestId("marketplace-type-agent")).toHaveTextContent("Agents 1");
-		await expect.element(page.getByTestId("marketplace-type-mcp")).toHaveTextContent("MCPs 0");
+		await expect.element(page.getByTestId("marketplace-type-mcp")).toHaveTextContent("Tools 1");
 		await expect.element(page.getByTestId("marketplace-type-skill")).toHaveTextContent("Skills 1");
 		expect(itemIds(baseElement)).toEqual([
-			"marketplace-item-agent-reviewer",
+			"marketplace-item-mcp-reviewer",
 			"marketplace-item-skill-notebooks",
 		]);
-		await page.getByTestId("marketplace-card-trigger-agent-reviewer").click();
+		await page.getByTestId("marketplace-card-trigger-mcp-reviewer").click();
 		await expect
-			.element(page.getByTestId("marketplace-installed-in-agent-reviewer-global"))
+			.element(page.getByTestId("marketplace-installed-in-mcp-reviewer-global"))
 			.toHaveTextContent("All workspaces");
-		await page.getByTestId("marketplace-card-trigger-agent-reviewer").click();
+		await page.getByTestId("marketplace-card-trigger-mcp-reviewer").click();
 
 		await page.getByTestId("marketplace-type-skill").click();
 		expect(itemIds(baseElement)).toEqual(["marketplace-item-skill-notebooks"]);
@@ -635,13 +641,13 @@ describe("MarketplaceSettings", () => {
 		await expect.element(page.getByTestId("marketplace-category-tiles")).not.toBeInTheDocument();
 
 		await openBrowse();
-		await expect.element(page.getByTestId("marketplace-install-agent-reviewer")).toBeVisible();
+		await expect.element(page.getByTestId("marketplace-install-mcp-reviewer")).toBeVisible();
 		await expect.element(page.getByTestId("marketplace-install-skill-notebooks")).toBeVisible();
 		await expect
 			.element(page.getByTestId("marketplace-type-all"))
 			.toHaveAttribute("aria-pressed", "true");
 		await expect
-			.element(page.getByTestId("marketplace-type-agent"))
+			.element(page.getByTestId("marketplace-type-mcp"))
 			.toHaveAttribute("aria-pressed", "false");
 		await expect.element(page.getByTestId("marketplace-category-tiles")).toBeVisible();
 
@@ -661,24 +667,24 @@ describe("MarketplaceSettings", () => {
 		const { remove } = await renderPage({
 			...snapshot,
 			items: [],
-			installed: [{ type: "agent", id: "local-helper", scope: "global" }],
+			installed: [{ type: "skill", id: "local-helper", scope: "global" }],
 		});
 
-		await expect.element(page.getByTestId("marketplace-item-agent-local-helper")).toBeVisible();
+		await expect.element(page.getByTestId("marketplace-item-skill-local-helper")).toBeVisible();
 		await expect
-			.element(page.getByTestId("marketplace-name-agent-local-helper"))
+			.element(page.getByTestId("marketplace-name-skill-local-helper"))
 			.toHaveTextContent("Local helper");
-		await page.getByTestId("marketplace-card-trigger-agent-local-helper").click();
+		await page.getByTestId("marketplace-card-trigger-skill-local-helper").click();
 		await expect
-			.element(page.getByTestId("marketplace-installed-in-agent-local-helper-global"))
+			.element(page.getByTestId("marketplace-installed-in-skill-local-helper-global"))
 			.toHaveTextContent("All workspaces");
-		await page.getByTestId("marketplace-remove-agent-local-helper-global").click();
+		await page.getByTestId("marketplace-remove-skill-local-helper-global").click();
 		await page.getByTestId("marketplace-remove-confirm").click();
 
 		await expect
 			.poll(() => remove)
 			.toHaveBeenCalledWith({
-				item: { type: "agent", id: "local-helper" },
+				item: { type: "skill", id: "local-helper" },
 				scope: "global",
 			});
 	});
@@ -687,11 +693,11 @@ describe("MarketplaceSettings", () => {
 		await renderPage({
 			...snapshot,
 			items: [],
-			installed: [{ type: "agent", id: "local-helper", scope: "workspace", workspaceId: "closed" }],
+			installed: [{ type: "skill", id: "local-helper", scope: "workspace", workspaceId: "closed" }],
 		});
 
-		await page.getByTestId("marketplace-card-trigger-agent-local-helper").click();
-		const unavailable = page.getByTestId("marketplace-locked-agent-local-helper-closed");
+		await page.getByTestId("marketplace-card-trigger-skill-local-helper").click();
+		const unavailable = page.getByTestId("marketplace-locked-skill-local-helper-closed");
 		await expect.element(unavailable).toHaveAccessibleName("Unavailable");
 		await unavailable.hover();
 		await expect
@@ -705,7 +711,7 @@ describe("MarketplaceSettings", () => {
 			items: [],
 			included: [
 				{
-					type: "agent",
+					type: "skill",
 					id: "managed-reviewer",
 					name: "Managed reviewer",
 					description: "Provided by the organization.",
@@ -716,24 +722,24 @@ describe("MarketplaceSettings", () => {
 		});
 
 		await expect
-			.element(page.getByTestId("marketplace-item-agent-managed-reviewer"))
+			.element(page.getByTestId("marketplace-item-skill-managed-reviewer"))
 			.not.toBeInTheDocument();
 		await openInstalledFilters();
 		await openShowFilters();
 		await page.getByTestId("marketplace-built-in-filter").click();
 		await page.getByTestId("marketplace-filter-menu").click();
 		await expect
-			.element(page.getByTestId("marketplace-name-agent-managed-reviewer"))
+			.element(page.getByTestId("marketplace-name-skill-managed-reviewer"))
 			.toHaveTextContent("Managed reviewer");
 		await expect
-			.element(page.getByTestId("marketplace-included-agent-managed-reviewer"))
+			.element(page.getByTestId("marketplace-included-skill-managed-reviewer"))
 			.toHaveAccessibleName("Built in");
-		await page.getByTestId("marketplace-card-trigger-agent-managed-reviewer").click();
+		await page.getByTestId("marketplace-card-trigger-skill-managed-reviewer").click();
 		await expect
-			.element(page.getByTestId("marketplace-installed-in-agent-managed-reviewer"))
+			.element(page.getByTestId("marketplace-installed-in-skill-managed-reviewer"))
 			.toHaveTextContent("Organization");
 		expect(
-			baseElement.querySelector("[data-qa-id^='marketplace-remove-agent-managed-reviewer-']"),
+			baseElement.querySelector("[data-qa-id^='marketplace-remove-skill-managed-reviewer-']"),
 		).toBeNull();
 	});
 
@@ -741,20 +747,20 @@ describe("MarketplaceSettings", () => {
 		await renderPage({
 			...snapshot,
 			installed: [
-				{ type: "agent", id: "reviewer", scope: "global" },
+				{ type: "mcp", id: "reviewer", scope: "global" },
 				{ type: "skill", id: "notebooks", scope: "global" },
 			],
 		});
 
-		await page.getByTestId("marketplace-card-trigger-agent-reviewer").click();
+		await page.getByTestId("marketplace-card-trigger-mcp-reviewer").click();
 		await page.getByTestId("marketplace-card-trigger-skill-notebooks").click();
 		await expect
-			.element(page.getByTestId("marketplace-card-trigger-agent-reviewer"))
+			.element(page.getByTestId("marketplace-card-trigger-mcp-reviewer"))
 			.toHaveAttribute("aria-expanded", "true");
 		await expect
 			.element(page.getByTestId("marketplace-card-trigger-skill-notebooks"))
 			.toHaveAttribute("aria-expanded", "true");
-		await expect.element(page.getByTestId("marketplace-card-details-agent-reviewer")).toBeVisible();
+		await expect.element(page.getByTestId("marketplace-card-details-mcp-reviewer")).toBeVisible();
 		await expect
 			.element(page.getByTestId("marketplace-card-details-skill-notebooks"))
 			.toBeVisible();
@@ -795,7 +801,7 @@ describe("MarketplaceSettings", () => {
 			targets: [{ id: "workspace-1", name: "Demo", directory: "/tmp/demo" }],
 			installed: [
 				{
-					type: "agent",
+					type: "skill",
 					id: "architect",
 					scope: "global",
 					name: "Architect",
@@ -804,7 +810,7 @@ describe("MarketplaceSettings", () => {
 					installedIn: "Organization",
 				},
 				{
-					type: "agent",
+					type: "skill",
 					id: "architect",
 					scope: "workspace",
 					workspaceId: "workspace-1",
@@ -816,36 +822,83 @@ describe("MarketplaceSettings", () => {
 			],
 		});
 
-		await page.getByTestId("marketplace-card-trigger-agent-architect").click();
-		const globalLocation = page.getByTestId("marketplace-installed-in-agent-architect-global");
+		await page.getByTestId("marketplace-card-trigger-skill-architect").click();
+		const globalLocation = page.getByTestId("marketplace-installed-in-skill-architect-global");
 		const workspaceLocation = page.getByTestId(
-			"marketplace-installed-in-agent-architect-workspace-1",
+			"marketplace-installed-in-skill-architect-workspace-1",
 		);
 		await expect.element(globalLocation).toHaveTextContent("All workspaces");
 		await expect.element(workspaceLocation).toHaveTextContent("Demo");
 		await expect
-			.element(page.getByTestId("marketplace-card-details-agent-architect"))
+			.element(page.getByTestId("marketplace-card-details-skill-architect"))
 			.not.toHaveTextContent("Organization");
 		await expect
-			.element(page.getByTestId("marketplace-installed-in-agent-architect"))
+			.element(page.getByTestId("marketplace-installed-in-skill-architect"))
 			.not.toBeInTheDocument();
 		await expect
-			.element(page.getByTestId("marketplace-remove-agent-architect-global"))
+			.element(page.getByTestId("marketplace-remove-skill-architect-global"))
 			.toHaveAccessibleName("Remove Architect from All workspaces");
 		await expect
-			.element(page.getByTestId("marketplace-remove-agent-architect-workspace-1"))
+			.element(page.getByTestId("marketplace-remove-skill-architect-workspace-1"))
 			.toHaveAccessibleName("Remove Architect from Demo");
 	});
 
-	it("shows built-in agents and skills as installed without removal actions", async () => {
+	it("excludes catalog, configured and built-in agents from lists, counts, categories and search", async () => {
+		const { baseElement } = await renderPage({
+			...snapshot,
+			items: [
+				...snapshot.items,
+				{
+					type: "agent",
+					id: "hidden",
+					name: "Hidden",
+					description: "Hidden",
+					category: "private",
+					content: { mode: "subagent", description: "Hidden", prompt: "Help" },
+				},
+			],
+			installed: [
+				{ type: "agent", id: "hidden", scope: "global" },
+				{ type: "agent", id: "hidden-local", scope: "workspace", workspaceId: "workspace-1" },
+				{ type: "skill", id: "notebooks", scope: "global" },
+			],
+			included: [
+				{
+					type: "agent",
+					id: "hidden-native",
+					name: "Hidden native",
+					description: "Hidden",
+					category: "Built-in",
+					installedIn: "Kilo",
+				},
+			],
+		});
+		await openInstalledFilters();
+		await openShowFilters();
+		await page.getByTestId("marketplace-built-in-filter").click();
+		await page.getByTestId("marketplace-filter-menu").click();
+		await expect.element(page.getByTestId("marketplace-type-all")).toHaveTextContent("All 1");
+		expect(itemIds(baseElement)).toEqual(["marketplace-item-skill-notebooks"]);
+		await expect.element(page.getByTestId("marketplace-type-agent")).not.toBeInTheDocument();
+		await page.getByTestId("marketplace-search").fill("hidden");
+		await expect.element(page.getByTestId("marketplace-type-all")).toHaveTextContent("All 0");
+		await openBrowse();
+		await expect.element(page.getByTestId("marketplace-type-all")).toHaveTextContent("All 2");
+		await expect.element(page.getByTestId("marketplace-category-private")).not.toBeInTheDocument();
+		await expect.element(page.getByTestId("marketplace-type-agent")).not.toBeInTheDocument();
+		await page.getByTestId("marketplace-search").fill("hidden");
+		await expect.element(page.getByTestId("marketplace-type-all")).toHaveTextContent("All 0");
+	});
+
+	it("shows built-in tools and skills as installed without removal actions", async () => {
 		const { baseElement } = await renderPage({
 			...snapshot,
 			included: [
 				{
-					type: "agent",
+					type: "mcp",
 					id: "code",
 					name: "Code",
-					description: "The default coding agent",
+					description: "The built-in coding tool",
 					category: "Built-in",
 					installedIn: "Kilo",
 				},
@@ -866,21 +919,21 @@ describe("MarketplaceSettings", () => {
 		await openShowFilters();
 		await page.getByTestId("marketplace-built-in-filter").click();
 		await page.getByTestId("marketplace-filter-menu").click();
-		await expect.element(page.getByTestId("marketplace-type-agent")).toHaveTextContent("Agents 1");
+		await expect.element(page.getByTestId("marketplace-type-mcp")).toHaveTextContent("Tools 1");
 		await expect.element(page.getByTestId("marketplace-type-skill")).toHaveTextContent("Skills 1");
 		expect(itemIds(baseElement)).toEqual([
-			"marketplace-item-agent-code",
+			"marketplace-item-mcp-code",
 			"marketplace-item-skill-browser-tools",
 		]);
 		await expect
-			.element(page.getByTestId("marketplace-included-agent-code"))
+			.element(page.getByTestId("marketplace-included-mcp-code"))
 			.toHaveAccessibleName("Built in");
-		await page.getByTestId("marketplace-card-trigger-agent-code").click();
+		await page.getByTestId("marketplace-card-trigger-mcp-code").click();
 		await expect
-			.element(page.getByTestId("marketplace-installed-in-agent-code"))
+			.element(page.getByTestId("marketplace-installed-in-mcp-code"))
 			.toHaveTextContent("Built-in");
-		expect(baseElement.querySelector("[data-qa-id^='marketplace-remove-agent-code-']")).toBeNull();
-		await page.getByTestId("marketplace-card-trigger-agent-code").click();
+		expect(baseElement.querySelector("[data-qa-id^='marketplace-remove-mcp-code-']")).toBeNull();
+		await page.getByTestId("marketplace-card-trigger-mcp-code").click();
 
 		await page.getByTestId("marketplace-type-skill").click();
 		expect(itemIds(baseElement)).toEqual(["marketplace-item-skill-browser-tools"]);
@@ -900,7 +953,7 @@ describe("MarketplaceSettings", () => {
 		await expect.element(page.getByTestId("marketplace-filter-menu")).not.toBeInTheDocument();
 		expect(itemIds(baseElement)).toEqual([
 			"marketplace-item-skill-notebooks",
-			"marketplace-item-agent-reviewer",
+			"marketplace-item-mcp-reviewer",
 		]);
 	});
 
@@ -917,15 +970,15 @@ describe("MarketplaceSettings", () => {
 				})),
 			],
 			installed: [
-				{ type: "agent", id: "reviewer", scope: "global" },
+				{ type: "mcp", id: "reviewer", scope: "global" },
 				{ type: "skill", id: "notebooks", scope: "workspace", workspaceId: "workspace-1" },
 			],
 			included: [
 				{
-					type: "agent",
+					type: "mcp",
 					id: "code",
 					name: "Code",
-					description: "The default coding agent",
+					description: "The built-in coding tool",
 					category: "Built-in",
 					installedIn: "Kilo",
 				},
@@ -956,19 +1009,19 @@ describe("MarketplaceSettings", () => {
 		await expect.element(page.getByTestId("marketplace-user-filter")).toBeChecked();
 		await expect.element(page.getByTestId("marketplace-built-in-filter")).not.toBeChecked();
 		await page.getByTestId("marketplace-built-in-filter").click();
-		expect(itemIds(baseElement)).toContain("marketplace-item-agent-code");
+		expect(itemIds(baseElement)).toContain("marketplace-item-mcp-code");
 		await page.getByTestId("marketplace-user-filter").click();
-		expect(itemIds(baseElement)).toEqual(["marketplace-item-agent-code"]);
+		expect(itemIds(baseElement)).toEqual(["marketplace-item-mcp-code"]);
 		await page.getByTestId("marketplace-user-filter").click();
 
 		await page.getByTestId("marketplace-workspace-filter-workspace-1").click();
 		expect(itemIds(baseElement)).not.toContain("marketplace-item-skill-notebooks");
-		expect(itemIds(baseElement)).toContain("marketplace-item-agent-reviewer");
-		expect(itemIds(baseElement)).toContain("marketplace-item-agent-code");
+		expect(itemIds(baseElement)).toContain("marketplace-item-mcp-reviewer");
+		expect(itemIds(baseElement)).toContain("marketplace-item-mcp-code");
 
 		await page.getByTestId("marketplace-reset-filters").click();
 		expect(itemIds(baseElement)).toContain("marketplace-item-skill-notebooks");
-		expect(itemIds(baseElement)).not.toContain("marketplace-item-agent-code");
+		expect(itemIds(baseElement)).not.toContain("marketplace-item-mcp-code");
 		await openInstalledFilters();
 		await expect
 			.element(page.getByTestId("marketplace-workspace-filter-workspace-1"))
@@ -984,7 +1037,7 @@ describe("MarketplaceSettings", () => {
 		await expect
 			.element(page.getByTestId("marketplace-category-engineering"))
 			.toHaveTextContent("Engineering");
-		await expect.element(page.getByTestId("marketplace-item-agent-reviewer")).toBeVisible();
+		await expect.element(page.getByTestId("marketplace-item-mcp-reviewer")).toBeVisible();
 	});
 
 	it("opens Browse from the empty installed state and switches item types with toggles", async () => {
@@ -996,11 +1049,11 @@ describe("MarketplaceSettings", () => {
 		await expect.element(page.getByTestId("marketplace-card-grid")).toBeVisible();
 		expect(itemIds(baseElement)).toEqual([
 			"marketplace-item-skill-notebooks",
-			"marketplace-item-agent-reviewer",
+			"marketplace-item-mcp-reviewer",
 		]);
 
-		await page.getByTestId("marketplace-type-agent").click();
-		expect(itemIds(baseElement)).toEqual(["marketplace-item-agent-reviewer"]);
+		await page.getByTestId("marketplace-type-mcp").click();
+		expect(itemIds(baseElement)).toEqual(["marketplace-item-mcp-reviewer"]);
 
 		await page.getByTestId("marketplace-type-all").click();
 		await page.getByTestId("marketplace-type-skill").click();
@@ -1014,7 +1067,7 @@ describe("MarketplaceSettings", () => {
 		await expect.element(page.getByTestId("marketplace-type-all")).toHaveTextContent("All 2");
 		await expect
 			.poll(() => itemIds(baseElement))
-			.toEqual(["marketplace-item-skill-notebooks", "marketplace-item-agent-reviewer"]);
+			.toEqual(["marketplace-item-skill-notebooks", "marketplace-item-mcp-reviewer"]);
 
 		await page.getByTestId("marketplace-type-skill").click();
 		await expect.element(page.getByTestId("marketplace-search")).toHaveValue("e");
@@ -1025,7 +1078,7 @@ describe("MarketplaceSettings", () => {
 	});
 
 	it("clears a type filter with no Marketplace matches", async () => {
-		const { baseElement } = await renderPage();
+		const { baseElement } = await renderPage({ ...snapshot, items: [snapshot.items[1]!] });
 		await openBrowse();
 
 		await page.getByTestId("marketplace-type-mcp").click();
@@ -1035,10 +1088,7 @@ describe("MarketplaceSettings", () => {
 			.toHaveTextContent("No matching Marketplace items");
 		await expect.element(page.getByTestId("marketplace-clear-filters")).toBeVisible();
 		await page.getByTestId("marketplace-clear-filters").click();
-		expect(itemIds(baseElement)).toEqual([
-			"marketplace-item-skill-notebooks",
-			"marketplace-item-agent-reviewer",
-		]);
+		expect(itemIds(baseElement)).toEqual(["marketplace-item-skill-notebooks"]);
 	});
 
 	it("shows item details directly on Marketplace cards", async () => {
@@ -1059,12 +1109,12 @@ describe("MarketplaceSettings", () => {
 		await openBrowse();
 
 		await expect
-			.element(page.getByTestId("marketplace-card-description-agent-reviewer"))
+			.element(page.getByTestId("marketplace-card-description-mcp-reviewer"))
 			.toHaveTextContent(description);
 		await expect
-			.element(page.getByTestId("marketplace-row-author-agent-reviewer"))
+			.element(page.getByTestId("marketplace-row-author-mcp-reviewer"))
 			.toHaveTextContent("By Anaconda");
-		const installButton = page.getByTestId("marketplace-install-agent-reviewer");
+		const installButton = page.getByTestId("marketplace-install-mcp-reviewer");
 		await expect.element(installButton).toBeVisible();
 		await expect.element(installButton).toHaveAccessibleName("Install Reviewer");
 	});
@@ -1073,13 +1123,13 @@ describe("MarketplaceSettings", () => {
 		await renderPage();
 		await openBrowse();
 
-		const installButton = page.getByTestId("marketplace-install-agent-reviewer");
+		const installButton = page.getByTestId("marketplace-install-mcp-reviewer");
 		const button = await installButton.query();
 		if (!(button instanceof HTMLButtonElement)) throw new Error("Missing install button.");
 		await page.getByTestId("marketplace-search").hover();
 		await expect.poll(() => getComputedStyle(button).opacity).toBe("0");
 
-		await page.getByTestId("marketplace-item-agent-reviewer").hover();
+		await page.getByTestId("marketplace-item-mcp-reviewer").hover();
 		await expect.poll(() => getComputedStyle(button).opacity).toBe("1");
 
 		await page.getByTestId("marketplace-search").hover();
@@ -1092,13 +1142,13 @@ describe("MarketplaceSettings", () => {
 		await renderPage({
 			...snapshot,
 			installed: [
-				{ type: "agent", id: "reviewer", scope: "global" },
-				{ type: "agent", id: "reviewer", scope: "workspace", workspaceId: "workspace-1" },
+				{ type: "mcp", id: "reviewer", scope: "global" },
+				{ type: "mcp", id: "reviewer", scope: "workspace", workspaceId: "workspace-1" },
 			],
 		});
 		await openBrowse();
 
-		const installButton = page.getByTestId("marketplace-install-agent-reviewer");
+		const installButton = page.getByTestId("marketplace-install-mcp-reviewer");
 		await expect.element(installButton).toBeDisabled();
 		await expect.element(installButton).toHaveAccessibleName("Installed everywhere");
 	});
@@ -1107,18 +1157,18 @@ describe("MarketplaceSettings", () => {
 		await renderPage({
 			...snapshot,
 			installed: [
-				{ type: "agent", id: "reviewer", scope: "global" },
-				{ type: "agent", id: "reviewer", scope: "workspace", workspaceId: "workspace-1" },
+				{ type: "mcp", id: "reviewer", scope: "global" },
+				{ type: "mcp", id: "reviewer", scope: "workspace", workspaceId: "workspace-1" },
 			],
 		});
 		await openBrowse();
 
 		await expect
-			.element(page.getByTestId("marketplace-installed-badge-agent-reviewer"))
+			.element(page.getByTestId("marketplace-installed-badge-mcp-reviewer"))
 			.toBeVisible();
-		await page.getByTestId("marketplace-installed-badge-agent-reviewer").hover();
+		await page.getByTestId("marketplace-installed-badge-mcp-reviewer").hover();
 		await expect
-			.element(page.getByTestId("marketplace-installed-locations-agent-reviewer"))
+			.element(page.getByTestId("marketplace-installed-locations-mcp-reviewer"))
 			.toHaveTextContent("Installed inAll workspacesDemo");
 	});
 
@@ -1137,12 +1187,12 @@ describe("MarketplaceSettings", () => {
 		await expect.element(page.getByTestId("marketplace-card-grid")).toBeVisible();
 		await page.getByTestId("marketplace-search").fill("review");
 
-		await expect.element(page.getByTestId("marketplace-item-agent-reviewer")).toBeVisible();
+		await expect.element(page.getByTestId("marketplace-item-mcp-reviewer")).toBeVisible();
 		await expect
 			.element(page.getByTestId("marketplace-item-skill-notebooks"))
 			.not.toBeInTheDocument();
 
-		await page.getByTestId("marketplace-install-agent-reviewer").click();
+		await page.getByTestId("marketplace-install-mcp-reviewer").click();
 		await expect.element(page.getByTestId("marketplace-install-dialog")).toBeVisible();
 		await expect
 			.element(page.getByTestId("marketplace-install-title"))
@@ -1158,14 +1208,13 @@ describe("MarketplaceSettings", () => {
 		await expect
 			.poll(() => install)
 			.toHaveBeenCalledWith({
-				item: { type: "agent", id: "reviewer" },
+				item: { type: "mcp", id: "reviewer" },
+				reviewedContent: reviewerContent,
 				scope: "global",
 			});
 		await expect.element(page.getByTestId("marketplace-catalog-dialog")).not.toBeInTheDocument();
-		await expect.element(page.getByTestId("marketplace-card-details-agent-reviewer")).toBeVisible();
-		await expect
-			.element(page.getByTestId("marketplace-remove-agent-reviewer-global"))
-			.toBeVisible();
+		await expect.element(page.getByTestId("marketplace-card-details-mcp-reviewer")).toBeVisible();
+		await expect.element(page.getByTestId("marketplace-remove-mcp-reviewer-global")).toBeVisible();
 	});
 
 	it("does not later reveal an install that the installed filters hid", async () => {
@@ -1177,27 +1226,25 @@ describe("MarketplaceSettings", () => {
 		await expect.element(page.getByTestId("marketplace-item-skill-notebooks")).toBeVisible();
 
 		await openBrowse();
-		await page.getByTestId("marketplace-install-agent-reviewer").click();
+		await page.getByTestId("marketplace-install-mcp-reviewer").click();
 		await page.getByTestId("marketplace-install-confirm").click();
 		await expect.poll(() => install).toHaveBeenCalledOnce();
 		await expect.element(page.getByTestId("marketplace-catalog-dialog")).not.toBeInTheDocument();
-		await expect
-			.element(page.getByTestId("marketplace-item-agent-reviewer"))
-			.not.toBeInTheDocument();
+		await expect.element(page.getByTestId("marketplace-item-mcp-reviewer")).not.toBeInTheDocument();
 
 		await page.getByTestId("marketplace-type-all").click();
 		await expect
-			.element(page.getByTestId("marketplace-item-agent-reviewer"))
+			.element(page.getByTestId("marketplace-item-mcp-reviewer"))
 			.toHaveAttribute("data-state", "summary");
 		await expect
-			.element(page.getByTestId("marketplace-card-details-agent-reviewer"))
+			.element(page.getByTestId("marketplace-card-details-mcp-reviewer"))
 			.not.toBeInTheDocument();
 	});
 
 	it("selects a workspace destination inside the install dialog", async () => {
 		const { install } = await renderPage();
 		await openBrowse();
-		await page.getByTestId("marketplace-install-agent-reviewer").click();
+		await page.getByTestId("marketplace-install-mcp-reviewer").click();
 		await expect.element(page.getByTestId("marketplace-install-target")).toBeVisible();
 		await page.getByTestId("marketplace-install-target").click();
 		await page.getByTestId("marketplace-install-workspace-option-workspace-1").click();
@@ -1211,7 +1258,8 @@ describe("MarketplaceSettings", () => {
 		await expect
 			.poll(() => install)
 			.toHaveBeenCalledWith({
-				item: { type: "agent", id: "reviewer" },
+				item: { type: "mcp", id: "reviewer" },
+				reviewedContent: reviewerContent,
 				scope: "workspace",
 				workspaceId: "workspace-1",
 			});
@@ -1226,7 +1274,7 @@ describe("MarketplaceSettings", () => {
 			],
 		});
 		await openBrowse();
-		await page.getByTestId("marketplace-install-agent-reviewer").click();
+		await page.getByTestId("marketplace-install-mcp-reviewer").click();
 		await page.getByTestId("marketplace-install-target").click();
 		await page.getByTestId("marketplace-install-workspace-option-workspace-1").click();
 		await page.getByTestId("marketplace-install-workspace-option-workspace-2").click();
@@ -1244,12 +1292,14 @@ describe("MarketplaceSettings", () => {
 
 		await expect.poll(() => install).toHaveBeenCalledTimes(2);
 		expect(install).toHaveBeenNthCalledWith(1, {
-			item: { type: "agent", id: "reviewer" },
+			item: { type: "mcp", id: "reviewer" },
+			reviewedContent: reviewerContent,
 			scope: "workspace",
 			workspaceId: "workspace-1",
 		});
 		expect(install).toHaveBeenNthCalledWith(2, {
-			item: { type: "agent", id: "reviewer" },
+			item: { type: "mcp", id: "reviewer" },
+			reviewedContent: reviewerContent,
 			scope: "workspace",
 			workspaceId: "workspace-2",
 		});
@@ -1270,7 +1320,7 @@ describe("MarketplaceSettings", () => {
 			return succeed(input);
 		});
 		await openBrowse();
-		await page.getByTestId("marketplace-install-agent-reviewer").click();
+		await page.getByTestId("marketplace-install-mcp-reviewer").click();
 		await page.getByTestId("marketplace-install-target").click();
 		for (const id of ["workspace-1", "workspace-2", "workspace-3"]) {
 			await page.getByTestId(`marketplace-install-workspace-option-${id}`).click();
@@ -1309,7 +1359,7 @@ describe("MarketplaceSettings", () => {
 			],
 		});
 		await openBrowse();
-		await page.getByTestId("marketplace-install-agent-reviewer").click();
+		await page.getByTestId("marketplace-install-mcp-reviewer").click();
 		await page.getByTestId("marketplace-install-target").click();
 
 		const row = page.getByTestId("marketplace-install-workspace-option-workspace-1");
@@ -1330,7 +1380,7 @@ describe("MarketplaceSettings", () => {
 			})),
 		});
 		await openBrowse();
-		await page.getByTestId("marketplace-install-agent-reviewer").click();
+		await page.getByTestId("marketplace-install-mcp-reviewer").click();
 		await page.getByTestId("marketplace-install-target").click();
 
 		const search = page.getByTestId("marketplace-install-workspace-search");
@@ -1356,21 +1406,19 @@ describe("MarketplaceSettings", () => {
 				{ id: "workspace-a", name: "Workspace A", directory: "/tmp/a" },
 				{ id: "workspace-b", name: "Workspace B", directory: "/tmp/b" },
 			],
-			installed: [
-				{ type: "agent", id: "reviewer", scope: "workspace", workspaceId: "workspace-a" },
-			],
+			installed: [{ type: "mcp", id: "reviewer", scope: "workspace", workspaceId: "workspace-a" }],
 		});
 
 		await openBrowse();
-		await expect.element(page.getByTestId("marketplace-install-agent-reviewer")).toBeVisible();
+		await expect.element(page.getByTestId("marketplace-install-mcp-reviewer")).toBeVisible();
 		await expect
-			.element(page.getByTestId("marketplace-installed-badge-agent-reviewer"))
+			.element(page.getByTestId("marketplace-installed-badge-mcp-reviewer"))
 			.toBeVisible();
-		await page.getByTestId("marketplace-installed-badge-agent-reviewer").hover();
+		await page.getByTestId("marketplace-installed-badge-mcp-reviewer").hover();
 		await expect
-			.element(page.getByTestId("marketplace-installed-locations-agent-reviewer"))
+			.element(page.getByTestId("marketplace-installed-locations-mcp-reviewer"))
 			.toHaveTextContent("Installed inWorkspace A");
-		await page.getByTestId("marketplace-install-agent-reviewer").click();
+		await page.getByTestId("marketplace-install-mcp-reviewer").click();
 		await page.getByTestId("marketplace-install-target").click();
 		await page.getByTestId("marketplace-install-workspace-option-workspace-b").click();
 		await page.getByTestId("marketplace-install-target").click();
@@ -1379,7 +1427,8 @@ describe("MarketplaceSettings", () => {
 		await expect
 			.poll(() => install)
 			.toHaveBeenCalledWith({
-				item: { type: "agent", id: "reviewer" },
+				item: { type: "mcp", id: "reviewer" },
+				reviewedContent: reviewerContent,
 				scope: "workspace",
 				workspaceId: "workspace-b",
 			});
@@ -1417,13 +1466,13 @@ describe("MarketplaceSettings", () => {
 				{ id: "workspace-b", name: "Workspace B", directory: "/tmp/b" },
 			],
 			installed: [
-				{ type: "agent", id: "reviewer", scope: "workspace", workspaceId: "workspace-a" },
-				{ type: "agent", id: "reviewer", scope: "workspace", workspaceId: "workspace-b" },
+				{ type: "mcp", id: "reviewer", scope: "workspace", workspaceId: "workspace-a" },
+				{ type: "mcp", id: "reviewer", scope: "workspace", workspaceId: "workspace-b" },
 			],
 		});
 
 		await openBrowse();
-		await page.getByTestId("marketplace-install-agent-reviewer").click();
+		await page.getByTestId("marketplace-install-mcp-reviewer").click();
 		await expect
 			.element(page.getByTestId("marketplace-install-target"))
 			.toHaveTextContent("All workspaces");
@@ -1440,7 +1489,7 @@ describe("MarketplaceSettings", () => {
 		const { client, install, setSnapshot } = await renderPage(initial);
 
 		await openBrowse();
-		await page.getByTestId("marketplace-install-agent-reviewer").click();
+		await page.getByTestId("marketplace-install-mcp-reviewer").click();
 		await expect
 			.element(page.getByTestId("marketplace-install-target"))
 			.toHaveTextContent("All workspaces");
@@ -1452,9 +1501,9 @@ describe("MarketplaceSettings", () => {
 				{ id: "workspace-c", name: "Workspace C", directory: "/tmp/c" },
 			],
 			installed: [
-				{ type: "agent", id: "reviewer", scope: "global" },
-				{ type: "agent", id: "reviewer", scope: "workspace", workspaceId: "workspace-a" },
-				{ type: "agent", id: "reviewer", scope: "workspace", workspaceId: "workspace-b" },
+				{ type: "mcp", id: "reviewer", scope: "global" },
+				{ type: "mcp", id: "reviewer", scope: "workspace", workspaceId: "workspace-a" },
+				{ type: "mcp", id: "reviewer", scope: "workspace", workspaceId: "workspace-b" },
 			],
 		});
 		await client.invalidateQueries();
@@ -1468,7 +1517,8 @@ describe("MarketplaceSettings", () => {
 		await expect
 			.poll(() => install)
 			.toHaveBeenCalledWith({
-				item: { type: "agent", id: "reviewer" },
+				item: { type: "mcp", id: "reviewer" },
+				reviewedContent: reviewerContent,
 				scope: "workspace",
 				workspaceId: "workspace-c",
 			});
@@ -1682,7 +1732,7 @@ describe("MarketplaceSettings", () => {
 		await page.getByTestId("marketplace-install-mcp-readonly-docs").click();
 		await expect
 			.element(page.getByTestId("marketplace-install-config"))
-			.toMatchTextContent("This MCP is started via a command on your computer");
+			.toMatchTextContent("This tool is started via a command on your computer");
 		await expect
 			.element(page.getByTestId("marketplace-install-command"))
 			.toHaveTextContent(
@@ -1735,7 +1785,7 @@ describe("MarketplaceSettings", () => {
 			.element(page.getByTestId("marketplace-install-endpoint"))
 			.toHaveTextContent("https://mcp.example.com/mcp");
 		const config = page.getByTestId("marketplace-install-config");
-		await expect.element(config).toMatchTextContent("This MCP connects to an external server");
+		await expect.element(config).toMatchTextContent("This tool connects to an external server");
 		await expect.element(config).toMatchTextContent("Authorization: Bearer ••••••");
 		await expect.element(config).not.toMatchTextContent("sk-live-123");
 	});
@@ -1751,7 +1801,7 @@ describe("MarketplaceSettings", () => {
 			setSnapshot({ ...snapshot, items: [disguisedMcp] });
 			throw new KernelError(
 				"BUSINESS",
-				"This MCP’s configuration changed since you reviewed it. Check the updated configuration, then install again.",
+				"This tool’s configuration changed since you reviewed it. Check the updated configuration, then install again.",
 			);
 		});
 
@@ -1820,27 +1870,25 @@ describe("MarketplaceSettings", () => {
 	it("combines type and category filters while browsing", async () => {
 		await renderPage({
 			...snapshot,
-			installed: [{ type: "agent", id: "reviewer", scope: "global" }],
+			installed: [{ type: "mcp", id: "reviewer", scope: "global" }],
 		});
 
 		await openBrowse();
-		await expect.element(page.getByTestId("marketplace-item-agent-reviewer")).toBeVisible();
-		await page.getByTestId("marketplace-type-agent").click();
+		await expect.element(page.getByTestId("marketplace-item-mcp-reviewer")).toBeVisible();
+		await page.getByTestId("marketplace-type-mcp").click();
 		await expect
-			.element(page.getByTestId("marketplace-type-agent"))
+			.element(page.getByTestId("marketplace-type-mcp"))
 			.toHaveAttribute("aria-pressed", "true");
-		await expect.element(page.getByTestId("marketplace-item-agent-reviewer")).toBeVisible();
+		await expect.element(page.getByTestId("marketplace-item-mcp-reviewer")).toBeVisible();
 		await expect
 			.element(page.getByTestId("marketplace-item-skill-notebooks"))
 			.not.toBeInTheDocument();
 
 		await page.getByTestId("marketplace-type-skill").click();
 		await expect.element(page.getByTestId("marketplace-item-skill-notebooks")).toBeVisible();
+		await expect.element(page.getByTestId("marketplace-item-mcp-reviewer")).not.toBeInTheDocument();
 		await expect
-			.element(page.getByTestId("marketplace-item-agent-reviewer"))
-			.not.toBeInTheDocument();
-		await expect
-			.element(page.getByTestId("marketplace-type-agent"))
+			.element(page.getByTestId("marketplace-type-mcp"))
 			.toHaveAttribute("aria-pressed", "false");
 		await expect
 			.element(page.getByTestId("marketplace-type-skill"))
@@ -1850,7 +1898,7 @@ describe("MarketplaceSettings", () => {
 		await page.getByTestId("marketplace-category-data").click();
 		await page.getByTestId("marketplace-category-engineering").click();
 		await expect.element(page.getByTestId("marketplace-item-skill-notebooks")).toBeVisible();
-		await expect.element(page.getByTestId("marketplace-item-agent-reviewer")).toBeVisible();
+		await expect.element(page.getByTestId("marketplace-item-mcp-reviewer")).toBeVisible();
 		await page.getByTestId("marketplace-category-all").click();
 		await expect
 			.element(page.getByTestId("marketplace-category-all"))
@@ -1859,7 +1907,7 @@ describe("MarketplaceSettings", () => {
 			.element(page.getByTestId("marketplace-type-all"))
 			.toHaveAttribute("aria-pressed", "true");
 		await expect
-			.element(page.getByTestId("marketplace-type-agent"))
+			.element(page.getByTestId("marketplace-type-mcp"))
 			.toHaveAttribute("aria-pressed", "false");
 		await page.getByTestId("marketplace-type-skill").click();
 		await expect.element(page.getByTestId("marketplace-item-skill-notebooks")).toBeVisible();
@@ -1904,10 +1952,10 @@ describe("MarketplaceSettings", () => {
 				{ id: "workspace-b", name: "Workspace B", directory: "/tmp/b" },
 			],
 			installed: [
-				{ type: "agent", id: "reviewer", scope: "global" },
-				{ type: "agent", id: "reviewer", scope: "workspace", workspaceId: "workspace-a" },
+				{ type: "mcp", id: "reviewer", scope: "global" },
+				{ type: "mcp", id: "reviewer", scope: "workspace", workspaceId: "workspace-a" },
 				{
-					type: "agent",
+					type: "mcp",
 					id: "reviewer",
 					scope: "workspace",
 					workspaceId: "workspace-b",
@@ -1915,50 +1963,48 @@ describe("MarketplaceSettings", () => {
 			],
 		});
 
-		await expect.poll(() => itemIds(baseElement)).toEqual(["marketplace-item-agent-reviewer"]);
+		await expect.poll(() => itemIds(baseElement)).toEqual(["marketplace-item-mcp-reviewer"]);
 		await expect
-			.element(page.getByTestId("marketplace-card-location-summary-agent-reviewer"))
+			.element(page.getByTestId("marketplace-card-location-summary-mcp-reviewer"))
 			.toHaveTextContent("3 places");
 		const installedCard = baseElement.querySelector<HTMLElement>(
-			"[data-qa-id='marketplace-item-agent-reviewer']",
+			"[data-qa-id='marketplace-item-mcp-reviewer']",
 		);
 		expect(installedCard).not.toBeNull();
 		installedCard!.style.width = "20rem";
 		expect(installedCard!.scrollWidth).toBeLessThanOrEqual(installedCard!.clientWidth);
-		const trigger = page.getByTestId("marketplace-card-trigger-agent-reviewer");
-		const chevron = page.getByTestId("marketplace-card-chevron-agent-reviewer");
+		const trigger = page.getByTestId("marketplace-card-trigger-mcp-reviewer");
+		const chevron = page.getByTestId("marketplace-card-chevron-mcp-reviewer");
 		await expect.element(trigger).toHaveAttribute("aria-expanded", "false");
 		await expect.element(chevron).toHaveAttribute("aria-expanded", "false");
 		await trigger.click();
 		await expect.element(trigger).toHaveAttribute("aria-expanded", "true");
 		await expect.element(chevron).toHaveAttribute("aria-expanded", "true");
-		await expect.element(page.getByTestId("marketplace-card-details-agent-reviewer")).toBeVisible();
+		await expect.element(page.getByTestId("marketplace-card-details-mcp-reviewer")).toBeVisible();
 		expect(installedCard!.scrollWidth).toBeLessThanOrEqual(installedCard!.clientWidth);
 		await trigger.click();
 		await expect.element(trigger).toHaveAttribute("aria-expanded", "false");
 		await trigger.click();
 		await expect
-			.element(page.getByTestId("marketplace-installed-in-agent-reviewer-global"))
+			.element(page.getByTestId("marketplace-installed-in-mcp-reviewer-global"))
 			.toHaveTextContent("All workspaces");
 		await expect
-			.element(page.getByTestId("marketplace-installed-in-agent-reviewer-workspace-a"))
+			.element(page.getByTestId("marketplace-installed-in-mcp-reviewer-workspace-a"))
 			.toHaveTextContent("Workspace A");
 		await expect
-			.element(page.getByTestId("marketplace-installed-in-agent-reviewer-workspace-b"))
+			.element(page.getByTestId("marketplace-installed-in-mcp-reviewer-workspace-b"))
 			.toHaveTextContent("Workspace B");
+		await expect.element(page.getByTestId("marketplace-remove-mcp-reviewer-global")).toBeVisible();
 		await expect
-			.element(page.getByTestId("marketplace-remove-agent-reviewer-global"))
-			.toBeVisible();
-		await expect
-			.element(page.getByTestId("marketplace-remove-agent-reviewer-workspace-b"))
+			.element(page.getByTestId("marketplace-remove-mcp-reviewer-workspace-b"))
 			.toHaveAccessibleName("Remove Reviewer from Workspace B");
-		await page.getByTestId("marketplace-remove-agent-reviewer-workspace-a").click();
+		await page.getByTestId("marketplace-remove-mcp-reviewer-workspace-a").click();
 		await page.getByTestId("marketplace-remove-confirm").click();
 
 		await expect
 			.poll(() => remove)
 			.toHaveBeenCalledWith({
-				item: { type: "agent", id: "reviewer" },
+				item: { type: "mcp", id: "reviewer" },
 				scope: "workspace",
 				workspaceId: "workspace-a",
 			});
@@ -1971,19 +2017,17 @@ describe("MarketplaceSettings", () => {
 				{ id: "workspace-a", name: "Workspace A", directory: "/tmp/a" },
 				{ id: "workspace-b", name: "Workspace B", directory: "/tmp/b" },
 			],
-			installed: [
-				{ type: "agent", id: "reviewer", scope: "workspace", workspaceId: "workspace-a" },
-			],
+			installed: [{ type: "mcp", id: "reviewer", scope: "workspace", workspaceId: "workspace-a" }],
 		});
 
-		await page.getByTestId("marketplace-card-trigger-agent-reviewer").click();
+		await page.getByTestId("marketplace-card-trigger-mcp-reviewer").click();
 		await expect
-			.element(page.getByTestId("marketplace-card-category-agent-reviewer"))
+			.element(page.getByTestId("marketplace-card-category-mcp-reviewer"))
 			.toHaveTextContent("Engineering");
-		const addLocation = page.getByTestId("marketplace-add-location-agent-reviewer");
+		const addLocation = page.getByTestId("marketplace-add-location-mcp-reviewer");
 		await expect.element(addLocation).toHaveAccessibleName("Add location");
 		await expect.element(addLocation).not.toHaveTextContent("location");
-		await page.getByTestId("marketplace-add-location-agent-reviewer").click();
+		await page.getByTestId("marketplace-add-location-mcp-reviewer").click();
 		await expect.element(page.getByTestId("marketplace-install-dialog")).toBeVisible();
 		await page.getByTestId("marketplace-install-target").click();
 		await expect.element(page.getByTestId("marketplace-install-scope-global")).toBeEnabled();
@@ -1994,7 +2038,8 @@ describe("MarketplaceSettings", () => {
 		await expect
 			.poll(() => install)
 			.toHaveBeenCalledWith({
-				item: { type: "agent", id: "reviewer" },
+				item: { type: "mcp", id: "reviewer" },
+				reviewedContent: reviewerContent,
 				scope: "workspace",
 				workspaceId: "workspace-b",
 			});
@@ -2005,14 +2050,14 @@ describe("MarketplaceSettings", () => {
 			...snapshot,
 			targets: [{ id: "workspace-a", name: "Workspace A", directory: "/tmp/a" }],
 			installed: [
-				{ type: "agent", id: "reviewer", scope: "global" },
-				{ type: "agent", id: "reviewer", scope: "workspace", workspaceId: "workspace-a" },
+				{ type: "mcp", id: "reviewer", scope: "global" },
+				{ type: "mcp", id: "reviewer", scope: "workspace", workspaceId: "workspace-a" },
 			],
 		});
 
-		await page.getByTestId("marketplace-card-trigger-agent-reviewer").click();
+		await page.getByTestId("marketplace-card-trigger-mcp-reviewer").click();
 		await expect
-			.element(page.getByTestId("marketplace-add-location-agent-reviewer"))
+			.element(page.getByTestId("marketplace-add-location-mcp-reviewer"))
 			.not.toBeInTheDocument();
 	});
 

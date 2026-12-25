@@ -535,7 +535,29 @@ describe("the Kilo account", () => {
 		});
 	});
 
-	it("surfaces actionable guidance instead of HTTP 400 when already_signed_in cannot reconcile", async () => {
+	it("marks the sign-in expired when already_signed_in reconciles to a 401 profile", async () => {
+		const account = new FakeKiloAccount();
+		account.authenticated = false;
+		const { kernel } = await boot({ account });
+		await vi.waitFor(() => expect(accountOf(kernel).getState().signedIn).toBe(false));
+
+		account.authenticated = true;
+		account.profileResult = new KiloUnauthorizedError("Unauthorized");
+		account.authorize = async () => {
+			throw new ManagedAlreadySignedIn();
+		};
+
+		await expect(accountOf(kernel).methods.signIn(undefined)).resolves.toEqual({
+			signedIn: false,
+		});
+		expect(accountOf(kernel).getState()).toMatchObject({
+			signedIn: false,
+			signInExpired: true,
+			deviceSignIn: { status: "idle" },
+		});
+	});
+
+	it("surfaces retry guidance instead of HTTP 400 when already_signed_in cannot verify status", async () => {
 		const account = new FakeKiloAccount();
 		account.authenticated = false;
 		const { kernel } = await boot({ account });
@@ -551,7 +573,7 @@ describe("the Kilo account", () => {
 		});
 		expect(accountOf(kernel).getState().deviceSignIn).toEqual({
 			status: "error",
-			error: "Already signed in to Kilo. Sign out first to switch accounts.",
+			error: "Could not verify the account status. Try again.",
 		});
 	});
 

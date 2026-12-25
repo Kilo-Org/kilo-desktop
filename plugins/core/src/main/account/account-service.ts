@@ -913,8 +913,9 @@ export class AccountService {
 			}
 			if (error instanceof ManagedAlreadySignedIn) {
 				// Another Kilo host (such as the standalone CLI) already wrote an active grant
-				// to the shared store. Reconcile immediately so Desktop adopts a live sign-in
-				// instead of failing with an opaque HTTP 400.
+				// to the shared store. Leave `initiating` before reading so a 401 from profile()
+				// marks the grant expired instead of adopting a refused sign-in.
+				this.#set({ deviceSignIn: { status: "finishing" } });
 				const reconciled = await this.#readAuthoritative(client, current);
 				if (!current()) return { signedIn: false };
 				if (reconciled.kind === "signed_in") {
@@ -934,6 +935,14 @@ export class AccountService {
 					this.#set({ deviceSignIn: IDLE });
 					return { signedIn: false };
 				}
+				this.#set({
+					deviceSignIn: {
+						status: "error",
+						error: "Could not verify the account status. Try again.",
+						...(reconnect ? { reconnect: true } : {}),
+					},
+				});
+				return { signedIn: false };
 			}
 			// A terminal attempt is dead; any other failure may leave the CLI holding
 			// this attempt, so keep its id available to Cancel and for Try again.

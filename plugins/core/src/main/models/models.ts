@@ -14,6 +14,7 @@ import {
 	KiloAccount,
 	KiloServer,
 	Models,
+	ServerEnv,
 	type AccountState,
 	type ModelsState,
 } from "../../contracts";
@@ -277,6 +278,53 @@ export async function activateModels(sdk: PluginSdk, options: ModelsOptions): Pr
 		return windows;
 	}
 
+	function contributedProviderInfo(): {
+		baseUrls: Record<string, string>;
+		env: Record<string, string>;
+	} {
+		const baseUrls = Object.create(null) as Record<string, string>;
+		const env = Object.create(null) as Record<string, string>;
+		for (const contribution of sdk.extensions.list(AiProviderPoint)) {
+			try {
+				const config = contribution.implementation?.read();
+				if (!config) continue;
+				const options = config.entry.options;
+				if (options && typeof options === "object" && !Array.isArray(options)) {
+					const baseURL = (options as Record<string, unknown>).baseURL;
+					if (typeof baseURL === "string") baseUrls[contribution.metadata.aiProviderId] = baseURL;
+				}
+				if (config.env && typeof config.env === "object") {
+					for (const [name, value] of Object.entries(config.env)) {
+						if (typeof value === "string") env[name] = value;
+					}
+				}
+			} catch {
+				// A failing contribution is skipped rather than breaking every provider's classification.
+			}
+		}
+		return { baseUrls, env };
+	}
+
+	/** The environment Kilo resolves `{env:NAME}` against: spawned env plus contributed variables. */
+	function providerResolutionEnv(
+		contributedEnv: Readonly<Record<string, string>>,
+	): Record<string, string | undefined> {
+		const env: Record<string, string | undefined> = { ...(options.env ?? process.env) };
+		for (const contribution of sdk.extensions.list(ServerEnv)) {
+			try {
+				const values = contribution.implementation?.read();
+				if (!values || typeof values !== "object") continue;
+				for (const [name, value] of Object.entries(values)) {
+					if (typeof value === "string") env[name] = value;
+				}
+			} catch {
+				// A failing server-env contribution is skipped.
+			}
+		}
+		for (const [name, value] of Object.entries(contributedEnv)) env[name] = value;
+		return env;
+	}
+
 	function assertManagedHere(aiProviderId: string): void {
 		if (aiProviderId === KILO_AI_PROVIDER_ID) {
 			throw new KernelError("BUSINESS", "Kilo's gateway is connected by signing in to Kilo.");
@@ -349,11 +397,14 @@ export async function activateModels(sdk: PluginSdk, options: ModelsOptions): Pr
 			return;
 		}
 		emptyListReads = 0;
+		const contributedProvider = contributedProviderInfo();
 		const mapped = mapAiProviderList({
 			list,
 			config,
 			contributed: contributedAiProviders(),
 			contributedContextWindows: contributedContextWindows(),
+			contributedBaseUrls: contributedProvider.baseUrls,
+			env: providerResolutionEnv(contributedProvider.env),
 			authMethods,
 		});
 		models.update(({ configuredModel: _previous, ...state }) => ({

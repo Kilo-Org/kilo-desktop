@@ -431,6 +431,94 @@ describe("mapAiProviderList", () => {
 		expect(providersSchema.safeParse(aiProviders).success).toBe(true);
 	});
 
+	it("classifies custom providers with local endpoints and omits it for remote ones", () => {
+		const lmStudio = provider("lmstudio", "config", { name: "LM Studio" });
+		const lanIp = provider("lan-box", "config", { name: "LAN Box" });
+		const lanName = provider("lan-named", "config", { name: "LAN Named" });
+		const envProvider = provider("env-url", "config", { name: "Env URL" });
+		const unresolved = provider("unresolved", "config", { name: "Unresolved" });
+		const remote = provider("remote", "config", { name: "Remote" });
+		const { aiProviders } = mapAiProviderList({
+			list: {
+				all: [lmStudio, lanIp, lanName, envProvider, unresolved, remote],
+				connected: [],
+			},
+			config: {
+				provider: {
+					lmstudio: {
+						npm: "@ai-sdk/openai-compatible",
+						options: { baseURL: "http://127.0.0.1:1234/v1" },
+					},
+					"lan-box": {
+						npm: "@ai-sdk/openai-compatible",
+						options: { baseURL: "http://192.168.1.20:8000/v1" },
+					},
+					"lan-named": {
+						npm: "@ai-sdk/openai-compatible",
+						options: { baseURL: "http://mybox.local:11434/v1" },
+					},
+					"env-url": {
+						npm: "@ai-sdk/openai-compatible",
+						options: { baseURL: "http://{env:LMSTUDIO_URL}/v1" },
+					},
+					unresolved: {
+						npm: "@ai-sdk/openai-compatible",
+						options: { baseURL: "http://{env:MISSING_URL}/v1" },
+					},
+					remote: {
+						npm: "@ai-sdk/openai-compatible",
+						options: { baseURL: "https://api.example.com/v1" },
+					},
+				},
+			},
+			contributed: new Set(),
+			env: { LMSTUDIO_URL: "127.0.0.1:1234" },
+		});
+
+		expect(aiProviders.lmstudio?.local).toBe("machine");
+		expect(aiProviders["lan-box"]?.local).toBe("lan");
+		expect(aiProviders["lan-named"]?.local).toBe("lan");
+		expect(aiProviders["env-url"]?.local).toBe("machine");
+		expect(aiProviders.unresolved).not.toHaveProperty("local");
+		expect(aiProviders.remote).not.toHaveProperty("local");
+		expect(providersSchema.safeParse(aiProviders).success).toBe(true);
+	});
+
+	it("classifies contributed providers from their base URL, including unlisted connected ones", () => {
+		const { aiProviders } = mapAiProviderList({
+			list: { all: [], connected: ["local-server"] },
+			config: {},
+			contributed: new Set(["local-server"]),
+			contributedBaseUrls: { "local-server": "http://127.0.0.1:5555/v1" },
+		});
+
+		expect(aiProviders["local-server"]).toMatchObject({
+			source: "plugin",
+			connected: true,
+			local: "machine",
+		});
+	});
+
+	it("does not read inherited properties of the contributed base URL map", () => {
+		const { aiProviders } = mapAiProviderList({
+			list: {
+				all: [
+					provider("constructor", "api", { name: "Constructor" }),
+					provider("toString", "api", { name: "ToString" }),
+				],
+				connected: [],
+			},
+			config: {},
+			contributed: new Set(),
+			contributedBaseUrls: {},
+		});
+
+		expect(aiProviders["constructor"]).toMatchObject({ name: "Constructor" });
+		expect(aiProviders["constructor"]).not.toHaveProperty("local");
+		expect(aiProviders["toString"]).toMatchObject({ name: "ToString" });
+		expect(aiProviders["toString"]).not.toHaveProperty("local");
+	});
+
 	it("drops malformed auth method payloads per provider so state validation stays valid", () => {
 		const valid = provider("openai", "api", { name: "OpenAI" });
 		const malformed = provider("acme", "api", { name: "Acme" });

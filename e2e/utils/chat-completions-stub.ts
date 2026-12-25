@@ -80,9 +80,9 @@ export type ChatCompletionsStub = {
  * no provider API keys exist in CI (see `kilo-gateway-stub.ts` for the
  * equivalent pattern used for the Kilo Gateway catalog).
  *
- * Reply and title selection are keyed on the newest user message's typed
- * text (`lastUserPromptText`), so a follow-up resolves to its own reply even
- * though the request history still carries earlier markers. They never key
+ * Reply, title and error selection are keyed on the newest user message's
+ * typed text (`lastUserPromptText`), so a follow-up resolves to its own reply
+ * or error even though the request history still carries earlier markers. They never key
  * on attachment content: a user message is always sent as a plain `text` part
  * regardless of attachment wire shape, so matching on it is deterministic
  * across every fixture type. Content fidelity (did the right bytes/filename
@@ -120,6 +120,12 @@ export async function startChatCompletionsStub(
 	approvals: readonly string[] = [],
 ): Promise<ChatCompletionsStub> {
 	const requests: CapturedCompletionRequest[] = [];
+	/**
+	 * Every non-title request's newest user message text, kept for the whole
+	 * run. `requests` is a bounded log shared by all workers, so marker counts
+	 * for introspection must not be derived from it.
+	 */
+	const lastUserPromptTexts: string[] = [];
 	const errorsByPrompt = new Map<string, CapturedCompletionError>();
 
 	const server = createServer((request, response) => {
@@ -127,13 +133,15 @@ export async function startChatCompletionsStub(
 			getReply: (captured) =>
 				resolveReply(captured.lastUserPromptText, captured.isTitleRequest ? titles : replies),
 			getRequests: () => requests,
+			getLastUserPromptTexts: () => lastUserPromptTexts,
 			onRequest: (captured) => {
 				if (captured.isTitleRequest) return;
 				requests.push(captured);
 				if (requests.length > REQUEST_LOG_LIMIT) requests.shift();
+				lastUserPromptTexts.push(captured.lastUserPromptText);
 			},
 			getError: (captured) => {
-				const error = resolveMatch(captured.promptText, errors);
+				const error = resolveMatch(captured.lastUserPromptText, errors);
 				if (!error || captured.isTitleRequest) return undefined;
 				const previous = errorsByPrompt.get(captured.promptText);
 				if (previous) {
@@ -193,6 +201,7 @@ async function handle(
 	options: {
 		getReply: (captured: CapturedCompletionRequest) => string;
 		getRequests: () => readonly CapturedCompletionRequest[];
+		getLastUserPromptTexts: () => readonly string[];
 		onRequest: (captured: CapturedCompletionRequest) => void;
 		getError: (captured: CapturedCompletionRequest) => ChatCompletionsStubError | undefined;
 		getErrorHistory: () => readonly CapturedCompletionError[];
@@ -203,7 +212,13 @@ async function handle(
 	const url = new URL(request.url ?? "/", "http://stub");
 
 	if (request.method === "GET" && url.pathname === CHAT_COMPLETIONS_STUB_INTROSPECTION_PATH) {
-		serveIntrospection(response, url, options.getRequests(), options.getErrorHistory());
+		serveIntrospection(
+			response,
+			url,
+			options.getRequests(),
+			options.getLastUserPromptTexts(),
+			options.getErrorHistory(),
+		);
 		return;
 	}
 
@@ -247,22 +262,38 @@ async function handle(
 	}
 }
 
-/** `?marker=<promptMarker>` returns the most recent captured request whose newest user message contains it, or `{ request: null }` if none arrived yet. */
+/**
+ * `?marker=<promptMarker>` returns how many captured requests had it in their
+ * newest user message — counted over the unbounded `lastUserPromptTexts`
+ * history, since `requests` is only a bounded log — the most recent matching
+ * request still in that log (null if none arrived, or it was evicted), and
+ * any matching errors.
+ */
 function serveIntrospection(
 	response: ServerResponse,
 	url: URL,
 	requests: readonly CapturedCompletionRequest[],
+	lastUserPromptTexts: readonly string[],
 	errors: readonly CapturedCompletionError[],
 ): void {
 	const marker = url.searchParams.get("marker");
-	const match = marker
-		? requests.findLast((captured) => captured.lastUserPromptText.includes(marker))
-		: undefined;
+	const matches = marker
+		? requests.filter((captured) => captured.lastUserPromptText.includes(marker))
+		: [];
+	const matchingRequestCount = marker
+		? lastUserPromptTexts.filter((text) => text.includes(marker)).length
+		: 0;
 	const matchingErrors = marker
 		? errors.filter((captured) => captured.promptText.includes(marker))
 		: [];
 	response.writeHead(200, { "content-type": "application/json" });
-	response.end(JSON.stringify({ request: match ?? null, errors: matchingErrors }));
+	response.end(
+		JSON.stringify({
+			request: matches.at(-1) ?? null,
+			matchingRequestCount,
+			errors: matchingErrors,
+		}),
+	);
 }
 
 function parseBody(bodyText: string): ChatCompletionsRequestBody | undefined {

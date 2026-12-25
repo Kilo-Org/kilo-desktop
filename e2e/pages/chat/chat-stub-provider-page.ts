@@ -84,12 +84,14 @@ export class ChatStubProviderPage {
 		marker: string,
 		isReady: (payload: {
 			request: CapturedCompletionRequest | null;
+			matchingRequestCount: number;
 			errors: readonly CapturedCompletionError[];
 		}) => boolean = (payload) => payload.request !== null,
 		waitError: (marker: string) => string = (value) =>
 			`Chat completions stub never received a request matching "${value}"`,
 	): Promise<{
 		request: CapturedCompletionRequest | null;
+		matchingRequestCount: number;
 		errors: readonly CapturedCompletionError[];
 	}> {
 		const url = `${this.stubUrl()}${CHAT_COMPLETIONS_STUB_INTROSPECTION_PATH}?marker=${encodeURIComponent(marker)}`;
@@ -98,6 +100,7 @@ export class ChatStubProviderPage {
 			const response = await getRequest(url);
 			const payload = (await response.json()) as {
 				request: CapturedCompletionRequest | null;
+				matchingRequestCount: number;
 				errors: readonly CapturedCompletionError[];
 			};
 			if (isReady(payload)) return payload;
@@ -106,6 +109,19 @@ export class ChatStubProviderPage {
 			}
 			await getPage().waitForTimeout(REQUEST_POLL_INTERVAL_MS);
 		}
+	}
+
+	/** The stub captured exactly `expected` requests carrying `promptMarker` in their newest user message. */
+	async verifyMatchingRequestCount(promptMarker: string, expected: number): Promise<void> {
+		const payload = await this.getCapturedRequestAndErrors(
+			promptMarker,
+			(response) => response.matchingRequestCount >= expected,
+			(value) => `Chat completions stub never received ${expected} request(s) matching "${value}"`,
+		);
+		expect(
+			payload.matchingRequestCount,
+			`The stub should have captured ${expected} request(s) carrying "${promptMarker}"`,
+		).toBe(expected);
 	}
 
 	async waitForCapturedRequest(promptMarker: string): Promise<CapturedCompletionRequest> {

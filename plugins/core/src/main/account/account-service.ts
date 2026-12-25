@@ -7,6 +7,7 @@ import type {
 import type { ManagedAccountStatus, ManagedReconnectProjection } from "./managed-errors";
 import {
 	ManagedAccountMismatch,
+	ManagedAlreadySignedIn,
 	ManagedAttemptEnded,
 	ManagedInvalidAuthorizeResponse,
 	ManagedInvalidOrganizationStartResponse,
@@ -909,6 +910,30 @@ export class AccountService {
 				// reconnect action is offered instead of another ordinary sign-in.
 				this.#set({ legacyAccount: true, deviceSignIn: IDLE });
 				return { signedIn: false };
+			}
+			if (error instanceof ManagedAlreadySignedIn) {
+				// Another Kilo host (such as the standalone CLI) already wrote an active grant
+				// to the shared store. Reconcile immediately so Desktop adopts a live sign-in
+				// instead of failing with an opaque HTTP 400.
+				const reconciled = await this.#readAuthoritative(client, current);
+				if (!current()) return { signedIn: false };
+				if (reconciled.kind === "signed_in") {
+					this.#set({ deviceSignIn: IDLE });
+					const attributed = this.#state.signedIn === true && this.#state.signOutError === null;
+					if (attributed) this.#options.onSignedIn();
+					const requiredOrg = attributed
+						? singleRequiredOrganization(this.#state.profile)
+						: undefined;
+					this.#pendingAutoOrgStart = attributed && this.#state.profile === null;
+					if (requiredOrg) {
+						void this.selectOrganization(requiredOrg.id);
+					}
+					return { signedIn: attributed };
+				}
+				if (this.#inactive || this.#state.signInExpired || this.#state.signOutError !== null) {
+					this.#set({ deviceSignIn: IDLE });
+					return { signedIn: false };
+				}
 			}
 			// A terminal attempt is dead; any other failure may leave the CLI holding
 			// this attempt, so keep its id available to Cancel and for Try again.

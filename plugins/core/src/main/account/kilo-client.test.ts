@@ -8,6 +8,7 @@ import { createKiloAccountClient } from "./kilo-client";
 import { KiloUnauthorizedError } from "./account-service";
 import {
 	ManagedAccountMismatch,
+	ManagedAlreadySignedIn,
 	ManagedAttemptEnded,
 	ManagedInvalidAuthorizeResponse,
 	ManagedInvalidOrganizationStartResponse,
@@ -254,6 +255,26 @@ describe("the Kilo account client's managed attempt bridge", () => {
 		);
 
 		await expect(client.authorize()).rejects.toBeInstanceOf(ManagedRateLimited);
+		expect(seen).toHaveLength(1);
+		expect(seen[0]?.body).toEqual({ method: 0, flow: "loopback" });
+	});
+
+	it("maps already_signed_in HTTP 400 to ManagedAlreadySignedIn without device fallback", async () => {
+		const seen: Seen[] = [];
+		const client = createKiloAccountClient(
+			await listen(
+				seen,
+				{},
+				{
+					authorize: {
+						status: 400,
+						body: { name: "BadRequest", data: { reason: "already_signed_in" } },
+					},
+				},
+			),
+		);
+
+		await expect(client.authorize()).rejects.toBeInstanceOf(ManagedAlreadySignedIn);
 		expect(seen).toHaveLength(1);
 		expect(seen[0]?.body).toEqual({ method: 0, flow: "loopback" });
 	});

@@ -13,6 +13,8 @@ describe("localEndpointScope", () => {
 			"http://0.0.0.0:8080/v1",
 			"http://[::1]:1234/v1",
 			"http://[::]:8080/v1",
+			"http://[::ffff:127.0.0.1]/v1",
+			"http://localhost.:1234/v1",
 		]) {
 			expect(localEndpointScope(url), url).toBe("machine");
 		}
@@ -33,8 +35,12 @@ describe("localEndpointScope", () => {
 			"http://[fe80::1]/v1",
 			"http://[febf::1]/v1",
 			"http://mybox.local:11434/v1",
+			"http://mybox.local./v1",
 			"http://host.docker.internal/v1",
+			"http://host.docker.internal./v1",
 			"http://gateway.docker.internal/v1",
+			"http://gateway.docker.internal./v1",
+			"http://[::ffff:192.168.1.20]/v1",
 		]) {
 			expect(localEndpointScope(url), url).toBe("lan");
 		}
@@ -50,6 +56,7 @@ describe("localEndpointScope", () => {
 			"http://100.63.255.255/v1",
 			"http://192.169.1.1/v1",
 			"http://[fec0::1]/v1",
+			"http://[::ffff:8.8.8.8]/v1",
 		]) {
 			expect(localEndpointScope(url), url).toBeUndefined();
 		}

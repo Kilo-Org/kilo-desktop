@@ -20,6 +20,7 @@ import {
 	KiloAccount,
 	KiloServer,
 	Models,
+	ServerEnv,
 	type AccountState,
 	type ServerConnection,
 } from "../../contracts";
@@ -90,6 +91,10 @@ interface BootOptions extends Partial<ModelsOptions> {
 	readonly localContextWindows?: Readonly<Record<string, number>>;
 	/** The base URL acme.local's source states in its provider entry. */
 	readonly localBaseUrl?: string;
+	/** Environment acme.local's provider source supplies for its entry's `{env:NAME}` references. */
+	readonly localEnv?: Readonly<Record<string, string>>;
+	/** Environment acme.env contributes through `kilo.core/server-env`. */
+	readonly serverEnv?: Readonly<Record<string, string>>;
 	/** Also boots a window's kernel linked to main. */
 	readonly withWindow?: boolean;
 }
@@ -170,8 +175,24 @@ async function bootModels(options: BootOptions = {}) {
 				sdk.extensions.implement(AiProviderPoint, "local", {
 					read: () =>
 						contextWindows || options.localBaseUrl
-							? { entry, ...(contextWindows ? { contextWindows } : {}) }
+							? {
+									entry,
+									...(contextWindows ? { contextWindows } : {}),
+									...(options.localEnv ? { env: options.localEnv } : {}),
+								}
 							: undefined,
+				});
+			},
+		}),
+	});
+	const serverEnv = testPlugin("acme.env", {
+		manifest: {
+			contributes: { extensions: { "kilo.core/server-env": [{ id: "env" }] } },
+		},
+		entry: definePlugin({
+			register(sdk) {
+				sdk.extensions.implement(ServerEnv, "env", {
+					read: () => options.serverEnv ?? {},
 				});
 			},
 		}),
@@ -181,6 +202,7 @@ async function bootModels(options: BootOptions = {}) {
 		testPlugin("kilo.shell"),
 		testPlugin("acme.other"),
 		...(options.localServer ? [localServer] : []),
+		...(options.serverEnv ? [serverEnv] : []),
 	];
 	const hostServices = () => ({ storage, net: { fetch: vi.fn<typeof fetch>() } });
 	const pair = options.withWindow
@@ -712,6 +734,47 @@ describe("AI providers and models", () => {
 		await vi.waitFor(() =>
 			expect(models.getState().aiProviders["local-server"]).toMatchObject({ local: "machine" }),
 		);
+	});
+
+	it("resolves a contributed provider's base URL against its own contributed env", async () => {
+		const fake = createFakeKiloClient({
+			list: { all: [kilo], connected: ["kilo", "local-server"] },
+		});
+		const { models } = await bootModels({
+			fake,
+			localServer: true,
+			localBaseUrl: "http://{env:LOCAL_HOST}/v1",
+			localEnv: { LOCAL_HOST: "127.0.0.1:5555" },
+		});
+
+		await vi.waitFor(() =>
+			expect(models.getState().aiProviders["local-server"]).toMatchObject({ local: "machine" }),
+		);
+	});
+
+	it("resolves base URLs against environment contributed for the Kilo server", async () => {
+		const fake = createFakeKiloClient({
+			list: { all: [kilo], connected: ["kilo", "local-server"] },
+			config: {
+				provider: {
+					lanbox: {
+						npm: "@ai-sdk/openai-compatible",
+						options: { baseURL: "http://{env:LAN_HOST}/v1" },
+					},
+				},
+			},
+		});
+		const { models } = await bootModels({
+			fake,
+			localServer: true,
+			serverEnv: { LAN_HOST: "192.168.1.20:8000" },
+			env: {},
+		});
+
+		await vi.waitFor(() =>
+			expect(models.getState().aiProviders.lanbox).toMatchObject({ local: "lan" }),
+		);
+		expect(models.getState().aiProviders["local-server"]).not.toHaveProperty("local");
 	});
 
 	it("classifies a saved custom provider from its configured base URL", async () => {

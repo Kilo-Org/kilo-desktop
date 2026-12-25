@@ -14,45 +14,56 @@ export function localEndpointScope(baseUrl: string | undefined): "machine" | "la
 	if (url.protocol !== "http:" && url.protocol !== "https:") return undefined;
 	let host = url.hostname.toLowerCase();
 	if (host.startsWith("[") && host.endsWith("]")) host = host.slice(1, -1);
+	if (host.endsWith(".")) host = host.slice(0, -1);
 	if (!host) return undefined;
 
-	if (host.includes(":")) {
-		if (host === "::1" || host === "::") return "machine";
-		const first = host.split(":", 1)[0] ?? "";
-		if (/^[0-9a-f]{1,4}$/.test(first)) {
-			const value = Number.parseInt(first, 16);
-			if ((value & 0xfe00) === 0xfc00) return "lan";
-			if ((value & 0xffc0) === 0xfe80) return "lan";
-		}
-		return undefined;
-	}
+	if (host.includes(":")) return ipv6Scope(host);
 
 	if (host === "localhost" || host.endsWith(".localhost") || host === "localhost.localdomain") {
 		return "machine";
 	}
 
 	const octets = ipv4(host);
-	if (octets) {
-		const [a, b] = octets;
-		if (a === 127 || (a === 0 && b === 0 && octets[2] === 0 && octets[3] === 0)) {
-			return "machine";
-		}
-		if (
-			a === 10 ||
-			(a === 172 && b >= 16 && b <= 31) ||
-			(a === 192 && b === 168) ||
-			(a === 169 && b === 254) ||
-			(a === 100 && b >= 64 && b <= 127)
-		) {
-			return "lan";
-		}
-		return undefined;
-	}
+	if (octets) return ipv4Scope(octets);
 
 	if (
 		host.endsWith(".local") ||
 		host === "host.docker.internal" ||
 		host === "gateway.docker.internal"
+	) {
+		return "lan";
+	}
+	return undefined;
+}
+
+function ipv6Scope(host: string): "machine" | "lan" | undefined {
+	if (host === "::1" || host === "::") return "machine";
+	const mapped = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(host);
+	if (mapped) {
+		const high = Number.parseInt(mapped[1] ?? "", 16);
+		const low = Number.parseInt(mapped[2] ?? "", 16);
+		return ipv4Scope([high >> 8, high & 0xff, low >> 8, low & 0xff]);
+	}
+	const first = host.split(":", 1)[0] ?? "";
+	if (/^[0-9a-f]{1,4}$/.test(first)) {
+		const value = Number.parseInt(first, 16);
+		if ((value & 0xfe00) === 0xfc00) return "lan";
+		if ((value & 0xffc0) === 0xfe80) return "lan";
+	}
+	return undefined;
+}
+
+function ipv4Scope(octets: [number, number, number, number]): "machine" | "lan" | undefined {
+	const [a, b, c, d] = octets;
+	if (a === 127 || (a === 0 && b === 0 && c === 0 && d === 0)) {
+		return "machine";
+	}
+	if (
+		a === 10 ||
+		(a === 172 && b >= 16 && b <= 31) ||
+		(a === 192 && b === 168) ||
+		(a === 169 && b === 254) ||
+		(a === 100 && b >= 64 && b <= 127)
 	) {
 		return "lan";
 	}

@@ -499,6 +499,26 @@ describe("mapAiProviderList", () => {
 		});
 	});
 
+	it("does not read inherited properties of the contributed base URL map", () => {
+		const { aiProviders } = mapAiProviderList({
+			list: {
+				all: [
+					provider("constructor", "api", { name: "Constructor" }),
+					provider("toString", "api", { name: "ToString" }),
+				],
+				connected: [],
+			},
+			config: {},
+			contributed: new Set(),
+			contributedBaseUrls: {},
+		});
+
+		expect(aiProviders["constructor"]).toMatchObject({ name: "Constructor" });
+		expect(aiProviders["constructor"]).not.toHaveProperty("local");
+		expect(aiProviders["toString"]).toMatchObject({ name: "ToString" });
+		expect(aiProviders["toString"]).not.toHaveProperty("local");
+	});
+
 	it("drops malformed auth method payloads per provider so state validation stays valid", () => {
 		const valid = provider("openai", "api", { name: "OpenAI" });
 		const malformed = provider("acme", "api", { name: "Acme" });

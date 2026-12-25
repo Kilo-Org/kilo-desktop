@@ -74,7 +74,7 @@ function resolveEnv(
 	const resolved = value.replace(
 		/\{env:([A-Za-z_][A-Za-z0-9_]*)\}/g,
 		(_match: string, name: string) => {
-			const replacement = env?.[name];
+			const replacement = env && Object.hasOwn(env, name) ? env[name] : undefined;
 			if (replacement === undefined) {
 				unresolved = true;
 				return "";
@@ -91,11 +91,14 @@ function resolveEnv(
  * variables (no config/contributed `options.baseURL`) stay unclassified.
  */
 function baseUrlFor(id: string, input: AiProviderListInput): string | undefined {
-	const contributed = input.contributedBaseUrls?.[id];
+	const contributed =
+		input.contributedBaseUrls && Object.hasOwn(input.contributedBaseUrls, id)
+			? input.contributedBaseUrls[id]
+			: undefined;
 	const options = configEntry(input.config, id)?.options;
 	const configured =
 		isRecord(options) && typeof options.baseURL === "string" ? options.baseURL : undefined;
-	const raw = contributed ?? configured;
+	const raw = typeof contributed === "string" ? contributed : configured;
 	return raw === undefined ? undefined : resolveEnv(raw, input.env);
 }
 
@@ -142,7 +145,8 @@ function row(
 ): AiProvider {
 	const authMethods = mapAuthMethods(input.authMethods?.[provider.id]);
 	const source = sourceOf(provider.id, provider.source, authMethods, input);
-	const env = Array.from(new Set([...(provider.env ?? []), ...(EXTRA_ENV[provider.id] ?? [])]));
+	const extraEnv = Object.hasOwn(EXTRA_ENV, provider.id) ? EXTRA_ENV[provider.id] : undefined;
+	const env = Array.from(new Set([...(provider.env ?? []), ...(extraEnv ?? [])]));
 	const description = provider.description?.trim();
 	const priority =
 		typeof provider.metadata?.priority === "number" && Number.isFinite(provider.metadata.priority)
@@ -170,7 +174,9 @@ function unlisted(
 ): Pick<KiloProvider, "id" | "name" | "source"> {
 	const configured = configEntry(input.config, id)?.name;
 	const configuredName = typeof configured === "string" ? configured.trim() : "";
-	const popularName = POPULAR_AI_PROVIDER_NAMES[id];
+	const popularName = Object.hasOwn(POPULAR_AI_PROVIDER_NAMES, id)
+		? POPULAR_AI_PROVIDER_NAMES[id]
+		: undefined;
 	const name = configuredName || popularName || id;
 	if (popularName && !isCustom(input.config, id)) return { id, name, source: "api" };
 	return { id, name };

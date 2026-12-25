@@ -70,6 +70,7 @@ interface MessageWindowStore {
 	isMounted(id: string): boolean;
 	subscribe(id: string, listener: Listener): () => void;
 	observe(id: string, element: Element): () => void;
+	rememberHeight(id: string, height: number): void;
 	heightOf(id: string): number;
 	/** Follows the thread viewport holding the messages, reconnecting if it changed. */
 	connectToViewport(): void;
@@ -209,6 +210,7 @@ function createMessageWindowStore(): MessageWindowStore {
 		},
 		heightOf: (id) =>
 			heights.get(id) ?? (heights.size > 0 ? measuredTotal / heights.size : DEFAULT_HEIGHT),
+		rememberHeight: remember,
 		connectToViewport,
 		disconnect,
 	};
@@ -272,6 +274,19 @@ const WindowedMessage = memo(function WindowedMessage({
 		if (!store || !element) return;
 		return store.observe(id, element);
 	}, [store, id]);
+
+	// A forced-mounted message never leaves the window store's mounted set, so
+	// its height is measured here while it is forced in, to keep the placeholder
+	// it falls back to the right height.
+	useLayoutEffect(() => {
+		const element = ref.current;
+		if (!store || !element || !keepMounted) return;
+		const measure = () => store.rememberHeight(id, element.getBoundingClientRect().height);
+		measure();
+		const observer = new ResizeObserver(measure);
+		observer.observe(element);
+		return () => observer.disconnect();
+	}, [id, keepMounted, store]);
 
 	return (
 		<div

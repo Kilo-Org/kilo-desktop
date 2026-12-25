@@ -139,6 +139,9 @@ describe("the reply-highlight point", () => {
 		source.set({ messageId: "msg_00", exact: FIRST });
 		await expect.poll(() => CSS.highlights.has(REPLY_HIGHLIGHT_NAME)).toBe(false);
 
+		source.set({ messageId: "msg_2", exact: FIRST });
+		await expect.poll(paintedText).toEqual([FIRST]);
+
 		source.set({ messageId: "msg_2", exact: "Text that is not in the reply." });
 		await expect.poll(() => CSS.highlights.has(REPLY_HIGHLIGHT_NAME)).toBe(false);
 
@@ -149,7 +152,7 @@ describe("the reply-highlight point", () => {
 		await expect.poll(() => CSS.highlights.has(REPLY_HIGHLIGHT_NAME)).toBe(false);
 	});
 
-	it("ignores and reports a failing contribution without breaking the transcript", async () => {
+	it("ignores and reports failing contributions without breaking the transcript", async () => {
 		const report = vi.spyOn(console, "error").mockImplementation(() => undefined);
 		const source = highlightSource({ messageId: "msg_2", exact: FIRST });
 		const failing = {
@@ -173,9 +176,33 @@ describe("the reply-highlight point", () => {
 				},
 			},
 		};
-		await showReply(source, { plugins: [failing] });
+		const returnsNothing = {
+			manifest: {
+				manifestVersion: 1,
+				id: "acme.nothing",
+				displayName: "Acme nothing",
+				version: "1.0.0",
+				requires: { "kilo.chat/reply-highlight": "optional" },
+				contributes: {
+					extensions: {
+						"kilo.chat/reply-highlight": [{ id: "nothing" }],
+					},
+				},
+			},
+			web: {
+				register(sdk: Parameters<PluginEntry["register"]>[0]) {
+					sdk.extensions.implement(
+						ReplyHighlight,
+						"nothing",
+						() => undefined as unknown as ReplyHighlightSource | null,
+					);
+				},
+			},
+		};
+		await showReply(source, { plugins: [returnsNothing, failing], strictMode: true });
 
 		await expect.poll(paintedText).toEqual([FIRST]);
+		expect(report).toHaveBeenCalledTimes(1);
 		expect(report).toHaveBeenCalledWith(
 			expect.stringContaining('[kilo.chat] Reply highlight "acme.broken/broken"'),
 			expect.any(Error),
@@ -212,9 +239,22 @@ describe("the reply-highlight point", () => {
 		expect(turnOneMessage).not.toBeNull();
 		expect(turnOneMessage?.textContent).toContain("Final answer for turn 1.");
 		await expect.poll(paintedText).toEqual(["Final answer for turn 1."]);
+		const measuredHeight =
+			turnOneMessage
+				?.closest<HTMLElement>('[data-slot="aui_message-window"]')
+				?.getBoundingClientRect().height ?? 0;
+		expect(measuredHeight).toBeGreaterThan(0);
 
 		source.set(null);
 		await expect.poll(placeholderOfTurnOne).not.toBeNull();
+		await expect
+			.poll(() =>
+				Math.abs(
+					Number.parseFloat((placeholderOfTurnOne() as HTMLElement | null)?.style.height ?? "") -
+						measuredHeight,
+				),
+			)
+			.toBeLessThanOrEqual(1);
 		await expect.poll(() => CSS.highlights.has(REPLY_HIGHLIGHT_NAME)).toBe(false);
 	});
 

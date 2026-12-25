@@ -144,7 +144,12 @@ text, paints it with the CSS Custom Highlight API under
 clears it when `current()` returns null, and keeps the highlighted reply
 mounted while it is active even when the transcript window would otherwise
 replace it with a placeholder. `subscribe` notifies when the source may have
-changed. An external user plugin contributes one with:
+changed. An external user plugin declares the contribution in its manifest
+and binds its source with:
+
+```jsonc
+"kilo.chat/reply-highlight": [{ "id": "active-passage" }]
+```
 
 ```js
 sdk.extensions.implement(

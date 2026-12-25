@@ -198,9 +198,10 @@ export function useReplyHighlightTargets(
 				source = sources.get(contribution.key) ?? null;
 			} else {
 				try {
-					source = implementation(context);
+					source = implementation(context) ?? null;
 				} catch (error) {
 					reportFailure(contribution.key, "failed to start.", error);
+					sources.set(contribution.key, null);
 					continue;
 				}
 				if (
@@ -291,28 +292,11 @@ function quoteOfTarget(target: ReplyHighlightTarget): TextQuote {
 	};
 }
 
-function rangesForTargets(root: HTMLElement, targets: readonly ReplyHighlightTarget[]): Range[] {
-	const ranges: Range[] = [];
-	for (const target of targets) {
-		const message = root.querySelector<HTMLElement>(
-			`${MESSAGE_SELECTOR}[data-message-id="${CSS.escape(target.messageId)}"]`,
-		);
-		if (!message) continue;
-		const surfaces = replySurfaces(message);
-		if (surfaces.length === 0) continue;
-		const index = buildTextIndex(surfaces);
-		const found = findQuote(index.text, quoteOfTarget(target));
-		if (!found) continue;
-		const range = rangeOf(index, found.start, found.end);
-		if (range) ranges.push(range);
-	}
-	return ranges;
-}
-
 /**
  * Paints `targets` over the reply text under `root`, cleared when there is no
  * target or the painter goes. DOM changes (windowing remounts, streaming,
- * re-renders) schedule a repaint coalesced to one per animation frame.
+ * re-renders) schedule a repaint coalesced to one per animation frame, and
+ * only reindex the messages whose DOM changed.
  */
 export function useReplyHighlightPainter(
 	root: HTMLElement | null,
@@ -320,22 +304,70 @@ export function useReplyHighlightPainter(
 ): void {
 	useEffect(() => {
 		if (!root || targets.length === 0 || !highlightsSupported()) return;
+		const byMessage = new Map<string, TextQuote[]>();
+		for (const target of targets) {
+			const quotes = byMessage.get(target.messageId);
+			if (quotes) quotes.push(quoteOfTarget(target));
+			else byMessage.set(target.messageId, [quoteOfTarget(target)]);
+		}
+		const located = new Map<string, Range[]>();
+		const locate = (messageId: string) => {
+			const quotes = byMessage.get(messageId);
+			if (!quotes) return;
+			const message = root.querySelector<HTMLElement>(
+				`${MESSAGE_SELECTOR}[data-message-id="${CSS.escape(messageId)}"]`,
+			);
+			const surfaces = message ? replySurfaces(message) : [];
+			if (surfaces.length === 0) {
+				located.delete(messageId);
+				return;
+			}
+			const index = buildTextIndex(surfaces);
+			const ranges: Range[] = [];
+			for (const quote of quotes) {
+				const found = findQuote(index.text, quote);
+				const range = found ? rangeOf(index, found.start, found.end) : null;
+				if (range) ranges.push(range);
+			}
+			located.set(messageId, ranges);
+		};
 		const painter: HighlightPainter = createHighlightPainter();
+		const paint = () => {
+			painter.paint([...located.values()].flat());
+		};
+		for (const messageId of byMessage.keys()) locate(messageId);
+		paint();
+
+		let changed: Set<string> | null = new Set();
 		let frame = 0;
 		let disposed = false;
-
-		const paint = () => {
+		const repaint = () => {
 			frame = 0;
 			if (disposed || !highlightsSupported()) return;
-			painter.paint(rangesForTargets(root, targets));
+			const ids = changed ?? new Set(byMessage.keys());
+			changed = new Set();
+			let dirty = false;
+			for (const messageId of ids) {
+				if (!byMessage.has(messageId)) continue;
+				locate(messageId);
+				dirty = true;
+			}
+			if (dirty) paint();
 		};
 		const schedule = () => {
 			if (frame || disposed) return;
-			frame = requestAnimationFrame(paint);
+			frame = requestAnimationFrame(repaint);
 		};
-
-		paint();
-		const observer = new MutationObserver(schedule);
+		const observer = new MutationObserver((records) => {
+			for (const record of records) {
+				const target =
+					record.target instanceof Element ? record.target : record.target.parentElement;
+				const messageId = target?.closest<HTMLElement>(MESSAGE_SELECTOR)?.dataset["messageId"];
+				if (!messageId) changed = null;
+				else changed?.add(messageId);
+			}
+			schedule();
+		});
 		observer.observe(root, { childList: true, subtree: true, characterData: true });
 
 		return () => {

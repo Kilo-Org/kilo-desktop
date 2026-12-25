@@ -277,6 +277,21 @@ export async function activateModels(sdk: PluginSdk, options: ModelsOptions): Pr
 		return windows;
 	}
 
+	function contributedBaseUrls(): Record<string, string> {
+		const urls: Record<string, string> = {};
+		for (const contribution of sdk.extensions.list(AiProviderPoint)) {
+			try {
+				const options = contribution.implementation?.read()?.entry.options;
+				if (!options || typeof options !== "object" || Array.isArray(options)) continue;
+				const baseURL = (options as Record<string, unknown>).baseURL;
+				if (typeof baseURL === "string") urls[contribution.metadata.aiProviderId] = baseURL;
+			} catch {
+				// A failing contribution is skipped rather than breaking every provider's classification.
+			}
+		}
+		return urls;
+	}
+
 	function assertManagedHere(aiProviderId: string): void {
 		if (aiProviderId === KILO_AI_PROVIDER_ID) {
 			throw new KernelError("BUSINESS", "Kilo's gateway is connected by signing in to Kilo.");
@@ -354,6 +369,8 @@ export async function activateModels(sdk: PluginSdk, options: ModelsOptions): Pr
 			config,
 			contributed: contributedAiProviders(),
 			contributedContextWindows: contributedContextWindows(),
+			contributedBaseUrls: contributedBaseUrls(),
+			env: options.env ?? process.env,
 			authMethods,
 		});
 		models.update(({ configuredModel: _previous, ...state }) => ({

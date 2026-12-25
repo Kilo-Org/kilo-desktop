@@ -88,6 +88,8 @@ interface BootOptions extends Partial<ModelsOptions> {
 	readonly localServer?: boolean;
 	/** The context windows acme.local's source states. */
 	readonly localContextWindows?: Readonly<Record<string, number>>;
+	/** The base URL acme.local's source states in its provider entry. */
+	readonly localBaseUrl?: string;
 	/** Also boots a window's kernel linked to main. */
 	readonly withWindow?: boolean;
 }
@@ -164,8 +166,12 @@ async function bootModels(options: BootOptions = {}) {
 		entry: definePlugin({
 			register(sdk) {
 				const contextWindows = options.localContextWindows;
+				const entry = options.localBaseUrl ? { options: { baseURL: options.localBaseUrl } } : {};
 				sdk.extensions.implement(AiProviderPoint, "local", {
-					read: () => (contextWindows ? { entry: {}, contextWindows } : undefined),
+					read: () =>
+						contextWindows || options.localBaseUrl
+							? { entry, ...(contextWindows ? { contextWindows } : {}) }
+							: undefined,
 				});
 			},
 		}),
@@ -690,6 +696,43 @@ describe("AI providers and models", () => {
 
 		await vi.waitFor(() =>
 			expect(models.lookup("local-server/qwen")).toMatchObject({ contextWindow: 32_768 }),
+		);
+	});
+
+	it("classifies a contributed local model server's endpoint even when it is only connected", async () => {
+		const fake = createFakeKiloClient({
+			list: { all: [kilo], connected: ["kilo", "local-server"] },
+		});
+		const { models } = await bootModels({
+			fake,
+			localServer: true,
+			localBaseUrl: "http://127.0.0.1:5555/v1",
+		});
+
+		await vi.waitFor(() =>
+			expect(models.getState().aiProviders["local-server"]).toMatchObject({ local: "machine" }),
+		);
+	});
+
+	it("classifies a saved custom provider from its configured base URL", async () => {
+		const fake = createFakeKiloClient({
+			config: {
+				provider: {
+					lmstudio: {
+						npm: "@ai-sdk/openai-compatible",
+						options: { baseURL: "http://127.0.0.1:1234/v1" },
+					},
+				},
+			},
+		});
+		const { models } = await bootModels({ fake });
+
+		await vi.waitFor(() =>
+			expect(models.getState().aiProviders.lmstudio).toMatchObject({
+				source: "custom",
+				connected: false,
+				local: "machine",
+			}),
 		);
 	});
 });

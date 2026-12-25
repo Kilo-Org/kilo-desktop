@@ -12,6 +12,7 @@ import {
 	type ModelRef,
 } from "../../contracts";
 import { isCustomProviderPackage } from "./custom-ai-provider";
+import { localEndpointScope } from "./local-endpoint";
 import type {
 	KiloGlobalConfig,
 	KiloProvider,
@@ -39,6 +40,10 @@ export interface AiProviderListInput {
 	readonly contributedContextWindows?: Readonly<Record<string, Readonly<Record<string, number>>>>;
 	/** Auth methods reported by Kilo's `provider.auth` endpoint, keyed by provider id. */
 	readonly authMethods?: Readonly<Record<string, readonly KiloProviderAuthMethod[]>>;
+	/** Base URLs contributed AI providers state in their config entries, by provider id. */
+	readonly contributedBaseUrls?: Readonly<Record<string, string>>;
+	/** Environment for resolving `{env:NAME}` in base URLs. */
+	readonly env?: Readonly<Record<string, string | undefined>>;
 }
 
 export interface AiProviderListState {
@@ -59,6 +64,39 @@ function configEntry(config: KiloGlobalConfig, id: string): Record<string, unkno
 
 function isCustom(config: KiloGlobalConfig, id: string): boolean {
 	return isCustomProviderPackage(configEntry(config, id)?.npm);
+}
+
+function resolveEnv(
+	value: string,
+	env: Readonly<Record<string, string | undefined>> | undefined,
+): string | undefined {
+	let unresolved = false;
+	const resolved = value.replace(
+		/\{env:([A-Za-z_][A-Za-z0-9_]*)\}/g,
+		(_match: string, name: string) => {
+			const replacement = env?.[name];
+			if (replacement === undefined) {
+				unresolved = true;
+				return "";
+			}
+			return replacement;
+		},
+	);
+	return unresolved ? undefined : resolved;
+}
+
+/**
+ * A provider's endpoint, from its plugin contribution or Kilo's provider
+ * config. Providers whose base URL reaches Kilo only through environment
+ * variables (no config/contributed `options.baseURL`) stay unclassified.
+ */
+function baseUrlFor(id: string, input: AiProviderListInput): string | undefined {
+	const contributed = input.contributedBaseUrls?.[id];
+	const options = configEntry(input.config, id)?.options;
+	const configured =
+		isRecord(options) && typeof options.baseURL === "string" ? options.baseURL : undefined;
+	const raw = contributed ?? configured;
+	return raw === undefined ? undefined : resolveEnv(raw, input.env);
 }
 
 const authMethodsSchema = z.array(aiProviderAuthMethodSchema);
@@ -110,6 +148,7 @@ function row(
 		typeof provider.metadata?.priority === "number" && Number.isFinite(provider.metadata.priority)
 			? provider.metadata.priority
 			: undefined;
+	const scope = localEndpointScope(baseUrlFor(provider.id, input));
 	return {
 		id: provider.id,
 		name: provider.name,
@@ -120,6 +159,7 @@ function row(
 		env,
 		canDisconnect: source === "custom" || source === "api" || source === "oauth",
 		...(authMethods ? { authMethods } : {}),
+		...(scope ? { local: scope } : {}),
 	};
 }
 

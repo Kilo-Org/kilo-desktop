@@ -6,6 +6,7 @@ import {
 	DEFAULT_RETRY_AFTER_SECONDS,
 	ManagedAccountMismatch,
 	ManagedAccountState,
+	ManagedAlreadySignedIn,
 	ManagedAttemptEnded,
 	ManagedInvalidAuthorizeResponse,
 	ManagedInvalidOrganizationStartResponse,
@@ -204,6 +205,7 @@ export function createKiloAccountClient(connection: ServerConnection): KiloAccou
 					throw new ManagedRateLimited(retryAfterSeconds(body, response));
 				}
 				if (reason === "sign_in_in_progress") throw new ManagedSignInInProgress();
+				if (reason === "already_signed_in") throw new ManagedAlreadySignedIn();
 				if (reason === "reconnect_required") throw new ManagedReconnectRequired();
 				throw new Error(`Kilo did not start the sign-in (HTTP ${response.status}).`);
 			}

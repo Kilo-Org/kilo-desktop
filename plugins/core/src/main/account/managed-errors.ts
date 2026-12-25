@@ -103,6 +103,14 @@ export class ManagedSignInInProgress extends Error {
 	}
 }
 
+/** The shared Kilo account store already holds an active managed sign-in. */
+export class ManagedAlreadySignedIn extends Error {
+	constructor() {
+		super("Already signed in to Kilo. Sign out first to switch accounts.");
+		this.name = "ManagedAlreadySignedIn";
+	}
+}
+
 /** An existing pre-UTS Kilo sign-in must go through the managed reconnect. */
 export class ManagedReconnectRequired extends Error {
 	constructor() {

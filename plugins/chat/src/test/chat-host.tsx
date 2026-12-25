@@ -5,7 +5,7 @@
 // memory, and the window's `window` object), and kilo.chat's panes rendered
 // as kilo.work-sessions' canvas renders them.
 import { render } from "@testing-library/react";
-import { useState } from "react";
+import { StrictMode, useState, type ReactNode } from "react";
 import { vi } from "vitest";
 
 import { KernelClipboard, type DomainObjectState, type PluginEntry } from "@kilo-desktop/kernel";
@@ -312,6 +312,8 @@ export async function renderAgentPane(options: ChatHostOptions = {}) {
 	}
 
 	const ownsCanvas = options.workSessionsWeb === undefined;
+	const underStrictMode = (node: ReactNode) =>
+		options.strictMode ? <StrictMode>{node}</StrictMode> : node;
 	const tree = () => (
 		<KernelProvider kernel={renderer}>
 			{options.starter ? (
@@ -321,15 +323,17 @@ export async function renderAgentPane(options: ChatHostOptions = {}) {
 			) : null}
 		</KernelProvider>
 	);
-	const view = render(tree());
+	const view = render(underStrictMode(tree()));
 	/** The work session's panes popped out: gone from this window, shown by a window of their own. */
 	const popOut = async () => {
 		view.unmount();
 		const popped = await host.openWindow("popout-1", { role: "secondary", params: {} });
 		return render(
-			<KernelProvider kernel={popped}>
-				<Canvas kernel={popped} />
-			</KernelProvider>,
+			underStrictMode(
+				<KernelProvider kernel={popped}>
+					<Canvas kernel={popped} />
+				</KernelProvider>,
+			),
 		);
 	};
 	const panesOf = (workSessionId: string) =>
@@ -361,12 +365,12 @@ export async function renderAgentPane(options: ChatHostOptions = {}) {
 			/** Asks the starter to take focus, as kilo.work-sessions does on New session. */
 			requestFocus: () => {
 				starterFocusRequest += 1;
-				view.rerender(tree());
+				view.rerender(underStrictMode(tree()));
 			},
 		},
 		popOut,
 		/** Renders the window's panes again, as any change the canvas follows does. */
-		rerender: () => view.rerender(tree()),
+		rerender: () => view.rerender(underStrictMode(tree())),
 		/** A work session's panes, as kilo.work-sessions holds them. */
 		panesOf,
 		panes: () => panesOf(initialWorkSession.id)!,

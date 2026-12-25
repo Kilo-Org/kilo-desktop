@@ -12,7 +12,7 @@ import { useContextKey } from "@kilo-desktop/kernel/web";
 import { Kbd } from "@kilo-desktop/ui/components/kbd";
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
-import type { MessageActionStateProps } from "../../contracts";
+import type { MessageActionStateProps, ReplyHighlightTarget } from "../../contracts";
 import { usePlanHiddenCallIds } from "../plan/use-plan-thread-projection";
 import { SavedLayer } from "../saved/saved-layer";
 import { MarkdownText } from "../thread/markdown-text";
@@ -31,6 +31,7 @@ import {
 	useFocusToastSlot,
 } from "./chat-reading";
 import { PaneFocusRail, TOGGLE_FOCUS, replyTargetFromRail } from "./reading-ui";
+import { useReplyHighlightPainter } from "./reply-highlights";
 import { useFocusSource } from "./use-focus-source";
 import { useShortcutLabel } from "./use-shortcut-label";
 
@@ -150,13 +151,14 @@ export const ReadReplyButton: FC<MessageActionStateProps> = ({ children }) => {
  * The chat, portalled into the Reading Mode take-over while this pane is being
  * read: every prompt and reply in order, starting on the entered paragraph.
  */
-export const ReplyFocusPortal: FC = () => {
+export const ReplyFocusPortal: FC<{ targets: readonly ReplyHighlightTarget[] }> = ({ targets }) => {
 	const context = useChatReading();
 	const session = useFocusSession(context?.reading);
 	const container = useFocusContainer(context?.reading);
 	const reading = context?.reading;
 	const toastSlot = useFocusToastSlot(reading);
 	const readingChat = session?.paneId === context?.paneId && session?.target.kind === "reply";
+	useReplyHighlightPainter(readingChat ? container : null, targets);
 	if (!context || !readingChat || !container) return null;
 	return createPortal(
 		<SavedLayer

@@ -40,17 +40,16 @@ export type ReplyHighlightImplementation = (
 ) => ReplyHighlightSource | null;
 
 /**
- * Highlights a passage in an agent reply, such as the sentence being read
- * aloud. A contribution supplies only the reply target and its text quote;
- * kilo.chat anchors it in the rendered reply, paints it over the reply's text
- * and keeps an actively highlighted reply mounted in the transcript window.
- * The implementation is made once per transcript from its
- * `{ workSessionId, chatId }`; `current()` returns the active quote or null,
- * and `subscribe` notifies when it may change.
+ * Highlights a passage in an agent reply. A contribution supplies only the
+ * reply target and its text quote; kilo.chat anchors it in the rendered reply,
+ * paints it over the reply's text and keeps an actively highlighted reply
+ * mounted in the transcript window. The implementation is made once per
+ * transcript from its `{ workSessionId, chatId }`; `current()` returns the
+ * active quote or null, and `subscribe` notifies when it may change.
  */
 export const ReplyHighlight = defineExtensionPoint({
 	id: "kilo.chat/reply-highlight",
 	kind: "additive",
-	description: "Highlights a passage in an agent reply, such as the sentence being read aloud.",
+	description: "Highlights a passage in an agent reply.",
 	implementation: implementation<ReplyHighlightImplementation>("renderer"),
 });

@@ -45,26 +45,26 @@ function highlightSource(initial: ReplyHighlightTarget | null = null) {
 }
 
 /** A test plugin contributing a `kilo.chat/reply-highlight` source backed by `source`. */
-function readAloudPlugin(
+function highlightPlugin(
 	source: ReplyHighlightSource,
 	seen: ReplyHighlightContext[] = [],
 ): { manifest: unknown; web: PluginEntry } {
 	return {
 		manifest: {
 			manifestVersion: 1,
-			id: "acme.read-aloud",
-			displayName: "Acme read aloud",
+			id: "acme.highlights",
+			displayName: "Acme highlights",
 			version: "1.0.0",
 			requires: { "kilo.chat/reply-highlight": "optional" },
 			contributes: {
 				extensions: {
-					"kilo.chat/reply-highlight": [{ id: "active-chunk" }],
+					"kilo.chat/reply-highlight": [{ id: "active-passage" }],
 				},
 			},
 		},
 		web: {
 			register(sdk) {
-				sdk.extensions.implement(ReplyHighlight, "active-chunk", (context) => {
+				sdk.extensions.implement(ReplyHighlight, "active-passage", (context) => {
 					seen.push(context);
 					return source;
 				});
@@ -104,7 +104,7 @@ async function showReply(
 		server,
 		pane: agentPane({ object: chatPaneObject("ses_a") }),
 		chats: [chatSummary("ses_a")],
-		plugins: [readAloudPlugin(source, options.seen), ...(options.plugins ?? [])],
+		plugins: [highlightPlugin(source, options.seen), ...(options.plugins ?? [])],
 		...(options.strictMode ? { strictMode: true } : {}),
 	});
 	await expect.element(page.getByText(SECOND).first()).toBeInTheDocument();
@@ -115,7 +115,7 @@ const paintedRanges = () => [...(CSS.highlights.get(REPLY_HIGHLIGHT_NAME) ?? [])
 const paintedText = () => paintedRanges().map((range) => range.toString());
 
 describe("the reply-highlight point", () => {
-	it("paints the exact sentence of the active target, follows source updates and clears on null", async () => {
+	it("paints the exact quoted passage of the active target, follows source updates and clears on null", async () => {
 		const source = highlightSource({ messageId: "msg_2", exact: FIRST });
 		const seen: ReplyHighlightContext[] = [];
 		await showReply(source, { seen, strictMode: true });
@@ -139,7 +139,7 @@ describe("the reply-highlight point", () => {
 		source.set({ messageId: "msg_00", exact: FIRST });
 		await expect.poll(() => CSS.highlights.has(REPLY_HIGHLIGHT_NAME)).toBe(false);
 
-		source.set({ messageId: "msg_2", exact: "A sentence that is not in the reply." });
+		source.set({ messageId: "msg_2", exact: "Text that is not in the reply." });
 		await expect.poll(() => CSS.highlights.has(REPLY_HIGHLIGHT_NAME)).toBe(false);
 
 		source.set({ messageId: "msg_2", exact: SECOND });
@@ -168,7 +168,7 @@ describe("the reply-highlight point", () => {
 			web: {
 				register(sdk: Parameters<PluginEntry["register"]>[0]) {
 					sdk.extensions.implement(ReplyHighlight, "broken", () => {
-						throw new Error("no speech");
+						throw new Error("broken source");
 					});
 				},
 			},
@@ -196,7 +196,7 @@ describe("the reply-highlight point", () => {
 			server,
 			pane: agentPane({ object: chatPaneObject("ses_a") }),
 			chats: [chatSummary("ses_a")],
-			plugins: [readAloudPlugin(source)],
+			plugins: [highlightPlugin(source)],
 		});
 		await expect
 			.element(page.getByText(`Final answer for turn ${TURNS}.`), { timeout: 15_000 })

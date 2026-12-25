@@ -121,12 +121,12 @@ function GreetCard(props: ToolRendererProps) {
 
 ### Other transcript points
 
-| Extension point                 | Use it to                                                                                                                                                                                                                                                                                                       |
-| ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `kilo.chat/mcp-app`             | Show an interactive MCP App widget (`resourceUri: "ui://…"`) for a tool's calls, matched like `tool-renderer`; `loadHtml` serves it from your plugin, else it is read from the tool's MCP server (`serverId`)                                                                                                   |
-| `kilo.chat/markdown-extension`  | Add remark plugins and component decorators to the agent's replies (file paths as links); made once per transcript from `{ workSessionId, workspaceFolders }`                                                                                                                                                   |
-| `kilo.chat/permission-renderer` | Add details and policies to permission and question cards: `permissionTitle`, a `PermissionDetail` view, `allowAlways` / `showPatterns` (return false to hide "Always allow" or the patterns), a question `optionWarning`                                                                                       |
-| `kilo.chat/reply-highlight`     | Highlight a passage in an agent reply, such as the sentence being read aloud; made once per transcript from `{ workSessionId, chatId }`, returns `{ current, subscribe }` with the active `{ messageId, exact, prefix?, suffix?, startHint? }` or null; kilo.chat anchors and paints it over the rendered reply |
+| Extension point                 | Use it to                                                                                                                                                                                                                                                                |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `kilo.chat/mcp-app`             | Show an interactive MCP App widget (`resourceUri: "ui://…"`) for a tool's calls, matched like `tool-renderer`; `loadHtml` serves it from your plugin, else it is read from the tool's MCP server (`serverId`)                                                            |
+| `kilo.chat/markdown-extension`  | Add remark plugins and component decorators to the agent's replies (file paths as links); made once per transcript from `{ workSessionId, workspaceFolders }`                                                                                                            |
+| `kilo.chat/permission-renderer` | Add details and policies to permission and question cards: `permissionTitle`, a `PermissionDetail` view, `allowAlways` / `showPatterns` (return false to hide "Always allow" or the patterns), a question `optionWarning`                                                |
+| `kilo.chat/reply-highlight`     | Highlight a passage in an agent reply; made once per transcript from `{ workSessionId, chatId }`, returns `{ current, subscribe }` with the active `{ messageId, exact, prefix?, suffix?, startHint? }` or null; kilo.chat anchors and paints it over the rendered reply |
 
 A `permission-renderer` with `tools` (contribution keys) applies its
 permission parts only to requests from those desktop tools — matched on
@@ -147,7 +147,11 @@ replace it with a placeholder. `subscribe` notifies when the source may have
 changed. An external user plugin contributes one with:
 
 ```js
-sdk.extensions.implement({ id: "kilo.chat/reply-highlight" }, "active-chunk", (context) => source);
+sdk.extensions.implement(
+	{ id: "kilo.chat/reply-highlight" },
+	"active-passage",
+	(context) => source,
+);
 ```
 
 ## The composer

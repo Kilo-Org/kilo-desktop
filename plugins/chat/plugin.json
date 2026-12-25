@@ -120,7 +120,7 @@
 		{
 			"id": "reply-highlight",
 			"kind": "additive",
-			"description": "Highlights a passage in an agent reply, such as the sentence being read aloud."
+			"description": "Highlights a passage in an agent reply."
 		},
 		{
 			"id": "mcp-app",

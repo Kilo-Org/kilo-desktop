@@ -1,6 +1,5 @@
-/* A passage a contributor marks in an agent reply (e.g. the sentence being
-   read aloud), painted over the reply's rendered text. Square corners:
-   highlights can't round them. */
+/* A passage a contributor marks in an agent reply, painted over the reply's
+   rendered text. Square corners: highlights can't round them. */
 ::highlight(kilo-reply-highlight) {
 	background-color: color-mix(in srgb, var(--primary) 24%, transparent);
 	color: inherit;

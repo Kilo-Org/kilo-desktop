@@ -154,7 +154,7 @@ describe("KiloToolEndpoint", () => {
 			type: "object",
 			properties: {
 				value: { type: "number" },
-				[CALLER_KEY]: expect.objectContaining({ required: ["version", "sessionId", "callId"] }),
+				[CALLER_KEY]: { type: "object" },
 			},
 			required: ["value"],
 		});

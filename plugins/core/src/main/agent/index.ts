@@ -38,6 +38,7 @@ import { KiloConfigManager } from "./KiloConfigManager";
 import { KiloConfiguration } from "./KiloConfiguration";
 import { KiloPluginConfig } from "./KiloPluginConfig";
 import { KiloSkillConfig, kiloSkillDirectory } from "./KiloSkillConfig";
+import { reconcileKiloSmallContextPlugin } from "./kilo-small-context-plugin";
 import { removeLegacyKiloConfigPlugins } from "./managed-kilo-plugins";
 import {
 	adoptKiloAgentStorage,
@@ -422,6 +423,9 @@ export async function activateAgent(
 			// Kilo's `suggest` tool has no UI here; left on it blocks the turn.
 			await step("Disabling Kilo's suggest tool", () =>
 				kiloConfig.setPermissionEntry(OWN_SOURCE_ID, "suggest", "deny"),
+			);
+			await step("Writing Kilo's small-context plugin", () =>
+				reconcileKiloSmallContextPlugin(directories.managedPluginDirectory),
 			);
 			// Before the spawn, so no restart: Kilo compacts before the context fills.
 			await step("Defaulting Kilo's compaction threshold", () =>

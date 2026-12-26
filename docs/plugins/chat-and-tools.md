@@ -159,6 +159,80 @@ sdk.extensions.implement(
 );
 ```
 
+### Selection actions (`kilo.chat/selection-action`)
+
+The floating toolbar next to selected reply text (in the transcript, or in the
+Focus reader) is built from `kilo.chat/selection-action` contributions. A
+contribution is metadata in `plugin.json` plus a renderer implementation (or a
+command when no code is needed):
+
+```jsonc
+"requires": { "kilo.chat/selection-action": "optional" },
+"contributes": {
+	"extensions": {
+		"kilo.chat/selection-action": [
+			{ "id": "quote", "title": "Insert quote", "priority": 500 }
+		]
+	}
+}
+```
+
+```tsx
+import {
+	SelectionAction,
+	type SelectionActionStateProps,
+} from "@kilo-desktop/plugin-chat/contracts";
+
+function InsertQuoteButton({ context, children }: SelectionActionStateProps) {
+	const busy = useDomainObjectState(ExampleStore, (state) => state.busy);
+	return children({
+		icon: QuoteIcon,
+		label: "Insert quote",
+		disabled: busy,
+		run: () => insertSelection(context.mode === "save" ? context.markdown : context.item.text),
+	});
+}
+
+sdk.extensions.implement(SelectionAction, "quote", { Button: InsertQuoteButton });
+```
+
+A contribution's `title` is its label and accessible name. A `Button`
+component gets `{ context, children }`: read your own domain objects with hooks
+and return `children({ icon, label, ariaLabel, iconOnly, disabled, hidden,
+dividerBefore, keepOpen, run })` — the menu draws the button. Use `iconOnly`
+with `ariaLabel` for an icon-only button, and `dividerBefore` to separate a
+group. Without a `Button`, the menu draws a label button with `title`; a
+`run(context)` implementation or `command` metadata that runs the command with
+the context as its argument handles the click. Actions are ordered by priority,
+highest first; but many actions or long labels scroll horizontally inside the
+toolbar (each label truncates at `16rem`), and the toolbar clamps to the window.
+
+`context` is a snapshot taken when the selection opens, so an async action is
+never affected by later selection changes or menu dismissal. It always has
+`workSessionId`, `chatId`, `messageId` and `surface` (`"chat" | "focus"`), plus:
+
+- `mode: "save"` for newly selected reply text: `quote` (`{ exact, prefix,
+  suffix, startHint }`, with ~32 characters of context and `startHint` indexing
+  into `renderedText`), `markdown` (the reply's final answer after its last tool
+  call, without reasoning or tool calls) and `renderedText` (the text of the
+  reply's rendered reading surfaces, which `quote.startHint` indexes).
+- `mode: "remove"` for a click on already saved text: `item`, the saved
+  `SavedItem` being acted on.
+
+Clicking an action runs it with the snapshot, then dismisses the menu by
+default; `keepOpen: true` lets an action replace or dismiss it itself (Save
+switches to Remove in place). Escape and a press outside dismiss it, and a
+press inside the toolbar keeps the selection. Errors from an action's `run`
+are caught and logged without breaking the menu or chat. Each button has a
+stable `data-qa-id`: `chat-selection-menu-<pluginId>.<id>` for other plugins,
+and `chat-selection-menu-<id>` for kilo.chat's built-ins.
+
+kilo.chat ships its Save, Remove and Copy buttons through this point
+(`kilo.chat/save`, `kilo.chat/remove`, `kilo.chat/copy`, with data-qa-ids
+`chat-selection-menu-save`, `chat-selection-menu-remove` and
+`chat-selection-menu-copy`; Save and Remove swap in place, and Copy is icon-only
+behind the divider).
+
 ## The composer
 
 ### Actions (`kilo.chat/composer-action`)

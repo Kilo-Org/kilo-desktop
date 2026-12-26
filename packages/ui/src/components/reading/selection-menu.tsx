@@ -1,5 +1,4 @@
-import { BookmarkMinusIcon, BookmarkPlusIcon, CopyIcon } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState, type FC } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type FC, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
 import { useLatestRef } from "@kilo-desktop/ui/hooks/use-latest-ref";
@@ -10,29 +9,26 @@ import { useFocusLayer, useFocusPortalContainer } from "./focus-context";
 export interface SelectionMenuProps {
 	/** The selection's box in the viewport. */
 	readonly anchor: DOMRect;
-	/** "save" for new text; "remove" over text already saved. */
-	readonly mode: "save" | "remove";
-	readonly onSave: () => void;
-	readonly onRemove: () => void;
-	readonly onCopy: () => void;
+	/** The action buttons (and dividers) the surface contributes. */
+	readonly children: ReactNode;
 	readonly onDismiss: () => void;
 	readonly qaId?: string;
 }
 
 const GAP = 8;
+const EDGE = 8;
 
 /**
- * The small menu next to selected text: Save (or Remove over saved text),
- * a divider and Copy. 34px high with a 9px radius, above the selection (below
- * it near the top of the window). Escape and a press elsewhere dismiss it.
- * Inside the Focus reader it portals into the reader to take its theme.
+ * The small floating toolbar next to selected text: 34px high with a 9px
+ * radius, above the selection (below it near the top of the window), centered
+ * and clamped to the window. Its action buttons scroll horizontally inside the
+ * toolbar when there are many or their labels are long, so the toolbar itself
+ * never runs off-screen. Escape and a press elsewhere dismiss it. Inside the
+ * Focus reader it portals into the reader to take its theme.
  */
 export const SelectionMenu: FC<SelectionMenuProps> = ({
 	anchor,
-	mode,
-	onSave,
-	onRemove,
-	onCopy,
+	children,
 	onDismiss,
 	qaId = "selection-menu",
 }) => {
@@ -45,14 +41,23 @@ export const SelectionMenu: FC<SelectionMenuProps> = ({
 	useLayoutEffect(() => {
 		const menu = ref.current;
 		if (!menu) return;
-		const { width, height } = menu.getBoundingClientRect();
-		const above = anchor.top - height - GAP;
-		const top = above >= 8 ? above : anchor.bottom + GAP;
-		const left = Math.min(
-			Math.max(8, anchor.left + anchor.width / 2 - width / 2),
-			window.innerWidth - width - 8,
-		);
-		setPosition({ top, left });
+		const place = () => {
+			const { width, height } = menu.getBoundingClientRect();
+			const above = anchor.top - height - GAP;
+			const top = above >= EDGE ? above : anchor.bottom + GAP;
+			const left = Math.min(
+				Math.max(EDGE, anchor.left + anchor.width / 2 - width / 2),
+				Math.max(EDGE, window.innerWidth - width - EDGE),
+			);
+			setPosition((current) =>
+				current?.top === top && current.left === left ? current : { top, left },
+			);
+		};
+		place();
+		if (typeof ResizeObserver === "undefined") return;
+		const observer = new ResizeObserver(place);
+		observer.observe(menu);
+		return () => observer.disconnect();
 	}, [anchor]);
 
 	useEffect(() => {
@@ -73,8 +78,6 @@ export const SelectionMenu: FC<SelectionMenuProps> = ({
 		};
 	}, [latest]);
 
-	const button =
-		"text-foreground hover:bg-state-hover flex h-[26px] items-center gap-1.5 rounded-[6px] px-2 text-xs font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring/50";
 	return createPortal(
 		<div
 			ref={ref}
@@ -82,33 +85,15 @@ export const SelectionMenu: FC<SelectionMenuProps> = ({
 			aria-label="Selection"
 			data-qa-id={qaId}
 			className={cn(
-				"bg-popover text-popover-foreground border-border-subtle fixed z-50 flex h-[34px] items-center gap-1 rounded-[9px] border px-1 shadow-lg",
+				"bg-popover text-popover-foreground border-border-subtle fixed z-50 flex h-[34px] max-w-[calc(100vw-16px)] items-center rounded-[9px] border px-1 shadow-lg",
 				position ? "visible" : "invisible",
 			)}
 			style={position ?? { top: 0, left: 0 }}
 			onPointerDown={(event) => event.preventDefault()}
 		>
-			{mode === "save" ? (
-				<button type="button" className={button} onClick={onSave} data-qa-id={`${qaId}-save`}>
-					<BookmarkPlusIcon aria-hidden="true" className="size-3.5" />
-					Save
-				</button>
-			) : (
-				<button type="button" className={button} onClick={onRemove} data-qa-id={`${qaId}-remove`}>
-					<BookmarkMinusIcon aria-hidden="true" className="size-3.5" />
-					Remove
-				</button>
-			)}
-			<span aria-hidden="true" className="bg-border h-4 w-px" />
-			<button
-				type="button"
-				aria-label="Copy"
-				className={cn(button, "w-[26px] justify-center px-0")}
-				onClick={onCopy}
-				data-qa-id={`${qaId}-copy`}
-			>
-				<CopyIcon aria-hidden="true" className="size-3.5" />
-			</button>
+			<div className="flex min-w-0 [scrollbar-width:none] items-center gap-1 overflow-x-auto [&::-webkit-scrollbar]:hidden">
+				{children}
+			</div>
 		</div>,
 		container ?? document.body,
 	);

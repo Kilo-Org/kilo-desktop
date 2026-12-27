@@ -6,6 +6,7 @@ import { definePlugin } from "@kilo-desktop/kernel";
 import { testManifest } from "@kilo-desktop/kernel/testing";
 import { flattenPanes, parseLayoutJson } from "@kilo-desktop/pane-layout";
 import type { ChatSummary } from "@kilo-desktop/plugin-core/contracts";
+import { Tabs } from "@kilo-desktop/ui/components/tabs";
 
 import {
 	CHAT_LAYOUTS_FLAG,
@@ -14,6 +15,7 @@ import {
 	type LayoutPreset,
 	type LayoutTemplate,
 	type Pane,
+	type PaneArrangementProps,
 	type PaneProps,
 	type WorkSessionPanes,
 } from "../../contracts";
@@ -96,7 +98,9 @@ const agentsPlugin = paneKindPlugin(
 async function renderLayouts(
 	options: {
 		panes?: WorkSessionPanes;
+		panesBySession?: Record<string, WorkSessionPanes>;
 		session?: typeof SESSION;
+		extraSessions?: readonly (typeof SESSION)[];
 		chats?: ChatSummary[];
 		layouts?: { presets: LayoutPreset[]; defaultPresetId: string | null } | null;
 		flag?: boolean;
@@ -105,19 +109,23 @@ async function renderLayouts(
 	} = {},
 ) {
 	const sink = telemetrySink();
+	const primary = options.session ?? SESSION;
 	const rendered = await renderWorkSessions({
-		workSessions: [options.session ?? SESSION],
+		workSessions: [primary, ...(options.extraSessions ?? [])],
 		...(options.chats ? { chats: options.chats } : {}),
 		workspaces: [APP],
 		activeWorkspaceId: APP.id,
-		panes: { [SESSION.id]: options.panes ?? EMPTY_WORK_SESSION_PANES },
+		panes: {
+			[primary.id]: options.panes ?? EMPTY_WORK_SESSION_PANES,
+			...options.panesBySession,
+		},
 		...(options.layouts === null
 			? { presets: null }
 			: {
 					presets: options.layouts?.presets ?? [],
 					defaultPresetId: options.layouts?.defaultPresetId ?? null,
 				}),
-		...(options.open === false ? {} : { open: SESSION.id }),
+		...(options.open === false ? {} : { open: primary.id }),
 		flags: { [CHAT_LAYOUTS_FLAG]: options.flag !== false },
 		guests: [panesPlugin, agentsPlugin, sink.plugin, ...(options.extraPlugins ?? [])],
 		beforeRender: grantDataCollection,
@@ -125,6 +133,29 @@ async function renderLayouts(
 	const panesOf = (workSessionId: string) => rendered.panesState(workSessionId);
 	const layoutsState = () => rendered.main.presets().state;
 	return { ...rendered, panesOf, layoutsState, sink };
+}
+
+function CustomDefaultCanvas({
+	dockedLayout,
+	activeGroupId,
+	renderGroupBody,
+}: PaneArrangementProps) {
+	return (
+		<div data-qa-id="custom-default-canvas" className="flex min-h-0 min-w-0 flex-1 flex-col">
+			{dockedLayout.groups.map((group) => (
+				<Tabs
+					key={group.id}
+					value={group.activePaneId}
+					className="flex min-h-0 min-w-0 flex-1 flex-col"
+				>
+					{renderGroupBody(group.id, {
+						active: group.id === activeGroupId,
+						selectedPaneId: group.activePaneId,
+					})}
+				</Tabs>
+			))}
+		</div>
+	);
 }
 
 const withPanes = (panes: Pane[]): WorkSessionPanes => ({
@@ -238,6 +269,78 @@ describe("layout presets menu", () => {
 		await expect
 			.element(page.getByTestId("chat-pane-arrangement-test.arrangements/focus"))
 			.toHaveAttribute("aria-checked", "true");
+	});
+
+	it("falls back to the default arrangement in both menu and canvas when the saved arrangement is unavailable", async () => {
+		const { panesOf } = await renderLayouts({
+			flag: false,
+			panes: { ...withPanes([pane("a")]), arrangement: "gone.plugin/desktop" },
+		});
+
+		await expect.element(menu()).toHaveAttribute("data-arrangement", "tiles");
+		await expect.element(page.getByTestId("terminal-a")).toBeVisible();
+		await menu().click();
+		await expect
+			.element(page.getByTestId("chat-pane-arrangement-tiles"))
+			.toHaveAttribute("aria-pressed", "true");
+		// Persisted id stays intact until the user picks a new mode.
+		expect(panesOf(SESSION.id)?.arrangement).toBe("gone.plugin/desktop");
+	});
+
+	it("agrees between menu and canvas when a contributed non-tiles arrangement is the fallback default", async () => {
+		const customDefaultPlugin: GuestPlugin = {
+			manifest: testManifest("test.default-arrangement", {
+				requires: { "kilo.work-sessions/pane-arrangement": "optional" },
+				contributes: {
+					extensions: {
+						"kilo.work-sessions/pane-arrangement": [
+							{ id: "desktop", title: "Desktop", order: -10, isDefault: true },
+						],
+					},
+				},
+			}),
+			web: definePlugin({
+				register(sdk) {
+					sdk.extensions.implement(PaneArrangement, "desktop", {
+						icon: AppWindowIcon,
+						component: CustomDefaultCanvas,
+					});
+				},
+			}),
+		};
+
+		await renderLayouts({
+			flag: false,
+			panes: { ...withPanes([pane("a")]), arrangement: "gone.plugin/missing" },
+			extraPlugins: [customDefaultPlugin],
+		});
+
+		await expect
+			.element(menu())
+			.toHaveAttribute("data-arrangement", "test.default-arrangement/desktop");
+		await expect.element(page.getByTestId("custom-default-canvas")).toBeVisible();
+		await expect.element(page.getByTestId("terminal-a")).toBeVisible();
+		await menu().click();
+		await expect
+			.element(page.getByTestId("chat-pane-arrangement-test.default-arrangement/desktop"))
+			.toHaveAttribute("aria-pressed", "true");
+	});
+
+	it("resets open layout menu dialogs when switching work sessions", async () => {
+		const other = workSession("ws-other", { workspaceId: APP.id, title: "Other" });
+		const { window } = await renderLayouts({
+			panes: withPanes([pane("a")]),
+			extraSessions: [other],
+			panesBySession: { [other.id]: withPanes([pane("b")]) },
+		});
+
+		await menu().click();
+		await page.getByTestId("chat-layout-save-current").click();
+		await expect.element(page.getByTestId("chat-layout-name")).toBeVisible();
+
+		await window().methods.openWorkSession({ workSessionId: other.id });
+		await expect.element(page.getByTestId("terminal-b")).toBeVisible();
+		expect(page.getByTestId("chat-layout-name").elements()).toHaveLength(0);
 	});
 
 	it("saves the current panes, disclosing omissions, as the default", async () => {

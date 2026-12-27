@@ -50,7 +50,7 @@ export function SessionPaneControls({
 				/>
 			) : null}
 			{children}
-			<SessionLayoutMenu workSession={workSession} />
+			<SessionLayoutMenu key={workSession.id} workSession={workSession} />
 		</>
 	);
 }

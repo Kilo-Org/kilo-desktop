@@ -8,7 +8,7 @@ import {
 	Trash2Icon,
 	XIcon,
 } from "lucide-react";
-import { useEffect, useId, useState, type ComponentType, type ReactNode } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 
 import {
 	useContextKey,
@@ -67,7 +67,6 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@kilo-desktop/ui/compon
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
 import {
-	arrangementIdOf,
 	CHAT_LAYOUTS_FLAG_KEY,
 	LayoutPresets,
 	PaneArrangement,
@@ -86,6 +85,10 @@ import {
 	sessionPanesOf,
 	setArrangement,
 } from "../shared/pane-actions";
+import {
+	resolveActivePaneArrangement,
+	type ResolvedPaneArrangement,
+} from "../shared/pane-arrangements";
 import { implementationOf, usePaneKinds } from "../shared/pane-kinds";
 import { paneTitle } from "../shared/pane-title";
 import { notify, reportFailure } from "../shared/report-failure";
@@ -106,24 +109,13 @@ const selectState = (state: LayoutPresetsState) => state;
 const messageOf = (reason: unknown, fallback: string) =>
 	reason instanceof Error ? reason.message : fallback;
 
-interface ArrangementOption {
-	readonly id: PaneArrangementId;
-	readonly title: string;
-	readonly isDefault: boolean;
-	readonly icon: ComponentType<{
-		className?: string;
-		"data-qa-id"?: string;
-		"aria-hidden"?: boolean;
-	}>;
-}
-
 function ArrangementSection({
 	options,
 	activeId,
 	disabled,
 	onSelect,
 }: {
-	readonly options: readonly ArrangementOption[];
+	readonly options: readonly ResolvedPaneArrangement[];
 	readonly activeId: PaneArrangementId;
 	readonly disabled: boolean;
 	readonly onSelect: (arrangement: PaneArrangementId) => void;
@@ -147,7 +139,7 @@ function ArrangementSection({
 						className="bg-muted/60 grid w-full auto-cols-fr grid-flow-col gap-0.5 rounded-md p-0.5"
 					>
 						{options.map((option) => {
-							const Icon = option.icon;
+							const Icon = option.implementation.icon;
 							return (
 								<ToggleGroupItem
 									key={option.id}
@@ -176,7 +168,7 @@ function ArrangementSection({
 					}}
 				>
 					{options.map((option) => {
-						const Icon = option.icon;
+						const Icon = option.implementation.icon;
 						return (
 							<DropdownMenuRadioItem
 								key={option.id}
@@ -333,34 +325,17 @@ export function SessionLayoutMenu({ workSession }: { readonly workSession: WorkS
 		notify({ level: "error", title: "Layout action failed", description: error });
 	}, [confirming, deleting, error, managing, snapshot]);
 
-	const arrangementOptions: ArrangementOption[] = [];
-	const seenIds = new Set<string>();
-	const sortedArrangements = [...contributedArrangements]
-		.filter((entry) => entry.implementation !== undefined)
-		.sort((a, b) => a.metadata.order - b.metadata.order);
-	for (const entry of sortedArrangements) {
-		if (!entry.implementation) continue;
-		const id = arrangementIdOf(entry);
-		if (seenIds.has(id)) continue;
-		seenIds.add(id);
-		arrangementOptions.push({
-			id,
-			title: entry.metadata.title,
-			isDefault: entry.metadata.isDefault,
-			icon: entry.implementation.icon,
-		});
-	}
+	const {
+		options: arrangementOptions,
+		active: activeOption,
+		effectiveId: activeId,
+	} = resolveActivePaneArrangement(contributedArrangements, sessionPanes.arrangement);
 
 	const showPresets = Boolean(chatLayoutsEnabled && layouts && state);
 	const showArrangements = arrangementOptions.length > 0;
 	if (!showPresets && (sessionPanes.panes.length === 0 || !showArrangements)) return null;
 
-	const activeOption =
-		arrangementOptions.find((option) => option.id === sessionPanes.arrangement) ??
-		arrangementOptions.find((option) => option.isDefault) ??
-		arrangementOptions[0];
-	const activeId = activeOption?.id ?? sessionPanes.arrangement;
-	const TriggerIcon = activeOption?.icon ?? PanelsTopLeftIcon;
+	const TriggerIcon = activeOption?.implementation.icon ?? PanelsTopLeftIcon;
 	const triggerTooltip = activeOption ? `Layout · ${activeOption.title}` : "Layout";
 
 	const methods = layouts?.methods;

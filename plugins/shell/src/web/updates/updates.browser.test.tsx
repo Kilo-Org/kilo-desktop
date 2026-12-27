@@ -261,7 +261,7 @@ describe("update-ready notice", () => {
 		expect(heading.scrollWidth).toBeLessThanOrEqual(heading.clientWidth);
 	});
 
-	it("omits the notes toggle when a release only contains dependency bumps", async () => {
+	it("summarizes a release that only contains dependency bumps", async () => {
 		await renderApp({
 			state: {
 				...downloadedState,
@@ -277,8 +277,12 @@ describe("update-ready notice", () => {
 			},
 		});
 
-		await expect.element(page.getByTestId("update-ready-pill")).toBeVisible();
-		await expect.element(page.getByTestId("update-notes-toggle")).not.toBeInTheDocument();
+		await page.getByTestId("update-notes-toggle").click();
+		const popover = page.getByTestId("update-notes-popover");
+		await expect
+			.element(popover.getByText("Dependency and maintenance updates.", { exact: true }))
+			.toBeVisible();
+		await expect.element(popover.getByText(/oxfmt|phoria2/i)).not.toBeInTheDocument();
 	});
 
 	it("closes the notes popover before prompting to confirm an install", async () => {

@@ -364,7 +364,7 @@ export class ChatComposerPage {
 
 	async verifySendFailureVisible(expectedMessage: string): Promise<void> {
 		await expectElementToBeVisible(this.chatMessageError(), {
-			message: "The failed first prompt should show the chat error banner",
+			message: "The failed prompt should show the chat error banner",
 		});
 		await expectElementToContainText(
 			this.chatMessageError().locator(".aui-message-error-message"),
@@ -539,6 +539,39 @@ export class ChatComposerPage {
 		});
 	}
 
+	/** Types `text` and presses Enter twice back-to-back, before the first turn can settle. */
+	async sendWithDoubleEnter(text: string): Promise<void> {
+		await this.typeMessage(text);
+		await this.pressKey("Enter");
+		await this.pressKey("Enter");
+	}
+
+	/**
+	 * The composer still holds `expected` exactly as typed, whitespace
+	 * included — raw `textContent` because `getText` trims it away.
+	 */
+	async verifyComposerKeepsDraft(expected: string): Promise<void> {
+		const draft = await this.messageInput().evaluate((element) => element.textContent ?? "");
+		expect(draft, "The composer should keep its whitespace draft").toBe(expected);
+	}
+
+	/** Nothing waits in the composer's queue shelf. */
+	async verifyQueueEmpty(): Promise<void> {
+		await expectElementToHaveCount(getLocatorByTestId("kilo-composer-queue"), 0, {
+			message: "No prompt should be waiting in the composer queue",
+		});
+	}
+
+	/** The chat is mid-turn: Stop generating shows and Send is gone. */
+	async verifyChatWorking(): Promise<void> {
+		await expectElementToBeVisible(this.stopButton(), {
+			message: "Stop generating should show while the turn runs",
+		});
+		await expectElementToBeHidden(this.sendButton(), {
+			message: "Send should hide while the turn runs",
+		});
+	}
+
 	/** The chat is idle: Send is back and Stop generating is gone, so another turn can start. */
 	async verifyChatIdle(): Promise<void> {
 		await expectElementToBeVisible(this.sendButton(), { message: "Send should return when idle" });
@@ -555,6 +588,41 @@ export class ChatComposerPage {
 			`"${prompt}" should be in the transcript`,
 		);
 		await this.verifyAssistantReplyVisible(reply);
+	}
+
+	/** Waits for idle, sends a follow-up the stub rejects, and checks its user message, error banner and idle composer. */
+	async sendFailingFollowUp(prompt: string, expectedError: string): Promise<void> {
+		await this.verifyChatIdle();
+		await this.typeMessage(prompt);
+		await click(this.sendButton());
+		await expectElementToBeVisible(
+			this.userMessage(prompt),
+			`"${prompt}" should show in the transcript`,
+		);
+		await this.verifySendFailureVisible(expectedError);
+		await this.verifyChatIdle();
+	}
+
+	/** These user and assistant messages are each shown once, in this DOM order. */
+	async verifyTranscriptOrder(
+		entries: ReadonlyArray<{ role: "user" | "assistant"; text: string }>,
+	): Promise<void> {
+		const messages = this.thread().locator('[data-role="user"], [data-role="assistant"]');
+		await expectElementToHaveCount(messages, entries.length, {
+			message: `The thread should hold ${entries.length} user and assistant messages`,
+		});
+		for (const { role, text } of entries) {
+			await expectElementToHaveCount(
+				this.thread().locator(`[data-role="${role}"]`).filter({ hasText: text }),
+				1,
+				{ message: `The thread should show "${text}" once as a ${role} message` },
+			);
+		}
+		await expectElementToContainText(
+			messages,
+			entries.map(({ text }) => text),
+			{ message: "Messages should appear in the order they were sent" },
+		);
 	}
 
 	/** One user message and one assistant reply per turn, in the order they were sent. */

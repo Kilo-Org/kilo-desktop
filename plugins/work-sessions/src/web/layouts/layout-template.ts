@@ -12,14 +12,16 @@ import {
 } from "@kilo-desktop/pane-layout";
 import type { EntityRef } from "@kilo-desktop/kernel";
 import {
-	arrangementIdOf,
 	type LayoutTemplate,
 	type Pane,
 	type PaneArrangementImplementation,
-	type PaneArrangementMetadata,
 	type WorkSessionPanes,
 } from "../../contracts";
 import { panesInOrder, saveLayout, sessionPanesOf, type PanesHandle } from "../shared/pane-actions";
+import {
+	resolvePaneArrangements,
+	type PaneArrangementContribution,
+} from "../shared/pane-arrangements";
 import { sessionLayout } from "../shared/session-layout";
 
 /** What templates need of the pane kinds contributed in this window (`usePaneKinds()` fits). */
@@ -45,19 +47,9 @@ export type TemplateArrangements = ReadonlyMap<string, TemplateArrangementHooks>
 
 /** Maps contributed `kilo.work-sessions/pane-arrangement` entries by persisted arrangement id. */
 export function templateArrangementsOf(
-	entries: readonly {
-		readonly key: string;
-		readonly metadata: PaneArrangementMetadata;
-		readonly implementation?: PaneArrangementImplementation;
-	}[],
+	entries: readonly PaneArrangementContribution[],
 ): TemplateArrangements {
-	const map = new Map<string, TemplateArrangementHooks>();
-	for (const entry of entries) {
-		if (!entry.implementation) continue;
-		const id = arrangementIdOf(entry);
-		if (!map.has(id)) map.set(id, entry.implementation);
-	}
-	return map;
+	return new Map(resolvePaneArrangements(entries).map((entry) => [entry.id, entry.implementation]));
 }
 
 function captureArrangementData(

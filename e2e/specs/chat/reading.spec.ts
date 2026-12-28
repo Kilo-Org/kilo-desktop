@@ -70,5 +70,8 @@ test.describe("Reading Mode @smoke", () => {
 		await readingPage.updateActivePreset("Late night");
 		await readingPage.renamePreset("Daytime", "Morning");
 		await readingPage.deletePreset("Morning");
+		// Leave Reading Mode: a take-over left open keeps the shell under it inert
+		// for the next test in this worker.
+		await readingPage.leaveReadingMode();
 	});
 });

@@ -135,6 +135,7 @@ export function useLiveDomainMap({
 	const map = useDomainMap({
 		includeDomains: effective.showDomains,
 		includeSubscriptions: effective.showSubscriptions,
+		includeContributions: effective.showContributions,
 		includeAllPlugins: effective.showPlugins && !effective.showSubscriptions,
 		includeUnprovided: effective.includeUnprovided,
 		includePoints: effective.showPoints,
@@ -164,9 +165,6 @@ export function useLiveDomainMap({
 	useEffect(() => {
 		if (scene) scene.setShowCopies(effective.showCopies);
 	}, [scene, effective.showCopies]);
-	useEffect(() => {
-		if (scene) scene.setShowFeeds(effective.showFeeds);
-	}, [scene, effective.showFeeds]);
 
 	const latest = useLatestRef({ map, scene, effective });
 	const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);

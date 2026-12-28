@@ -39,7 +39,7 @@ type Switchable = keyof Pick<
 	| "rotate"
 	| "showDomainObjects"
 	| "showPoints"
-	| "showFeeds"
+	| "showContributions"
 	| "showCopies"
 >;
 
@@ -116,9 +116,9 @@ const DISPLAY_SECTIONS: readonly SwitchSection[] = [
 			},
 			{
 				id: "contributions",
-				key: "showFeeds",
+				key: "showContributions",
 				label: "Contributions",
-				hint: "Lines from plugins to the extension points they contribute to",
+				hint: "What plugins contribute to extension points",
 			},
 			{
 				id: "unprovided",
@@ -346,12 +346,10 @@ function LiveLog({
  * The Domain Map, in kilo.shell's right sidebar so it can be watched beside
  * whatever the person is doing: the app as domain objects. Each plugin is a
  * platform in the process it runs in, carrying the domain objects it owns
- * and the extension points it offers; a line runs from a domain object to
- * each plugin that declares it uses it, and from each contributor to a
- * point. Every state change and event of the domain objects this window can
- * see travels down those lines as it happens. Lines are what plugins
- * declare (their manifests), not who actually listens: the kernel doesn't
- * tell plugins that.
+ * what it contributes, and the extension points it offers; a line runs from a
+ * domain object to each actor listening to it, and from each contribution to
+ * its point. Every state change and event of the domain objects this window can
+ * see travels down those lines as it happens.
  */
 export function DomainMapPanel() {
 	const preferences = useMapPreferences();
@@ -373,7 +371,6 @@ export function DomainMapPanel() {
 						showDomains={effective.showDomains}
 						showSubscriptions={effective.showSubscriptions}
 						showPlugins={effective.showPlugins}
-						showFeeds={effective.showFeeds}
 					/>
 					<div className="absolute top-2 right-2 flex items-center gap-1">
 						<Tooltip>
@@ -421,7 +418,6 @@ export function DomainMapPanel() {
 						showEventUses={effective.showEventUses}
 						showStateUses={effective.showStateUses}
 						showCopies={effective.showCopies}
-						showFeeds={effective.showFeeds}
 						showEvents={effective.showEvents}
 						showState={effective.showState}
 					/>

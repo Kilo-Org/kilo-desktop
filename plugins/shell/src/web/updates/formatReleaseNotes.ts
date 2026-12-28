@@ -18,6 +18,8 @@ export interface GroupedReleaseItems {
 	readonly features: readonly string[];
 	readonly fixes: readonly string[];
 	readonly other: readonly string[];
+	/** Dependency bumps dropped from the groups above. */
+	readonly dependencyUpdates: number;
 }
 
 /** Splits a build version like `1.0.2-preview-261209-03081` into displayable parts. */
@@ -65,7 +67,8 @@ export function extractHighlightItems(bodyMarkdown: string): Set<string> {
 
 /**
  * Classifies release-note items into user-facing groups and drops dependency
- * bump noise (`chore(deps): …`, `chore(deps-dev): …`).
+ * bump noise (`chore(deps): …`, `chore(deps-dev): …`), counting what it drops
+ * so a dependency-only release can still say it has changes.
  */
 export function groupReleaseNoteItems(
 	items: readonly string[],
@@ -75,6 +78,7 @@ export function groupReleaseNoteItems(
 	const features: string[] = [];
 	const fixes: string[] = [];
 	const other: string[] = [];
+	let dependencyUpdates = 0;
 
 	for (const rawItem of items) {
 		const item = rawItem.trim();
@@ -97,6 +101,7 @@ export function groupReleaseNoteItems(
 			((type === "chore" || type === "build") &&
 				(BUMP_FROM_TO.test(description) || BUMP_GROUP.test(description)))
 		) {
+			dependencyUpdates++;
 			continue;
 		}
 
@@ -112,7 +117,7 @@ export function groupReleaseNoteItems(
 		}
 	}
 
-	return { highlights, features, fixes, other };
+	return { highlights, features, fixes, other, dependencyUpdates };
 }
 
 const RELEASE_DATE_FORMATTER = new Intl.DateTimeFormat("en-US", {

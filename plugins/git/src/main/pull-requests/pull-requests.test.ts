@@ -1,6 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { definePlugin, KernelError, type DomainObjectHandle } from "@kilo-desktop/kernel";
+import {
+	definePlugin,
+	KernelError,
+	type DomainObjectHandle,
+	type DomainObjectProvider,
+	type PluginSdk,
+} from "@kilo-desktop/kernel";
 import { createMemoryStorage } from "@kilo-desktop/kernel/testing";
 
 import type { ChatSummary } from "@kilo-desktop/plugin-core/contracts";
@@ -9,6 +15,7 @@ import type { WorkSession } from "@kilo-desktop/plugin-work-sessions/contracts";
 import {
 	branchEntryKey,
 	PullRequests,
+	Repositories,
 	workSessionPullRequestEntry,
 	type PullRequest,
 	type PullRequestContext,
@@ -22,6 +29,7 @@ import type {
 import {
 	bootGitMain,
 	chat,
+	settle,
 	stopGitMains,
 	workSession as session,
 	type MemoryStorage,
@@ -164,12 +172,17 @@ async function boot(
 		storage?: MemoryStorage;
 		withoutWorkSessions?: boolean;
 		chats?: ChatSummary[];
+		/** Another area of kilo.git's main. */
+		beside?: (sdk: PluginSdk) => void;
 	} = {},
 ) {
 	const lookups = options.lookups ?? new FakeLookups();
 	const host = await bootGitMain({
 		entry: definePlugin({
-			register: (sdk) => void activatePullRequests(sdk, { source: lookups }),
+			register: (sdk) => {
+				options.beside?.(sdk);
+				activatePullRequests(sdk, { source: lookups });
+			},
 		}),
 		core: options.chats ? { chats: options.chats } : null,
 		workSessions: options.withoutWorkSessions ? null : { workSessions: options.sessions ?? [] },
@@ -257,6 +270,51 @@ describe("kilo.git/pull-requests", () => {
 		vi.advanceTimersByTime(15_000);
 
 		await eventually(() => expect(lookups.batches.at(-1)).toEqual(["/app/.kilo/worktrees/fix"]));
+	});
+
+	it("looks a directory up again as soon as its branch changes", async () => {
+		const lookups = new FakeLookups();
+		lookups.answers.set("/app", snapshot({ branch: "main", pullRequest: null }));
+		let repositories!: DomainObjectProvider<typeof Repositories>;
+		const host = await boot({
+			sessions: [session("local")],
+			lookups,
+			beside: (sdk) => {
+				repositories = sdk.domainObjects.provide(Repositories, () => ({
+					initialState: { byDirectory: {} },
+					methods: { setShown: () => undefined, refresh: () => undefined },
+				}));
+			},
+		});
+		await host.pullRequests.methods.setActive({ windowId: "main", directories: [], visible: true });
+		await vi.waitFor(() => expect(host.state().byDirectory["/app"]).toBeDefined(), WAIT);
+
+		lookups.answers.set("/app", snapshot({ branch: "kilo/fix" }));
+		repositories.emit("branch-changed", {
+			directory: "/app",
+			branch: "kilo/fix",
+			previous: "main",
+		});
+
+		await vi.waitFor(
+			() => expect(host.state().byDirectory["/app"]?.snapshot.pullRequest).toEqual(PULL_REQUEST),
+			WAIT,
+		);
+
+		// Nothing is asked of GitHub for a hidden app; becoming visible catches up.
+		await host.pullRequests.methods.setActive({
+			windowId: "main",
+			directories: [],
+			visible: false,
+		});
+		const asked = lookups.single.length;
+		repositories.emit("branch-changed", {
+			directory: "/app",
+			branch: "main",
+			previous: "kilo/fix",
+		});
+		await settle(20);
+		expect(lookups.single).toHaveLength(asked);
 	});
 
 	it("describes what a pull request would contain", async () => {

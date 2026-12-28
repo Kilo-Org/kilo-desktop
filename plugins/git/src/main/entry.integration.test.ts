@@ -141,6 +141,8 @@ function cloneWithCheckoutHistory(): string {
 	return cloneDir;
 }
 
+const WAIT = { timeout: 5_000 };
+
 describe("kilo.git repository", () => {
 	it("registers the status channel and reports a clean repository", async () => {
 		const repoDir = initRepo();
@@ -541,6 +543,48 @@ describe("kilo.git repository defaultBranch", () => {
 		await expect(
 			repository.methods.defaultBranch({ directory: createTempDir() }),
 		).rejects.toMatchObject({ name: "KernelError", code: "VALIDATION" });
+	});
+});
+
+describe("kilo.git repositories", () => {
+	it("show what git says, and follow actions through kilo.git", async () => {
+		const repoDir = initRepo();
+		execGit(repoDir, ["config", "commit.gpgsign", "false"]);
+		execGit(repoDir, ["remote", "add", "origin", "https://github.com/acme/app.git"]);
+		const { repositories, repository, vcs, addWorkspaceFolder } = await boot();
+		addWorkspaceFolder(repoDir);
+		const worktree = await vcs.createCopy({ directory: repoDir });
+		const at = (directory: string) => repositories.getState().byDirectory[directory];
+		fs.writeFileSync(path.join(repoDir, "one.txt"), "a\nb\n");
+
+		await repositories.methods.setShown({
+			windowId: "main",
+			directories: [repoDir],
+			visible: true,
+		});
+		await repositories.methods.refresh({ directory: worktree.directory });
+
+		await expect
+			.poll(() => at(repoDir)?.workingTree?.lines, WAIT)
+			.toEqual({
+				additions: 2,
+				deletions: 0,
+			});
+		expect(at(repoDir)).toMatchObject({
+			kind: "regular",
+			branch: "main",
+			defaultBranch: "main",
+			originUrl: "https://github.com/acme/app.git",
+			workingTree: { filesChanged: 1, upstream: null },
+		});
+		await expect.poll(() => at(worktree.directory)?.branch, WAIT).toBe(worktree.branch);
+		expect(at(worktree.directory)?.mainDirectory).toBe(at(repoDir)?.mainDirectory);
+
+		await repository.methods.stageChanges({ directory: repoDir });
+		await repository.methods.commit({ directory: repoDir, message: "Add one" });
+		await expect.poll(() => at(repoDir)?.workingTree?.filesChanged, WAIT).toBe(0);
+		await repository.methods.checkout({ directory: repoDir, branch: "feature", create: true });
+		await expect.poll(() => at(repoDir)?.branch, WAIT).toBe("feature");
 	});
 });
 

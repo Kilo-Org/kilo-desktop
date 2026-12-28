@@ -2,7 +2,7 @@ import type { WorkSession, Workspace } from "@kilo-desktop/plugin-work-sessions/
 
 import type { PullRequest, PullRequestEntry } from "../../contracts";
 
-/** Which branch a `git status` read found checked out, and when. */
+/** Which branch was last read as checked out, and when. */
 export type CheckedOutBranch = { branch: string | undefined; observedAt: number };
 
 /**
@@ -40,7 +40,7 @@ export function branchAwaitingLookup(
  * The pull request for a directory, shared by the header's repository
  * actions and a copy's row and hover card so they always agree. The newest observation of the checked-out branch wins: while a branch awaits
  * its lookup the PR is hidden (the header requests that lookup), and an older
- * status read (a background work session's cached status) cannot hide a fresher
+ * read of the branch cannot hide a fresher
  * lookup.
  */
 export function visiblePullRequest(

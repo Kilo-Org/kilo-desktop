@@ -334,7 +334,7 @@ describe("the open work session's repository actions", () => {
 			repository({ repositoryType: () => ({ kind: "missing" as const }), status: () => null }),
 		);
 
-		await vi.waitFor(() => expect(host.calls("repositoryType")).not.toEqual([]), WAIT);
+		await vi.waitFor(() => expect(host.repositoryAt(ROOT)?.kind).toBe("missing"), WAIT);
 		expect(host.calls("branches")).toEqual([]);
 		expect(primary().query()).toBeNull();
 	});

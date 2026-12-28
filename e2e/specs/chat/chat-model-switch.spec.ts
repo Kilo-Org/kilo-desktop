@@ -66,4 +66,8 @@ test("sends the selected model on each turn and keeps earlier turns unchanged @p
 		data.first.reply,
 	]);
 	await chatStubProviderPage.verifyCapturedRequestedModel(firstMarker, MODEL_SWITCH_ALPHA_MODEL_ID);
+	await chatComposerPage.verifyRecordedTurnModels(data.title, [
+		MODEL_SWITCH_ALPHA_MODEL_ID,
+		MODEL_SWITCH_BETA_MODEL_ID,
+	]);
 });

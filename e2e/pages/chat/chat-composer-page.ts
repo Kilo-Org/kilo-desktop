@@ -28,6 +28,7 @@ import type { Locator } from "@playwright/test";
 import {
 	clearActiveWorkspace,
 	createAndActivateWorkspace,
+	kiloServerConnection,
 	openNewSession,
 	sessionListRow,
 	waitForSessionStartedBySend,
@@ -660,6 +661,32 @@ export class ChatComposerPage {
 		await expectElementToHaveCount(sessionListRow(title), 1, {
 			message: `The session list should show exactly one row named "${title}"`,
 		});
+	}
+
+	/** The chat titled `title` recorded `expectedModelIds` on its assistant turns, in order. */
+	async verifyRecordedTurnModels(
+		title: string,
+		expectedModelIds: readonly string[],
+	): Promise<void> {
+		const { baseUrl, username, password } = await kiloServerConnection();
+		const authorization = `Basic ${Buffer.from(`${username}:${password}`).toString("base64")}`;
+		const headers = { Authorization: authorization };
+		const sessionsUrl = `${baseUrl}/experimental/session?roots=true&archived=true`;
+		const list = await fetch(sessionsUrl, { headers });
+		if (!list.ok) throw new Error(`Session list failed with ${list.status}`);
+		type Session = { id: string; title?: string; directory?: string };
+		const sessions = (await list.json()) as Session[];
+		const session = sessions.find((entry) => entry.title === title);
+		if (!session) throw new Error(`No chat titled "${title}"`);
+		const query = session.directory ? `?directory=${encodeURIComponent(session.directory)}` : "";
+		const messagesUrl = `${baseUrl}/session/${session.id}/message${query}`;
+		const response = await fetch(messagesUrl, { headers });
+		if (!response.ok) throw new Error(`Session messages failed with ${response.status}`);
+		const messages = (await response.json()) as Array<{ info: { role: string; modelID?: string } }>;
+		const recorded = messages
+			.filter(({ info }) => info.role === "assistant")
+			.map(({ info }) => info.modelID);
+		expect(recorded, "Recorded turn models match their turns").toEqual(expectedModelIds);
 	}
 
 	private readonly chatTab = (title: string) =>

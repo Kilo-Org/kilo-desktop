@@ -24,6 +24,11 @@ import {
 	chatFollowUpFailureStubReplies,
 	chatFollowUpFailureStubTitles,
 } from "./testdata/chat/follow-up-failure.js";
+import {
+	chatInvalidSendsStubGates,
+	chatInvalidSendsStubReplies,
+	chatInvalidSendsStubTitles,
+} from "./testdata/chat/invalid-sends.js";
 import { chatMultiTurnStubReplies, chatMultiTurnStubTitles } from "./testdata/chat/multi-turn.js";
 import * as responseActions from "./testdata/chat/response-actions.js";
 import { chatSendKeysStubReplies } from "./testdata/chat/send-keys.js";
@@ -72,6 +77,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
 			...chatFileMentionStubReplies,
 			...chatMultiTurnStubReplies,
 			...chatFollowUpFailureStubReplies,
+			...chatInvalidSendsStubReplies,
 			...responseActions.stubReplies,
 		},
 		{
@@ -80,10 +86,12 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
 			...chatActiveLayoutStubTitles,
 			...chatMultiTurnStubTitles,
 			...chatFollowUpFailureStubTitles,
+			...chatInvalidSendsStubTitles,
 		},
 		CHAT_COMPLETION_ERRORS,
 		sessionNegativeStubHolds,
 		sessionEdgeStubApprovals,
+		chatInvalidSendsStubGates,
 	);
 	process.env[CHAT_COMPLETIONS_STUB_URL_ENV] = chatCompletions.url;
 	const teardown = async () => {

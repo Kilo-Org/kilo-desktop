@@ -11,8 +11,6 @@ Together, the domain objects are the app's domain model. Before defining one,
 check that it is one concept you would draw on a whiteboard, and that other
 plugins can see, react to and, where it makes sense, influence it:
 [What is a domain object](../plugin-architecture.md#what-is-a-domain-object).
-A window's caches and connections, and forwarded calls, belong in the concept or view they
-serve.
 
 Domain objects are how plugins share data and actions. One action is often
 exposed three ways that call the same function: a domain method for other

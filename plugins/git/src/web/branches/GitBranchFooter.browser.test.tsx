@@ -94,10 +94,7 @@ describe("the branch under a chat's composer", () => {
 			.toBeVisible();
 
 		const bare = await renderFooter(repositories, "/projects/bare");
-		await vi.waitFor(
-			() => expect(bare.calls("repositoryType")).toEqual([{ directory: "/projects/bare" }]),
-			WAIT,
-		);
+		await vi.waitFor(() => expect(bare.repositoryAt("/projects/bare")?.kind).toBe("bare"), WAIT);
 		expect(page.getByTestId("git-branch-label").query()).toBeNull();
 
 		await renderFooter(repositories, null);

@@ -23,10 +23,12 @@ import {
 } from "./models";
 
 import { Changes, diffModeSchema } from "./changes";
+import { Repositories } from "./repositories";
 import { WorktreeCleanup } from "./worktree-cleanup";
 
 export * from "./models";
 export * from "./changes";
+export * from "./repositories";
 export * from "./session-pull-request";
 export * from "./worktree-cleanup";
 export { githubRepositoryUrl } from "./github-remote";
@@ -34,7 +36,8 @@ export { githubRepositoryUrl } from "./github-remote";
 /**
  * kilo.git's public surface. It fills `kilo.work-sessions/vcs` (what other
  * plugins need from version control, in "copy" terms: a copy is a git
- * worktree) and owns `kilo.git/repository` for git's own actions,
+ * worktree) and owns `kilo.git/repositories` for the state of the repositories
+ * people work in, `kilo.git/repository` for git's own actions,
  * `kilo.git/pull-requests` for work sessions' pull requests, and the `kilo-git://diff/patch?cwd=<directory>[&mode=uncommitted|committed][&unlimited=1]`
  * protocol that streams a working tree or committed branch patch to the Changes pane.
  */
@@ -331,6 +334,7 @@ export const GitWindowDomain = defineDomainObject({
 
 export const GIT_DEFINITIONS: PluginDefinitions = {
 	domainObjects: [
+		Repositories,
 		Repository,
 		PullRequests,
 		Clone,

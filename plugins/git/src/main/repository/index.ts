@@ -13,6 +13,7 @@ import {
 } from "@kilo-desktop/plugin-work-sessions/contracts";
 
 import { GIT_PROTOCOL_SCHEME, Repository } from "../../contracts";
+import type { RepositorySource } from "../repositories";
 import type { PullRequestSource } from "../shared/pull-request-source";
 import { createGitProtocolHandler } from "./git-protocol";
 import type { GitClientSlice } from "../shared/git-client";
@@ -22,6 +23,8 @@ import { isManagedBranch } from "./worktree-manager";
 export interface RepositoryOptions {
 	/** Replaces the git client (tests). */
 	readonly createClient?: () => GitClientSlice;
+	/** Hears that an action here changed the repository in `directory`, or tried to. */
+	readonly onActed?: (directory: string) => void;
 }
 
 export interface RepositoryArea {
@@ -29,6 +32,8 @@ export interface RepositoryArea {
 	readonly vcs: VcsImplementation;
 	/** Pull request lookups and creation through the same git service. */
 	readonly pullRequestSource: PullRequestSource;
+	/** Reads of a repository's state through the same git service. */
+	readonly repositorySource: RepositorySource;
 }
 
 export const productionRepositoryOptions: RepositoryOptions = {};
@@ -52,9 +57,14 @@ function workspaceAccess(sdk: PluginSdk): WorkspaceAccess {
 	};
 }
 
+/** Runs an action, then says its repository changed; a failed one may have got part way. */
+type Acting = <Result>(directory: string, action: Promise<Result>) => Promise<Result>;
+
 function provideRepository(
 	sdk: PluginSdk,
 	service: GitService,
+	acting: Acting,
+	fetching: (directory: string) => Promise<void>,
 ): DomainObjectProvider<typeof Repository> {
 	return sdk.domainObjects.provide(Repository, () => ({
 		initialState: {},
@@ -66,8 +76,8 @@ function provideRepository(
 			defaultBranch: ({ directory }) => service.defaultBranch(directory),
 			worktrees: ({ directory }) => service.worktrees(directory),
 			checkout: ({ directory, branch, create, startPoint, kind }) =>
-				service.checkout(directory, branch, create, startPoint, kind),
-			init: ({ directory }) => service.init(directory),
+				acting(directory, service.checkout(directory, branch, create, startPoint, kind)),
+			init: ({ directory }) => acting(directory, service.init(directory)),
 			getDiffContents: ({ directory, path, oldPath, mode }) =>
 				service.getDiffContents({
 					workingDirectory: directory,
@@ -75,11 +85,11 @@ function provideRepository(
 					...(oldPath === undefined ? {} : { oldPath }),
 					...(mode === undefined ? {} : { mode }),
 				}),
-			fetch: ({ directory }) => service.fetch(directory),
-			stageChanges: ({ directory }) => service.stageChanges(directory),
-			commit: ({ directory, message }) => service.commit(directory, message),
-			push: ({ directory }) => service.push(directory),
-			pull: ({ directory }) => service.pull(directory),
+			fetch: ({ directory }) => fetching(directory),
+			stageChanges: ({ directory }) => acting(directory, service.stageChanges(directory)),
+			commit: ({ directory, message }) => acting(directory, service.commit(directory, message)),
+			push: ({ directory }) => acting(directory, service.push(directory)),
+			pull: ({ directory }) => acting(directory, service.pull(directory)),
 			originUrl: ({ directory }) => service.originUrl(directory),
 			githubCliStatus: ({ force }) => service.githubCliStatus(force),
 			workingTreeStats: ({ directory }) => service.workingTreeStats(directory),
@@ -105,6 +115,7 @@ function vcsOf(
 	sdk: PluginSdk,
 	service: GitService,
 	repository: DomainObjectProvider<typeof Repository>,
+	acting: Acting,
 ): VcsImplementation {
 	return {
 		available: () => service.available(),
@@ -121,7 +132,7 @@ function vcsOf(
 		resolveCopy: ({ directory, copy }) =>
 			service.resolveWorktree({ workingDirectory: directory, directory: copy }),
 		restoreCopy: async ({ copy, branch }) => {
-			const result = await service.restoreWorktree({ path: copy, branch });
+			const result = await acting(copy, service.restoreWorktree({ path: copy, branch }));
 			if (result.restored) repository.emit("worktree-restored", { directory: copy });
 			return result;
 		},
@@ -131,11 +142,10 @@ function vcsOf(
 				...(deleteBranch === undefined ? {} : { deleteBranch }),
 			}),
 		renameCopyBranch: async ({ directory, currentBranch, requestedBranch }) => {
-			const renamed = await service.renameWorktreeBranch({
-				path: directory,
-				currentBranch,
-				requestedBranch,
-			});
+			const renamed = await acting(
+				directory,
+				service.renameWorktreeBranch({ path: directory, currentBranch, requestedBranch }),
+			);
 			if (renamed !== null) announceBranchRenamed(sdk, repository, directory, renamed.branch);
 			return renamed;
 		},
@@ -170,8 +180,18 @@ export function activateRepository(sdk: PluginSdk, options: RepositoryOptions): 
 		workspaces: workspaceAccess(sdk),
 		...(options.createClient === undefined ? {} : { createClient: options.createClient }),
 	});
-	const repository = provideRepository(sdk, service);
-	const vcs = vcsOf(sdk, service, repository);
+	const acting: Acting = (directory, action) => action.finally(() => options.onActed?.(directory));
+	/** A throttled fetch changed nothing, so it isn't an action. */
+	const fetching = async (directory: string) => {
+		let ran = true;
+		try {
+			ran = await service.fetch(directory);
+		} finally {
+			if (ran) options.onActed?.(directory);
+		}
+	};
+	const repository = provideRepository(sdk, service, acting, fetching);
+	const vcs = vcsOf(sdk, service, repository, acting);
 	sdk.extensions.implement(Vcs, "git", vcs);
 
 	const unhandle = mainHost(sdk).protocol?.handle(
@@ -186,6 +206,19 @@ export function activateRepository(sdk: PluginSdk, options: RepositoryOptions): 
 
 	return {
 		vcs,
+		repositorySource: {
+			type: (directory) => service.repositoryType(directory),
+			branch: (directory) => service.currentBranch(directory),
+			details: async (directory) => {
+				const [originUrl, branches] = await Promise.all([
+					service.originUrl(directory),
+					service.branches(directory),
+				]);
+				return { originUrl, defaultBranch: branches?.defaultBranch ?? null };
+			},
+			status: (directory) => service.status(directory),
+			lines: (directory) => service.workingTreeStats(directory),
+		},
 		pullRequestSource: {
 			snapshot: (directory) => service.pullRequestSnapshot(directory),
 			snapshots: async (directories) =>

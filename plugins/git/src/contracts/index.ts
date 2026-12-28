@@ -11,10 +11,6 @@ import { workspaceSchema } from "@kilo-desktop/plugin-work-sessions/contracts";
 
 import {
 	cloneSourceSchema,
-	gitBranchesResultSchema,
-	gitRepositoryTypeSchema,
-	gitStatusSchema,
-	gitWorktreeEntrySchema,
 	githubCliStatusSchema,
 	githubRepositoryListingSchema,
 	githubRepositorySchema,
@@ -22,8 +18,8 @@ import {
 	pullRequestSnapshotSchema,
 } from "./models";
 
-import { Changes, diffModeSchema } from "./changes";
-import { Repositories } from "./repositories";
+import { Changes } from "./changes";
+import { Repositories, RepositoryEntity } from "./repositories";
 import { WorktreeCleanup } from "./worktree-cleanup";
 
 export * from "./models";
@@ -36,8 +32,8 @@ export { githubRepositoryUrl } from "./github-remote";
 /**
  * kilo.git's public surface. It fills `kilo.work-sessions/vcs` (what other
  * plugins need from version control, in "copy" terms: a copy is a git
- * worktree) and owns `kilo.git/repositories` for the state of the repositories
- * people work in, `kilo.git/repository` for git's own actions,
+ * worktree) and owns `kilo.git/repositories` for the repositories people
+ * work in and what git can do in them,
  * `kilo.git/pull-requests` for work sessions' pull requests, and the `kilo-git://diff/patch?cwd=<directory>[&mode=uncommitted|committed][&unlimited=1]`
  * protocol that streams a working tree or committed branch patch to the Changes pane.
  */
@@ -54,7 +50,6 @@ export const DIFF_BASE_REF_HEADER = "X-Diff-Base-Ref";
 
 const path = z.string().min(1).max(32_768);
 const branchName = z.string().min(1).max(255);
-const directoryInput = z.object({ directory: path });
 const nothing = z.undefined();
 
 export const pullRequestContextSchema = z.object({
@@ -66,101 +61,8 @@ export const pullRequestContextSchema = z.object({
 });
 export type PullRequestContext = z.output<typeof pullRequestContextSchema>;
 
-export const stagedChangesSchema = z.object({
-	statusSummary: z.string(),
-	diffPatch: z.string(),
-	recentCommitSubjects: z.array(z.string()),
-});
-export type StagedChanges = z.output<typeof stagedChangesSchema>;
-
-export const worktreeBranchRenamedSchema = z.object({
-	/** The worktree whose branch was renamed. */
-	directory: z.string(),
-	branch: z.string(),
-});
-export type WorktreeBranchRenamed = z.output<typeof worktreeBranchRenamedSchema>;
-
 /**
- * Git in the workspace folders, for git's own UI: status, branches, diffs,
- * commits and pushes. Every directory must be inside a
- * workspace folder (VALIDATION otherwise). Absent where git can't run (the
- * browser).
- */
-export const Repository = defineDomainObject({
-	id: "kilo.git/repository",
-	home: "main",
-	description: "Git in workspace folders: status, branches, diffs, commits and pushes.",
-	state: z.object({}),
-	methods: {
-		/** Whether git can run; never rejects. */
-		available: method(nothing, z.boolean()),
-		/** Null when `directory` is not in a repository. */
-		status: method(directoryInput, gitStatusSchema.nullable()),
-		/** Null when `directory` is not in a repository. */
-		branches: method(directoryInput, gitBranchesResultSchema.nullable()),
-		repositoryType: method(directoryInput, gitRepositoryTypeSchema),
-		defaultBranch: method(directoryInput, z.string().nullable()),
-		/** Worktrees inside workspace folders, the main checkout first; null outside a repository. */
-		worktrees: method(directoryInput, z.array(gitWorktreeEntrySchema).nullable()),
-		/**
-		 * Switches branch; `kind: "remote"` checks out a local tracking branch.
-		 * `create` makes the branch first, from `startPoint` (default HEAD).
-		 */
-		checkout: method(
-			z.object({
-				directory: path,
-				branch: branchName,
-				create: z.boolean().optional(),
-				startPoint: branchName.optional(),
-				kind: z.enum(["local", "remote"]).optional(),
-			}),
-			nothing,
-		),
-		/** Makes `directory` an unborn repository on the configured default branch; idempotent. */
-		init: method(directoryInput, nothing),
-		/** Both sides of a changed file, for expanding diff hunks; null where a side is absent. */
-		getDiffContents: method(
-			z.object({
-				directory: path,
-				path,
-				oldPath: path.optional(),
-				mode: diffModeSchema.optional(),
-			}),
-			z.object({ oldContents: z.string().nullable(), newContents: z.string().nullable() }),
-		),
-		fetch: method(directoryInput, nothing),
-		/** Stages everything and describes it, for writing a commit message. */
-		stageChanges: method(directoryInput, stagedChangesSchema),
-		commit: method(
-			z.object({ directory: path, message: z.string().trim().min(1).max(10_000) }),
-			nothing,
-		),
-		/** Pushes the branch checked out now. */
-		push: method(directoryInput, nothing),
-		pull: method(directoryInput, nothing),
-		originUrl: method(directoryInput, z.string().nullable()),
-		githubCliStatus: method(
-			z.object({ force: z.boolean().optional() }),
-			z.object({ status: githubCliStatusSchema }),
-		),
-		workingTreeStats: method(
-			directoryInput,
-			z.object({
-				additions: z.number().int().nonnegative(),
-				deletions: z.number().int().nonnegative(),
-			}),
-		),
-	},
-	events: {
-		/** A managed worktree's branch got a new name. */
-		"worktree-branch-renamed": worktreeBranchRenamedSchema,
-		/** A managed worktree whose folder was gone is back. */
-		"worktree-restored": z.object({ directory: z.string() }),
-	},
-});
-
-/**
- * Cloning a repository into a new workspace. Unlike `kilo.git/repository`,
+ * Cloning a repository into a new workspace. Unlike `kilo.git/repositories`,
  * its directory is outside every workspace: it makes the workspace. Absent
  * where git can't run (the browser).
  */
@@ -283,6 +185,11 @@ export const PullRequests = defineDomainObject({
 		),
 		/** Looks the directory's pull request up now; `settle` looks again after 2 s and 8 s. */
 		refresh: method(z.object({ directory: path, settle: z.boolean().optional() }), nothing),
+		/**
+		 * Whether the GitHub CLI can be used, recorded as `githubStatus`. A recent
+		 * answer is reused unless `force`.
+		 */
+		checkGithub: method(z.object({ force: z.boolean().optional() }), githubCliStatusSchema),
 		/** What a pull request against `baseBranch` would contain, for writing its description. */
 		context: method(
 			z.object({ directory: path, baseBranch: branchName }),
@@ -335,7 +242,6 @@ export const GitWindowDomain = defineDomainObject({
 export const GIT_DEFINITIONS: PluginDefinitions = {
 	domainObjects: [
 		Repositories,
-		Repository,
 		PullRequests,
 		Clone,
 		GithubRepositories,
@@ -344,5 +250,5 @@ export const GIT_DEFINITIONS: PluginDefinitions = {
 		Changes,
 		GitWindowDomain,
 	],
-	entities: [PullRequestEntity],
+	entities: [RepositoryEntity, PullRequestEntity],
 };

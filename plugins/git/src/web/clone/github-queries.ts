@@ -3,10 +3,10 @@ import { useEffect } from "react";
 
 import type { DomainObjectHandle } from "@kilo-desktop/kernel";
 
-import type { GithubRepositories } from "../../contracts";
-import type { RepositoryHandle } from "../shared/repository-queries";
+import type { GithubRepositories, PullRequests } from "../../contracts";
 import { gitUnavailable } from "./clone-errors";
 
+export type PullRequestsHandle = DomainObjectHandle<typeof PullRequests>;
 export type GithubRepositoriesHandle = DomainObjectHandle<typeof GithubRepositories>;
 
 /** Main caches `gh auth status` too; this only spares repeat calls within a dialog. */
@@ -14,14 +14,14 @@ const STATUS_STALE_MS = 60_000;
 /** Backstop for a `refreshed` event that fired before this window listened. */
 const REFRESHING_POLL_MS = 5_000;
 
-export const GITHUB_STATUS_KEY = ["git", "githubCliStatus"] as const;
+export const GITHUB_STATUS_KEY = ["git", "githubStatus"] as const;
 export const GITHUB_REPOSITORIES_KEY = ["git", "githubRepositories"] as const;
 
-export function githubStatusQuery(repository: RepositoryHandle | null) {
+export function githubStatusQuery(pullRequests: PullRequestsHandle | null) {
 	return queryOptions({
 		queryKey: GITHUB_STATUS_KEY,
-		queryFn: () => (repository ?? gitUnavailable()).methods.githubCliStatus({}),
-		enabled: repository !== null,
+		queryFn: () => (pullRequests ?? gitUnavailable()).methods.checkGithub({}),
+		enabled: pullRequests !== null,
 		staleTime: STATUS_STALE_MS,
 	});
 }
@@ -48,12 +48,12 @@ export function githubRepositoriesQuery(github: GithubRepositoriesHandle | null,
  */
 export async function prefetchGithubRepositories(
 	queries: QueryClient,
-	repository: RepositoryHandle | null,
+	pullRequests: PullRequestsHandle | null,
 	github: GithubRepositoriesHandle | null,
 ): Promise<void> {
-	if (!repository || !github) return;
+	if (!pullRequests || !github) return;
 	try {
-		const { status } = await queries.fetchQuery(githubStatusQuery(repository));
+		const status = await queries.fetchQuery(githubStatusQuery(pullRequests));
 		if (status === "ready") await queries.prefetchQuery(githubRepositoriesQuery(github, true));
 	} catch {
 		// Best effort: the GitHub step loads and reports failures itself.

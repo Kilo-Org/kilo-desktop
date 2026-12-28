@@ -146,6 +146,11 @@ export function activatePullRequests(
 					refresh: ({ directory, settle }) => {
 						void scheduler.request(directory, settle ?? false);
 					},
+					checkGithub: async ({ force }) => {
+						const status = await options.source.githubStatus(force ?? false);
+						setGithubStatus(status);
+						return status;
+					},
 					context: ({ directory, baseBranch }) => options.source.context(directory, baseBranch),
 					create: async ({ workSessionId, ...input }) => {
 						const pullRequest = await options.source.create(input);

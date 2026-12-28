@@ -9,7 +9,7 @@ import { toast } from "@kilo-desktop/ui/components/sonner";
 import {
 	GIT_TELEMETRY_EVENTS,
 	PullRequests,
-	Repository,
+	Repositories,
 	type GithubCliStatus,
 } from "../../contracts";
 import { useCheckedOutBranch, usePullRequestEntry } from "../pull-requests/use-pull-request";
@@ -122,7 +122,7 @@ export function useRepositoryActions(
 	workSessionId: string,
 	progressStore: ActionProgress,
 ): RepositoryActions | null {
-	const repository = useDomainObject(Repository);
+	const repositories = useDomainObject(Repositories);
 	const pullRequests = useDomainObject(PullRequests);
 	const os = useDomainObject(KernelOs);
 	const telemetry = useDomainObject(KernelTelemetry);
@@ -178,7 +178,7 @@ export function useRepositoryActions(
 	const invalidate = () => invalidateRepositoryQueries(queries, ["branches"]);
 
 	/** Remote refresh: main coalesces and throttles the fetch. */
-	const fetchRemote = (repo: NonNullable<typeof repository>, repoDirectory: string) => {
+	const fetchRemote = (repo: NonNullable<typeof repositories>, repoDirectory: string) => {
 		void repo.methods
 			.fetch({ directory: repoDirectory })
 			.catch(() => undefined)
@@ -187,14 +187,14 @@ export function useRepositoryActions(
 		refreshPullRequest();
 	};
 	function refreshRemote() {
-		if (repository) fetchRemote(repository, directory);
+		if (repositories) fetchRemote(repositories, directory);
 	}
 
 	// Fetch once when this repository is shown, not on every status render.
 	const fetchRemoteOnShow = useEffectEvent(fetchRemote);
 	useEffect(() => {
-		if (repository) fetchRemoteOnShow(repository, directory);
-	}, [directory, repository]);
+		if (repositories) fetchRemoteOnShow(repositories, directory);
+	}, [directory, repositories]);
 
 	/**
 	 * Runs a multi-step action. Commit and push failures (including hook
@@ -222,9 +222,9 @@ export function useRepositoryActions(
 		refreshPullRequest(true);
 	}
 
-	function requireRepository() {
-		if (!repository) throw new Error("Git isn't available.");
-		return repository;
+	function requireRepositories() {
+		if (!repositories) throw new Error("Git isn't available.");
+		return repositories;
 	}
 
 	function requirePullRequests() {
@@ -243,7 +243,7 @@ export function useRepositoryActions(
 	 * a commit message is generating).
 	 */
 	async function readCheckedOutBranch() {
-		const live = await requireRepository().methods.status({ directory });
+		const live = await requireRepositories().methods.branches({ directory });
 		if (!live?.currentBranch) throw new Error("Checkout a branch before creating a pull request.");
 		return live.currentBranch;
 	}
@@ -254,7 +254,7 @@ export function useRepositoryActions(
 	 * error toast.
 	 */
 	async function ensureGithubCli() {
-		const { status: cliStatus } = await requireRepository().methods.githubCliStatus({
+		const cliStatus = await requirePullRequests().methods.checkGithub({
 			force: true,
 		});
 		if (cliStatus === "ready") return;
@@ -264,18 +264,18 @@ export function useRepositoryActions(
 
 	async function pushStep(step: Step) {
 		step("Pushing...", "push");
-		await requireRepository().methods.push({ directory });
+		await requireRepositories().methods.push({ directory });
 	}
 
 	async function commitStep(step: Step) {
 		const generator = requireWriter();
 		step("Staging changes...", "stage changes");
-		const context = await requireRepository().methods.stageChanges({ directory });
+		const context = await requireRepositories().methods.stageChanges({ directory });
 		step("Generating commit message...", "generate a commit message");
 		const message = await generator.generateCommitMessage({ directory, ...context });
 		track(GIT_TELEMETRY_EVENTS.commitMessageGenerated);
 		step("Committing...", "commit");
-		await requireRepository().methods.commit({ directory, message });
+		await requireRepositories().methods.commit({ directory, message });
 	}
 
 	async function pullRequestStep(step: Step) {
@@ -314,7 +314,7 @@ export function useRepositoryActions(
 	const pull = () =>
 		void run("pull", async (step) => {
 			step("Pulling...", "pull");
-			await requireRepository().methods.pull({ directory });
+			await requireRepositories().methods.pull({ directory });
 		});
 	const viewPullRequest = () => {
 		if (pullRequest) void openExternal(pullRequest.url);

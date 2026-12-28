@@ -5,6 +5,7 @@ import {
 	type AnyDomainObject,
 	type DomainObjectContext,
 	type DomainObjectHandle,
+	type DomainObjectMethodImpls,
 	type PluginSdk,
 } from "@kilo-desktop/kernel";
 import {
@@ -52,9 +53,28 @@ export interface RepositorySource {
 	lines(directory: string): Promise<{ additions: number; deletions: number }>;
 }
 
+/** Git's own reads and actions, run by the repository area's git service in any authorized folder. */
+export type RepositoryActions = Pick<
+	DomainObjectMethodImpls<typeof Repositories>,
+	| "branches"
+	| "worktrees"
+	| "getDiffContents"
+	| "init"
+	| "checkout"
+	| "fetch"
+	| "stageChanges"
+	| "commit"
+	| "push"
+	| "pull"
+>;
+
 export interface RepositoriesArea {
 	/** Something kilo.git did changed the repository in `directory`; ignored unless it is followed. */
 	refresh(directory: string): void;
+	/** A managed worktree's branch got a new name. */
+	branchRenamed(directory: string, branch: string): void;
+	/** A managed worktree whose folder was gone is back. */
+	worktreeRestored(directory: string): void;
 }
 
 /**
@@ -76,6 +96,8 @@ function withoutRepository(kind: RepositoryEntry["kind"], observedAt: number): R
 	return {
 		kind,
 		mainDirectory: null,
+		rootDirectory: null,
+		gitDirectory: null,
 		branch: null,
 		defaultBranch: null,
 		originUrl: null,
@@ -88,6 +110,19 @@ function withoutRepository(kind: RepositoryEntry["kind"], observedAt: number): R
 function mainDirectoryOf(type: Extract<GitRepositoryType, { kind: "regular" }>): string {
 	const main = /^(.+)[\\/]\.git(?:[\\/]worktrees[\\/][^\\/]+)?$/.exec(type.gitDir)?.[1];
 	return main ?? type.topLevelWorkingDirectory;
+}
+
+interface Checkout {
+	readonly mainDirectory: string;
+	readonly rootDirectory: string;
+	readonly gitDirectory: string;
+}
+
+/** Where a folder's checkout was last found; null when it wasn't. */
+function checkoutOf(entry: RepositoryEntry | undefined): Checkout | null {
+	if (!entry?.mainDirectory || !entry.rootDirectory || !entry.gitDirectory) return null;
+	const { mainDirectory, rootDirectory, gitDirectory } = entry;
+	return { mainDirectory, rootDirectory, gitDirectory };
 }
 
 function workingTreeOf(
@@ -128,6 +163,8 @@ function checkoutsMoved(gitPaths: readonly string[]): ReadonlySet<string> {
  *   missed.
  * - Reads are single-flight per folder: a change during one is remembered and
  *   read once when it settles, since git processes can't be taken back.
+ * - Git's actions run in the repository area, which reports back through
+ *   `refresh` when one changed something.
  * - A failed read keeps what was known, and failing to read the working tree
  *   doesn't cost the branch (the last known one is kept until the branch is
  *   another); `unavailable` is only for a folder
@@ -135,23 +172,37 @@ function checkoutsMoved(gitPaths: readonly string[]): ReadonlySet<string> {
  */
 export function activateRepositories(
 	sdk: PluginSdk,
-	{ source, now = Date.now }: { readonly source: RepositorySource; readonly now?: () => number },
+	{
+		source,
+		actions,
+		now = Date.now,
+	}: {
+		readonly source: RepositorySource;
+		readonly actions: RepositoryActions;
+		readonly now?: () => number;
+	},
 ): RepositoriesArea {
-	let area: RepositoriesArea = { refresh: () => {} };
-	sdk.domainObjects.provide(Repositories, (ctx) => {
+	let acted: (directory: string) => void = () => {};
+	const provider = sdk.domainObjects.provide(Repositories, (ctx) => {
 		const follower = createFollower(ctx, source, now);
-		area = { refresh: follower.acted };
+		acted = follower.acted;
 		return {
 			initialState: { byDirectory: {} },
 			methods: {
 				setShown: ({ windowId, directories, visible }) =>
 					follower.setShown(windowId, { directories, visible }),
 				refresh: ({ directory }) => follower.refresh(directory),
+				...actions,
 			},
 			start: follower.start,
 		};
 	});
-	return { refresh: (directory) => area.refresh(directory) };
+	return {
+		refresh: (directory) => acted(directory),
+		branchRenamed: (directory, branch) =>
+			provider.emit("worktree-branch-renamed", { directory, branch }),
+		worktreeRestored: (directory) => provider.emit("worktree-restored", { directory }),
+	};
 }
 
 function createFollower(
@@ -228,7 +279,7 @@ function createFollower(
 
 	async function load(directory: string, parts: ReadonlySet<Part>): Promise<void> {
 		if (disposed || !followed.has(directory)) return;
-		let main = entryOf(directory)?.mainDirectory;
+		let checkout = checkoutOf(entryOf(directory));
 		if (parts.has("branch") || !entryOf(directory)) {
 			const type = await source.type(directory);
 			if (type.kind !== "regular") {
@@ -237,9 +288,13 @@ function createFollower(
 				}
 				return;
 			}
-			main = mainDirectoryOf(type);
+			checkout = {
+				mainDirectory: mainDirectoryOf(type),
+				rootDirectory: type.topLevelWorkingDirectory,
+				gitDirectory: type.gitDir,
+			};
 		}
-		if (!main) return;
+		if (!checkout) return;
 
 		const lines =
 			parts.has("workingTree") && shown().has(directory)
@@ -253,7 +308,7 @@ function createFollower(
 			: null;
 		const [branch, { originUrl, defaultBranch }] = await Promise.all([
 			status ? (status.currentBranch ?? null) : source.branch(directory),
-			details(main, directory, parts.has("details")),
+			details(checkout.mainDirectory, directory, parts.has("details")),
 		]);
 		const observedAt = now();
 		const known = entryOf(directory);
@@ -261,7 +316,7 @@ function createFollower(
 		const last = known?.branch === branch ? known.workingTree : null;
 		const entry: RepositoryEntry = {
 			kind: "regular",
-			mainDirectory: main,
+			...checkout,
 			branch,
 			defaultBranch: defaultBranch?.replace(/^origin\//, "") ?? null,
 			originUrl,

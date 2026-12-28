@@ -62,7 +62,6 @@ function repository(patch: RepositoryFake = {}): RepositoryFake {
 		stageChanges: () => ({ statusSummary: "M a.txt", diffPatch: "+a", recentCommitSubjects: [] }),
 		commit: () => undefined,
 		push: () => undefined,
-		githubCliStatus: () => ({ status: "ready" as const }),
 		...patch,
 	};
 }
@@ -94,7 +93,7 @@ async function renderActions(
 	repositoryFake: RepositoryFake,
 	options: Pick<
 		GitHostOptions,
-		"pullRequests" | "createdPullRequest" | "activeWorkSessionId" | "openPane"
+		"pullRequests" | "createdPullRequest" | "githubStatus" | "activeWorkSessionId" | "openPane"
 	> = {},
 ) {
 	const peers = actionCollaborators();
@@ -220,8 +219,8 @@ describe("the open work session's repository actions", () => {
 				status: () =>
 					status({ workingDirectory: { files: [] }, currentUpstreamBranch: "origin/feature" }),
 				originUrl: () => "git@github.com:acme/repo.git",
-				githubCliStatus: () => ({ status: "missing" as const }),
 			}),
+			{ githubStatus: () => "missing" },
 		);
 
 		await expect.element(primary()).toHaveTextContent("Create PR");

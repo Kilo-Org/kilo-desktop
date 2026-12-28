@@ -1,13 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import type { GitRepositoryType } from "../../../contracts";
 import { resolveDiffWatchScope } from "./diff-watch-scope";
 
-const regular = (topLevelWorkingDirectory: string, gitDir: string): GitRepositoryType => ({
-	kind: "regular",
-	topLevelWorkingDirectory,
-	gitDir,
-});
+const regular = (rootDirectory: string, gitDirectory: string) => ({ rootDirectory, gitDirectory });
 
 const WORKING_TREE_NOISE = ["**/.git/**", "**/.watchman-cookie-*"];
 
@@ -46,13 +41,11 @@ describe("resolveDiffWatchScope", () => {
 		).toEqual(["/elsewhere/repo.git/*"]);
 	});
 
-	it.each<[string, GitRepositoryType | undefined]>([
-		["unresolved", undefined],
-		["missing", { kind: "missing" }],
-		["bare", { kind: "bare" }],
-		["unsafe", { kind: "unsafe", path: "/workspace/project" }],
-	])("falls back to the directory-anchored scope when %s", (_label, repositoryType) => {
-		expect(resolveDiffWatchScope("/workspace/project", repositoryType)).toEqual({
+	it.each([
+		["not read yet", undefined],
+		["not a repository", { rootDirectory: null, gitDirectory: null }],
+	])("falls back to the directory-anchored scope when %s", (_label, repository) => {
+		expect(resolveDiffWatchScope("/workspace/project", repository)).toEqual({
 			workingTreeDirs: ["/workspace/project"],
 			workingTreeExcludes: [...WORKING_TREE_NOISE, "/workspace/project/.kilo/worktrees/**"],
 			gitDirIncludes: ["/workspace/project/.git/*", "**/.git/worktrees/project/*"],

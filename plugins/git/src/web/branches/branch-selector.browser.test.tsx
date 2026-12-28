@@ -143,6 +143,7 @@ async function renderSelector(
 				expect(input.directory).toBe(directory);
 				return handlers.repositoryType?.() ?? regularType;
 			},
+			currentBranch: () => "main",
 			branches: (input: { directory: string }) => {
 				expect(input.directory).toBe(directory);
 				return handlers.branches();

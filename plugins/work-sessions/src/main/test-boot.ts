@@ -305,6 +305,42 @@ export function storageWithWorkspaces(
 	return storage;
 }
 
+/** Pane kinds with openers for web pages and files, one not startable and one behind `ready`. */
+export const panesPlugin = testPlugin("test.panes", {
+	manifest: {
+		contextKeys: [{ id: "ready", scope: "global" }],
+		contributes: {
+			extensions: {
+				"kilo.work-sessions/pane-kind": [
+					{ id: "terminal", title: "Terminal", launch: { newSession: true } },
+					{ id: "browser", title: "Browser", launch: { newSession: true } },
+					{ id: "files", title: "Files", launch: { newSession: true } },
+					{ id: "changes", title: "Changes" },
+					{
+						id: "gated",
+						title: "Gated",
+						launch: { newSession: true },
+						availableWhen: { all: ["test.panes/ready"] },
+						unavailableHint: "Sign in first.",
+					},
+				],
+				"kilo.work-sessions/opener": [
+					{
+						id: "url",
+						match: { type: "kilo.work-sessions/url" },
+						pane: "test.panes/browser",
+					},
+					{
+						id: "file",
+						match: { type: "kilo.work-sessions/file" },
+						pane: "test.panes/files",
+					},
+				],
+			},
+		},
+	},
+});
+
 export interface BootOptions {
 	readonly storage?: MemoryStorage;
 	/** kilo.core's stand-in; `false` leaves kilo.core out. */

@@ -2,19 +2,12 @@ import { z } from "zod";
 
 import type { PluginSdk } from "@kilo-desktop/kernel";
 import { defineTool, Tool, type ToolCallContext } from "@kilo-desktop/plugin-core/contracts";
-import {
-	Panes,
-	resolvePathInFolders,
-	type WorkSessionFolder,
-} from "@kilo-desktop/plugin-work-sessions/contracts";
 
-import { OPEN_FILE_TOOL_ID } from "../contracts";
-import { absoluteFilePath } from "../contracts/panes";
-import { openFile } from "../shared/open-file";
+import { Documents, OPEN_FILE_TOOL_ID } from "../contracts";
 
 const NO_CALLER_SESSION =
 	"Opening files requires an originating Kilo chat session; visual focus is never used to pick the chat.";
-const PANES_UNAVAILABLE = "The session's panes are unavailable.";
+const FILES_UNAVAILABLE = "Files are unavailable right now.";
 
 const openFileInput = z.object({
 	path: z
@@ -26,23 +19,11 @@ const openFileInput = z.object({
 	column: z.number().int().positive().optional().describe("1-based column to reveal."),
 });
 
-export interface OpenToolDependencies {
-	readonly foldersOf: (workSessionId: string) => readonly WorkSessionFolder[];
-	readonly existingPaths: (
-		workspaceDirectory: string,
-		relativePaths: string[],
-	) => Promise<string[]>;
-}
-
-const reason = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause));
-
 /**
- * `open` (`desktop_files_open`): shows the user a file of the calling chat's
- * work session, through kilo.work-sessions' openers, optionally at a line and
- * column. The work session comes from trusted caller context and the path
- * must be an existing file inside that work session's folders.
+ * `open` (`desktop_files_open`): `documents.open` for the calling chat's work
+ * session, which comes from trusted caller context, never visual focus.
  */
-export function implementOpenTool(sdk: PluginSdk, dependencies: OpenToolDependencies): void {
+export function implementOpenTool(sdk: PluginSdk): void {
 	sdk.extensions.implement(
 		Tool,
 		OPEN_FILE_TOOL_ID,
@@ -56,38 +37,17 @@ export function implementOpenTool(sdk: PluginSdk, dependencies: OpenToolDependen
 			run: async ({ path, line, column }, context: ToolCallContext) => {
 				const { workSessionId } = context;
 				if (!workSessionId) throw new Error(NO_CALLER_SESSION);
-				const panes = sdk.domainObjects.get(Panes);
-				if (!panes) throw new Error(PANES_UNAVAILABLE);
-				const folders = dependencies.foldersOf(workSessionId);
-				const resolved = resolvePathInFolders(folders, path);
-				if (!resolved) {
-					throw new Error(
-						folders.length === 0
-							? "This chat has no workspace folders, so it cannot open files."
-							: `"${path}" is outside this chat's workspace folders: ${folders.map((folder) => folder.path).join(", ")}.`,
-					);
-				}
-				const { workspaceDirectory, relativePath } = resolved;
-				if (!relativePath) throw new Error(`"${path}" is a folder, not a file.`);
-				let existing: string[];
-				try {
-					existing = await dependencies.existingPaths(workspaceDirectory, [relativePath]);
-				} catch (cause) {
-					throw new Error(`Could not check whether "${path}" exists: ${reason(cause)}`, { cause });
-				}
-				if (!existing.includes(relativePath)) {
-					throw new Error(`File not found (or not a file): "${path}".`);
-				}
-				const pane = await openFile(panes, {
+				const documents = sdk.domainObjects.get(Documents);
+				if (!documents) throw new Error(FILES_UNAVAILABLE);
+				const { paneId, workspaceDirectory, relativePath } = await documents.methods.open({
 					workSessionId,
-					path: absoluteFilePath(workspaceDirectory, relativePath),
+					path,
 					line,
 					column,
 				});
-				if (!pane) throw new Error("No pane in this session opens files.");
 				return {
 					workSessionId,
-					paneId: pane.id,
+					paneId,
 					workspaceDirectory,
 					relativePath,
 					...(line === undefined ? {} : { line }),

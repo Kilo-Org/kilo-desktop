@@ -23,7 +23,7 @@ import {
 	pullRequestSnapshotSchema,
 } from "./models";
 
-import { diffModeSchema } from "./changes";
+import { Changes, diffModeSchema } from "./changes";
 import { WorktreeCleanup } from "./worktree-cleanup";
 
 export * from "./models";
@@ -319,6 +319,7 @@ export const GIT_DEFINITIONS: PluginDefinitions = {
 		GithubRepositories,
 		BranchNamer,
 		WorktreeCleanup,
+		Changes,
 		GitWindowDomain,
 	],
 	entities: [PullRequestEntity],

@@ -46,7 +46,9 @@ search it before inventing anything.
    point — design one there instead of a special case.
 5. **Actions → method + command + tool.** A domain object method for code, a
    `kernel/command` for people (palette, keys, menus and buttons reference its
-   id), a `kilo.core/tool` when the agent should do it too.
+   id), a `kilo.core/tool` when the agent should do it too. The work is in the
+   method; the tool only adapts
+   ([What goes in the tool](../../../docs/plugins/chat-and-tools.md#what-goes-in-the-tool)).
 6. **Conditions → context keys.** Visibility and enablement are `when` clauses
    over keys owned by the concept's plugin. Unfinished work goes behind a
    `kernel/flag`.
@@ -102,6 +104,8 @@ search it before inventing anything.
   mind.
 - A plugin requiring a higher layer.
 - Slow work in `activate`.
+- An agent tool that creates several things, or undoes them on failure: that is
+  a domain method.
 - Subscribing to domain objects on the plugin's root `sdk` in `activate()`
   instead of inside a domain object's factory (`ctx`), a mounted React view
   (`RenderContribution`), or `implementWith`.

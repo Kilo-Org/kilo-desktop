@@ -284,6 +284,27 @@ export class UtsAuthPage {
 		await expectElementToBeVisible(this.deviceCancel(), "The waiting panel should offer Cancel");
 	}
 
+	/** Browser loopback waiting state: no device code box, keeps link/open/cancel controls. */
+	async verifyWaitingBrowser(): Promise<void> {
+		await expectElementToHaveAttribute(this.devicePanel(), "data-state", "waiting", {
+			message: "The started loopback sign-in should wait for browser approval",
+		});
+		await expectElementToBeHidden(this.deviceCode(), {
+			message: "Browser loopback sign-in should not render a device confirmation code",
+		});
+		await expectElementToBeHidden(this.copyCode(), {
+			message: "Browser loopback sign-in should not offer Copy code",
+		});
+		await expectElementToBeHidden(this.countdown(), {
+			message: "Browser loopback sign-in without a deadline should not show a countdown",
+		});
+		await expectElementToBeVisible(this.copyLink(), "The waiting panel should offer Copy link");
+		await expectElementToBeVisible(this.openBrowser(), {
+			message: "The waiting panel should offer to open the browser again",
+		});
+		await expectElementToBeVisible(this.deviceCancel(), "The waiting panel should offer Cancel");
+	}
+
 	/** Seconds left on the device code, read from the panel's own countdown label. */
 	async readCountdownSeconds(): Promise<number> {
 		const label = await getAttribute(this.countdown(), "aria-label");

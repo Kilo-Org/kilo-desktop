@@ -236,7 +236,7 @@ describe("Save in the chat", () => {
 		const host = await showReply({ earlierTurn: true });
 		const bookmarkedReply = () =>
 			page
-				.getByTestId("chat-message-bookmark")
+				.getByTestId("chat-message-action-bookmark")
 				.elements()
 				.map((button) => button.closest("[data-message-id]")?.getAttribute("data-message-id"));
 		await expect.poll(bookmarkedReply).toEqual(["msg_2"]);
@@ -283,7 +283,7 @@ describe("Save in the chat", () => {
 
 	it("bookmarks the chat from a reply's action row, filled while bookmarked", async () => {
 		const host = await showReply();
-		const button = page.getByTestId("chat-message-bookmark").last();
+		const button = page.getByTestId("chat-message-action-bookmark").last();
 		await expect.element(button).toHaveAttribute("aria-pressed", "false");
 
 		await button.click();
@@ -303,7 +303,7 @@ describe("Save in the chat", () => {
 
 	it("opens a bookmarked chat from the Saved page at its latest message", async () => {
 		const host = await showReply({ earlierTurn: true });
-		await page.getByTestId("chat-message-bookmark").click();
+		await page.getByTestId("chat-message-action-bookmark").click();
 		await expect.poll(() => host.workSessions.saved().state.items).toHaveLength(1);
 		const item = host.workSessions.saved().state.items[0]!;
 		expect(JSON.parse(item.anchor)).toEqual({ v: 1 });

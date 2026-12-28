@@ -6,7 +6,10 @@ import { CORE_DEFINITIONS, toolWireName } from "@kilo-desktop/plugin-core/contra
 import shellManifest from "@kilo-desktop/plugin-shell/plugin.json";
 import { SHELL_DEFINITIONS } from "@kilo-desktop/plugin-shell/contracts";
 import workSessionsManifest from "@kilo-desktop/plugin-work-sessions/plugin.json";
-import { WORK_SESSIONS_DEFINITIONS } from "@kilo-desktop/plugin-work-sessions/contracts";
+import {
+	OPEN_WORK_SESSION_TOOL_KEY,
+	WORK_SESSIONS_DEFINITIONS,
+} from "@kilo-desktop/plugin-work-sessions/contracts";
 
 import manifest from "../../plugin.json";
 import {
@@ -21,6 +24,7 @@ import {
 	MEDIA_PANE_KIND,
 	OPEN_AGENT_TOOL_ID,
 	OPEN_AGENT_TOOL_NAME,
+	OPEN_WORK_SESSION_RENDERER_ID,
 	PEER_AGENT_TOOL_RENDERER_ID,
 	PLAN_PANE_KIND,
 	START_AGENT_PERMISSION_RENDERER_ID,
@@ -75,18 +79,6 @@ describe("kilo.chat manifest", () => {
 		]);
 	});
 
-	it("ranks the agents menu ahead of the layouts menu in the work session header", () => {
-		const priorityOf = (pluginId: string, id: string): number =>
-			(discover()
-				.plugins.find((plugin) => plugin.manifest.id === pluginId)!
-				.manifest.contributes!.extensions!["kilo.work-sessions/work-session-action"]!.find(
-					(entry) => entry.id === id,
-				)!.priority as number | undefined) ?? 0;
-		expect(priorityOf(CHAT_PLUGIN_ID, "agents")).toBeGreaterThan(
-			priorityOf(workSessionsManifest.id, "layouts"),
-		);
-	});
-
 	it("places its /compact command in the / menu, and only there", () => {
 		expect(contributions("kilo.chat/client-slash-command")).toEqual([
 			expect.objectContaining({
@@ -132,6 +124,10 @@ describe("kilo.chat manifest", () => {
 			expect.objectContaining({
 				id: START_AGENT_PERMISSION_RENDERER_ID,
 				tools: [`${CHAT_PLUGIN_ID}/${START_AGENT_TOOL_ID}`],
+			}),
+			expect.objectContaining({
+				id: OPEN_WORK_SESSION_RENDERER_ID,
+				tools: [OPEN_WORK_SESSION_TOOL_KEY],
 			}),
 		]);
 	});

@@ -93,6 +93,13 @@ function getPublisherInitials(publisher: string): string {
 	return publisher.slice(0, 2).toUpperCase();
 }
 
+const ICON_SIZES = {
+	default: { pixels: 14, box: "size-3.5 text-[0.625rem]", logo: "size-3.5" },
+	lg: { pixels: 16, box: "size-4 text-xs", logo: "size-4" },
+	xl: { pixels: 24, box: "size-6 text-sm", logo: "size-6" },
+} as const;
+
+/** The logo of a local model's publisher (Qwen, Google, Meta…), or its initials. */
 export function ModelPublisherIcon({
 	publisher,
 	size = "default",
@@ -100,11 +107,11 @@ export function ModelPublisherIcon({
 	...props
 }: {
 	publisher: string;
-	size?: "default" | "lg";
+	size?: keyof typeof ICON_SIZES;
 } & Omit<ComponentProps<"span">, "children">) {
 	const presentation = getPublisherPresentation(publisher);
 	const PublisherLogo = presentation.logo;
-	const iconSize = size === "lg" ? 16 : 14;
+	const { pixels, box, logo } = ICON_SIZES[size];
 
 	return (
 		<span
@@ -113,13 +120,13 @@ export function ModelPublisherIcon({
 			aria-hidden="true"
 			className={cn(
 				"text-muted-foreground inline-flex shrink-0 items-center justify-center font-medium",
-				size === "lg" ? "size-4 text-xs" : "size-3.5 text-[0.625rem]",
+				box,
 				presentation.iconClassName,
 				className,
 			)}
 		>
 			{PublisherLogo ? (
-				<PublisherLogo className={size === "lg" ? "size-4" : "size-3.5"} size={iconSize} />
+				<PublisherLogo className={logo} size={pixels} />
 			) : (
 				getPublisherInitials(publisher)
 			)}

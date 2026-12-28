@@ -23,6 +23,29 @@ export function installedCatalogSource(
 	return model.catalog?.source ?? firstSource;
 }
 
+const LISTED_DOWNLOAD_STATUSES: ReadonlySet<ModelDownload["status"]> = new Set([
+	"downloading",
+	"verifying",
+	"cancelling",
+	"failed",
+]);
+
+/**
+ * The downloads shown among the installed models: those under way, and failed
+ * ones to try again. One whose model is installed is left to the model's row.
+ */
+export function listedDownloads(
+	downloads: readonly ModelDownload[],
+	installedArtifacts: ReadonlyMap<string, LocalModel>,
+	firstSource: string | undefined,
+): ModelDownload[] {
+	return downloads.filter(
+		(download) =>
+			LISTED_DOWNLOAD_STATUSES.has(download.status) &&
+			!installedArtifacts.has(catalogArtifactKey(download, firstSource)),
+	);
+}
+
 export function upsertDownload(
 	downloads: readonly ModelDownload[] | undefined,
 	download: ModelDownload,

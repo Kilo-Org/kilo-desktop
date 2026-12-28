@@ -1,5 +1,9 @@
 import { BinaryIcon, EyeIcon, MessageCircleIcon, WrenchIcon } from "lucide-react";
 
+import {
+	getPublisherDisplayName,
+	ModelPublisherIcon,
+} from "@kilo-desktop/ui/components/model-publisher-icon";
 import { Badge } from "@kilo-desktop/ui/components/badge";
 import { ScrollArea } from "@kilo-desktop/ui/components/scroll-area";
 import { FieldContent } from "@kilo-desktop/ui/components/field";
@@ -15,7 +19,6 @@ import type {
 import type { DownloadIdentity } from "./catalog-downloads";
 import { ModelDownloadSection } from "./ModelDownloadSection";
 import { ModelPerformanceSkeleton } from "./ModelPerformance";
-import { getPublisherDisplayName, ModelPublisherIcon } from "./ModelPublisherIcon";
 import { formatParameterCount } from "../models/model-format";
 
 const capabilityBadgeDefinitions = [

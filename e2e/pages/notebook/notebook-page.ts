@@ -38,6 +38,7 @@ import {
 	CUSTOM_PROVIDER_ID,
 } from "../chat/chat-stub-provider-page.js";
 import { FilesPage } from "../files/files-page.js";
+import { NotebookSettingsControls } from "../shell/notebook/notebook-settings-controls.js";
 import { KeyboardShortcutsPage } from "../shell/keyboard-shortcuts-page.js";
 import { SessionListPage } from "../work-sessions/session-list-page.js";
 import { NewWorkSessionPage } from "../work-sessions/new-work-session-page.js";
@@ -79,6 +80,7 @@ export class NotebookPage {
 	readonly #composer = new ChatComposerPage();
 	readonly #chatSettings = new ChatStubProviderPage();
 	readonly #modelSelector = new ChatModelSelectorPage();
+	readonly #notebookSettings = new NotebookSettingsControls();
 	readonly #createdSessionIds: string[] = [];
 
 	constructor(readonly electronApp: ElectronApplication) {
@@ -105,8 +107,6 @@ export class NotebookPage {
 		this.pane(paneId).getByTestId(notebookLocators.frame);
 	private readonly runtimeError = () => this.workbench().getByTestId(notebookLocators.runtimeError);
 	private readonly frameBody = (paneId: string) => this.frame(paneId).contentFrame();
-	private readonly settingsRoot = () => getLocatorByTestId(notebookLocators.settings);
-	private readonly settingsSwitch = (id: string) => getLocatorByTestId(id);
 	/** The one status the editor shows for its kernel; a second match is a real ambiguity, not something to pick from. */
 	private readonly kernelStatus = (paneId: string) =>
 		this.frameBody(paneId).getByRole("status", { name: notebookData.frameUi.kernelStatus });
@@ -459,36 +459,20 @@ export class NotebookPage {
 	async verifyNotebookSettings(): Promise<void> {
 		const { autoCreateEnvironment, trustNewNotebooks } = notebookData.settings;
 		const settings = [autoCreateEnvironment, trustNewNotebooks];
-		await expectElementToBeVisible(this.settingsRoot(), {
-			message: "The Notebooks settings page should open",
-			timeout: accountData.settledTimeoutMs,
-		});
+		await this.#notebookSettings.verifyPageOpened();
 		const original = new Map<string, string>();
 		for (const setting of settings) {
-			const toggle = this.settingsSwitch(setting.id);
-			await expectElementToBeVisible(toggle, {
-				message: `The page should offer "${setting.title}"`,
-				timeout: accountData.settledTimeoutMs,
-			});
-			original.set(setting.id, (await getAttribute(toggle, "aria-checked")) ?? "");
+			original.set(setting.id, await this.#notebookSettings.readSetting(setting));
 		}
 		try {
 			for (const setting of settings) {
-				const toggle = this.settingsSwitch(setting.id);
-				await expectElementToBeVisible(toggle, `The page should offer "${setting.title}"`);
-				await expectElementToHaveAttribute(toggle, "aria-label", setting.title, {
-					message: `"${setting.title}" should be labelled for assistive tech`,
-				});
-				await expectElementToBeVisible(
-					this.settingsRoot().getByText(setting.description, { exact: true }),
-					`The page should describe "${setting.title}"`,
-				);
-				await this.#setSwitch(setting.id, !(original.get(setting.id) === "true"), setting.title);
-				await this.#setSwitch(setting.id, original.get(setting.id) === "true", setting.title);
+				await this.#notebookSettings.verifySettingCopy(setting);
+				await this.#notebookSettings.setSetting(setting, !(original.get(setting.id) === "true"));
+				await this.#notebookSettings.setSetting(setting, original.get(setting.id) === "true");
 			}
 		} finally {
 			for (const setting of settings) {
-				await this.#restoreSwitch(setting.id, original.get(setting.id), setting.title);
+				await this.#notebookSettings.restoreSetting(setting, original.get(setting.id));
 			}
 		}
 	}
@@ -593,22 +577,24 @@ export class NotebookPage {
 		await expectElementToBeVisible(this.frame(second), "Selecting a tab should show its notebook");
 	}
 
-	/** The carousel toggle changes the arrangement and keeps both panes. */
+	/** The layout menu switches between carousel and tiles while keeping both panes. */
 	async verifyCarouselToggle(first: string, second: string): Promise<void> {
-		const toggle = this.arrangement();
-		await expectElementToBeVisible(toggle, "The session should offer its arrangement toggle");
-		await click(toggle);
-		await expectElementToHaveAttribute(toggle, "aria-pressed", "true", {
-			message: "The toggle should switch the session to the carousel arrangement",
+		const layoutMenu = this.arrangement();
+		await expectElementToBeVisible(layoutMenu, "The session should offer its layout menu");
+		await click(layoutMenu);
+		await click(getLocatorByTestId(notebookLocators.arrangementCarousel));
+		await expectElementToHaveAttribute(layoutMenu, "data-arrangement", "carousel", {
+			message: "Picking Carousel should switch the session to the carousel arrangement",
 		});
 		await expectElementToBeVisible(this.tab(first), "The carousel should keep the first notebook");
 		await expectElementToBeVisible(
 			this.tab(second),
 			"The carousel should keep the second notebook",
 		);
-		await click(toggle);
-		await expectElementToHaveAttribute(toggle, "aria-pressed", "false", {
-			message: "The toggle should switch back to the tiles arrangement",
+		await click(layoutMenu);
+		await click(getLocatorByTestId(notebookLocators.arrangementTiles));
+		await expectElementToHaveAttribute(layoutMenu, "data-arrangement", "tiles", {
+			message: "Picking Tiles should switch back to the tiles arrangement",
 		});
 	}
 
@@ -735,22 +721,6 @@ export class NotebookPage {
 	}
 
 	// --- Internals ---
-
-	/** Clicks a switch only if it is not already in `checked`, and waits for it to land. */
-	async #setSwitch(id: string, checked: boolean, title: string): Promise<void> {
-		const toggle = this.settingsSwitch(id);
-		if (((await getAttribute(toggle, "aria-checked")) === "true") !== checked) await click(toggle);
-		await expect
-			.poll(() => getAttribute(toggle, "aria-checked"), {
-				message: `"${title}" should be ${checked ? "on" : "off"}`,
-			})
-			.toBe(String(checked));
-	}
-
-	/** Best-effort restore: the page may be gone, and a failure here must not mask the original one. */
-	async #restoreSwitch(id: string, original: string | undefined, title: string): Promise<void> {
-		await this.#setSwitch(id, original === "true", title).catch(() => undefined);
-	}
 
 	/** Adds a notebook to the open session from its header's + menu; returns the pane id. */
 	private async addNotebookPane(): Promise<string> {

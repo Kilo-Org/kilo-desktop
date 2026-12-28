@@ -67,6 +67,18 @@ import { installProxyAgent } from "../platform/proxyAgent.js";
 import { signalReleaseSmokeReady } from "../platform/release-smoke.js";
 import { ScopedFsService } from "../platform/ScopedFsService.js";
 import { identifySentryUser } from "../platform/sentry.js";
+import {
+	buildSingleInstancePayload,
+	clearRunningInstance,
+	parseSecondInstance,
+	readLiveRunningInstance,
+	shouldNotifyExitingSecondInstance,
+	shouldNotifyPrimaryOnSecondInstance,
+	singleInstancePrompt,
+	writeRunningInstance,
+	type InstanceDescriptor,
+	type ParsedSecondInstance,
+} from "../platform/SingleInstanceNotice.js";
 import { DesktopUpdaterService } from "../platform/Updater.js";
 import { getProductionRendererRoot, getWebDevServerUrl } from "../platform/webDevServer.js";
 import { WindowsUpdateFeed } from "../platform/WindowsUpdateFeed.js";
@@ -185,6 +197,7 @@ export class KernelApplication {
 	#kernel: MainKernel | undefined;
 	#isDevelopment = false;
 	#quitting = false;
+	#showingSingleInstanceNotice = false;
 	/** Settles once the login shell's environment is in `process.env` (see `start`). */
 	#loginEnvironment: Promise<void> = Promise.resolve();
 	#windowSequence = 0;
@@ -241,9 +254,34 @@ export class KernelApplication {
 
 	async start(): Promise<void> {
 		this.#logAppSessionStart();
-		const identity = getAppIdentity(this.#app.metadata.isPackaged ? RELEASE_TRACK : "development");
+		const environment = this.#app.metadata.isPackaged ? RELEASE_TRACK : "development";
+		const identity = getAppIdentity(environment);
 		this.#app.setIdentity(identity);
-		if (!this.#app.requestSingleInstanceLock()) {
+		const instance: InstanceDescriptor = {
+			execPath: process.execPath,
+			version: this.#app.metadata.appVersion,
+			track: environment,
+		};
+		const livePrimary = readLiveRunningInstance(this.#storageRoot, process.pid);
+		if (!this.#app.requestSingleInstanceLock(buildSingleInstancePayload(instance, livePrimary))) {
+			const scheme = getDesktopScheme(!this.#app.metadata.isPackaged);
+			const hasProtocolUrl = process.argv.some((argument) => argument.startsWith(`${scheme}://`));
+			this.#logger.info(
+				livePrimary
+					? `Another Kilo Desktop instance is already running (pid=${livePrimary.pid}, version=${livePrimary.version}); handing off and exiting.`
+					: "Another Kilo Desktop instance is already running; handing off and exiting.",
+			);
+			if (shouldNotifyExitingSecondInstance({ hasProtocolUrl, livePrimary })) {
+				await this.#app.whenReady();
+				await dialog.showMessageBox({
+					type: "info",
+					...singleInstancePrompt({ role: "secondary", attempted: instance }),
+					buttons: ["OK"],
+					defaultId: 0,
+					cancelId: 0,
+					noLink: true,
+				});
+			}
 			this.#app.quit();
 			return;
 		}
@@ -264,8 +302,13 @@ export class KernelApplication {
 		if (!safeMode) await this.#userPlugins.load();
 		const kernel = this.#createKernel(identity.squirrelName, safeMode);
 		this.#kernel = kernel;
-		this.#watchAppUrls(kernel);
+		this.#watchAppUrls(kernel, instance);
+		// Advertise this instance only after the `second-instance` listener is
+		// attached so a launch arriving during `#userPlugins.load()` shows its
+		// own dialog instead of handing off to an unattached listener.
+		writeRunningInstance(this.#storageRoot, { ...instance, pid: process.pid });
 		this.#disposers.push(
+			() => clearRunningInstance(this.#storageRoot, process.pid),
 			this.#app.on("before-quit", (event: { preventDefault(): void }) => this.#onBeforeQuit(event)),
 		);
 
@@ -669,7 +712,7 @@ export class KernelApplication {
 	 * (possibly before ready); elsewhere on the command line of this or a
 	 * second instance.
 	 */
-	#watchAppUrls(kernel: MainKernel): void {
+	#watchAppUrls(kernel: MainKernel, instance: InstanceDescriptor): void {
 		const scheme = getDesktopScheme(this.#isDevelopment);
 		const appUrlIn = (argv: readonly string[]) =>
 			argv.find((argument) => argument.startsWith(`${scheme}://`));
@@ -682,12 +725,57 @@ export class KernelApplication {
 				this.#windows.reveal();
 				kernel.openUrl(url);
 			}),
-			this.#app.on("second-instance", (_event: unknown, commandLine: string[]) => {
-				this.#windows.reveal();
-				const url = appUrlIn(commandLine);
-				if (url) kernel.openUrl(url);
-			}),
+			this.#app.on(
+				"second-instance",
+				(
+					_event: unknown,
+					commandLine: string[],
+					_workingDirectory: string,
+					additionalData?: unknown,
+				) => {
+					this.#windows.reveal();
+					const url = appUrlIn(commandLine);
+					if (url) {
+						kernel.openUrl(url);
+						return;
+					}
+					const incoming = parseSecondInstance(commandLine, additionalData);
+					if (
+						shouldNotifyPrimaryOnSecondInstance({
+							platform: process.platform,
+							own: instance,
+							incoming,
+							hasProtocolUrl: false,
+						})
+					) {
+						void this.#showSingleInstanceNotice(instance, incoming);
+					}
+				},
+			),
 		);
+	}
+
+	async #showSingleInstanceNotice(
+		running: InstanceDescriptor,
+		attempted: ParsedSecondInstance,
+	): Promise<void> {
+		if (this.#showingSingleInstanceNotice) return;
+		this.#showingSingleInstanceNotice = true;
+		try {
+			const options: Electron.MessageBoxOptions = {
+				type: "info",
+				...singleInstancePrompt({ role: "primary", running, attempted }),
+				buttons: ["OK"],
+				defaultId: 0,
+				cancelId: 0,
+				noLink: true,
+			};
+			const window = BrowserWindow.getFocusedWindow() ?? this.#windows.main;
+			if (window) await dialog.showMessageBox(window, options);
+			else await dialog.showMessageBox(options);
+		} finally {
+			this.#showingSingleInstanceNotice = false;
+		}
 	}
 
 	#watchSystem(kernel: MainKernel): void {

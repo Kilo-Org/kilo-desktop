@@ -20,7 +20,7 @@ export class ReadingPage {
 	private readonly replyParagraph = (text: string) =>
 		this.agentPane().locator('[data-reading-surface="reply"]').getByText(text).first();
 	private readonly focusRailButton = () => getLocatorByTestId("chat-focus-rail-button");
-	private readonly readReplyButton = () => getLocatorByTestId("chat-message-read");
+	private readonly readReplyButton = () => getLocatorByTestId("chat-message-action-read");
 	private readonly takeover = () => getLocatorByTestId("shell-takeover");
 	private readonly focusContent = () => getLocatorByTestId("chat-focus-content");
 	private readonly saveButton = () => getLocatorByTestId("chat-selection-menu-save");
@@ -83,6 +83,15 @@ export class ReadingPage {
 		await expectElementToBeVisible(this.replyParagraph(text), {
 			message: "Opening a saved row should go back to its chat.",
 		});
+	}
+
+	/** Leaves Reading Mode, closing the Aa menu first when it is still open. */
+	async leaveReadingMode(): Promise<void> {
+		for (let attempt = 0; attempt < 3; attempt++) {
+			if (!(await this.takeover().isVisible())) return;
+			await getPage().keyboard.press("Escape");
+		}
+		await expectElementToBeHidden(this.takeover(), { message: "Esc should leave Focus." });
 	}
 
 	/** Enters Reading Mode from the last reply's Read action and opens its top-right Aa menu. */

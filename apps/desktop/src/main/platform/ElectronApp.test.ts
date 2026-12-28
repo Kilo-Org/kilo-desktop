@@ -44,6 +44,9 @@ describe("ElectronApp", () => {
 		});
 		expect(adapter.getPath("userData")).toBe("/paths/userData");
 		expect(adapter.requestSingleInstanceLock()).toBe(true);
+		const lockPayload = { primaryHandlesNotice: true };
+		expect(adapter.requestSingleInstanceLock(lockPayload)).toBe(true);
+		expect(electronApp.requestSingleInstanceLock).toHaveBeenLastCalledWith(lockPayload);
 		const identity = getAppIdentity("preview");
 		adapter.setIdentity(identity);
 		expect(electronApp.setName).toHaveBeenCalledWith("Kilo");

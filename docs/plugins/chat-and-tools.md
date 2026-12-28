@@ -64,6 +64,27 @@ Expose the same action as a domain method and, if a person would use it, a
 command — all three calling one function. How tools reach Kilo and external
 apps, and their trust rules: [Agent tools](../agent-tools.md).
 
+#### What goes in the tool
+
+A tool is a thin adapter: it turns a model's call into a domain method's
+input, and the method's result into what the model reads. If a button or
+another plugin would have to copy code from the tool to do the same thing,
+that code belongs in the method.
+
+| In the domain method                                                  | In the tool                                                                   |
+| --------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| Checking input that every caller must get right                       | Turning the calling chat into explicit input (`workSessionId`, `workspaceId`) |
+| Creating, opening, prompting; finding and reusing what already exists | Agent-only rules: no subagents, limits per chat, named conda channels only    |
+| Undoing partial work when a step fails                                | Reading loose model input ("opus", a relative path)                           |
+| Recording who asked for it                                            | The description, the input schema and the shape of the result                 |
+
+- Keep agent-only rules out of the method: they would restrict people and
+  other plugins too.
+- Methods throw `KernelError`; any other error reaches the tool, and so the
+  agent, as "The operation failed."
+- A tool that makes one call to an existing method (open a pane of a kind)
+  needs no method of its own.
+
 ### Shaping chats and Kilo (main)
 
 | Extension point             | Kind | Use it to                                                                                                                                                              |
@@ -121,11 +142,12 @@ function GreetCard(props: ToolRendererProps) {
 
 ### Other transcript points
 
-| Extension point                 | Use it to                                                                                                                                                                                                                 |
-| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `kilo.chat/mcp-app`             | Show an interactive MCP App widget (`resourceUri: "ui://…"`) for a tool's calls, matched like `tool-renderer`; `loadHtml` serves it from your plugin, else it is read from the tool's MCP server (`serverId`)             |
-| `kilo.chat/markdown-extension`  | Add remark plugins and component decorators to the agent's replies (file paths as links); made once per transcript from `{ workSessionId, workspaceFolders }`                                                             |
-| `kilo.chat/permission-renderer` | Add details and policies to permission and question cards: `permissionTitle`, a `PermissionDetail` view, `allowAlways` / `showPatterns` (return false to hide "Always allow" or the patterns), a question `optionWarning` |
+| Extension point                 | Use it to                                                                                                                                                                                                                                                                |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `kilo.chat/mcp-app`             | Show an interactive MCP App widget (`resourceUri: "ui://…"`) for a tool's calls, matched like `tool-renderer`; `loadHtml` serves it from your plugin, else it is read from the tool's MCP server (`serverId`)                                                            |
+| `kilo.chat/markdown-extension`  | Add remark plugins and component decorators to the agent's replies (file paths as links); made once per transcript from `{ workSessionId, workspaceFolders }`                                                                                                            |
+| `kilo.chat/permission-renderer` | Add details and policies to permission and question cards: `permissionTitle`, a `PermissionDetail` view, `allowAlways` / `showPatterns` (return false to hide "Always allow" or the patterns), a question `optionWarning`                                                |
+| `kilo.chat/reply-highlight`     | Highlight a passage in an agent reply; made once per transcript from `{ workSessionId, chatId }`, returns `{ current, subscribe }` with the active `{ messageId, exact, prefix?, suffix?, startHint? }` or null; kilo.chat anchors and paints it over the rendered reply |
 
 A `permission-renderer` with `tools` (contribution keys) applies its
 permission parts only to requests from those desktop tools — matched on
@@ -133,6 +155,104 @@ kilo.core's `PermissionRequest.toolKey`, never on wire names. `permissions`
 limits them to requests for those Kilo permissions, for ones no desktop tool
 raises (a Kilo plugin's `context.ask`). A request matching either applies;
 with neither, they apply to every request.
+
+A `reply-highlight` implementation supplies only the reply target and quote:
+`exact` plus optional `prefix` and `suffix` (short context, around 32
+characters) and `startHint` (a best-effort offset in the reply's rendered
+text). kilo.chat finds it in the rendered `[data-reading-surface="reply"]`
+text, paints it with the CSS Custom Highlight API under
+`kilo-reply-highlight` (priority `-2`, below saved highlights and find),
+clears it when `current()` returns null, and keeps the highlighted reply
+mounted while it is active even when the transcript window would otherwise
+replace it with a placeholder. `subscribe` notifies when the source may have
+changed. An external user plugin declares the contribution in its manifest
+and binds its source with:
+
+```jsonc
+"kilo.chat/reply-highlight": [{ "id": "active-passage" }]
+```
+
+```js
+sdk.extensions.implement(
+	{ id: "kilo.chat/reply-highlight" },
+	"active-passage",
+	(context) => source,
+);
+```
+
+### Selection actions (`kilo.chat/selection-action`)
+
+The floating toolbar next to selected reply text (in the transcript, or in the
+Focus reader) is built from `kilo.chat/selection-action` contributions. A
+contribution is metadata in `plugin.json` plus a renderer implementation (or a
+command when no code is needed):
+
+```jsonc
+"requires": { "kilo.chat/selection-action": "optional" },
+"contributes": {
+	"extensions": {
+		"kilo.chat/selection-action": [
+			{ "id": "quote", "title": "Insert quote", "priority": 500 }
+		]
+	}
+}
+```
+
+```tsx
+import {
+	SelectionAction,
+	type SelectionActionStateProps,
+} from "@kilo-desktop/plugin-chat/contracts";
+
+function InsertQuoteButton({ context, children }: SelectionActionStateProps) {
+	const busy = useDomainObjectState(ExampleStore, (state) => state.busy);
+	return children({
+		icon: QuoteIcon,
+		label: "Insert quote",
+		disabled: busy,
+		run: () => insertSelection(context.mode === "save" ? context.markdown : context.item.text),
+	});
+}
+
+sdk.extensions.implement(SelectionAction, "quote", { Button: InsertQuoteButton });
+```
+
+A contribution's `title` is its label and accessible name. A `Button`
+component gets `{ context, children }`: read your own domain objects with hooks
+and return `children({ icon, label, ariaLabel, iconOnly, disabled, hidden,
+dividerBefore, keepOpen, run })` — the menu draws the button. Use `iconOnly`
+with `ariaLabel` for an icon-only button, and `dividerBefore` to separate a
+group. Without a `Button`, the menu draws a label button with `title`; a
+`run(context)` implementation or `command` metadata that runs the command with
+the context as its argument handles the click. Actions are ordered by priority,
+highest first; but many actions or long labels scroll horizontally inside the
+toolbar (each label truncates at `16rem`), and the toolbar clamps to the window.
+
+`context` is a snapshot taken when the selection opens, so an async action is
+never affected by later selection changes or menu dismissal. It always has
+`workSessionId`, `chatId`, `messageId` and `surface` (`"chat" | "focus"`), plus:
+
+- `mode: "save"` for newly selected reply text: `quote` (`{ exact, prefix,
+  suffix, startHint }`, with ~32 characters of context and `startHint` indexing
+  into `renderedText`), `markdown` (the reply's final answer after its last tool
+  call, without reasoning or tool calls) and `renderedText` (the text of the
+  reply's rendered reading surfaces, which `quote.startHint` indexes).
+- `mode: "remove"` for a click on already saved text: `item`, the saved
+  `SavedItem` being acted on.
+
+Clicking an action runs it with the snapshot, then dismisses the menu by
+default; `keepOpen: true` lets an action replace or dismiss it itself (Save
+switches to Remove in place). Escape and a press outside dismiss it, and a
+press inside the toolbar keeps the selection. Errors from an action's `run`
+are caught and logged without breaking the menu or chat. Each button has a
+stable `data-qa-id`: `chat-selection-menu-<pluginId>.<id>` for other plugins,
+and `chat-selection-menu-<id>` for kilo.chat's built-ins.
+
+kilo.chat ships its Save, Remove and Copy buttons through this point
+(`kilo.chat/save`, `kilo.chat/remove`, `kilo.chat/copy`, with data-qa-ids
+`chat-selection-menu-save`, `chat-selection-menu-remove` and
+`chat-selection-menu-copy`; Save and Remove swap in place, and Copy is icon-only
+behind the divider).
 
 ## The composer
 

@@ -176,6 +176,7 @@ export function createSessionsHost(options: SessionsHostOptions = {}): SessionsH
 					setBranch: unused,
 					remove: unused,
 					isolationOptions: () => null,
+					requestOpen: () => undefined,
 				},
 			}));
 			panes = sdk.domainObjects.provide(Panes, () => ({

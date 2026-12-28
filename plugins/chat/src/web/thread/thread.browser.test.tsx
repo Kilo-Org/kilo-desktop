@@ -139,7 +139,7 @@ describe("the transcript", () => {
 		await expect.element(page.getByText("A short summary.")).toBeVisible();
 
 		const copy = document.querySelector<HTMLButtonElement>(
-			'[data-role="assistant"] [data-qa-id="chat-message-copy"]',
+			'[data-role="assistant"] [data-qa-id="chat-message-action-copy"]',
 		);
 		copy!.click();
 

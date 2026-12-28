@@ -8,6 +8,9 @@ describe("editorial model priority", () => {
 	});
 
 	it("preserves editorial order", () => {
+		expect(getEditorialModelScore("Qwen4-35B-A3B")).toBeGreaterThan(
+			getEditorialModelScore("Qwen3.6-35B-A3B"),
+		);
 		expect(getEditorialModelScore("Qwen3.6-35B-A3B")).toBeGreaterThan(
 			getEditorialModelScore("Qwen3.8-27B"),
 		);

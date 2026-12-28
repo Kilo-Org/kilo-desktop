@@ -81,6 +81,11 @@
 			"description": "Which automatic worktree cleanup rules apply, and after how many days."
 		},
 		{
+			"id": "changes",
+			"home": "main",
+			"description": "Shows a work session's Changes pane, on a folder or changed file."
+		},
+		{
 			"id": "window",
 			"home": "renderer",
 			"description": "This window's git query cache invalidation and active pull-request directories."

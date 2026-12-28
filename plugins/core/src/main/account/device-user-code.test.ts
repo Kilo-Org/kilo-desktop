@@ -44,4 +44,13 @@ describe("deviceUserCode", () => {
 			undefined,
 		);
 	});
+
+	it("is undefined for a loopback OAuth authorize URL and browser instructions", () => {
+		expect(
+			deviceUserCode({
+				url: "https://uts.kilo.ai/authorize?response_type=code&client_id=kilo-cli&redirect_uri=http%3A%2F%2F127.0.0.1%3A54321%2Fcallback&state=abc",
+				instructions: "Open URL to sign in to your Kilo account.",
+			}),
+		).toBeUndefined();
+	});
 });

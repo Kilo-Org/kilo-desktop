@@ -5,15 +5,14 @@ import {
 	type AssistantState,
 } from "@assistant-ui/react";
 import { BookOpenIcon } from "lucide-react";
-import { useEffect, useRef, useState, type FC, type MouseEvent } from "react";
+import { useEffect, useRef, useState, type FC } from "react";
 import { createPortal } from "react-dom";
 
 import { useContextKey } from "@kilo-desktop/kernel/web";
-import { Button } from "@kilo-desktop/ui/components/button";
 import { Kbd } from "@kilo-desktop/ui/components/kbd";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@kilo-desktop/ui/components/tooltip";
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
+import type { MessageActionStateProps } from "../../contracts";
 import { usePlanHiddenCallIds } from "../plan/use-plan-thread-projection";
 import { SavedLayer } from "../saved/saved-layer";
 import { MarkdownText } from "../thread/markdown-text";
@@ -112,7 +111,7 @@ export const TranscriptFocusRail: FC<{
  * Enters Reading Mode from the action bar below the very last assistant
  * message, starting at the first block of that reply.
  */
-export const ReadReplyButton: FC = () => {
+export const ReadReplyButton: FC<MessageActionStateProps> = ({ children }) => {
 	const lastReply = useAuiState(isLastReply);
 	const hasText = useAuiState(messageHasReplyText);
 	const messageId = useAuiState((state) => state.message.id);
@@ -120,11 +119,11 @@ export const ReadReplyButton: FC = () => {
 	const context = useChatReading();
 	const secondary = useContextKey("kernel/secondaryWindow");
 	const shortcut = useShortcutLabel(TOGGLE_FOCUS);
+	const hidden = !context || Boolean(secondary) || !lastReply || !hasText;
 
-	if (!context || secondary || !lastReply || !hasText) return null;
-
-	const handleClick = (event: MouseEvent<HTMLButtonElement>) => {
-		const messageRoot = event.currentTarget.closest("[data-message-id]");
+	const enter = () => {
+		if (!context) return;
+		const messageRoot = document.querySelector(`[data-message-id="${CSS.escape(messageId)}"]`);
 		const blockCount = messageRoot ? replyBlocks(messageRoot).length : 0;
 		void context.reading.enter(context, { kind: "reply", messageId, block: 0 }, "action-bar", {
 			blockCount,
@@ -132,28 +131,19 @@ export const ReadReplyButton: FC = () => {
 		});
 	};
 
-	return (
-		<Tooltip disableHoverablePopup>
-			<TooltipTrigger
-				render={
-					<Button
-						variant="ghost"
-						size="icon"
-						aria-label="Read"
-						data-qa-id="chat-message-read"
-						className="aui-button-icon size-6 p-1 active:scale-90"
-						onClick={handleClick}
-					/>
-				}
-			>
-				<BookOpenIcon className="size-3.5" />
-			</TooltipTrigger>
-			<TooltipContent side="bottom" className="pointer-events-none flex items-center gap-2">
-				Read
-				{shortcut ? <Kbd>{shortcut}</Kbd> : null}
-			</TooltipContent>
-		</Tooltip>
-	);
+	return children({
+		icon: BookOpenIcon,
+		ariaLabel: "Read",
+		tooltip: shortcut ? (
+			<>
+				Read <Kbd>{shortcut}</Kbd>
+			</>
+		) : (
+			"Read"
+		),
+		hidden,
+		run: enter,
+	});
 };
 
 /**

@@ -54,8 +54,11 @@ export interface KiloAccountClient {
 	 * refuses the stored sign-in.
 	 */
 	profile(): Promise<KiloProfile>;
-	/** Starts device sign-in; the server opens the browser itself. */
-	authorize(options?: { readonly reconnect?: boolean }): Promise<{
+	/** Starts managed sign-in (loopback browser OAuth with device fallback). */
+	authorize(
+		options?: { readonly reconnect?: boolean },
+		signal?: AbortSignal,
+	): Promise<{
 		readonly url: string;
 		readonly instructions?: string | undefined;
 		/** The managed attempt the server can cancel and complete by id. */
@@ -820,6 +823,7 @@ export class AccountService {
 		try {
 			const { url, instructions, attemptID, expiresAt } = await client.authorize(
 				reconnect ? { reconnect: true } : undefined,
+				abort.signal,
 			);
 			if (!current()) {
 				// Cancel while authorize was in flight: drop the late response without showing it,

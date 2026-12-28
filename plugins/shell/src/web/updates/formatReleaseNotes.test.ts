@@ -57,6 +57,22 @@ describe("groupReleaseNoteItems", () => {
 			features: ["Reveal the app log"],
 			fixes: ["Reopen the file pane", "Speed up status checks", "Keep macOS titlebar aligned"],
 			other: ["Give QA ownership of e2e", "Cache test runner", "Faster startup"],
+			dependencyUpdates: 4,
+		});
+	});
+
+	it("counts dependency bumps when they are the only items", () => {
+		const grouped = groupReleaseNoteItems([
+			"chore(deps): bump typescript from 7.0.2 to 7.1.2",
+			"chore(deps): bump the modelcontextprotocol group across 1 directory with 2 updates",
+		]);
+
+		expect(grouped).toEqual({
+			highlights: [],
+			features: [],
+			fixes: [],
+			other: [],
+			dependencyUpdates: 2,
 		});
 	});
 
@@ -78,6 +94,7 @@ describe("groupReleaseNoteItems", () => {
 			features: ["Reveal the app log"],
 			fixes: [],
 			other: [],
+			dependencyUpdates: 1,
 		});
 	});
 

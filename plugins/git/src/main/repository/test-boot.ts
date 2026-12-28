@@ -27,6 +27,7 @@ import {
 
 import manifest from "../../../plugin.json";
 import {
+	PullRequests,
 	GIT_DEFINITIONS,
 	Clone,
 	GIT_PROTOCOL_SCHEME,
@@ -167,6 +168,7 @@ export interface BootOptions {
 export interface BootedGit {
 	readonly kernel: MainKernel;
 	readonly repository: DomainObjectHandle<typeof Repository>;
+	readonly pullRequests: DomainObjectHandle<typeof PullRequests>;
 	readonly clone: DomainObjectHandle<typeof Clone>;
 	/** kilo.git's GitHub repositories, absent if not provided. */
 	readonly githubRepositories: DomainObjectHandle<typeof GithubRepositories> | null;
@@ -230,6 +232,7 @@ export async function bootGit(options: BootOptions = {}): Promise<BootedGit> {
 	return {
 		kernel,
 		repository: kernel.kernelSdk.domainObjects.get(Repository)!,
+		pullRequests: kernel.kernelSdk.domainObjects.get(PullRequests)!,
 		clone: kernel.kernelSdk.domainObjects.get(Clone)!,
 		githubRepositories: kernel.kernelSdk.domainObjects.get(GithubRepositories),
 		created: workSessions.created,

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { definePlugin } from "@kilo-desktop/kernel";
+import { definePlugin, KernelError, type DomainObjectHandle } from "@kilo-desktop/kernel";
 import { createMemoryStorage } from "@kilo-desktop/kernel/testing";
 
 import type { ChatSummary } from "@kilo-desktop/plugin-core/contracts";
@@ -11,9 +11,14 @@ import {
 	PullRequests,
 	workSessionPullRequestEntry,
 	type PullRequest,
+	type PullRequestContext,
 	type PullRequestSnapshot,
 } from "../../contracts";
-import type { DirectoryBranch, PullRequestSource } from "../shared/pull-request-source";
+import type {
+	CreatePullRequestInput,
+	DirectoryBranch,
+	PullRequestSource,
+} from "../shared/pull-request-source";
 import {
 	bootGitMain,
 	chat,
@@ -113,6 +118,43 @@ class FakeLookups implements PullRequestSource {
 		if (this.failBatch) throw new Error("graphql failed");
 		return branches.map(({ branch }) => this.byBranch.get(branch) ?? null);
 	}
+
+	/** What `create` makes; null fails it. */
+	created: PullRequest | null = PULL_REQUEST;
+	readonly creations: CreatePullRequestInput[] = [];
+
+	async context(): Promise<PullRequestContext> {
+		return CONTEXT;
+	}
+	async create(input: CreatePullRequestInput) {
+		this.creations.push(input);
+		if (!this.created) throw new KernelError("BUSINESS", "gh pr create failed");
+		return this.created;
+	}
+}
+
+const CONTEXT: PullRequestContext = {
+	commitSummary: "abc Fix",
+	diffSummary: "1 file",
+	diffPatch: "+a",
+	recentCommitSubjects: ["Fix"],
+	pullRequestTemplate: null,
+};
+
+/** Creates `pullRequest` for `branch`, as the work session's header does. */
+function createFrom(
+	host: { pullRequests: DomainObjectHandle<typeof PullRequests>; lookups: FakeLookups },
+	input: { directory: string; branch: string; pullRequest: PullRequest; workSessionId?: string },
+) {
+	host.lookups.created = input.pullRequest;
+	return host.pullRequests.methods.create({
+		directory: input.directory,
+		baseBranch: "main",
+		headBranch: input.branch,
+		title: "Title",
+		body: "Body",
+		...(input.workSessionId ? { workSessionId: input.workSessionId } : {}),
+	});
 }
 
 async function boot(
@@ -217,11 +259,67 @@ describe("kilo.git/pull-requests", () => {
 		await eventually(() => expect(lookups.batches.at(-1)).toEqual(["/app/.kilo/worktrees/fix"]));
 	});
 
+	it("describes what a pull request would contain", async () => {
+		const host = await boot({ sessions: SESSIONS });
+
+		await expect(
+			host.pullRequests.methods.context({ directory: "/app", baseBranch: "main" }),
+		).resolves.toEqual(CONTEXT);
+	});
+
+	it("creates a pull request and announces it", async () => {
+		const host = await boot({ sessions: SESSIONS });
+		const announced: unknown[] = [];
+		host.pullRequests.on("created", (event) => announced.push(event));
+
+		await expect(
+			createFrom(host, {
+				directory: "/app",
+				branch: "feature",
+				pullRequest: PULL_REQUEST,
+				workSessionId: "local",
+			}),
+		).resolves.toEqual(PULL_REQUEST);
+
+		expect(host.lookups.creations).toEqual([
+			{
+				directory: "/app",
+				baseBranch: "main",
+				headBranch: "feature",
+				title: "Title",
+				body: "Body",
+			},
+		]);
+		expect(announced).toEqual([
+			{ directory: "/app", pullRequest: PULL_REQUEST, workSessionId: "local" },
+		]);
+	});
+
+	it("records and announces nothing when creating fails", async () => {
+		const host = await boot({ sessions: SESSIONS });
+		const announced: unknown[] = [];
+		host.pullRequests.on("created", (event) => announced.push(event));
+		host.lookups.created = null;
+
+		await expect(
+			host.pullRequests.methods.create({
+				directory: "/app",
+				baseBranch: "main",
+				headBranch: "feature",
+				title: "Title",
+				body: "",
+			}),
+		).rejects.toMatchObject({ code: "BUSINESS" });
+
+		expect(host.state().byDirectory).toEqual({});
+		expect(announced).toEqual([]);
+	});
+
 	it("shows a pull request just created, then drops directories no session uses", async () => {
 		const storage = createMemoryStorage();
 		const host = await boot({ sessions: SESSIONS, storage });
 
-		await host.pullRequests.methods.recordCreated({
+		await createFrom(host, {
 			directory: "/app",
 			branch: "feature",
 			pullRequest: PULL_REQUEST,
@@ -368,14 +466,17 @@ describe("work sessions sharing a checkout", () => {
 	});
 
 	it("record the branch of a pull request created from them", async () => {
-		const { pullRequests, numberOf } = await bootShared();
+		const { lookups, pullRequests, numberOf } = await bootShared();
 
-		await pullRequests.methods.recordCreated({
-			directory: "/app",
-			branch: "from-header",
-			pullRequest: { ...PULL_REQUEST, number: 3, headBranch: "from-header" },
-			workSessionId: "first",
-		});
+		await createFrom(
+			{ pullRequests, lookups },
+			{
+				directory: "/app",
+				branch: "from-header",
+				pullRequest: { ...PULL_REQUEST, number: 3, headBranch: "from-header" },
+				workSessionId: "first",
+			},
+		);
 
 		expect(numberOf(FIRST)).toBe(3);
 		expect(numberOf(SECOND)).toBeUndefined();
@@ -444,7 +545,7 @@ describe("work sessions sharing a checkout", () => {
 		core.send("c1", "go");
 		await vi.waitFor(() => expect(lookups.branchReads).toBe(1), WAIT);
 
-		await pullRequests.methods.recordCreated(created("from-header", 3));
+		await createFrom({ pullRequests, lookups }, created("from-header", 3));
 		answer("stale");
 
 		await kernel.flush();
@@ -455,7 +556,7 @@ describe("work sessions sharing a checkout", () => {
 		const { lookups, pullRequests, numberOf } = await bootShared();
 		lookups.byBranch.set("from-header", snapshot({ branch: "from-header", pullRequest: null }));
 
-		await pullRequests.methods.recordCreated(created("from-header", 3));
+		await createFrom({ pullRequests, lookups }, created("from-header", 3));
 
 		await vi.waitFor(() => expect(lookups.branchBatches).toContainEqual(["from-header"]), WAIT);
 		// The checkout moves on, leaving only the branch's own lookup.
@@ -474,13 +575,13 @@ describe("work sessions sharing a checkout", () => {
 		core.send("c2", "start");
 		await vi.waitFor(() => expect(numberOf(SECOND)).toBe(2), WAIT);
 
-		await pullRequests.methods.recordCreated(created("second-task", 2));
+		await createFrom({ pullRequests, lookups }, created("second-task", 2));
 		expect(branches()).toEqual({ second: "second-task" });
 
 		lookups.branch = "first-task";
 		core.send("c1", "start");
 		await vi.waitFor(() => expect(numberOf(FIRST)).toBe(1), WAIT);
-		await pullRequests.methods.recordCreated(created("from-header", 3));
+		await createFrom({ pullRequests, lookups }, created("from-header", 3));
 		expect(branches()).toEqual({ first: "first-task", second: "second-task" });
 	});
 

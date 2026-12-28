@@ -1,6 +1,6 @@
 import type { WorkSession, Workspace } from "@kilo-desktop/plugin-work-sessions/contracts";
 
-import type { PullRequestSnapshot } from "../../contracts";
+import type { PullRequest, PullRequestContext, PullRequestSnapshot } from "../../contracts";
 
 /** A branch of the repository checked out in `directory`, whether or not it is checked out itself. */
 export interface DirectoryBranch {
@@ -8,7 +8,15 @@ export interface DirectoryBranch {
 	readonly branch: string;
 }
 
-/** Pull request lookups for checkouts and branches: the repository area's git service, or a test's stand-in. */
+export interface CreatePullRequestInput {
+	readonly directory: string;
+	readonly baseBranch: string;
+	readonly headBranch: string;
+	readonly title: string;
+	readonly body: string;
+}
+
+/** Looks up and creates pull requests: the repository area's git service, or a test's stand-in. */
 export interface PullRequestSource {
 	snapshot(directory: string): Promise<PullRequestSnapshot>;
 	/** At most `MAX_BATCHED_DIRECTORIES`; a null snapshot was not answered. */
@@ -22,6 +30,10 @@ export interface PullRequestSource {
 	): Promise<readonly (PullRequestSnapshot | null)[]>;
 	/** The branch work in `directory` belongs to; null on the default branch or a detached HEAD. */
 	workBranch(directory: string): Promise<string | null>;
+	/** What a pull request of `directory`'s branch against `baseBranch` would contain. */
+	context(directory: string, baseBranch: string): Promise<PullRequestContext>;
+	/** Creates a draft. */
+	create(input: CreatePullRequestInput): Promise<PullRequest>;
 }
 
 /** Pre-indexed map of workspace id → primary folder path for batch session-directory lookups. */

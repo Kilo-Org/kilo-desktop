@@ -18,7 +18,6 @@ import {
 	githubCliStatusSchema,
 	githubRepositoryListingSchema,
 	githubRepositorySchema,
-	MAX_BATCHED_DIRECTORIES,
 	pullRequestSchema,
 	pullRequestSnapshotSchema,
 } from "./models";
@@ -36,8 +35,7 @@ export { githubRepositoryUrl } from "./github-remote";
  * kilo.git's public surface. It fills `kilo.work-sessions/vcs` (what other
  * plugins need from version control, in "copy" terms: a copy is a git
  * worktree) and owns `kilo.git/repository` for git's own actions,
- * `kilo.git/pull-requests` for the pull request of each work session's
- * directory, and the `kilo-git://diff/patch?cwd=<directory>[&mode=uncommitted|committed][&unlimited=1]`
+ * `kilo.git/pull-requests` for work sessions' pull requests, and the `kilo-git://diff/patch?cwd=<directory>[&mode=uncommitted|committed][&unlimited=1]`
  * protocol that streams a working tree or committed branch patch to the Changes pane.
  */
 export const GIT_PLUGIN_ID = "kilo.git";
@@ -81,15 +79,14 @@ export type WorktreeBranchRenamed = z.output<typeof worktreeBranchRenamedSchema>
 
 /**
  * Git in the workspace folders, for git's own UI: status, branches, diffs,
- * commits, pushes and pull requests. Every directory must be inside a
+ * commits and pushes. Every directory must be inside a
  * workspace folder (VALIDATION otherwise). Absent where git can't run (the
  * browser).
  */
 export const Repository = defineDomainObject({
 	id: "kilo.git/repository",
 	home: "main",
-	description:
-		"Git in workspace folders: status, branches, diffs, commits, pushes and pull requests.",
+	description: "Git in workspace folders: status, branches, diffs, commits and pushes.",
 	state: z.object({}),
 	methods: {
 		/** Whether git can run; never rejects. */
@@ -142,28 +139,6 @@ export const Repository = defineDomainObject({
 		githubCliStatus: method(
 			z.object({ force: z.boolean().optional() }),
 			z.object({ status: githubCliStatusSchema }),
-		),
-		pullRequest: method(directoryInput, pullRequestSchema.nullable()),
-		pullRequestSnapshot: method(directoryInput, pullRequestSnapshotSchema),
-		/** Batched `pullRequestSnapshot`; a null snapshot is one to look up on its own. */
-		pullRequestSnapshots: method(
-			z.object({ directories: z.array(path).max(MAX_BATCHED_DIRECTORIES) }),
-			z.array(z.object({ directory: z.string(), snapshot: pullRequestSnapshotSchema.nullable() })),
-		),
-		createPullRequest: method(
-			z.object({
-				directory: path,
-				baseBranch: branchName,
-				headBranch: branchName,
-				title: z.string().trim().min(1).max(256),
-				body: z.string().max(65_536),
-			}),
-			pullRequestSchema,
-		),
-		/** What a pull request against `baseBranch` would contain, for writing its description. */
-		pullRequestContext: method(
-			z.object({ directory: path, baseBranch: branchName }),
-			pullRequestContextSchema,
 		),
 		workingTreeStats: method(
 			directoryInput,
@@ -284,7 +259,7 @@ export type PullRequestsState = z.output<typeof pullRequestsStateSchema>;
 export const PullRequests = defineDomainObject({
 	id: "kilo.git/pull-requests",
 	home: "main",
-	description: "The pull request of each work session's directory, looked up in the background.",
+	description: "Work sessions' pull requests: the one each has, and creating one.",
 	state: pullRequestsStateSchema,
 	lookup: (state, directory) => state.byDirectory[directory],
 	entity: PullRequestEntity,
@@ -305,20 +280,36 @@ export const PullRequests = defineDomainObject({
 		),
 		/** Looks the directory's pull request up now; `settle` looks again after 2 s and 8 s. */
 		refresh: method(z.object({ directory: path, settle: z.boolean().optional() }), nothing),
+		/** What a pull request against `baseBranch` would contain, for writing its description. */
+		context: method(
+			z.object({ directory: path, baseBranch: branchName }),
+			pullRequestContextSchema,
+		),
 		/**
-		 * Shows a pull request just created for `branch` before GitHub's search
-		 * finds it; `workSessionId` is the work session it was created from,
-		 * which takes the branch as its own unless it is another's.
+		 * Creates a draft pull request for `headBranch`, which must be pushed,
+		 * and shows it before GitHub's search finds it. `workSessionId` is the
+		 * work session it is created from, which takes the branch as its own
+		 * unless it is another's.
 		 */
-		recordCreated: method(
+		create: method(
 			z.object({
 				directory: path,
-				branch: branchName,
-				pullRequest: pullRequestSchema,
+				baseBranch: branchName,
+				headBranch: branchName,
+				title: z.string().trim().min(1).max(256),
+				body: z.string().max(65_536),
 				workSessionId: z.string().min(1).optional(),
 			}),
-			nothing,
+			pullRequestSchema,
 		),
+	},
+	events: {
+		/** `create` made a pull request. */
+		created: z.object({
+			directory: z.string(),
+			pullRequest: pullRequestSchema,
+			workSessionId: z.string().optional(),
+		}),
 	},
 });
 

@@ -63,6 +63,12 @@ class CopyPullRequest implements PullRequestSource {
 	async branchSnapshots() {
 		return [];
 	}
+	async context(): Promise<never> {
+		throw new Error("No pull requests are created in this test.");
+	}
+	async create(): Promise<never> {
+		throw new Error("No pull requests are created in this test.");
+	}
 }
 
 describe("kilo.git's session-cleanup rules", () => {

@@ -132,6 +132,12 @@ it holds don't decide it. These don't pass:
 | **One concept in several**    | Pull request methods on both a repository and pull requests   | One domain object owns the concept                                                                             |
 | **Named after where it runs** | `window` for whatever a plugin does in each window            | Name the concept; if there is none, it is plumbing                                                             |
 
+**Check for a product rule before calling something plumbing.** Look for a
+_when_, an _unless_ or an _until_: "tell the person when Kilo stops, unless
+they moved to v2, until it runs again". A rule like that is business logic and
+lives in a domain object, where people can find it and plugins can see it.
+Plumbing only carries data or keeps a copy fresh, for rules decided elsewhere.
+
 ---
 
 ## The kernel

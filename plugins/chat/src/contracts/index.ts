@@ -10,6 +10,7 @@ import { ModelSource } from "./model-sources";
 import { ChatPanes, ChatWindow } from "./panes";
 import { PermissionRenderer } from "./permission-renderer";
 import { PromptQueues } from "./prompt-queues";
+import { ReplyHighlight } from "./reply-highlights";
 import { MarkdownExtension, McpApp, ToolRenderer } from "./transcript";
 
 export * from "./agent-tools";
@@ -25,6 +26,7 @@ export * from "./model-sources";
 export * from "./panes";
 export * from "./permission-renderer";
 export * from "./prompt-queues";
+export * from "./reply-highlights";
 export * from "./system-prompts";
 export * from "./transcript";
 
@@ -33,8 +35,9 @@ export * from "./transcript";
  * agent), its composer (the `composer` domain object, the `composer-action`,
  * `composer-mention` and `client-slash-command` points and the
  * `composerFocused` key), its
- * transcript (the `tool-renderer`, `mcp-app`, `markdown-extension` and
- * `message-action` points, and `html-pages` for saving the agent's pages), its permission
+ * transcript (the `tool-renderer`, `mcp-app`, `markdown-extension`,
+ * `message-action` and `reply-highlight` points, and `html-pages` for saving
+ * the agent's pages), its permission
  * and question cards (the `permission-renderer` point), local model servers
  * in the model picker and before prompts (the `model-source` point), unsent text
  * (`drafts`), queued prompts (`prompt-queues`) and the approval mode
@@ -56,6 +59,7 @@ export const CHAT_DEFINITIONS: PluginDefinitions = {
 		McpApp,
 		MarkdownExtension,
 		MessageAction,
+		ReplyHighlight,
 		PermissionRenderer,
 		ModelSource,
 	],

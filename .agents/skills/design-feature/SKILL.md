@@ -47,7 +47,9 @@ search it before inventing anything.
    A window's caches and connections, forwarded calls and subscriptions are
    plumbing: keep them in the concept, contribution or view they serve. When
    the owner's main and web halves need to share something, find the concept
-   it belongs to and put it there. A collection is plural, has a `lookup`,
+   it belongs to and put it there. Before calling anything plumbing, look for a
+   product rule in it (a *when*, an *unless* or an *until*): a rule belongs in a
+   domain object. A collection is plural, has a `lookup`,
    and an entity if others refer to its items. Never copy another plugin's state; read its domain object.
 4. **UI → contributions.** For each piece of UI, find the existing extension
    point it belongs in (schema → Extension points: pane kinds, settings
@@ -115,6 +117,8 @@ search it before inventing anything.
   where it runs (`window`) rather than its concept.
 - One domain object covering several concepts, or one concept spread over
   several domain objects.
+- A product rule inside a view, command or other contribution, where nobody
+  would look for it and no plugin can see it.
 - A domain object with no state, methods or events: a real concept should at
   least show what it is doing; plumbing shouldn't be a domain object.
 - An extension point only its owner contributes to, with no third party in

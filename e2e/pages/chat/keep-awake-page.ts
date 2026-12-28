@@ -1,20 +1,57 @@
 import {
 	click,
+	expect,
+	expectElementToBeHidden,
 	expectElementToHaveAttribute,
+	expectElementToHaveText,
+	fill,
 	getLocatorByTestId,
 } from "@anaconda/playwright-utils";
 import type { ElectronApplication } from "@playwright/test";
 
+import type { AppShellPage } from "../shell/app-shell.js";
 import { runFromCommandPalette } from "../shell/command-palette.js";
+import { SettingsPage } from "../shell/settings-page.js";
+
+const STATUS_TEXT = {
+	off: "Off",
+	armed: "On, waiting for work",
+	active: "Active, preventing idle sleep",
+};
 
 export class KeepAwakePage {
 	readonly #app: ElectronApplication;
+	readonly #shell: AppShellPage;
+	readonly #settings = new SettingsPage();
 
-	constructor(app: ElectronApplication) {
+	constructor(app: ElectronApplication, shell: AppShellPage) {
 		this.#app = app;
+		this.#shell = shell;
 	}
 
-	private readonly toggle = () => getLocatorByTestId("session-list-keep-awake");
+	private readonly toggle = () => getLocatorByTestId("keep-awake-switch");
+
+	async verifyNotInWorkSessionSidebar(): Promise<void> {
+		await expectElementToBeHidden(getLocatorByTestId("session-list-keep-awake"), {
+			message: "The work-session sidebar should no longer offer Keep Awake",
+		});
+	}
+
+	async open(): Promise<void> {
+		await this.#shell.openSettingsIfClosed();
+		await click(getLocatorByTestId("settings-section-keep-awake"));
+	}
+
+	async openFromSearch(): Promise<void> {
+		await this.#shell.openSettingsIfClosed();
+		await fill(getLocatorByTestId("settings-search"), "sleep");
+		await click(getLocatorByTestId("settings-result-kilo.chat/prevent-idle-sleep"));
+		await expect(this.toggle(), "Settings search should focus the Keep Awake switch").toBeFocused();
+	}
+
+	async closeIfOpen(): Promise<void> {
+		await this.#settings.returnToAppIfOpen();
+	}
 
 	async turnOn(): Promise<void> {
 		// Playwright cannot press buttons in an OS dialog. Intercept only this one,
@@ -59,20 +96,23 @@ export class KeepAwakePage {
 		await runFromCommandPalette("kilo.chat/toggle-keep-awake");
 	}
 
-	async turnOffFromPaletteIfEnabled(): Promise<void> {
-		const toggle = this.toggle();
-		if (!(await toggle.isVisible()) || (await toggle.getAttribute("aria-pressed")) !== "true") {
-			return;
+	async reset(): Promise<void> {
+		try {
+			await this.open();
+			if ((await this.toggle().getAttribute("aria-checked")) === "true") {
+				await click(this.toggle());
+				await this.verifyState("off");
+			}
+		} finally {
+			await this.closeIfOpen();
 		}
-		await this.turnOffFromPalette();
-		await this.verifyState("off");
 	}
 
-	async verifyState(state: "off" | "armed" | "active"): Promise<void> {
-		await expectElementToHaveAttribute(this.toggle(), "data-keep-awake-state", state, {
+	async verifyState(state: keyof typeof STATUS_TEXT): Promise<void> {
+		await expectElementToHaveText(getLocatorByTestId("keep-awake-status"), STATUS_TEXT[state], {
 			message: `The Keep Awake control should show ${state}`,
 		});
-		await expectElementToHaveAttribute(this.toggle(), "aria-pressed", String(state !== "off"), {
+		await expectElementToHaveAttribute(this.toggle(), "aria-checked", String(state !== "off"), {
 			message: `The Keep Awake control should reflect the opt-in when ${state}`,
 		});
 	}

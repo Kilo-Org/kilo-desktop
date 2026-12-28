@@ -1,10 +1,14 @@
-import { CoffeeIcon, TriangleAlertIcon } from "lucide-react";
+import { useId } from "react";
 
 import { KernelDialogs, type DomainObjectState, type PluginSdk } from "@kilo-desktop/kernel";
 import { useDomainObjectState, useKernel } from "@kilo-desktop/kernel/web";
-import { Button } from "@kilo-desktop/ui/components/button";
+import {
+	SettingsPageHeader,
+	SettingsTarget,
+} from "@kilo-desktop/ui/components/settings-page-header";
 import { toast } from "@kilo-desktop/ui/components/sonner";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@kilo-desktop/ui/components/tooltip";
+import { SUMMARY_CARD_SURFACE, SummaryCard } from "@kilo-desktop/ui/components/summary-card";
+import { Switch } from "@kilo-desktop/ui/components/switch";
 
 import { CHAT_COMMANDS, KeepAwake } from "../../contracts";
 
@@ -50,57 +54,59 @@ export function createToggleKeepAwake(sdk: PluginSdk) {
 	};
 }
 
-export function KeepAwakeToggle() {
+export function KeepAwakeSettings() {
 	const kernel = useKernel();
 	const state = useDomainObjectState(KeepAwake, selectState);
+	const switchId = useId();
+	const descriptionId = `${switchId}-description`;
+	const statusId = `${switchId}-status`;
 	if (!state?.available) return null;
 
-	const status = state.active ? "active" : state.enabled ? "armed" : "off";
-	const summary = state.active
-		? "Keep Awake is active. Preventing idle system sleep."
+	const status = state.active
+		? "Active, preventing idle sleep"
 		: !state.enabled
-			? "Keep Awake is off."
+			? "Off"
 			: state.error
-				? "Keep Awake is on, but not preventing idle system sleep."
-				: "Keep Awake is on. Waiting for chat work or a scheduled wakeup.";
-	const description = state.error ? `${summary} ${state.error}` : summary;
+				? "On, not preventing idle sleep"
+				: "On, waiting for work";
 	return (
-		<Tooltip>
-			<TooltipTrigger
-				render={
-					<Button
-						type="button"
-						variant="ghost"
-						size="icon-xs"
-						aria-label="Keep Awake"
-						aria-pressed={state.enabled}
-						aria-description={description}
-						data-qa-id="session-list-keep-awake"
-						data-keep-awake-state={status}
-						className="text-muted-foreground aria-pressed:bg-state-selected aria-pressed:text-sidebar-foreground aria-pressed:hover:bg-state-selected relative shrink-0 rounded-md"
-						onClick={() =>
-							void kernel.commands.execute(CHAT_COMMANDS.toggleKeepAwake).catch(() => {
-								toast.error("Keep Awake is unavailable.");
-							})
-						}
-					/>
-				}
-			>
-				<CoffeeIcon aria-hidden="true" />
-				{state.active && (
-					<span
-						aria-hidden="true"
-						className="bg-success absolute right-0.5 bottom-0.5 size-1.5 rounded-full"
-					/>
-				)}
-				{state.error && (
-					<TriangleAlertIcon
-						aria-hidden="true"
-						className="text-warning absolute top-0.5 right-0.5 size-2.5"
-					/>
-				)}
-			</TooltipTrigger>
-			<TooltipContent side="bottom">{description}</TooltipContent>
-		</Tooltip>
+		<div className="flex min-w-0 flex-col gap-4">
+			<SettingsPageHeader />
+			<SettingsTarget setting="kilo.chat/prevent-idle-sleep" className={SUMMARY_CARD_SURFACE}>
+				<SummaryCard.Row>
+					<SummaryCard.Content>
+						<SummaryCard.Title>
+							<label htmlFor={switchId}>Prevent idle sleep</label>
+						</SummaryCard.Title>
+						<SummaryCard.Description id={descriptionId} className="line-clamp-none">
+							Keeps your system awake during agent work or while a one-shot wakeup is pending. Your
+							display can still sleep and your screen can still lock. Resets to Off each time you
+							launch Kilo.
+						</SummaryCard.Description>
+						<p id={statusId} role="status" className="mt-1 text-xs" data-qa-id="keep-awake-status">
+							{status}
+						</p>
+						{state.error ? (
+							<p role="alert" className="text-warning mt-1 text-xs">
+								{state.error}
+							</p>
+						) : null}
+					</SummaryCard.Content>
+					<SummaryCard.Actions>
+						<Switch
+							id={switchId}
+							checked={state.enabled}
+							aria-describedby={`${descriptionId} ${statusId}`}
+							data-qa-id="keep-awake-switch"
+							onCheckedChange={() => {
+								void kernel.commands.execute(CHAT_COMMANDS.toggleKeepAwake).catch(() => {
+									toast.error("Keep Awake is unavailable.");
+								});
+							}}
+						/>
+					</SummaryCard.Actions>
+				</SummaryCard.Row>
+			</SettingsTarget>
+		</div>
 	);
 }

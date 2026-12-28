@@ -1,3 +1,5 @@
+import type { ReactNode } from "react";
+
 import { Button } from "@kilo-desktop/ui/components/button";
 import { Spinner } from "@kilo-desktop/ui/components/spinner";
 import { cn } from "@kilo-desktop/ui/lib/utils";
@@ -5,8 +7,17 @@ import { cn } from "@kilo-desktop/ui/lib/utils";
 import type { ActivityState, Source, SourceState } from "../contracts";
 import { ConfirmAction } from "./ConfirmAction";
 
-export const sourceNames = { slack: "Slack", jira: "Jira" };
-export const sourceTint = { slack: "bg-[#cf559c]/12", jira: "bg-[#388bff]/12" };
+export const sourceNames = { slack: "Slack", jira: "Jira", github: "GitHub" };
+export const sourceTint = {
+	slack: "bg-[#cf559c]/12",
+	jira: "bg-[#388bff]/12",
+	github: "bg-foreground/8",
+};
+const coverage = {
+	slack: "Mentions, requests and conversations",
+	jira: "Assigned issues and recent comments",
+	github: "Review requests, your pull requests and assigned issues",
+};
 const statusText = {
 	authorizing: "Waiting for approval",
 	checking: "Checking",
@@ -27,6 +38,28 @@ export function sentAt(url: string) {
 	return timestamp && time.format(Number(timestamp));
 }
 
+const marks: Record<Source, ReactNode> = {
+	slack: ["#36c5f0", "#2eb67d", "#ecb22e", "#e01e5a"].map((fill, index) => (
+		<g key={fill} fill={fill} transform={`rotate(${index * 90} 8 8)`}>
+			<rect x="0.5" y="4.5" width="7" height="3" rx="1.5" />
+			<path d="M7.5 3.5H6A1.5 1.5 0 1 1 7.5 2Z" />
+		</g>
+	)),
+	jira: (
+		<>
+			<path fill="#579dff" d="M5 1h9a1 1 0 0 1 1 1v9a4 4 0 0 1-4-4V5H9a4 4 0 0 1-4-4Z" />
+			<path fill="#388bff" d="M2.5 6H10v7.5a4 4 0 0 1-4-4A3.5 3.5 0 0 1 2.5 6Z" />
+			<path fill="#1868db" d="M0 10.5h5V16a5 5 0 0 1-5-5.5Z" />
+		</>
+	),
+	github: (
+		<path
+			fill="currentColor"
+			d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"
+		/>
+	),
+};
+
 export function SourceMark({
 	source,
 	className,
@@ -36,20 +69,7 @@ export function SourceMark({
 }) {
 	return (
 		<svg aria-hidden viewBox="0 0 16 16" className={cn("size-4 shrink-0", className)}>
-			{source === "slack" ? (
-				["#36c5f0", "#2eb67d", "#ecb22e", "#e01e5a"].map((fill, index) => (
-					<g key={fill} fill={fill} transform={`rotate(${index * 90} 8 8)`}>
-						<rect x="0.5" y="4.5" width="7" height="3" rx="1.5" />
-						<path d="M7.5 3.5H6A1.5 1.5 0 1 1 7.5 2Z" />
-					</g>
-				))
-			) : (
-				<>
-					<path fill="#579dff" d="M5 1h9a1 1 0 0 1 1 1v9a4 4 0 0 1-4-4V5H9a4 4 0 0 1-4-4Z" />
-					<path fill="#388bff" d="M2.5 6H10v7.5a4 4 0 0 1-4-4A3.5 3.5 0 0 1 2.5 6Z" />
-					<path fill="#1868db" d="M0 10.5h5V16a5 5 0 0 1-5-5.5Z" />
-				</>
-			)}
+			{marks[source]}
 		</svg>
 	);
 }
@@ -81,13 +101,12 @@ function SourceStatus({ item }: { readonly item: SourceState }) {
 				</div>
 				<p className={cn("flex items-center gap-1", problem && "text-destructive")}>
 					{(status === "checking" || status === "authorizing") && <Spinner aria-hidden />}
-					{status === "disconnected"
-						? source === "slack"
-							? "Mentions, requests and conversations"
-							: "Assigned issues and recent comments"
-						: statusText[status]}
+					{status === "disconnected" ? coverage[source] : statusText[status]}
 				</p>
 				{message && <p>{message}</p>}
+				{source === "github" && status === "disconnected" && (
+					<p>Uses the account signed in to the GitHub CLI</p>
+				)}
 				{lastSuccess !== undefined && <p>Last checked {time.format(lastSuccess)}</p>}
 				{source === "slack" &&
 					(status === "checking" || status === "complete" || status === "failed") && (
@@ -132,8 +151,11 @@ export function Sources({
 								label={`Disconnect ${sourceNames[item.source]}`}
 								onConfirm={() => disconnect(item.source)}
 							>
-								This stops any current check and removes tasks that use this source. Nothing changes
-								in Slack or Jira.
+								{`This stops any current check and removes tasks that use this source. ${
+									item.source === "github"
+										? "The GitHub CLI stays signed in."
+										: `Nothing changes in ${sourceNames[item.source]}.`
+								}`}
 							</ConfirmAction>
 						)}
 					</li>

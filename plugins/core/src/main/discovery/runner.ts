@@ -102,7 +102,7 @@ export function createDiscoveryRunner(
 		signal.throwIfAborted();
 		const timer = setTimeout(
 			() => deadline.abort(new DOMException("Discovery timed out.", "TimeoutError")),
-			180_000,
+			300_000,
 		);
 		const cancelled = new Promise<never>((_, reject) => {
 			signal.addEventListener("abort", () => reject(signal.reason), { once: true });
@@ -189,7 +189,9 @@ export function createDiscoveryRunner(
 			);
 			signal.throwIfAborted();
 			if (data.info.error || data.info.structured == null) {
-				throw new Error("Kilo did not return structured discovery results.");
+				// The error's name only: its message can quote what the model wrote.
+				const reason = data.info.error?.name ?? data.info.finish ?? "no reason given";
+				throw new Error(`Kilo did not return structured discovery results (${reason}).`);
 			}
 			prompting = false;
 			return data.info.structured;

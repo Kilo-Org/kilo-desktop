@@ -94,6 +94,30 @@ it("retains the unique explicit issue link per message even without a Jira grant
 	await gateway.close();
 });
 
+it("links a message to the one GitHub item it names, whichever page of it was shared", async () => {
+	const first = "https://team.slack.com/archives/C123/p1792000000000100";
+	const second = "https://team.slack.com/archives/C123/p1792000000000101";
+	const pull = "https://github.com/acme/app/pull/12";
+	const jira = "https://team.atlassian.net/browse/APP-12";
+	serve(["slack_search_public"], () =>
+		text(
+			JSON.stringify({
+				messages: [
+					{ permalink: first, text: `<${pull}/files|the PR> for ${jira}` },
+					{ permalink: second, text: `${pull} https://github.com/acme/app/issues/3` },
+				],
+			}),
+		),
+	);
+	const gateway = await openGateway("slack", grant, new AbortController().signal);
+	await tool(gateway, "slack_search_public")({ query: "review" });
+	expect(gateway.linkedGithubItem(first)).toBe(pull);
+	expect(gateway.linkedIssue(first)).toBe(jira);
+	expect(gateway.hasCrossLink(first, pull)).toBe(true);
+	expect(gateway.linkedGithubItem(second)).toBeUndefined();
+	await gateway.close();
+});
+
 it("only lists approved reads on the official endpoint, regardless of remote descriptions and annotations", async () => {
 	const { calls, requests } = serve([
 		"slack_search_public",

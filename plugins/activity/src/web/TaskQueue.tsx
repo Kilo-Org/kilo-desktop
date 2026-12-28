@@ -1,8 +1,6 @@
-import { CircleDotIcon, FlagIcon, UserRoundIcon } from "lucide-react";
 import { type KeyboardEvent, useState } from "react";
 
 import { type RendererKernel, useKernel } from "@kilo-desktop/kernel/web";
-import type { DiscoveryIssue } from "@kilo-desktop/plugin-core/contracts";
 import {
 	Accordion,
 	AccordionContent,
@@ -12,10 +10,13 @@ import {
 import { Button } from "@kilo-desktop/ui/components/button";
 
 import type { Card } from "../contracts";
+import { GithubItem } from "./GithubItem";
+import { JiraIssue } from "./JiraIssue";
 import { SlackMessage } from "./SlackMessage";
 import { SourceLink } from "./SourceLink";
 import { SourceMark } from "./Sources";
 import { StartSession } from "./StartSession";
+import { WorkList } from "./WorkList";
 
 // Switching views unmounts Activity. Keep only a cursor per window, never task content.
 const selections = new WeakMap<RendererKernel, string>();
@@ -58,58 +59,24 @@ function TaskSummary({ card }: { readonly card: Card }) {
 }
 
 function TaskDetails({ card }: { readonly card: Card }) {
-	const issues = card.evidence.filter((item) => item.source === "jira");
-	const jira = issues.find((item) => item.issue) ?? issues[0];
+	const work = card.evidence.filter((item) => item.source !== "slack");
+	const [only] = work;
+	const single = work.length === 1;
 	const thread = card.message?.url ?? card.evidence.find((item) => item.source === "slack")?.url;
 	return (
 		<article aria-label={card.title} className="flex flex-col gap-4">
 			{card.message && <SlackMessage message={card.message} />}
-			{jira?.issue && <JiraIssue url={jira.url} issue={jira.issue} />}
+			{single && only?.source === "jira" && only.issue && (
+				<JiraIssue url={only.url} issue={only.issue} />
+			)}
+			{single && only?.source === "github" && only.item && <GithubItem item={only.item} />}
+			{work.length > 1 && <WorkList items={work} />}
 			<div className="flex flex-wrap items-center gap-2 *:max-w-full">
 				<StartSession card={card} />
 				{thread && <SourceLink url={thread} />}
-				{jira && <SourceLink url={jira.url} />}
+				{single && only && <SourceLink url={only.url} />}
 			</div>
 		</article>
-	);
-}
-
-function JiraIssue({ url, issue }: { readonly url: string; readonly issue: DiscoveryIssue }) {
-	const key = url.split("/").at(-1);
-	return (
-		<figure
-			aria-label={key}
-			className="bg-background border-border flex flex-col gap-2.5 rounded-lg border p-3 @sm:p-4"
-		>
-			<figcaption className="text-muted-foreground flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
-				<span className="text-foreground font-semibold">{key}</span>
-				{issue.status && (
-					<span className="inline-flex items-center gap-1.5">
-						<CircleDotIcon aria-hidden className="size-3.5" />
-						<span className="sr-only">Status: </span>
-						{issue.status}
-					</span>
-				)}
-				{issue.priority && (
-					<span className="inline-flex items-center gap-1.5">
-						<FlagIcon aria-hidden className="size-3.5" />
-						<span className="sr-only">Priority: </span>
-						{issue.priority}
-					</span>
-				)}
-				{issue.assignee && (
-					<span className="inline-flex items-center gap-1.5 @lg:ml-auto">
-						<UserRoundIcon aria-hidden className="size-3.5" />
-						<span className="sr-only">Assignee: </span>
-						{issue.assignee}
-					</span>
-				)}
-			</figcaption>
-			<h3 className="font-semibold text-pretty">{issue.summary}</h3>
-			{issue.description && (
-				<blockquote className="wrap-anywhere whitespace-pre-line">{issue.description}</blockquote>
-			)}
-		</figure>
 	);
 }
 

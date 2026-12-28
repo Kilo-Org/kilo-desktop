@@ -13,6 +13,7 @@ import {
 	CORE_DEFINITIONS,
 	Discovery,
 	type DiscoveryProposal,
+	type DiscoverySuggestion,
 } from "@kilo-desktop/plugin-core/contracts";
 import core from "@kilo-desktop/plugin-core/plugin.json";
 import {
@@ -22,7 +23,7 @@ import {
 } from "@kilo-desktop/plugin-work-sessions/contracts";
 import workSessions from "@kilo-desktop/plugin-work-sessions/plugin.json";
 import manifest from "../../plugin.json";
-import { ACTIVITY_DEFINITIONS, Tasks } from "../contracts";
+import { ACTIVITY_DEFINITIONS, type ActivityState, Tasks } from "../contracts";
 import { activityMainEntry } from "./index";
 
 const link = "https://team.atlassian.net/browse/APP-12";
@@ -220,7 +221,11 @@ it("coalesces duplicate triggers and drops a cancelled check even when another g
 	await first;
 	expect(run).toHaveBeenCalledOnce();
 	expect(tasks.getState().cards).toEqual([]);
-	expect(tasks.getState().sources.map((item) => item.status)).toEqual(["failed", "failed"]);
+	expect(tasks.getState().sources.map((item) => item.status)).toEqual([
+		"failed",
+		"failed",
+		"disconnected",
+	]);
 });
 
 it("isolates organizations and does not publish late replies from the previous organization", async () => {
@@ -237,7 +242,7 @@ it("isolates organizations and does not publish late replies from the previous o
 	expect(tasks.getState()).toMatchObject({
 		cards: [],
 		runs: [],
-		sources: [{ status: "disconnected" }, { status: "disconnected" }],
+		sources: ["slack", "jira", "github"].map((source) => ({ source, status: "disconnected" })),
 	});
 	changeOrg("team");
 	expect(tasks.getState().runs[0]?.outcomes).toEqual([{ source: "jira", status: "failed" }]);
@@ -362,4 +367,164 @@ it("keeps a saved task that a complete check never reread, and drops one it rere
 	await tasks.methods.refresh({});
 	expect(tasks.getState().cards).toMatchObject([{ evidence: [{ url: link }] }]);
 	expect(tasks.getState().sources[1]?.status).toBe("complete");
+});
+
+it("offers GitHub to a queue saved before it was a source, and keeps the sources already connected", async () => {
+	const run = vi.fn<DomainObjectMethodImpls<typeof Discovery>["run"]>(() => ({
+		proposals: [],
+		outcomes: [{ source: "jira", status: "complete" }],
+	}));
+	const first = await boot(run);
+	await first.tasks.methods.connect({ source: "jira" });
+	await kernel.stop();
+	const [namespace, saved] = [...first.storage.saved.entries()][0]!;
+	const { state } = saved as { state: ActivityState };
+	const sources = state.sources.filter(({ source }) => source !== "github");
+	first.storage.saved.set(namespace, { ...saved, state: { ...state, sources } });
+	const { tasks } = await boot(run, first.storage);
+	expect(tasks.getState().sources).toMatchObject([
+		{ source: "slack", status: "disconnected" },
+		{ source: "jira", status: "complete", accountId: "jira-account" },
+		{ source: "github", status: "disconnected" },
+	]);
+});
+
+it("joins a Slack request with the pull request it links to, and says why GitHub is incomplete", async () => {
+	const url = "https://github.com/acme/app/pull/12";
+	const item = {
+		kind: "pull-request" as const,
+		repository: "acme/app",
+		number: 12,
+		title: "Add export",
+		state: "open" as const,
+	};
+	const asked: DiscoverySuggestion = {
+		...handoff,
+		evidence: [{ source: "slack", url: handoff.evidence[0]!.url, linkedGithubUrl: url }],
+	};
+	const review: DiscoverySuggestion = {
+		...handoff,
+		evidence: [{ source: "github", url, item }],
+	};
+	const message = "An organization requires single sign-on.";
+	const run = vi
+		.fn<DomainObjectMethodImpls<typeof Discovery>["run"]>()
+		.mockResolvedValueOnce({
+			proposals: [asked],
+			outcomes: [{ source: "slack", status: "complete" }],
+		})
+		.mockResolvedValueOnce({
+			proposals: [review],
+			outcomes: [
+				{ source: "slack", status: "complete" },
+				{ source: "github", status: "failed", message },
+			],
+		})
+		.mockResolvedValueOnce({
+			proposals: [{ ...review, evidence: [{ source: "github", url }] }],
+			outcomes: [
+				{ source: "slack", status: "complete" },
+				{ source: "github", status: "complete" },
+			],
+		});
+	const { tasks } = await boot(run);
+	await tasks.methods.connect({ source: "slack" });
+	await tasks.methods.connect({ source: "github" });
+	expect(tasks.getState().cards).toMatchObject([{ evidence: [asked.evidence[0]!, { url, item }] }]);
+	expect(tasks.getState().sources[2]).toMatchObject({ status: "failed", message });
+	await tasks.methods.refresh({});
+	expect(tasks.getState().cards).toMatchObject([{ evidence: [{ source: "slack" }, { item }] }]);
+	expect(tasks.getState().sources[2]).toMatchObject({ status: "complete", message: undefined });
+});
+
+const asked = {
+	source: "slack" as const,
+	url: "https://team.slack.com/archives/C12/p1234567890123456",
+};
+const pull = (number: number) => ({
+	source: "github" as const,
+	url: `https://github.com/acme/app/pull/${number}`,
+});
+const task = (title: string, ...evidence: DiscoveryProposal["evidence"]) => ({
+	...handoff,
+	title,
+	evidence,
+});
+const outcomes = (["slack", "github"] as const).map((source) => ({
+	source,
+	status: "complete" as const,
+}));
+
+it("replaces a message with the separate tasks it asks for, and keeps them apart", async () => {
+	const run = vi
+		.fn<DomainObjectMethodImpls<typeof Discovery>["run"]>()
+		.mockResolvedValueOnce({ proposals: [task("Ask", asked)], outcomes })
+		.mockResolvedValueOnce({
+			proposals: [
+				task("First", asked, pull(1)),
+				task("Second", asked, pull(2)),
+				{ ...task("Reply", asked), score: 90 },
+			],
+			outcomes,
+		})
+		.mockResolvedValueOnce({
+			proposals: [task("First again", asked, pull(1)), task("Second again", asked, pull(2))],
+			outcomes,
+		});
+	const { tasks } = await boot(run);
+	const titles = () =>
+		tasks
+			.getState()
+			.cards.map(({ title }) => title)
+			.toSorted();
+	await tasks.methods.connect({ source: "slack" });
+	const [original] = tasks.getState().cards;
+	await tasks.methods.refresh({});
+	expect(titles()).toEqual(["First", "Reply", "Second"]);
+	expect(tasks.getState().cards.filter(({ id }) => id === original!.id)).toHaveLength(1);
+	await tasks.methods.refresh({});
+	expect(titles()).toEqual(["First again", "Second again"]);
+});
+
+it("drops finished items from a group when a complete check names the rest again", async () => {
+	const failed = [outcomes[0]!, { source: "github" as const, status: "failed" as const }];
+	const run = vi
+		.fn<DomainObjectMethodImpls<typeof Discovery>["run"]>()
+		.mockResolvedValueOnce({ proposals: [task("Merge", asked, pull(1), pull(2))], outcomes })
+		.mockResolvedValueOnce({ proposals: [task("Merge", asked, pull(2))], outcomes: failed })
+		.mockResolvedValueOnce({ proposals: [task("Merge", pull(2), pull(3))], outcomes });
+	const { tasks } = await boot(run);
+	const urls = () =>
+		tasks
+			.getState()
+			.cards.flatMap(({ evidence }) => evidence.map(({ url }) => url))
+			.toSorted();
+	await tasks.methods.connect({ source: "slack" });
+	await tasks.methods.refresh({});
+	expect(urls()).toEqual([pull(1).url, pull(2).url, asked.url]);
+	await tasks.methods.refresh({});
+	expect(urls()).toEqual([pull(2).url, pull(3).url, asked.url]);
+});
+
+it("gives this check's tasks a place before saved ones it never reread", async () => {
+	const saved = Array.from({ length: 10 }, (_, index) => ({
+		...task(`Saved ${index}`, pull(100 + index)),
+		score: 90 - index,
+	}));
+	const unchecked = saved.flatMap(({ evidence }) => evidence.map(({ url }) => url));
+	const run = vi
+		.fn<DomainObjectMethodImpls<typeof Discovery>["run"]>()
+		.mockResolvedValueOnce({ proposals: saved, outcomes })
+		.mockResolvedValueOnce({
+			proposals: [{ ...task("New", pull(1)), score: 20 }],
+			outcomes,
+			unchecked,
+		});
+	const { tasks } = await boot(run);
+	await tasks.methods.connect({ source: "github" });
+	await tasks.methods.refresh({});
+	const titles = tasks.getState().cards.map(({ title }) => title);
+	expect(titles).toHaveLength(10);
+	expect(titles).toContain("New");
+	expect(titles).not.toContain("Saved 9");
 });

@@ -9,29 +9,54 @@ import {
 } from "../../contracts";
 import type { Grant } from "./authorization";
 import type { DiscoveryRunner, DiscoveryTool } from "./runner";
-import type { openGateway } from "./gateway";
+import type { DiscoveryGateway } from "./gateway";
 
+type Evidence = DiscoveryProposal["evidence"][number];
 const resultSchema = z.object({
-	proposals: z.array(discoveryProposal).max(10),
+	proposals: z
+		.array(discoveryProposal)
+		.max(10)
+		.describe("Only suggestions report_proposals has not published. Normally empty."),
 	outcomes: z
 		.array(z.object({ source: discoverySource, status: z.enum(["complete", "failed"]) }))
-		.max(2),
+		.max(discoverySource.options.length),
 });
 // One malformed suggestion must not discard the others, so each is validated on its own.
 const reportSchema = resultSchema.extend({ proposals: z.array(z.unknown()).max(10) });
+/**
+ * `waiting` is for the agent alone. Long reads push early results out of mind, so it
+ * takes stock before it writes any task. Nothing reads, stores or enforces it.
+ */
+const batchSchema = z.object({
+	waiting: z
+		.array(
+			z.object({
+				what: z.string().describe("A kind of item and who it was asked of, in a few words"),
+				count: z.number().int(),
+				decision: z.string().describe("The task that covers them, or why they are left out"),
+			}),
+		)
+		.describe(
+			"Fill this in first. Everything your reads in every source showed waiting on the person or their groups, including results from early searches you did not follow up.",
+		),
+	proposals: z.array(discoveryProposal).min(1).max(10),
+});
+const batch = z.object({ proposals: z.array(z.unknown()).max(10) });
 const citations = z.object({
 	evidence: z.array(z.object({ source: discoverySource, url: z.string() })),
 });
 // Past maxReads the agent is told to finish with what it has. maxCalls stops one that won't.
 const maxReads = 24;
 const maxCalls = 48;
-const REPORT_TOOL = "report_proposal";
+const REPORT_TOOL = "report_proposals";
 const READ_LIMIT_REACHED =
 	"Read limit reached, so this operation did not run. Do not call more read operations. Return your final result now using what you have already read, and report a source as failed if you could not finish checking it.";
-const NOT_PUBLISHED =
-	"Not published. The suggestion was malformed, or it cites a link that no read in this run returned, including links carried over from prior tasks. Read or search for the cited message or issue, then report it again with that exact link. Otherwise leave it out of your final result: a prior task you did not reread stays in Activity as it is.";
+const UNVERIFIED =
+	"It cites a link that no read in this run returned, including links carried over from prior tasks. Read or search for the cited item, then report it again with that exact link. Otherwise leave it out: a prior task you did not reread stays in Activity as it is.";
 const linkWords = new Set(
-	"https slack enterprise atlassian com net archives browse thread_ts cid".split(" "),
+	"https slack enterprise atlassian github com net archives browse pull issues thread_ts cid".split(
+		" ",
+	),
 );
 
 /** Keeps only a link's structure: it may name private workspaces, channels or issues. */
@@ -40,11 +65,10 @@ function linkShape(url: string) {
 }
 
 export type Rejection = { reason: "malformed" | "unverified"; links: string[] };
-type Gateway = Awaited<ReturnType<typeof openGateway>>;
 interface Investigation {
 	run: DiscoveryRunner;
 	grant: (source: DiscoverySource) => Promise<Grant | null>;
-	open: (source: DiscoverySource, grant: Grant, signal: AbortSignal) => Promise<Gateway>;
+	open: (source: DiscoverySource, grant: Grant, signal: AbortSignal) => Promise<DiscoveryGateway>;
 	publish: (proposal: DiscoverySuggestion) => void;
 	reject: (rejection: Rejection) => void;
 	refresh: (source: DiscoverySource, scopes: string[]) => void;
@@ -54,43 +78,56 @@ interface Investigation {
 
 /** The run owns its tool catalog and evidence ledger. Neither survives the session. */
 export async function investigate(input: DiscoveryRequest, runtime: Investigation) {
-	const connected = new Map<DiscoverySource, { gateway: Gateway; scopes: string[] }>();
+	const connected = new Map<DiscoverySource, { gateway: DiscoveryGateway; scopes: string[] }>();
 	const revoked = new Set<DiscoverySource>();
 	const reduced = new Set<DiscoverySource>();
 	const budget = new AbortController();
 	const signal = AbortSignal.any([runtime.signal, budget.signal]);
 	const workspaceIds = new Set(input.workspaces.map(({ id }) => id));
 	const refused: string[][] = [];
+	/** Everything verified in this run by the links it cites, so a correction replaces the original. */
+	const verifiedByLinks = new Map<string, DiscoverySuggestion>();
 	let calls = 0;
 	let reads = 0;
 	const seen = (source: DiscoverySource, url: string) =>
 		connected.get(source)?.gateway.hasEvidence(url) ?? false;
+	/** One message can be behind several tasks, so rereading it says nothing about their items. */
+	function reread(evidence: Evidence[]) {
+		const work = evidence.filter(({ source }) => source !== "slack");
+		return work.length
+			? work.every(({ source, url }) => seen(source, url))
+			: evidence.some(({ source, url }) => seen(source, url));
+	}
 	/** Omitting a prior task resolves it only if the run reread it and never tried to keep it. */
 	function uncheckedLinks() {
 		// A refusal the agent followed up by reading everything it cited no longer counts.
-		const known = (url: string) => seen("slack", url) || seen("jira", url);
+		const known = (url: string) =>
+			[...connected.values()].some(({ gateway }) => gateway.hasEvidence(url));
 		const unread = new Set(refused.filter((urls) => !urls.every(known)).flat());
 		return input.prior
-			.filter(
-				({ evidence }) =>
-					!evidence.some(({ source, url }) => seen(source, url)) ||
-					evidence.some(({ url }) => unread.has(url)),
-			)
+			.filter(({ evidence }) => !reread(evidence) || evidence.some(({ url }) => unread.has(url)))
 			.flatMap(({ evidence }) => evidence.map(({ url }) => url));
 	}
 	function verified(proposal: DiscoveryProposal) {
-		const slack = connected.get("slack")?.gateway;
-		const threads = proposal.evidence.filter((e) => e.source === "slack");
 		return proposal.evidence.every((item) => {
 			const gateway = connected.get(item.source)?.gateway;
 			if (!gateway?.checked() || gateway.revoked() || !gateway.hasEvidence(item.url)) return false;
 			if (item.source === "slack") {
-				if (item.linkedJiraUrl) return gateway.hasCrossLink(item.url, item.linkedJiraUrl);
-				item.linkedJiraUrl = gateway.linkedIssue(item.url);
-				return true;
+				// The agent also fills these in for items it matched itself. Only a real link merges cards.
+				const linked = (url?: string | null) => !!url && !!gateway.hasCrossLink?.(item.url, url);
+				if (!linked(item.linkedJiraUrl)) item.linkedJiraUrl = gateway.linkedIssue?.(item.url);
+				if (!linked(item.linkedGithubUrl))
+					item.linkedGithubUrl = gateway.linkedGithubItem?.(item.url);
 			}
-			return !threads.length || threads.some((thread) => slack?.hasCrossLink(thread.url, item.url));
+			return true;
 		});
+	}
+	/** What the agent has to change for a refused suggestion to be accepted. */
+	function whyRefused(raw: unknown) {
+		const { error } = discoveryProposal.safeParse(raw);
+		return error
+			? `Malformed. ${error.issues.map(({ path, message }) => `${path.join(".")}: ${message}`).join("; ")}`
+			: UNVERIFIED;
 	}
 	function accept(raw: unknown): DiscoveryProposal | null {
 		const parsed = discoveryProposal.safeParse(raw);
@@ -109,16 +146,33 @@ export async function investigate(input: DiscoveryRequest, runtime: Investigatio
 	}
 	async function withDetails(proposal: DiscoveryProposal): Promise<DiscoverySuggestion> {
 		const evidence = proposal.evidence.map((item) => {
-			if (item.source !== "jira") return item;
-			const issue = connected.get("jira")?.gateway.issue(item.url);
-			return issue ? { ...item, issue } : item;
+			const gateway = connected.get(item.source)?.gateway;
+			if (item.source === "jira") {
+				const issue = gateway?.issue?.(item.url);
+				return issue ? { ...item, issue } : item;
+			}
+			if (item.source === "github") {
+				const details = gateway?.githubItem?.(item.url);
+				return details ? { ...item, item: details } : item;
+			}
+			return item;
 		});
 		for (const { source, url } of proposal.evidence) {
 			if (source !== "slack") continue;
-			const message = await connected.get(source)?.gateway.quote(url);
+			const message = await connected.get(source)?.gateway.quote?.(url);
 			if (message) return { ...proposal, evidence, message };
 		}
 		return { ...proposal, evidence };
+	}
+	async function keep(proposals: DiscoveryProposal[], publish?: Investigation["publish"]) {
+		// Apply corrections in report order, not in the order Slack lookups finish.
+		const suggestions = await Promise.all(proposals.map(withDetails));
+		for (const suggestion of suggestions) {
+			signal.throwIfAborted();
+			const links = suggestion.evidence.map(({ url }) => url).toSorted();
+			verifiedByLinks.set(links.join(" "), suggestion);
+			publish?.(suggestion);
+		}
 	}
 	async function loadTools(): Promise<DiscoveryTool[]> {
 		signal.throwIfAborted();
@@ -149,15 +203,25 @@ export async function investigate(input: DiscoveryRequest, runtime: Investigatio
 		tools.push({
 			name: REPORT_TOOL,
 			description:
-				"Publish a verified suggestion in Activity. Include it again in your final shortlist. Does not count toward maxReads.",
-			inputSchema: z.toJSONSchema(discoveryProposal),
+				"Publish suggestions in Activity, all in one call when you can. Does not count toward maxReads. Published ones are done: do not repeat them in your final result.",
+			inputSchema: z.toJSONSchema(batchSchema),
 			async execute(args) {
-				const proposal = accept(args);
-				if (!proposal) return NOT_PUBLISHED;
-				const suggestion = await withDetails(proposal);
-				signal.throwIfAborted();
-				runtime.publish(suggestion);
-				return "Published";
+				const { proposals } = batch.parse(args);
+				const notPublished: { index: number; reason: string }[] = [];
+				const accepted: DiscoveryProposal[] = [];
+				for (const [index, raw] of proposals.entries()) {
+					const proposal = accept(raw);
+					if (!proposal) {
+						notPublished.push({ index, reason: whyRefused(raw) });
+						continue;
+					}
+					accepted.push(proposal);
+				}
+				await keep(accepted, runtime.publish);
+				return JSON.stringify({
+					published: accepted.length,
+					...(notPublished.length > 0 && { notPublished }),
+				});
 			},
 		});
 		return tools.map((tool) => ({
@@ -180,7 +244,6 @@ export async function investigate(input: DiscoveryRequest, runtime: Investigatio
 		}));
 	}
 	let result: z.infer<typeof reportSchema> | undefined;
-	const proposals: DiscoverySuggestion[] = [];
 	const invalid = new Set<DiscoverySource>();
 	try {
 		const output = await runtime.run({
@@ -211,7 +274,7 @@ export async function investigate(input: DiscoveryRequest, runtime: Investigatio
 			for (const { source } of cited?.length ? cited : input.sources) invalid.add(source);
 			return [];
 		});
-		proposals.push(...(await Promise.all(accepted.map(withDetails))));
+		await keep(accepted);
 	} catch (error) {
 		if (!revoked.size && ![...connected.values()].some((item) => item.gateway.revoked()))
 			throw error;
@@ -227,13 +290,19 @@ export async function investigate(input: DiscoveryRequest, runtime: Investigatio
 			reports?.length === 1 &&
 			reports[0]?.status === "complete" &&
 			gateway?.checked() &&
+			!gateway.problem?.() &&
 			!invalid.has(source);
 		const label = gateway?.label();
+		const message = gateway?.problem?.();
 		return {
 			source,
 			status: complete ? ("complete" as const) : ("failed" as const),
 			...(label ? { label } : {}),
+			...(message ? { message } : {}),
 		};
 	});
+	const proposals = [...verifiedByLinks.values()]
+		.toSorted((a, b) => b.score - a.score)
+		.slice(0, 10);
 	return { outcomes, proposals, unchecked: uncheckedLinks() };
 }

@@ -5,9 +5,17 @@ import { KernelOs } from "@kilo-desktop/kernel";
 import { useDomainObject } from "@kilo-desktop/kernel/web";
 import { Button } from "@kilo-desktop/ui/components/button";
 
-/** Opens the original Slack thread or Jira issue. */
+function describe(url: string) {
+	const last = url.split("/").at(-1);
+	if (url.includes("/browse/")) return { id: "issue", label: `Open ${last}` };
+	if (url.startsWith("https://github.com/")) return { id: "github", label: `Open #${last}` };
+	return { id: "thread", label: "Open thread" };
+}
+
+/** Opens the original Slack thread, Jira issue or GitHub item. */
 export function SourceLink({ url }: { readonly url: string }) {
 	const os = useDomainObject(KernelOs);
+	const { id, label } = describe(url);
 	const [failed, setFailed] = useState(false);
 	const open = async () => {
 		setFailed(false);
@@ -20,13 +28,11 @@ export function SourceLink({ url }: { readonly url: string }) {
 				size="sm"
 				variant="outline"
 				className="max-w-full"
-				data-qa-id={url.includes("/browse/") ? "activity-open-issue" : "activity-open-thread"}
+				data-qa-id={`activity-open-${id}`}
 				disabled={!os}
 				onClick={() => void open()}
 			>
-				<span className="truncate">
-					{url.includes("/browse/") ? `Open ${url.split("/").at(-1)}` : "Open thread"}
-				</span>
+				<span className="truncate">{label}</span>
 				<ArrowUpRightIcon data-icon="inline-end" aria-hidden />
 			</Button>
 			{failed && (

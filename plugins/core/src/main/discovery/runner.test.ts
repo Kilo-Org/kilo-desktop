@@ -20,7 +20,7 @@ it("expires a stalled connection without starting any discovery calls", async ()
 		loadTools,
 	});
 	const rejected = expect(result).rejects.toMatchObject({ name: "TimeoutError" });
-	await vi.advanceTimersByTimeAsync(180_000);
+	await vi.advanceTimersByTimeAsync(300_000);
 	await rejected;
 	expect(loadTools).not.toHaveBeenCalled();
 });

@@ -18,5 +18,9 @@ export class ActivityPage {
 			getLocatorByTestId("activity-connect-jira"),
 			"Jira should be available independently",
 		);
+		await expectElementToBeVisible(
+			getLocatorByTestId("activity-connect-github"),
+			"GitHub should be available independently",
+		);
 	}
 }

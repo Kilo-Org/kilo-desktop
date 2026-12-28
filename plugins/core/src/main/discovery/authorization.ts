@@ -14,11 +14,14 @@ import {
 } from "@modelcontextprotocol/client";
 import { z } from "zod";
 
-import type { DiscoverySource as Source } from "../../contracts";
+import type { DiscoverySource } from "../../contracts";
 import { authorizationCode } from "./authorization-callback";
 import { grantStore, type SavedGrant } from "./authorization-storage";
 
-export type Grant = { token: string; accountId: string; label: string; scopes: string[] };
+/** Sources Kilo signs in to itself. GitHub access belongs to the GitHub CLI. */
+type Source = Exclude<DiscoverySource, "github">;
+/** Permission to read a source. GitHub's has no token: the GitHub CLI keeps it. */
+export type Grant = { token?: string; accountId: string; label: string; scopes: string[] };
 type Store = ReturnType<typeof grantStore>;
 
 const slackMessages = new Set([

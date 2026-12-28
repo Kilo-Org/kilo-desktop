@@ -2,7 +2,7 @@ import { z } from "zod";
 import { defineDomainObject, method, type Account } from "@kilo-desktop/kernel";
 import { modelRefSchema } from "./models";
 
-export const discoverySource = z.enum(["slack", "jira"]);
+export const discoverySource = z.enum(["slack", "jira", "github"]);
 export type DiscoverySource = z.infer<typeof discoverySource>;
 
 export function discoveryOwner(account: Account | null): string | null {
@@ -23,14 +23,32 @@ const jiraUrl = bareUrl
 const slackUrl = bareUrl
 	.max(512)
 	.regex(/^https:\/\/[a-z0-9-]+(?:\.enterprise)?\.slack\.com\/archives\/[A-Z0-9]+\/p\d+$/);
+// Links to a pull request's files or commits cite the pull request.
+const githubUrl = bareUrl
+	.overwrite((url) => url.replace(/(\/(?:pull|issues)\/\d+)\/.*$/s, "$1"))
+	.max(512)
+	.regex(/^https:\/\/github\.com\/[A-Za-z0-9-]+\/[\w.-]+\/(?:pull|issues)\/[1-9]\d*$/);
 
 const slackEvidence = z.object({
 	source: z.literal("slack"),
 	url: slackUrl,
 	linkedJiraUrl: jiraUrl.nullable().optional(),
+	linkedGithubUrl: githubUrl.nullable().optional(),
 });
 const jiraEvidence = z.object({ source: z.literal("jira"), url: jiraUrl });
-export const discoveryEvidence = z.discriminatedUnion("source", [slackEvidence, jiraEvidence]);
+const githubEvidence = z.object({ source: z.literal("github"), url: githubUrl });
+export const discoveryEvidence = z.discriminatedUnion("source", [
+	slackEvidence,
+	jiraEvidence,
+	githubEvidence,
+]);
+/** Every link an item stands for: its own, then those its Slack message points at. */
+export function evidenceLinks(item: z.infer<typeof discoveryEvidence>): string[] {
+	if (item.source !== "slack") return [item.url];
+	return [item.url, item.linkedJiraUrl, item.linkedGithubUrl].filter((url) => url != null);
+}
+/** Enough for one task to cover everything that needs the same action. */
+export const MAX_EVIDENCE = 30;
 export const discoveryProposal = z.object({
 	title: z.string().trim().min(1).max(120),
 	/** What the title and the quoted message don't say. Empty when they say it all. */
@@ -40,7 +58,7 @@ export const discoveryProposal = z.object({
 	/** The offered workspace the task belongs in; null when it needs none or none clearly fits. */
 	workspaceId: z.string().nullable().catch(null),
 	score: z.number().int().min(1).max(100),
-	evidence: z.array(discoveryEvidence).min(1).max(6),
+	evidence: z.array(discoveryEvidence).min(1).max(MAX_EVIDENCE),
 });
 export type DiscoveryProposal = z.infer<typeof discoveryProposal>;
 /** Copied by core from Slack's own response. The agent can choose which message, not its words. */
@@ -64,6 +82,19 @@ const discoveryIssue = z.object({
 	assignee: z.string().max(128).optional(),
 });
 export type DiscoveryIssue = z.infer<typeof discoveryIssue>;
+/** Display fields from GitHub, attached to the exact citation only after verification. */
+const discoveryGithubItem = z.object({
+	kind: z.enum(["pull-request", "issue"]),
+	repository: z.string().max(256),
+	number: z.number().int().positive(),
+	title: z.string().min(1).max(512),
+	state: z.enum(["open", "draft", "merged", "closed"]),
+	author: z.string().max(128).optional(),
+	description: z.string().max(2000).optional(),
+	review: z.enum(["approved", "changes-requested", "review-required"]).optional(),
+	checks: z.enum(["passing", "failing", "pending"]).optional(),
+});
+export type DiscoveryGithubItem = z.infer<typeof discoveryGithubItem>;
 /** A verified proposal as Activity receives it. */
 export const discoverySuggestion = discoveryProposal.extend({
 	evidence: z
@@ -71,16 +102,19 @@ export const discoverySuggestion = discoveryProposal.extend({
 			z.discriminatedUnion("source", [
 				slackEvidence,
 				jiraEvidence.extend({ issue: discoveryIssue.optional() }),
+				githubEvidence.extend({ item: discoveryGithubItem.optional() }),
 			]),
 		)
 		.min(1)
-		.max(6),
+		.max(MAX_EVIDENCE),
 	message: discoveryMessage.optional(),
 });
 export type DiscoverySuggestion = z.infer<typeof discoverySuggestion>;
 export const discoveryOutcome = sourceInput.extend({
 	status: z.enum(["complete", "failed", "reconnect"]),
 	label: z.string().optional(),
+	/** What the person can do about a failed check, when the source says. */
+	message: z.string().optional(),
 });
 const request = z.object({
 	id: z.string().uuid(),
@@ -88,7 +122,7 @@ const request = z.object({
 	sources: z
 		.array(sourceInput.extend({ accountId: grant.shape.accountId, scopes: grant.shape.scopes }))
 		.min(1)
-		.max(2),
+		.max(discoverySource.options.length),
 	instructions: z.string().max(8000),
 	prior: z.array(discoveryProposal).max(10),
 	/** Where a task could be worked on. Names only: the agent never sees paths. */
@@ -102,7 +136,7 @@ export const Discovery = defineDomainObject({
 	id: "kilo.core/discovery",
 	home: "main",
 	homeCallersOnly: true,
-	description: "Scoped MCP authorization and bounded read-only Kilo agent runs.",
+	description: "Scoped source authorization and bounded read-only Kilo agent runs.",
 	state: z.object({}),
 	methods: {
 		connect: method(sourceInput, grant),

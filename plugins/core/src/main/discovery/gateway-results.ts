@@ -4,9 +4,9 @@ import { z } from "zod";
 import type { DiscoveryIssue } from "../../contracts";
 import { slackChannelAllowed } from "./gateway-tools";
 
-const maxCharacters = 20_000;
+export const maxCharacters = 20_000;
 const evidenceLink =
-	/(?:^|[\s"'(<[])(https:\/\/([a-z0-9-]{1,63}(?:\.enterprise)?\.slack\.com)\/archives\/([CDG][A-Z0-9]{2,31})\/p\d{16}|https:\/\/[a-z0-9-]{1,63}\.atlassian\.net\/browse\/[A-Z][A-Z0-9_]*-[1-9]\d*)(?=$|[\s"'|>)\]?,#]|\.(?:\s|$))/g;
+	/(?:^|[\s"'(<[])(https:\/\/([a-z0-9-]{1,63}(?:\.enterprise)?\.slack\.com)\/archives\/([CDG][A-Z0-9]{2,31})\/p\d{16}|https:\/\/[a-z0-9-]{1,63}\.atlassian\.net\/browse\/[A-Z][A-Z0-9_]*-[1-9]\d*|https:\/\/github\.com\/[A-Za-z0-9-]{1,39}\/[\w.-]{1,100}\/(?:pull|issues)\/[1-9]\d*)(?=$|[\s"'|>)\]?,#/]|\.(?:\s|$))/g;
 const credentials =
 	/^(?:access_?token|refresh_?token|id_?token|authorization|client_?secret|password|api_?key|cookie|_meta)$/i;
 const revoked = new Set([
@@ -45,10 +45,13 @@ function failed(value: unknown) {
 	);
 }
 
-function clean(text: string, token: string) {
-	return text
-		.replaceAll(token, "[redacted]")
-		.replace(/\b(?:Bearer\s+[^\s"']+|xox[baprs]-[\w-]+)/gi, "[redacted]")
+/** Removes credentials and invisible formatting before text reaches the agent or a card. */
+export function clean(text: string, token?: string) {
+	return (token ? text.replaceAll(token, "[redacted]") : text)
+		.replace(
+			/\b(?:Bearer\s+[^\s"']+|xox[baprs]-[\w-]+|gh[opsur]_\w+|github_pat_\w+)/gi,
+			"[redacted]",
+		)
 		.replace(/[\p{Cc}\p{Bidi_Control}]/gu, (char) => (char === "\n" ? char : " "));
 }
 
@@ -158,28 +161,40 @@ function rememberIssues(block: string, base: string, issues: Map<string, Discove
 	}
 }
 
+const isGithub = (url: string) => url.startsWith("https://github.com/");
+
 // Slack may supply a cross-source link, but a key alone there doesn't identify a Jira tenant.
 export function evidence(scopes: string[]) {
 	const issues = new Map<string, DiscoveryIssue>();
 	const links = new Set<string>();
-	const related: { slack: Set<string>; jira: Set<string> }[] = [];
+	/** Slack messages with the Jira and GitHub links found alongside them. */
+	const related: { slack: Set<string>; linked: Set<string> }[] = [];
 	const hosts = new Set<string>();
 	/** Messages seen in a channel or thread, which Slack lists by timestamp and never links. */
 	const read = new Set<string>();
 	const sites = new Map<string, string>();
+	/** The one link of a kind beside a message. Several could each be what it is about. */
+	function onlyLink(slackUrl: string, kind: (url: string) => boolean) {
+		const links = new Set(
+			related.flatMap(({ slack, linked }) =>
+				slack.has(messageKey(slackUrl)) ? [...linked].filter(kind) : [],
+			),
+		);
+		return links.size === 1 ? links.values().next().value : undefined;
+	}
 	return {
 		slack(blocks: string[], thread: boolean) {
 			for (const text of thread ? [blocks.join("\n")] : blocks.flatMap(messages)) {
 				const slack = new Set<string>();
-				const jira = new Set<string>();
+				const linked = new Set<string>();
 				for (const [, url, host, channel] of text.matchAll(evidenceLink)) {
 					if (!url || (channel && !slackChannelAllowed(channel, scopes))) continue;
 					links.add(url);
 					if (host) hosts.add(host);
 					if (host) slack.add(messageKey(url));
-					else jira.add(url);
+					else linked.add(url);
 				}
-				if (jira.size && (thread || slack.size === 1)) related.push({ slack, jira });
+				if (linked.size && (thread || slack.size === 1)) related.push({ slack, linked });
 			}
 		},
 		// Message text can imitate a timestamp line. At worst that vouches for a
@@ -194,12 +209,13 @@ export function evidence(scopes: string[]) {
 						([, seconds, micros]) => `${channel}/p${seconds}${micros}`,
 					),
 				);
-				const jira = new Set(
+				const linked = new Set(
 					[...text.matchAll(evidenceLink)].flatMap(([, url, host]) => (url && !host ? [url] : [])),
 				);
 				for (const key of slack) read.add(key);
-				for (const url of jira) links.add(url);
-				if (jira.size && slack.size && (thread || slack.size === 1)) related.push({ slack, jira });
+				for (const url of linked) links.add(url);
+				if (linked.size && slack.size && (thread || slack.size === 1))
+					related.push({ slack, linked });
 			}
 		},
 		resources(text: string) {
@@ -253,14 +269,10 @@ export function evidence(scopes: string[]) {
 			const [, host] = /^https:\/\/([^/]+)\/archives\//.exec(url) ?? [];
 			return host !== undefined && hosts.has(host) && read.has(messageKey(url));
 		},
-		hasCrossLink: (slackUrl: string, jiraUrl: string) =>
-			related.some(({ slack, jira }) => slack.has(messageKey(slackUrl)) && jira.has(jiraUrl)),
-		linkedIssue(slackUrl: string) {
-			const links = new Set(
-				related.flatMap(({ slack, jira }) => (slack.has(messageKey(slackUrl)) ? [...jira] : [])),
-			);
-			return links.size === 1 ? links.values().next().value : undefined;
-		},
+		hasCrossLink: (slackUrl: string, url: string) =>
+			related.some(({ slack, linked }) => slack.has(messageKey(slackUrl)) && linked.has(url)),
+		linkedIssue: (slackUrl: string) => onlyLink(slackUrl, (url) => !isGithub(url)),
+		linkedGithubItem: (slackUrl: string) => onlyLink(slackUrl, isGithub),
 		label: () => (hosts.size === 1 ? hosts.values().next().value : undefined),
 	};
 }

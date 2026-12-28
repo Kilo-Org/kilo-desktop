@@ -41,7 +41,7 @@ const handoff: Card = {
 	],
 };
 
-it("requires sign-in before either source can connect", async () => {
+it("requires sign-in before any source can connect", async () => {
 	const { methods, update } = await renderActivity({ signedIn: false });
 	await page.getByRole("button", { name: "Activity" }).click();
 	await expect.element(page.getByRole("heading", { name: "Set up Activity" })).toBeVisible();
@@ -440,3 +440,156 @@ it("publishes new results without moving a row under the pointer and removes wit
 	await expect.element(page.getByRole("article")).not.toBeInTheDocument();
 	await expect.element(first).toHaveAccessibleName(issue.title);
 });
+
+it("connects GitHub without sending the person to a browser", async () => {
+	const { command, methods, update } = await renderActivity();
+	await command("show");
+	await page.getByRole("button", { name: "Connect GitHub" }).click();
+	await expect
+		.poll(() => methods.connect)
+		.toHaveBeenCalledWith({ source: "github" }, expect.anything());
+	update({
+		sources: [workspace, site, { source: "github", status: "authorizing", scopes: [] }],
+	});
+	await expect.element(page.getByText("Connecting to GitHub...")).toBeVisible();
+	update({
+		sources: [workspace, site, { ...site, source: "github", label: "ada" }],
+		runs: [{ ...check, finishedAt: 2 }],
+	});
+	await expect.element(page.getByText("No tasks found in Slack, Jira, and GitHub.")).toBeVisible();
+});
+
+it("shows the pull request behind a task and opens it", async () => {
+	const url = "https://github.com/acme/app/pull/12";
+	const { command, openExternal, startChat } = await renderActivity({
+		cards: [
+			{
+				...handoff,
+				evidence: [
+					{
+						source: "github",
+						url,
+						item: {
+							kind: "pull-request",
+							repository: "acme/app",
+							number: 12,
+							title: "Add the export menu",
+							state: "open",
+							author: "grace",
+							description: "Adds export to the file menu.",
+							review: "changes-requested",
+							checks: "failing",
+						},
+					},
+				],
+			},
+		],
+		sources: [{ ...site, source: "github", label: "ada" }],
+		runs: [{ ...check, finishedAt: 2 }],
+	});
+	await command("show");
+	await page.getByRole("button", { name: handoff.title }).click();
+	const task = page.getByRole("article", { name: handoff.title });
+	const preview = task.getByRole("figure", { name: "acme/app#12" });
+	for (const text of [
+		"Add the export menu",
+		"Adds export to the file menu.",
+		"Open",
+		"Changes requested",
+		"Checks failed",
+	])
+		await expect.element(preview.getByText(text, { exact: true })).toBeVisible();
+	await expect.element(preview.getByText("Author: grace")).toBeVisible();
+	await task.getByRole("button", { name: "Open #12" }).click();
+	await expect.poll(() => openExternal.mock.lastCall?.[0]).toBe(url);
+	await task.getByRole("button", { name: handoff.action }).click();
+	await expect.poll(() => startChat.mock.lastCall?.[0].text).toContain(url);
+});
+
+it("lists everything a grouped task covers and opens each original", async () => {
+	const url = (number: number) => `https://github.com/acme/app/pull/${number}`;
+	const item = {
+		kind: "pull-request" as const,
+		repository: "acme/app",
+		number: 12,
+		title: "Add export",
+		state: "open" as const,
+	};
+	const { command, openExternal } = await renderActivity({
+		cards: [
+			{
+				...handoff,
+				evidence: [
+					{ source: "github", url: url(12), item },
+					{ source: "github", url: url(13) },
+					{
+						source: "jira",
+						url: "https://team.atlassian.net/browse/APP-7",
+						issue: { summary: "Export is missing", status: "New" },
+					},
+				],
+			},
+		],
+		sources: [{ ...site, source: "github", label: "ada" }],
+		runs: [{ ...check, finishedAt: 2 }],
+	});
+	await command("show");
+	await page.getByRole("button", { name: handoff.title }).click();
+	const items = page.getByRole("list", { name: "Items in this task" });
+	await expect.element(items.getByRole("link", { name: "Add export" })).toBeVisible();
+	await expect.element(items.getByText("APP-7")).toBeVisible();
+	await items.getByRole("link", { name: "acme/app#13" }).click();
+	await expect.poll(() => openExternal.mock.lastCall?.[0]).toBe(url(13));
+	await items.getByRole("link", { name: "Export is missing" }).click();
+	await expect
+		.poll(() => openExternal.mock.lastCall?.[0])
+		.toBe("https://team.atlassian.net/browse/APP-7");
+});
+
+it.each(["github", "jira"] as const)(
+	"formats the Markdown in a %s description and opens its links outside the app",
+	async (source) => {
+		const description = [
+			"## Problem",
+			"Uses **bold**, `code` and [a guide](https://example.com/guide).",
+			"- [local](docs/notes.md)",
+			"![Screenshot of the menu](https://example.com/menu.png)",
+			"<script>window.unsafe = true</script>",
+		].join("\n\n");
+		const evidence =
+			source === "jira"
+				? {
+						source,
+						url: "https://team.atlassian.net/browse/APP-12",
+						issue: { summary: "Add export", description },
+					}
+				: {
+						source,
+						url: "https://github.com/acme/app/pull/12",
+						item: {
+							kind: "pull-request" as const,
+							repository: "acme/app",
+							number: 12,
+							title: "Add export",
+							state: "open" as const,
+							description,
+						},
+					};
+		const { command, openExternal } = await renderActivity({
+			cards: [{ ...handoff, evidence: [evidence] }],
+			sources: [{ ...site, source }],
+			runs: [{ ...check, finishedAt: 2 }],
+		});
+		await command("show");
+		await page.getByRole("button", { name: handoff.title }).click();
+		const preview = page.getByRole("figure");
+		await expect.element(preview.getByRole("heading", { name: "Problem" })).toBeVisible();
+		await expect.element(preview.getByText("bold", { exact: true })).toBeVisible();
+		await expect.element(preview.getByText("Screenshot of the menu")).toBeInTheDocument();
+		expect(preview.element().textContent).not.toMatch(/##|\*\*|`|\]\(|unsafe/);
+		expect(preview.element().querySelector("img, script")).toBeNull();
+		await expect.element(preview.getByRole("link")).toHaveTextContent("a guide");
+		await preview.getByRole("link", { name: "a guide" }).click();
+		await expect.poll(() => openExternal.mock.lastCall?.[0]).toBe("https://example.com/guide");
+	},
+);

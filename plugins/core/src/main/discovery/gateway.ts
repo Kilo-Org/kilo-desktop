@@ -5,7 +5,7 @@ import {
 } from "@modelcontextprotocol/client";
 import { z } from "zod";
 
-import type { DiscoveryMessage } from "../../contracts";
+import type { DiscoveryGithubItem, DiscoveryIssue, DiscoveryMessage } from "../../contracts";
 import type { Grant } from "./authorization";
 import { evidence, messageKey, readText, slackPages } from "./gateway-results";
 import { jiraReads, slackReads } from "./gateway-tools";
@@ -29,6 +29,27 @@ const endpoints = {
 	jira: "https://mcp.atlassian.com/v2/mcp",
 };
 
+/** What an investigation needs from any source, however that source is reached. */
+export interface DiscoveryGateway {
+	readonly tools: readonly DiscoveryTool[];
+	close(): Promise<void>;
+	/** Whether a read that can support a proposal succeeded. */
+	checked(): boolean;
+	revoked(): boolean;
+	/** Whether this run read what the link points at. */
+	hasEvidence(url: string): boolean;
+	label(): string | undefined;
+	/** Why the results are incomplete, in words for the person. */
+	problem?(): string | undefined;
+	/** Whether a Slack message explicitly links to `other`. */
+	hasCrossLink?(slackUrl: string, other: string): boolean;
+	linkedIssue?(slackUrl: string): string | undefined;
+	linkedGithubItem?(slackUrl: string): string | undefined;
+	quote?(slackUrl: string): Promise<DiscoveryMessage | undefined>;
+	issue?(jiraUrl: string): DiscoveryIssue | undefined;
+	githubItem?(githubUrl: string): DiscoveryGithubItem | undefined;
+}
+
 type Profile = { name?: string; photo?: string };
 
 /** A single run owns this client, its evidence and the messages it found. Closing
@@ -47,9 +68,10 @@ export async function openGateway(
 	let revoked = false;
 	const failure = () => new Error(revoked ? "Reconnect required" : "Discovery read failed");
 	const client = new Client({ name: "kilo-desktop", version: "1" }, { listMaxPages: 8 });
-	if (signal.aborted || !grant.token) throw failure();
+	const token = grant.token ?? "";
+	if (signal.aborted || !token) throw failure();
 	const transport = new StreamableHTTPClientTransport(new URL(endpoints[source]), {
-		requestInit: { headers: { Authorization: `Bearer ${grant.token}` } },
+		requestInit: { headers: { Authorization: `Bearer ${token}` } },
 		async fetch(url, init) {
 			// Legacy MCP cancels the RPC, not its HTTP request or response stream.
 			const signals = [signal, AbortSignal.timeout(options.timeout)];
@@ -94,7 +116,7 @@ export async function openGateway(
 		if (!parsed?.success || !available.has(name)) return [];
 		return client
 			.callTool({ name, arguments: parsed.data }, { signal, timeout: 5_000 })
-			.then((result) => slackPages(result, grant.token, "messages"))
+			.then((result) => slackPages(result, token, "messages"))
 			.catch(() => []);
 	}
 	async function findMessage(key: string) {
@@ -128,7 +150,7 @@ export async function openGateway(
 		for (const query of [id, names.get(id)]) {
 			if (!query) continue;
 			const result = await client.callTool({ name, arguments: { query, limit: 5 } }, lookup);
-			const found = slackPages(result, grant.token, "results").flatMap((page) => {
+			const found = slackPages(result, token, "results").flatMap((page) => {
 				const match = searchedPerson(page, id);
 				return match ? [match] : [];
 			})[0];
@@ -184,7 +206,7 @@ export async function openGateway(
 					let blocks: string[] | null;
 					try {
 						result = await client.callTool({ name, arguments: parsed.data }, options);
-						blocks = readText(result, grant.token);
+						blocks = readText(result, token);
 					} catch {
 						throw failure();
 					}
@@ -202,12 +224,12 @@ export async function openGateway(
 						else results.slack(blocks, name === "slack_read_thread");
 						if (typeof parsed.data.channel_id === "string") {
 							const channel = parsed.data.channel_id;
-							const pages = slackPages(result, grant.token, "messages");
+							const pages = slackPages(result, token, "messages");
 							results.history(pages, channel, name === "slack_read_thread");
 							remember(pages.flatMap((page) => threadMessages(page, channel)));
 						}
 						if (name.startsWith("slack_search_public")) {
-							for (const page of slackPages(result, grant.token, "results")) {
+							for (const page of slackPages(result, token, "results")) {
 								const found = searchedMessages(page, self);
 								remember(found.messages);
 								for (const [channel, place] of found.places) places.set(channel, place);
@@ -225,6 +247,7 @@ export async function openGateway(
 		hasEvidence: results.hasEvidence,
 		hasCrossLink: results.hasCrossLink,
 		linkedIssue: results.linkedIssue,
+		linkedGithubItem: results.linkedGithubItem,
 		issue: results.issue,
 		quote,
 		label: results.label,

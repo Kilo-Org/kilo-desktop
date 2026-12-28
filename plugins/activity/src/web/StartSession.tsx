@@ -3,6 +3,7 @@ import { useState } from "react";
 
 import { useDomainObject, useDomainObjectState } from "@kilo-desktop/kernel/web";
 import { Composer } from "@kilo-desktop/plugin-chat/contracts";
+import { evidenceLinks } from "@kilo-desktop/plugin-core/contracts";
 import { type Workspace, Workspaces } from "@kilo-desktop/plugin-work-sessions/contracts";
 import { Button } from "@kilo-desktop/ui/components/button";
 import { ButtonGroup } from "@kilo-desktop/ui/components/button-group";
@@ -21,9 +22,7 @@ import { type Card, Tasks } from "../contracts";
 import { slackPlainText } from "./slack-text";
 
 function sessionPrompt({ action, title, why, evidence, message }: Card) {
-	const links = evidence.flatMap((item) =>
-		item.source === "slack" && item.linkedJiraUrl ? [item.url, item.linkedJiraUrl] : [item.url],
-	);
+	const links = evidence.flatMap(evidenceLinks);
 	return [
 		`Help me with this task: ${title}`,
 		`Goal: ${action}`,

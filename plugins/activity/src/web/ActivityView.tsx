@@ -15,6 +15,7 @@ import {
 } from "@kilo-desktop/ui/components/dialog";
 import { Spinner } from "@kilo-desktop/ui/components/spinner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@kilo-desktop/ui/components/tooltip";
+import { cn } from "@kilo-desktop/ui/lib/utils";
 
 import { type ActivityState, Tasks } from "../contracts";
 import { ConfirmAction } from "./ConfirmAction";
@@ -31,13 +32,23 @@ function greeting() {
 	return hour < 18 ? "Good afternoon" : "Good evening";
 }
 
+/** The middle card comes last so it sits on top where the tilted ones reach it. */
+const setupCards = [
+	["slack", "left-0 top-1.5 -rotate-12"],
+	["jira", "right-0 top-1.5 rotate-12"],
+	["github", "left-1/2 top-0 -translate-x-1/2"],
+] as const;
+
 function SetupIllustration() {
 	return (
-		<div aria-hidden className="relative mx-auto mb-2 h-16 w-32">
-			{(["slack", "jira"] as const).map((source) => (
+		<div aria-hidden className="relative mx-auto mb-2 h-16 w-56">
+			{setupCards.map(([source, position]) => (
 				<div
 					key={source}
-					className="bg-card absolute top-1 w-[4.75rem] overflow-hidden rounded-lg border shadow-sm first:left-0 first:-rotate-12 last:right-0 last:rotate-12"
+					className={cn(
+						"bg-card absolute w-[4.75rem] overflow-hidden rounded-lg border shadow-sm",
+						position,
+					)}
 				>
 					<div className={sourceTint[source]}>
 						<div className="flex items-center gap-2 px-2 py-1.5">
@@ -55,14 +66,17 @@ function SetupIllustration() {
 	);
 }
 
+const list = new Intl.ListFormat("en", { type: "conjunction" });
+
 function summary({ sources, cards, runs }: ActivityState) {
-	const names = sources
-		.filter((item) => item.accountId)
-		.map((item) => sourceNames[item.source])
-		.join(" and ");
+	const names = list.format(
+		sources.filter((item) => item.accountId).map((item) => sourceNames[item.source]),
+	);
 	if (sources.some((item) => item.status === "checking")) return `Checking ${names} for tasks...`;
-	if (sources.some((item) => item.status === "authorizing"))
+	const authorizing = sources.filter((item) => item.status === "authorizing");
+	if (authorizing.some((item) => item.source !== "github"))
 		return "Finish connecting in your browser to start the check.";
+	if (authorizing.length) return "Connecting to GitHub...";
 	const problem = sources.find((item) => item.status === "failed" || item.status === "reconnect");
 	if (problem) {
 		const name = sourceNames[problem.source];
@@ -82,7 +96,7 @@ function summary({ sources, cards, runs }: ActivityState) {
 			<span className="text-foreground font-medium">
 				{cards.length} {cards.length === 1 ? "task" : "tasks"}
 			</span>{" "}
-			from {[...origins].join(" and ")}
+			from {list.format(origins)}
 		</>
 	);
 }
@@ -142,8 +156,8 @@ export function ActivityView() {
 						<SetupIllustration />
 						<h1 className="text-2xl font-semibold tracking-tight">Set up Activity</h1>
 						<p className="text-muted-foreground mx-auto max-w-sm text-balance">
-							Connect Slack or Jira to find requests and follow-ups that need your attention. You
-							can add the other later.
+							Connect Slack, Jira or GitHub to find requests and follow-ups that need your
+							attention. You can add the others later.
 						</p>
 					</header>
 					{connections}

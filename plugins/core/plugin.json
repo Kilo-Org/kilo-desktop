@@ -34,7 +34,7 @@
 		{
 			"id": "discovery",
 			"home": "main",
-			"description": "Scoped MCP authorization and bounded read-only Kilo agent runs."
+			"description": "Scoped source authorization and bounded read-only Kilo agent runs."
 		},
 		{
 			"id": "server",

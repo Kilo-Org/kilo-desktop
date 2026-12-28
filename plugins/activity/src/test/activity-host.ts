@@ -78,6 +78,7 @@ export async function renderActivity(
 								sources: [
 									{ source: "slack", status: "disconnected", scopes: [] },
 									{ source: "jira", status: "disconnected", scopes: [] },
+									{ source: "github", status: "disconnected", scopes: [] },
 								],
 								cards: [],
 								runs: [],

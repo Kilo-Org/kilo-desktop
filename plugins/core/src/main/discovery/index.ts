@@ -1,25 +1,41 @@
 /**
- * OAuth and tool capabilities stay in main. Only the Activity coordinator may
+ * OAuth, the GitHub CLI and tool capabilities stay in main. Only the Activity coordinator may
  * request a run; changing accounts invalidates both outstanding consent and
  * active investigations. Run budgets are independent of editable history.
  */
 import { createHash } from "node:crypto";
-import { KernelError, KernelIdentity, mainHost, type PluginSdk } from "@kilo-desktop/kernel";
-import { Discovery, discoveryOwner } from "../../contracts";
+import {
+	environmentReady,
+	KernelError,
+	KernelIdentity,
+	mainHost,
+	type PluginSdk,
+} from "@kilo-desktop/kernel";
+import { Discovery, discoveryOwner, type DiscoverySource } from "../../contracts";
 import { onlyCallers } from "../agent/callers";
 import { createAuthorization } from "./authorization";
 import { openGateway } from "./gateway";
+import { createGithubAccess } from "./github-access";
+import { createGithubQuery } from "./github-cli";
+import { openGithubGateway } from "./github-gateway";
 import { investigate } from "./investigate";
 import type { DiscoveryRunner } from "./runner";
 
 const guard = onlyCallers(["kilo.activity"], "Only Activity can request discovery.");
 
-export function provideDiscovery(sdk: PluginSdk, run: DiscoveryRunner) {
+export function provideDiscovery(
+	sdk: PluginSdk,
+	run: DiscoveryRunner,
+	github = createGithubQuery(() => environmentReady(sdk)),
+) {
 	sdk.domainObjects.provide(Discovery, (ctx) => {
 		const identity = ctx.domainObjects.get(KernelIdentity)!;
 		let owner = discoveryOwner(identity.getState().primary);
 		const pending = new Map<string, AbortController>();
 		const auth = createAuthorization(sdk);
+		const githubAccess = createGithubAccess(sdk, github);
+		const disconnect = async (key: string, source: DiscoverySource) =>
+			source === "github" ? githubAccess.disconnect(key) : auth.disconnect(key, source);
 		function stop() {
 			for (const controller of pending.values()) controller.abort();
 			pending.clear();
@@ -33,7 +49,7 @@ export function provideDiscovery(sdk: PluginSdk, run: DiscoveryRunner) {
 			work: (owner: string, signal: AbortSignal) => Promise<T>,
 		) {
 			const controller = new AbortController();
-			const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(180_000)]);
+			const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(300_000)]);
 			pending.get(id)?.abort();
 			pending.set(id, controller);
 			try {
@@ -61,14 +77,17 @@ export function provideDiscovery(sdk: PluginSdk, run: DiscoveryRunner) {
 				connect({ source }, caller) {
 					guard(caller);
 					return bounded(source, async (key, signal) => {
-						const { accountId, label, scopes } = await auth.connect(key, source, signal);
+						const { accountId, label, scopes } =
+							source === "github"
+								? await githubAccess.connect(key, signal)
+								: await auth.connect(key, source, signal);
 						return { accountId, label, scopes };
 					});
 				},
 				disconnect({ source }, caller) {
 					guard(caller);
 					pending.get(source)?.abort();
-					return auth.disconnect(account(), source);
+					return disconnect(account(), source);
 				},
 				cancel({ id }, caller) {
 					guard(caller);
@@ -91,15 +110,18 @@ export function provideDiscovery(sdk: PluginSdk, run: DiscoveryRunner) {
 							run,
 							signal,
 							open: (source, grant, abort) =>
-								openGateway(
-									source,
-									grant,
-									abort,
-									(url, init) => mainHost(sdk).net.fetch(url, init),
-									(shapes) =>
-										ctx.logger.warn("Slack message not quoted", { runId: input.id, shapes }),
-								),
-							grant: (source) => auth.get(key, source, signal),
+								source === "github"
+									? openGithubGateway(grant, abort, github)
+									: openGateway(
+											source,
+											grant,
+											abort,
+											(url, init) => mainHost(sdk).net.fetch(url, init),
+											(shapes) =>
+												ctx.logger.warn("Slack message not quoted", { runId: input.id, shapes }),
+										),
+							grant: async (source) =>
+								source === "github" ? githubAccess.get(key) : auth.get(key, source, signal),
 							trace: (name, failure) =>
 								failure
 									? ctx.logger.warn("Discovery operation failed", {
@@ -118,7 +140,7 @@ export function provideDiscovery(sdk: PluginSdk, run: DiscoveryRunner) {
 						await Promise.all(
 							result.outcomes
 								.filter((item) => item.status === "reconnect")
-								.map(({ source }) => auth.disconnect(key, source)),
+								.map(({ source }) => disconnect(key, source)),
 						);
 						return result;
 					});

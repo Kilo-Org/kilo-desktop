@@ -10,6 +10,7 @@ import { definePlugin, KernelError, KernelIdentity, mainHost } from "@kilo-deskt
 import {
 	Discovery,
 	discoveryOwner,
+	discoverySource,
 	Models,
 	type DiscoverySuggestion,
 } from "@kilo-desktop/plugin-core/contracts";
@@ -25,7 +26,7 @@ const disconnected = (source: Source): SourceState => ({
 });
 const empty = (): ActivityState => ({
 	signedIn: false,
-	sources: [disconnected("slack"), disconnected("jira")],
+	sources: discoverySource.options.map(disconnected),
 	cards: [],
 	runs: [],
 });
@@ -83,15 +84,16 @@ export const activityMainEntry = definePlugin({
 					...state,
 					signedIn: !!owner,
 					cards: state.cards.filter((card) => !expired(card.updatedAt)),
-					sources: state.sources.map((item) =>
-						item.status === "checking" || item.status === "authorizing"
-							? {
-									...item,
-									status: item.accountId ? "failed" : "reconnect",
-									message: "Check interrupted. Try again.",
-								}
-							: item,
-					),
+					// A queue saved before a source existed doesn't list it.
+					sources: empty().sources.map((unknown) => {
+						const item = state.sources.find(({ source }) => source === unknown.source) ?? unknown;
+						if (item.status !== "checking" && item.status !== "authorizing") return item;
+						return {
+							...item,
+							status: item.accountId ? "failed" : "reconnect",
+							message: "Check interrupted. Try again.",
+						};
+					}),
 					runs: state.runs
 						.filter((run) => !expired(run.startedAt))
 						.map((run) =>
@@ -142,7 +144,7 @@ export const activityMainEntry = definePlugin({
 						return {
 							...item,
 							status: "failed",
-							message: error ?? "Kilo could not finish this check. Try again.",
+							message: error ?? result.message ?? "Kilo could not finish this check. Try again.",
 						};
 					return {
 						...item,

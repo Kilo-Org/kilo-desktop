@@ -53,6 +53,30 @@ export class DesktopToolsPage {
 			.toContain("Kilo Desktop chat");
 	}
 
+	/**
+	 * Calls kilo.work-sessions' `open_work_session` with no chat attached: it
+	 * refuses before creating anything, so the refusal proves the tool is served.
+	 */
+	async verifyOpenWorkSessionNeedsAChat(): Promise<void> {
+		const connection = await this.connection();
+		await expect
+			.poll(
+				async () => {
+					const result = await this.callDesktopTool(
+						connection,
+						"work_sessions_open_work_session",
+						{},
+					);
+					return result.content.map((part) => part.text ?? "").join("\n");
+				},
+				{
+					message: "open_work_session should answer through Kilo that it needs a chat",
+					timeout: MCP_CONNECT_TIMEOUT_MS,
+				},
+			)
+			.toContain("originating Kilo chat session");
+	}
+
 	private connection(): Promise<KiloConnection> {
 		return kiloServerConnection();
 	}

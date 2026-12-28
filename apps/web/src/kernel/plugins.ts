@@ -23,6 +23,8 @@ import marketplaceManifest from "@kilo-desktop/plugin-marketplace/plugin.json";
 import { marketplaceWebEntry } from "@kilo-desktop/plugin-marketplace/web";
 import notebookManifest from "@kilo-desktop/plugin-notebook/plugin.json";
 import { notebookWebEntry } from "@kilo-desktop/plugin-notebook/web";
+import nvidiaManifest from "@kilo-desktop/plugin-nvidia/plugin.json";
+import { nvidiaWebEntry } from "@kilo-desktop/plugin-nvidia/web";
 import pagesManifest from "@kilo-desktop/plugin-pages/plugin.json";
 import { pagesWebEntry } from "@kilo-desktop/plugin-pages/web";
 import shellManifest from "@kilo-desktop/plugin-shell/plugin.json";
@@ -50,6 +52,7 @@ export const WEB_ENTRIES: Readonly<Record<string, PluginEntry>> = {
 	[localInferenceManifest.id]: localInferenceWebEntry,
 	[environmentsManifest.id]: environmentsWebEntry,
 	[anacondaManifest.id]: anacondaWebEntry,
+	[nvidiaManifest.id]: nvidiaWebEntry,
 	[boardManifest.id]: boardWebEntry,
 	[workSessionDesktopManifest.id]: workSessionDesktopWebEntry,
 	[developerManifest.id]: developerWebEntry,

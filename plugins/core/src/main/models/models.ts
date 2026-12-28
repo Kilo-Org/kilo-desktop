@@ -14,6 +14,7 @@ import {
 	KiloAccount,
 	KiloServer,
 	Models,
+	ServerEnv,
 	type AccountState,
 	type ModelsState,
 } from "../../contracts";
@@ -30,6 +31,7 @@ import { fetchGatewayModelDetails, GATEWAY_CATALOG_FRESH_MS } from "./gateway-ca
 import type { CreateKiloModelsClient, KiloModelsClient } from "./kilo-models-client";
 import { openModelPreferences, type SavedPreferenceSources } from "./preferences";
 import { presentEnvNames } from "./present-env";
+import { sanitizeContributedEnv, scrubInheritedServerEnv } from "../server-env-policy";
 
 /**
  * The `kilo.core/models` domain object: every model the app can use, with
@@ -83,6 +85,15 @@ const CREDENTIAL_CALLERS: ReadonlySet<string> = new Set([CORE_PLUGIN_ID, "kilo.s
 
 const EMPTY_LIST_RETRIES = 5;
 
+function stringEnv(value: unknown): Record<string, string> | undefined {
+	if (!value || typeof value !== "object") return undefined;
+	const entries: [string, string][] = [];
+	for (const [name, item] of Object.entries(value)) {
+		if (typeof item === "string") entries.push([name, item]);
+	}
+	return entries.length > 0 ? Object.fromEntries(entries) : undefined;
+}
+
 function assertCredentialCaller(caller: DomainObjectCaller): void {
 	if (CREDENTIAL_CALLERS.has(caller.pluginId)) return;
 	if (caller.pluginId === KERNEL_OWNER && caller.process === "main") return;
@@ -101,6 +112,7 @@ function explainOAuthFailure(error: unknown, fallback: string): never {
 interface AccountKey {
 	readonly signedIn: boolean | null;
 	readonly organizationId: string | null;
+	readonly accountVersion: string | null;
 }
 
 /** Who is signed in and in which organisation; an unread profile keeps the last organisation. */
@@ -108,6 +120,9 @@ function accountKey(state: AccountState, previous: AccountKey | undefined): Acco
 	return {
 		signedIn: state.signedIn,
 		organizationId: state.profile ? state.profile.currentOrgId : (previous?.organizationId ?? null),
+		accountVersion: state.profile
+			? (state.profile.accountVersion ?? null)
+			: (previous?.accountVersion ?? null),
 	};
 }
 
@@ -273,6 +288,66 @@ export async function activateModels(sdk: PluginSdk, options: ModelsOptions): Pr
 		return windows;
 	}
 
+	function contributedProviderInfo(): {
+		baseUrls: Record<string, string>;
+		envSources: Record<string, string>[];
+	} {
+		const baseUrls = Object.create(null) as Record<string, string>;
+		const envSources: Record<string, string>[] = [];
+		for (const contribution of sdk.extensions.list(AiProviderPoint)) {
+			try {
+				const config = contribution.implementation?.read();
+				if (!config) continue;
+				const options = config.entry.options;
+				if (options && typeof options === "object" && !Array.isArray(options)) {
+					const baseURL = (options as Record<string, unknown>).baseURL;
+					if (typeof baseURL === "string") baseUrls[contribution.metadata.aiProviderId] = baseURL;
+				}
+				const env = stringEnv(config.env);
+				if (env) envSources.push(env);
+			} catch {
+				// A failing contribution is skipped rather than breaking every provider's classification.
+			}
+		}
+		return { baseUrls, envSources };
+	}
+
+	/**
+	 * The environment Kilo resolves `{env:NAME}` against, mirroring the server's
+	 * inherited-env scrubbing and reserved-key filtering. Contributed values use
+	 * last-write-wins by contribution recency on the server; that order lives in
+	 * the agent's env manager, so conflicting values here stay unresolved rather
+	 * than risk classifying with a value the server does not use.
+	 */
+	function providerResolutionEnv(
+		contributedEnvSources: readonly Readonly<Record<string, string>>[],
+	): Record<string, string | undefined> {
+		const env = scrubInheritedServerEnv(options.env ?? process.env);
+		const sources: Record<string, string>[] = [];
+		for (const contribution of sdk.extensions.list(ServerEnv)) {
+			try {
+				const values = stringEnv(contribution.implementation?.read());
+				if (values) sources.push(sanitizeContributedEnv(values).env);
+			} catch {
+				// A failing server-env contribution is skipped.
+			}
+		}
+		for (const source of contributedEnvSources) sources.push(sanitizeContributedEnv(source).env);
+		const valuesByName = new Map<string, Set<string>>();
+		for (const source of sources) {
+			for (const [name, value] of Object.entries(source)) {
+				const values = valuesByName.get(name) ?? new Set<string>();
+				values.add(value);
+				valuesByName.set(name, values);
+			}
+		}
+		for (const [name, values] of valuesByName) {
+			if (values.size === 1) env[name] = [...values][0];
+			else delete env[name];
+		}
+		return env;
+	}
+
 	function assertManagedHere(aiProviderId: string): void {
 		if (aiProviderId === KILO_AI_PROVIDER_ID) {
 			throw new KernelError("BUSINESS", "Kilo's gateway is connected by signing in to Kilo.");
@@ -345,11 +420,14 @@ export async function activateModels(sdk: PluginSdk, options: ModelsOptions): Pr
 			return;
 		}
 		emptyListReads = 0;
+		const contributedProvider = contributedProviderInfo();
 		const mapped = mapAiProviderList({
 			list,
 			config,
 			contributed: contributedAiProviders(),
 			contributedContextWindows: contributedContextWindows(),
+			contributedBaseUrls: contributedProvider.baseUrls,
+			env: providerResolutionEnv(contributedProvider.envSources),
 			authMethods,
 		});
 		models.update(({ configuredModel: _previous, ...state }) => ({
@@ -387,7 +465,12 @@ export async function activateModels(sdk: PluginSdk, options: ModelsOptions): Pr
 				let key = accountKey(account.getState(), undefined);
 				account.subscribe((state) => {
 					const next = accountKey(state, key);
-					if (next.signedIn === key.signedIn && next.organizationId === key.organizationId) return;
+					if (
+						next.signedIn === key.signedIn &&
+						next.organizationId === key.organizationId &&
+						next.accountVersion === key.accountVersion
+					)
+						return;
 					key = next;
 					// Synchronously: see the design comment.
 					accountChanges += 1;

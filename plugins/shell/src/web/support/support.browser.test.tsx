@@ -1,13 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 
-import {
-	definePlugin,
-	KernelError,
-	KernelOs,
-	type DomainObjectProvider,
-	type PluginEntry,
-} from "@kilo-desktop/kernel";
+import { definePlugin, KernelError, KernelOs, type PluginEntry } from "@kilo-desktop/kernel";
 import { createPluginHost, type PluginHost } from "@kilo-desktop/kernel/testing/plugin-host";
 import coreManifest from "@kilo-desktop/plugin-core/plugin.json";
 import {
@@ -20,13 +14,12 @@ import {
 import shellManifest from "../../../plugin.json";
 import {
 	Notifications,
+	RESTART_SERVER_COMMAND,
 	SHELL_DEFINITIONS,
 	SupportRow,
-	type Notice,
 	type NotificationContent,
 } from "../../contracts";
 import { activateSupport } from "./index";
-import { RESTART_SERVER_COMMAND } from "./server-failure-notice";
 
 const CONFIG_PATH = "/Users/me/.config/kilo/kilo.jsonc";
 
@@ -41,69 +34,39 @@ interface BootOptions {
 	readonly status?: ServerStatus;
 	readonly userConfigFile?: () => UserConfigFile;
 	readonly showItemInFolder?: () => void;
-	/** Leaves kilo.shell's notifications unprovided (a browser build). */
-	readonly withoutNotifications?: boolean;
 }
 
-/** The support area over a kilo.core server and kilo.shell notifications the test controls. */
+/** The support area over a kilo.core server and kilo.shell notifications the test provides. */
 async function bootSupport(options: BootOptions = {}) {
 	const restart = vi.fn();
+	const status: ServerStatus = options.status ?? { status: "ready", version: "7.8.17" };
 	const toasts: NotificationContent[] = [];
-	let setStatus: (status: ServerStatus) => void = () => {};
-	let notices: () => Record<string, Notice> = () => ({});
 
 	const coreMain: PluginEntry = definePlugin({
 		register(sdk) {
-			const server: DomainObjectProvider<typeof KiloServer> = sdk.domainObjects.provide(
-				KiloServer,
-				() => ({
-					initialState: options.status ?? { status: "ready", version: "7.8.17" },
-					methods: {
-						connect: () => {
-							throw new KernelError("UNAVAILABLE", "Not in this test.");
-						},
-						restart,
-						disposeInstance: () => {},
-						userConfigFile: options.userConfigFile ?? (() => ({ path: CONFIG_PATH, exists: true })),
+			sdk.domainObjects.provide(KiloServer, () => ({
+				initialState: status,
+				methods: {
+					connect: () => {
+						throw new KernelError("UNAVAILABLE", "Not in this test.");
 					},
-				}),
-			);
-			setStatus = (status) => server.setState(status);
+					restart,
+					disposeInstance: () => {},
+					userConfigFile: options.userConfigFile ?? (() => ({ path: CONFIG_PATH, exists: true })),
+				},
+			}));
 		},
 	});
 	const shellMain: PluginEntry = definePlugin({
 		register(sdk) {
-			if (options.withoutNotifications) return;
-			const notifications: DomainObjectProvider<typeof Notifications> = sdk.domainObjects.provide(
-				Notifications,
-				() => ({
-					initialState: { notices: {} },
-					methods: {
-						toast: (content) => void toasts.push(content),
-						post: ({ id, ...content }, caller) => {
-							const key = `${caller.pluginId}/${id}`;
-							notifications.setState({
-								notices: {
-									...notifications.state.notices,
-									[key]: {
-										...content,
-										id: key,
-										pluginId: caller.pluginId,
-										createdAt: 0,
-									},
-								},
-							});
-							return key;
-						},
-						dismiss: ({ id }, caller) => {
-							const { [`${caller.pluginId}/${id}`]: _dismissed, ...rest } =
-								notifications.state.notices;
-							notifications.setState({ notices: rest });
-						},
-					},
-				}),
-			);
-			notices = () => notifications.state.notices;
+			sdk.domainObjects.provide(Notifications, () => ({
+				initialState: { notices: {} },
+				methods: {
+					toast: (content) => void toasts.push(content),
+					post: ({ id }) => id ?? "",
+					dismiss: () => {},
+				},
+			}));
 		},
 	});
 
@@ -134,94 +97,16 @@ async function bootSupport(options: BootOptions = {}) {
 		restart,
 		toasts,
 		showItemInFolder,
-		setStatus: (status: ServerStatus) => setStatus(status),
-		notices: () => notices(),
 	};
 }
 
-describe("Kilo server failures", () => {
-	it("stays quiet while the server starts normally", async () => {
-		const { setStatus, notices, host } = await bootSupport({ status: { status: "starting" } });
-
-		setStatus({ status: "ready", version: "7.8.17" });
-
-		// The renderer's mirror showing "ready" means its notice watcher saw it.
-		await vi.waitFor(() =>
-			expect(host.renderer.kernelSdk.domainObjects.get(KiloServer)?.getState()).toMatchObject({
-				status: "ready",
-			}),
-		);
-		expect(notices()).toEqual({});
-	});
-
-	it("posts one notice on failure, offers a restart and clears once running", async () => {
-		const { setStatus, notices, restart, host } = await bootSupport({
-			status: { status: "starting" },
-		});
-
-		setStatus({ status: "error", message: "Kilo server exited unexpectedly (exit code 1)." });
-		await vi.waitFor(() =>
-			expect(Object.values(notices())).toEqual([
-				expect.objectContaining({
-					level: "error",
-					title: "Kilo isn't running",
-					description: "Kilo server exited unexpectedly (exit code 1).",
-					action: { label: "Restart", command: RESTART_SERVER_COMMAND },
-				}),
-			]),
-		);
+describe("Restart Kilo", () => {
+	it("restarts the server", async () => {
+		const { host, restart } = await bootSupport({ status: { status: "error" } });
 
 		await host.renderer.commands.execute(RESTART_SERVER_COMMAND);
+
 		await vi.waitFor(() => expect(restart).toHaveBeenCalledOnce());
-
-		setStatus({ status: "error", message: "Exited again." });
-		await vi.waitFor(() =>
-			expect(Object.values(notices())).toEqual([
-				expect.objectContaining({ description: "Exited again." }),
-			]),
-		);
-		setStatus({ status: "ready", version: "7.8.17" });
-		await vi.waitFor(() => expect(notices()).toEqual({}));
-	});
-
-	it("shows the server's own output with the failure, so the user can fix its cause", async () => {
-		const { setStatus, notices } = await bootSupport({ status: { status: "starting" } });
-
-		setStatus({
-			status: "error",
-			message: "Kilo server exited before becoming ready (code 1).",
-			detail: "Configuration is invalid\n↳ Unrecognized key: reasoning_display",
-		});
-
-		await vi.waitFor(() =>
-			expect(Object.values(notices())).toEqual([
-				expect.objectContaining({
-					description: "Kilo server exited before becoming ready (code 1).",
-					detail: "Configuration is invalid\n↳ Unrecognized key: reasoning_display",
-				}),
-			]),
-		);
-	});
-
-	it("reports a server that already failed when the window opens", async () => {
-		const { notices } = await bootSupport({ status: { status: "error" } });
-		await vi.waitFor(() =>
-			expect(Object.values(notices())).toEqual([
-				expect.not.objectContaining({ description: expect.anything() }),
-			]),
-		);
-	});
-
-	it("stays quiet without kilo.shell's notifications", async () => {
-		const { setStatus, host } = await bootSupport({ withoutNotifications: true });
-		setStatus({ status: "error", message: "down" });
-		// The failure reached the renderer's watcher, which found no notifications.
-		await vi.waitFor(() =>
-			expect(host.renderer.kernelSdk.domainObjects.get(KiloServer)?.getState()).toMatchObject({
-				status: "error",
-			}),
-		);
-		expect(host.renderer.kernelSdk.domainObjects.get(Notifications)).toBeNull();
 	});
 });
 

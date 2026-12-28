@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
+import { KernelError } from "@kilo-desktop/kernel";
 import type { Pane } from "@kilo-desktop/plugin-work-sessions/contracts";
 
 import {
@@ -350,6 +351,21 @@ describe("the plan pane", () => {
 		expect(body.agent).toBe("code");
 		expect(body.parts.some((part) => part.text === "Implement the plan above.")).toBe(true);
 		await expect.element(planPane().getByTestId("chat-pane-plan-approved")).toBeVisible();
+	});
+
+	it("doesn't ask for it while the chat's folder is missing and can't be recreated", async () => {
+		const fake = server(planTurn());
+		await show(fake, {
+			otherPanes: [planPaneOf("ses_a")],
+			restoreCopy: () => {
+				throw new KernelError("BUSINESS", "Could not recreate the worktree.");
+			},
+		});
+
+		await planPane().getByTestId("chat-pane-plan-approve").click(WAIT);
+
+		await expect.element(page.getByText("Could not recreate the worktree."), WAIT).toBeVisible();
+		expect(fake.requestsTo("POST", "/session/ses_a/prompt_async")).toEqual([]);
 	});
 
 	it("says when the chat has no plan yet", async () => {

@@ -7,7 +7,8 @@
  *   view <branch>` searches (its finder), so both paths pick the same PR;
  * - `u<i>`: the same for the upstream branch name when it differs, which is
  *   what `gh pr view` without an argument resolves through branch config;
- * - `c<i>`: PRs associated with HEAD, standing in for the open-PR SHA search.
+ * - `c<i>`: PRs associated with the branch's commit, standing in for the
+ *   open-PR SHA search; left out for a branch deleted locally.
  *
  * Nodes are requested in the `gh pr view --json` field names so the
  * per-directory parsers read them unchanged. Every name and SHA travels as a
@@ -25,7 +26,8 @@ export interface BatchLookup {
 	readonly branch: string;
 	/** The upstream branch name without its remote, when it differs from `branch`. */
 	readonly upstreamBranch: string | null;
-	readonly sha: string;
+	/** The branch's commit; null when it was deleted locally. */
+	readonly sha: string | null;
 }
 
 export interface BatchNodes {
@@ -47,14 +49,18 @@ export function batchQueryArgs(
 		["name", repository.name],
 	];
 	lookups.forEach((lookup, index) => {
-		variables.push(`$b${index}: String!`, `$c${index}: GitObjectID!`);
-		values.push([`b${index}`, lookup.branch], [`c${index}`, lookup.sha]);
+		variables.push(`$b${index}: String!`);
+		values.push([`b${index}`, lookup.branch]);
 		fields.push(
 			`b${index}: pullRequests(headRefName: $b${index}, ${NAME_LOOKUP}) { nodes { ${NODE_FIELDS} } }`,
 		);
-		fields.push(
-			`c${index}: object(oid: $c${index}) { ... on Commit { associatedPullRequests(first: 5) { nodes { ${NODE_FIELDS} } } } }`,
-		);
+		if (lookup.sha) {
+			variables.push(`$c${index}: GitObjectID!`);
+			values.push([`c${index}`, lookup.sha]);
+			fields.push(
+				`c${index}: object(oid: $c${index}) { ... on Commit { associatedPullRequests(first: 5) { nodes { ${NODE_FIELDS} } } } }`,
+			);
+		}
 		if (lookup.upstreamBranch) {
 			variables.push(`$u${index}: String!`);
 			values.push([`u${index}`, lookup.upstreamBranch]);

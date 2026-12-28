@@ -12,7 +12,7 @@ import { SkeletonText } from "@kilo-desktop/ui/components/skeleton";
 import { SUMMARY_CARD_SURFACE, SummaryCard } from "@kilo-desktop/ui/components/summary-card";
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
-import { KILO_PROFILE_URL } from "../kilo-account";
+import { KILO_PROFILE_URL, resolveOrganizationAccess } from "../kilo-account";
 import { useKiloAccount } from "../use-kilo-account";
 import { KiloGatewayAccountLoadingState, KiloGatewayAccountPanel } from "./KiloGatewayAccountPanel";
 
@@ -32,6 +32,7 @@ export function KiloAccountPanel() {
 	const showInlineRecovery = showDeviceAuth || profileFailed;
 	const showAccountDetails = signedIn || showInlineRecovery;
 	const email = auth.profile?.profile.email;
+	const orgAccess = resolveOrganizationAccess(auth.profile);
 
 	const target = useSettingsTarget("kilo.shell/kilo-account");
 	if (initialLoading) return <KiloRowLoading connected={connected} />;
@@ -64,6 +65,7 @@ export function KiloAccountPanel() {
 								profileFailed,
 								expired: auth.signInExpired,
 								email,
+								orgAccessStatus: orgAccess.status,
 							})}
 						</SummaryCard.Description>
 					</SummaryCard.Content>
@@ -85,7 +87,7 @@ export function KiloAccountPanel() {
 						{/* Sign-out stays available whenever credentials exist, even when
 						    the profile fetch failed — otherwise that state is unrecoverable
 						    from this page. */}
-						{auth.signedIn === true ? (
+						{auth.signedIn === true || auth.signInExpired ? (
 							<Button
 								type="button"
 								variant="secondary"
@@ -96,17 +98,34 @@ export function KiloAccountPanel() {
 								Sign out
 							</Button>
 						) : null}
-						{!signedIn && !profileFailed && !showDeviceAuth && !auth.signOutError ? (
-							<Button
-								type="button"
-								variant="secondary"
-								disabled={auth.connectionUnavailable}
-								onClick={() => auth.signIn()}
-								data-qa-id="account-kilo-sign-in"
-							>
-								<LogInIcon data-icon="inline-start" />
-								Sign in
-							</Button>
+						{!signedIn &&
+						!profileFailed &&
+						!showDeviceAuth &&
+						!auth.signOutError &&
+						!auth.signInExpired ? (
+							auth.legacyAccount ? (
+								<Button
+									type="button"
+									variant="secondary"
+									disabled={auth.connectionUnavailable}
+									onClick={() => auth.reconnect()}
+									data-qa-id="account-kilo-reconnect"
+								>
+									<LogInIcon data-icon="inline-start" />
+									Reconnect
+								</Button>
+							) : (
+								<Button
+									type="button"
+									variant="secondary"
+									disabled={auth.connectionUnavailable}
+									onClick={() => auth.signIn()}
+									data-qa-id="account-kilo-sign-in"
+								>
+									<LogInIcon data-icon="inline-start" />
+									Sign in
+								</Button>
+							)
 						) : null}
 					</SummaryCard.Actions>
 				</SummaryCard.Row>
@@ -154,12 +173,23 @@ function kiloDescription(input: {
 	profileFailed: boolean;
 	expired: boolean;
 	email: string | undefined;
+	orgAccessStatus: "ready" | "needs_authorization" | "blocked" | "context_unavailable";
 }): string {
 	if (input.unavailableMessage) return input.unavailableMessage;
 	if (input.showDeviceAuth) return "Finish connecting your Kilo account.";
 	if (input.profileFailed) return "Your account is connected, but its profile could not be loaded.";
-	if (input.signedIn) return `Signed in as ${input.email ?? "your Kilo account"}`;
-	if (input.expired) return "Your sign-in has expired or was revoked. Sign in again.";
+	if (input.signedIn) {
+		const base = `Signed in as ${input.email ?? "your Kilo account"}`;
+		if (input.orgAccessStatus === "needs_authorization") {
+			return `${base} · Organization authorization required`;
+		}
+		if (input.orgAccessStatus === "blocked") {
+			return `${base} · Organization access blocked`;
+		}
+		return base;
+	}
+	if (input.expired)
+		return "Your sign-in has expired or was revoked. Sign out, then sign in again.";
 	return "Not signed in.";
 }
 

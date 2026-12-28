@@ -1,25 +1,26 @@
+import path from "node:path";
+
 import { KernelError, type DomainObjectHandle } from "@kilo-desktop/kernel";
 import type { Pane, Panes } from "@kilo-desktop/plugin-work-sessions/contracts";
 
 import {
+	FILE_ENTITY,
 	NOTEBOOK_PANE_KIND,
 	NOTEBOOK_PANE_METADATA,
 	notebookFileOf,
 	notebookIdOf,
 	type NotebookOpenFileResult,
+	type NotebookSummary,
+	type OpenedNotebook,
 } from "../contracts/index.js";
-
-export interface NotebookPaneSummary {
-	readonly notebook_id: string;
-	readonly title: string;
-	readonly active: boolean;
-}
 
 export interface NotebookPanesOptions {
 	readonly panes: () => DomainObjectHandle<typeof Panes> | null;
 	readonly openFile: (path: string) => Promise<NotebookOpenFileResult>;
 	readonly createId: () => string;
 }
+
+const PANES_UNAVAILABLE = "Panes are unavailable. The sessions plugin may not be loaded.";
 
 const basename = (filePath: string) => filePath.replaceAll("\\", "/").split("/").at(-1) ?? filePath;
 
@@ -35,9 +36,20 @@ function withoutOpenState(metadata: Readonly<Record<string, string>>): Record<st
 	return rest;
 }
 
+function openedNotebook(pane: Pane): OpenedNotebook {
+	const notebookId = notebookIdOf(pane);
+	const file = notebookFileOf(pane);
+	return {
+		paneId: pane.id,
+		title: pane.title,
+		...(notebookId ? { notebookId } : {}),
+		...(file ? { path: file } : {}),
+	};
+}
+
 /**
- * Gives Notebook panes their notebooks, in main. A pane opened without one
- * gets a new notebook id; a pane opened for a file (an opener, the agent, a
+ * Opens and lists Notebook panes and gives them their notebooks, in main. A
+ * pane opened without one gets a new notebook id; a pane opened for a file (an opener, the agent, a
  * handed-over tab) shows `opening` while the runtime opens the file, then
  * the daemon's id for it and the file's name, or `error` and why. Each pane
  * resolves once at a time; asking again while it resolves waits for it.
@@ -62,20 +74,43 @@ export class NotebookPanes {
 		return resolving;
 	}
 
-	list(workSessionId: string): readonly NotebookPaneSummary[] {
-		const panes = this.#options.panes()?.getState().byWorkSession[workSessionId];
-		if (!panes) return [];
-		return panes.panes.flatMap((pane) => {
-			const notebookId = pane.kind === NOTEBOOK_PANE_KIND ? notebookIdOf(pane) : undefined;
+	list(workSessionId: string): NotebookSummary[] {
+		const { activePaneId } = this.#panes().getState().byWorkSession[workSessionId] ?? {};
+		return this.#notebookPanes(workSessionId).flatMap((pane) => {
+			const notebookId = notebookIdOf(pane);
 			return notebookId
-				? [{ notebook_id: notebookId, title: pane.title, active: pane.id === panes.activePaneId }]
+				? [{ notebookId, title: pane.title, active: pane.id === activePaneId }]
 				: [];
 		});
 	}
 
-	/** The pane showing a notebook file, by its path. */
-	findFile(workSessionId: string, notebookPath: string): Pane | undefined {
-		return this.#notebookPanes(workSessionId).find((pane) => notebookFileOf(pane) === notebookPath);
+	/** Opens a new notebook in the work session. */
+	async open(workSessionId: string): Promise<OpenedNotebook> {
+		const pane = await this.#panes().methods.open({ workSessionId, kind: NOTEBOOK_PANE_KIND });
+		return openedNotebook(await this.resolve(workSessionId, pane.id));
+	}
+
+	/** Opens a notebook file in the work session, in the pane already showing it when there is one. */
+	async openFile(workSessionId: string, file: string): Promise<OpenedNotebook> {
+		const panes = this.#panes();
+		if (!path.isAbsolute(file)) {
+			throw new KernelError("VALIDATION", "Notebook paths must be absolute.");
+		}
+		const existing = this.#notebookPanes(workSessionId).find(
+			(pane) => notebookFileOf(pane) === file,
+		);
+		const pane = existing
+			? await panes.methods.open({
+					workSessionId,
+					kind: NOTEBOOK_PANE_KIND,
+					paneId: existing.id,
+					metadata: existing.metadata,
+				})
+			: await panes.methods.openObject({ workSessionId, ref: { type: FILE_ENTITY, id: file } });
+		if (!pane || pane.kind !== NOTEBOOK_PANE_KIND) {
+			throw new KernelError("UNAVAILABLE", "Notebook files can't be opened in a pane here.");
+		}
+		return openedNotebook(await this.resolve(workSessionId, pane.id));
 	}
 
 	/** Where a connected notebook is shown. */
@@ -89,6 +124,12 @@ export class NotebookPanes {
 			if (pane) return { workSessionId, pane };
 		}
 		return undefined;
+	}
+
+	#panes(): DomainObjectHandle<typeof Panes> {
+		const panes = this.#options.panes();
+		if (!panes) throw new KernelError("UNAVAILABLE", PANES_UNAVAILABLE);
+		return panes;
 	}
 
 	#notebookPanes(workSessionId: string): readonly Pane[] {
@@ -108,8 +149,7 @@ export class NotebookPanes {
 	}
 
 	async #resolve(workSessionId: string, paneId: string): Promise<Pane> {
-		const panes = this.#options.panes();
-		if (!panes) throw new KernelError("UNAVAILABLE", "Panes are unavailable.");
+		const panes = this.#panes();
 		const pane = this.#current(workSessionId, paneId);
 		if (notebookIdOf(pane)) return pane;
 		const file = notebookFileOf(pane);

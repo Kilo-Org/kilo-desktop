@@ -99,12 +99,12 @@ export function OnboardingFrame({
 				data-qa-id="onboarding-overlay"
 				data-step={stepKey}
 				overlayClassName="bg-background supports-backdrop-filter:backdrop-blur-none data-open:animate-none!"
-				className="top-0 left-0 flex h-dvh w-screen max-w-none translate-x-0 translate-y-0 flex-col gap-0 rounded-none p-0 ring-0 data-open:animate-none! sm:max-w-none"
+				className="bg-background top-0 left-0 flex h-dvh w-screen max-w-none translate-x-0 translate-y-0 flex-col gap-0 rounded-none p-0 ring-0 data-open:animate-none! sm:max-w-none"
 			>
 				<MotionConfig reducedMotion="user">
 					<header
 						className={cn(
-							"drag-region absolute inset-x-0 top-0 z-10 flex h-12 items-center justify-end pr-3 pl-[84px]",
+							"drag-region absolute inset-x-0 top-0 z-10 flex h-12 items-center justify-end pr-[calc(0.75rem+var(--window-controls-width))] pl-[84px]",
 							layout === "card" && "bg-background",
 						)}
 					>

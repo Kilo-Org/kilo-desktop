@@ -27,7 +27,7 @@ test("an active chat's top bar, tab strip and right rail controls are named, foc
 		await chatComposerPage.verifyChatStarted(data.prompt);
 		await chatComposerPage.verifyAssistantReplyVisible(data.reply);
 		await chatComposerPage.verifySessionTitled(data.title);
-		const topBarControls = ["Toggle navigation", "Agents", "Add tab group", "Carousel"];
+		const topBarControls = ["Toggle navigation", "Agents", "Add tab group", "Layout"];
 		await appShellPage.verifyChromeControls(topBarControls);
 		await chatComposerPage.verifyChatTab(data.title, true);
 		await chatComposerPage.verifyChatTabControls(data.title);

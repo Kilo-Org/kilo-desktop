@@ -4,12 +4,14 @@ import type { ReactNode } from "react";
 
 import { useDomainObject } from "@kilo-desktop/kernel/web";
 import { Chats } from "@kilo-desktop/plugin-core/contracts";
+import { toast } from "@kilo-desktop/ui/components/sonner";
 
+import { useWorkFolderOf, WorkFolderProvider } from "../composer/missing-folder";
 import { IMPLEMENTING_AGENT } from "../plan/use-approve-plan";
 import { useTranscriptAui } from "../thread/transcript-scope";
 import { ChatConnectionProvider } from "./chat-connection";
 import type { ChatServices } from "./chat-services";
-import { chatSystemPrompt } from "./system-prompt";
+import { chatSystemPrompt } from "../../shared/system-prompt";
 import { useChatRuntime } from "./use-chat-runtime";
 
 export interface ChatMirrorServices {
@@ -80,8 +82,17 @@ function MirrorRuntime({
 			.catch(() => undefined);
 		return chatSystemPrompt(chat?.workspaceFolders ?? [], config?.instructions ?? []);
 	};
+	const workFolder = useWorkFolderOf(workSessionId);
 	const runtime = useChatRuntime({
 		services,
+		// These panes have no composer to show the notice above.
+		prepareFolder: () =>
+			workFolder.prepare().catch((error: unknown) => {
+				toast.error("Workspace folder missing", {
+					description: error instanceof Error ? error.message : String(error),
+				});
+				throw error;
+			}),
 		chatId,
 		directoryOf,
 		createChat: cannotStartChats,
@@ -91,7 +102,7 @@ function MirrorRuntime({
 	const aui = useTranscriptAui();
 	return (
 		<AssistantRuntimeProvider aui={aui} runtime={runtime}>
-			{children}
+			<WorkFolderProvider value={workFolder}>{children}</WorkFolderProvider>
 		</AssistantRuntimeProvider>
 	);
 }

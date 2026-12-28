@@ -126,6 +126,7 @@ function useWriter(): SourceControlWriter | null {
 /** One subscription for the header control: repository reads, its pull request and runners. */
 export function useRepositoryActions(
 	directory: string,
+	workSessionId: string,
 	progressStore: ActionProgress,
 ): RepositoryActions | null {
 	const repository = useDomainObject(Repository);
@@ -233,6 +234,11 @@ export function useRepositoryActions(
 		return repository;
 	}
 
+	function requirePullRequests() {
+		if (!pullRequests) throw new Error("Git isn't available.");
+		return pullRequests;
+	}
+
 	function requireWriter() {
 		if (!writer) throw new Error("Kilo text generation is unavailable.");
 		return writer;
@@ -285,7 +291,7 @@ export function useRepositoryActions(
 		step("Generating PR content...", "generate pull request content");
 		const headBranch = await readCheckedOutBranch();
 		const baseBranch = defaultBranch!;
-		const context = await requireRepository().methods.pullRequestContext({
+		const context = await requirePullRequests().methods.context({
 			directory,
 			baseBranch,
 		});
@@ -297,16 +303,14 @@ export function useRepositoryActions(
 		});
 		track(GIT_TELEMETRY_EVENTS.pullRequestContentGenerated);
 		step("Creating draft PR...", "create pull request");
-		const created = await requireRepository().methods.createPullRequest({
+		const created = await requirePullRequests().methods.create({
 			directory,
 			baseBranch,
 			headBranch,
 			title: generated.title,
 			body: generated.body,
+			workSessionId,
 		});
-		void pullRequests?.methods
-			.recordCreated({ directory, branch: headBranch, pullRequest: created })
-			.catch(() => undefined);
 		if (!(await openExternal(created.url))) {
 			toast.success(`Draft PR #${created.number} created`, { description: created.url });
 		}

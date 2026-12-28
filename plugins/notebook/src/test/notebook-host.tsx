@@ -10,6 +10,7 @@ import type { ReactNode } from "react";
 
 import {
 	definePlugin,
+	KernelError,
 	type DomainObjectProvider,
 	type PluginEntry,
 	type PluginRegistration,
@@ -26,6 +27,7 @@ import {
 } from "@kilo-desktop/plugin-core/contracts";
 import shellManifest from "@kilo-desktop/plugin-shell/plugin.json";
 import {
+	Navigation,
 	SettingsSection,
 	SHELL_DEFINITIONS,
 	Theme,
@@ -86,10 +88,10 @@ export const SIGNED_IN: AccountState = {
 	profileError: null,
 	signInExpired: false,
 	deviceSignIn: { status: "idle" },
-	organizationError: null,
+	organizationSwitch: { status: "idle" },
 	refreshing: false,
-	switchingOrganization: false,
 	signOutError: null,
+	legacyAccount: false,
 };
 
 export const SIGNED_OUT: AccountState = { ...SIGNED_IN, signedIn: false };
@@ -117,6 +119,8 @@ export async function bootNotebookHost(options: NotebookHostOptions = {}) {
 	let notebooks!: DomainObjectProvider<typeof Notebooks>;
 	const sessions = createSessionsHost(options.panes ?? [notebookPane("pane_a")]);
 	const signIns: unknown[] = [];
+	const signOuts: unknown[] = [];
+	const settingsOpened: (string | undefined)[] = [];
 	const openedPanes: { kind: string }[] = [];
 	let theme!: DomainObjectProvider<typeof Theme>;
 	let account: DomainObjectProvider<typeof KiloAccount> | undefined;
@@ -136,10 +140,32 @@ export async function bootNotebookHost(options: NotebookHostOptions = {}) {
 						signIns.push(true);
 						return { signedIn: false };
 					},
+					reconnect: () => ({ signedIn: false }),
+					confirmSignIn: unused,
 					cancelSignIn: unused,
-					signOut: unused,
+					selectOrganization: () => ({ switched: false }),
+					cancelOrganizationSwitch: unused,
+					dismissOrganizationError: unused,
+					signOut: () => {
+						signOuts.push(true);
+					},
 					refresh: unused,
-					setOrganization: unused,
+				},
+			}));
+		},
+	});
+	const shellMain: PluginEntry = definePlugin({
+		register(sdk) {
+			sdk.domainObjects.provide(Navigation, () => ({
+				initialState: { windows: {} },
+				methods: {
+					navigate: () => undefined,
+					openSettings: ({ section }) => void settingsOpened.push(section),
+					goHome: () => undefined,
+					openDialog: () => undefined,
+					openTakeover: () => undefined,
+					closeTakeover: () => undefined,
+					reportLocation: () => undefined,
 				},
 			}));
 		},
@@ -206,6 +232,13 @@ export async function bootNotebookHost(options: NotebookHostOptions = {}) {
 						calls.prepare.push(input);
 						return (await fake.prepareEnvironment?.(input)) ?? { outcome: "skipped" };
 					},
+					list: () => [],
+					open: () => {
+						throw new KernelError("UNAVAILABLE", "Not in this test.");
+					},
+					openFile: () => {
+						throw new KernelError("UNAVAILABLE", "Not in this test.");
+					},
 					resolvePane: async (input) => {
 						calls.resolve.push(input);
 						await fake.resolvePane?.(input);
@@ -224,7 +257,7 @@ export async function bootNotebookHost(options: NotebookHostOptions = {}) {
 	const { main, renderer } = await createTestKernelPair({
 		main: [
 			{ ...core, entry: coreMain },
-			shell,
+			{ ...shell, entry: shellMain },
 			chat,
 			sessions.registration,
 			{
@@ -279,6 +312,8 @@ export async function bootNotebookHost(options: NotebookHostOptions = {}) {
 		calls,
 		sessions,
 		signIns,
+		signOuts,
+		settingsOpened,
 		openedPanes,
 		paneKind,
 		currentPane,

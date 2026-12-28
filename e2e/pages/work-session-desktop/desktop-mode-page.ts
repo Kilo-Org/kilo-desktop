@@ -8,6 +8,7 @@ import {
 import { NewWorkSessionPage } from "../work-sessions/new-work-session-page.js";
 
 const AGENT_PANE_KIND = "kilo.chat/agent";
+const DESKTOP_ARRANGEMENT_ID = "kilo.work-session-desktop/desktop";
 
 /**
  * Page object for `kilo.work-session-desktop`'s floating desktop arrangement
@@ -16,7 +17,10 @@ const AGENT_PANE_KIND = "kilo.chat/agent";
 export class DesktopModePage {
 	readonly #newWorkSession = new NewWorkSessionPage();
 
-	private readonly toggleButton = () => getLocatorByTestId("chat-pane-arrangement-desktop");
+	private readonly layoutMenu = () => getLocatorByTestId("chat-layouts-menu");
+	private readonly desktopOption = () =>
+		getLocatorByTestId(`chat-pane-arrangement-${DESKTOP_ARRANGEMENT_ID}`);
+	private readonly tilesOption = () => getLocatorByTestId("chat-pane-arrangement-tiles");
 	private readonly surface = () => getLocatorByTestId("chat-pane-desktop-surface");
 
 	async openSessionWithPane(): Promise<void> {
@@ -24,24 +28,30 @@ export class DesktopModePage {
 		await click(getLocatorByTestId("chat-pane-toolbar-add"));
 		await click(getLocatorByTestId(`chat-pane-launch-${AGENT_PANE_KIND}`));
 		await expectElementToBeVisible(
-			this.toggleButton(),
-			"Desktop mode button should appear in the session header when work-session-desktop is on",
+			this.layoutMenu(),
+			"Layout menu should appear in the session header once a pane is open",
 		);
 	}
 
 	async enterDesktopMode(): Promise<void> {
-		await click(this.toggleButton());
+		await click(this.layoutMenu());
+		await expectElementToBeVisible(
+			this.desktopOption(),
+			"Desktop arrangement option should appear in the Layout menu when work-session-desktop is on",
+		);
+		await click(this.desktopOption());
 		await expectElementToBeVisible(
 			this.surface(),
-			"Clicking the Desktop toggle should switch the session to the floating desktop surface",
+			"Selecting Desktop in the Layout menu should switch the session to the floating desktop surface",
 		);
 	}
 
 	async exitDesktopMode(): Promise<void> {
-		await click(this.toggleButton());
+		await click(this.layoutMenu());
+		await click(this.tilesOption());
 		await expectElementToBeHidden(
 			this.surface(),
-			"Clicking the Desktop toggle again should return to tiled columns",
+			"Selecting Tiles in the Layout menu should return to tiled columns",
 		);
 	}
 }

@@ -12,7 +12,6 @@ import {
 } from "@kilo-desktop/ui/components/empty";
 
 import {
-	arrangementIdOf,
 	PaneArrangement,
 	Panes,
 	type Pane,
@@ -28,6 +27,7 @@ import {
 	registerLayoutFlush,
 	saveLayout,
 } from "../shared/pane-actions";
+import { resolveActivePaneArrangement } from "../shared/pane-arrangements";
 import { implementationOf, usePaneKinds, type CanvasPaneKind } from "../shared/pane-kinds";
 import { usePaneTitles } from "../shared/pane-title";
 import { reportFailure } from "../shared/report-failure";
@@ -148,9 +148,9 @@ export function SessionCanvas({ workSession }: { readonly workSession: WorkSessi
 	const panes = useDomainObject(Panes);
 	const contributedArrangements = useExtensions(PaneArrangement);
 	const state = useWorkSessionPanes(workSession.id);
-	const activeArrangement = contributedArrangements.find(
-		(entry) => entry.implementation !== undefined && arrangementIdOf(entry) === state.arrangement,
-	)?.implementation;
+	const { active: activeArrangementEntry, effectiveId: effectiveArrangement } =
+		resolveActivePaneArrangement(contributedArrangements, state.arrangement);
+	const activeArrangement = activeArrangementEntry?.implementation;
 	const kinds = usePaneKinds();
 	const titles = usePaneTitles(state.panes, kinds);
 	const titleOf = (pane: Pane) => titles.get(pane.id) ?? pane.title;
@@ -213,7 +213,7 @@ export function SessionCanvas({ workSession }: { readonly workSession: WorkSessi
 		>
 			<PaneCanvas
 				layout={layout}
-				arrangement={state.arrangement}
+				arrangement={effectiveArrangement}
 				{...(activeArrangement ? { activeArrangement } : {})}
 				kinds={kinds.inSession}
 				onLayoutChange={changeLayout}

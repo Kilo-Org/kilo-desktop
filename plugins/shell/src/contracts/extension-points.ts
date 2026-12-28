@@ -425,8 +425,8 @@ export interface OnboardingStepImplementation {
 /**
  * A first-run onboarding step, shown in priority order. A `required` step is
  * shown whenever its condition holds — even after onboarding finished — and
- * can't be dismissed (accepting the terms). `showWhen` offers a step only if
- * it holds when onboarding opens.
+ * can't be dismissed (accepting the terms). `showWhen` offers a step once it
+ * holds, unless the person is already past the step's place.
  */
 export const OnboardingStep = defineExtensionPoint({
 	id: "kilo.shell/onboarding-step",
@@ -438,7 +438,7 @@ export const OnboardingStep = defineExtensionPoint({
 		/** `splash` fills the window and has no progress bar or footer. */
 		layout: z.enum(["card", "splash"]).default("card"),
 		required: whenSchema.optional(),
-		/** Checked once when onboarding opens, so finishing the step never removes it mid-flow. */
+		/** May start to hold while onboarding is open; once offered, a step is never removed mid-flow. */
 		showWhen: whenSchema.optional(),
 	}),
 	implementation: implementation<OnboardingStepImplementation>("renderer"),

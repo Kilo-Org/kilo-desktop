@@ -10,6 +10,7 @@ import {
 	type LucideIcon,
 } from "lucide-react";
 
+import { getPublisherDisplayName } from "@kilo-desktop/ui/components/model-publisher-icon";
 import {
 	InputGroup,
 	InputGroupAddon,
@@ -52,7 +53,6 @@ import { catalogTableCellClassNames, ModelCatalogTableFrame } from "./ModelCatal
 import { ModelIdentity } from "./ModelIdentity";
 import { ModelPerformance } from "./ModelPerformance";
 import { ModelRecommendations } from "./ModelRecommendations";
-import { getPublisherDisplayName } from "./ModelPublisherIcon";
 import { catalogListQueryOptions } from "./catalog-query";
 import { localInferenceQueryOptions, useLocalInference } from "../local-inference";
 import { useCatalogAccess } from "./use-catalog-access";

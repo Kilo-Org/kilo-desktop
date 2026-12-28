@@ -72,6 +72,7 @@ const ORIGIN_KEYS: Readonly<Record<string, string>> = {
 	usage: "usage.get",
 	hardwareProfile: "hardware.profile",
 	listCatalog: "catalog.list",
+	recommendedModels: "catalog.recommended",
 	listDownloads: "catalog.downloads.list",
 	startDownload: "catalog.download.start",
 	cancelDownload: "catalog.download.cancel",
@@ -87,10 +88,10 @@ export const SIGNED_IN: AccountState = {
 	profileError: null,
 	signInExpired: false,
 	deviceSignIn: { status: "idle" },
-	organizationError: null,
+	organizationSwitch: { status: "idle" },
 	refreshing: false,
-	switchingOrganization: false,
 	signOutError: null,
+	legacyAccount: false,
 };
 
 export const SIGNED_OUT: AccountState = { ...SIGNED_IN, signedIn: false };
@@ -223,10 +224,14 @@ export async function bootLocalInferenceHost(options: LocalInferenceHostOptions 
 				initialState: accountState,
 				methods: {
 					signIn: () => ({ signedIn: false }),
+					reconnect: () => ({ signedIn: false }),
+					confirmSignIn: unused,
 					cancelSignIn: unused,
+					selectOrganization: () => ({ switched: false }),
+					cancelOrganizationSwitch: unused,
+					dismissOrganizationError: unused,
 					signOut: unused,
 					refresh: unused,
-					setOrganization: unused,
 				},
 			}));
 		},

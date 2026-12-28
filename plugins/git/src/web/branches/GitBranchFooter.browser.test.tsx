@@ -6,7 +6,7 @@ import { useExtensions } from "@kilo-desktop/kernel/web";
 import { ComposerAction, type ComposerContext } from "@kilo-desktop/plugin-chat/contracts";
 
 import type { GitRepositoryType } from "../../contracts";
-import { bootGitHost, type GitHost } from "../../test/git-host";
+import { bootGitHost, workSession, type GitHost, type GitHostOptions } from "../../test/git-host";
 
 const WAIT = { timeout: 5_000 };
 
@@ -59,8 +59,9 @@ function FooterSlot({ context }: { context: ComposerContext }) {
 async function renderFooter(
 	repositories: FakeRepositories,
 	directory: string | null,
+	options: GitHostOptions = {},
 ): Promise<GitHost> {
-	const host = await bootGitHost({ repository: repositories.fake });
+	const host = await bootGitHost({ repository: repositories.fake, ...options });
 	const context: ComposerContext = {
 		workSessionId: "wses_1",
 		chatId: "ses_a",
@@ -112,6 +113,22 @@ describe("the branch under a chat's composer", () => {
 
 		await vi.waitFor(() => expect(repositories.inits).toEqual(["/projects/plain"]), WAIT);
 		await expect.element(page.getByTestId("git-branch-label").getByText("main")).toBeVisible();
+	});
+
+	it("keeps naming a removed worktree's branch, then reads it once the worktree is back", async () => {
+		const directory = "/projects/app/.kilo/worktrees/fix";
+		const repositories = new FakeRepositories();
+		repositories.folders.set(directory, "missing");
+		const host = await renderFooter(repositories, directory, {
+			workSessions: [{ ...workSession("wses_1"), directory, branch: "kilo/fix" }],
+		});
+		const label = page.getByTestId("git-branch-label");
+		await expect.element(label).toHaveTextContent("kilo/fix");
+		expect(page.getByTestId("git-init-thread-button").query()).toBeNull();
+
+		repositories.folders.set(directory, { branch: "kilo/fix-2" });
+		await host.emitWorktreeRestored(directory);
+		await expect.element(label).toHaveTextContent("kilo/fix-2");
 	});
 
 	it("says why git could not be initialized", async () => {

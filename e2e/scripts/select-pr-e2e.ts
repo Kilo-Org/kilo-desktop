@@ -25,11 +25,14 @@
  *   `e2e/specs/files`. kilo.terminal's live in `e2e/specs/terminal`; it also
  *   runs kilo.shell's external AI apps spec (apps open in a terminal).
  *   kilo.browser's live in `e2e/specs/browser`, kilo.notebook's in
- *   `e2e/specs/notebook` and kilo.marketplace's in `e2e/specs/marketplace`.
+ *   `e2e/specs/notebook` (its Notebooks settings toggle specs live in
+ *   `e2e/specs/shell/notebook`) and kilo.marketplace's in `e2e/specs/marketplace`.
  *   kilo.local-inference's live in `e2e/specs/local-inference`; it also runs
  *   the chat model selector spec (its model source) and the settings overview
  *   (its sign-in gated section).
- *   kilo.environments' live in `e2e/specs/environments`.
+ *   kilo.environments' live in `e2e/specs/environments`; it and kilo.notebook
+ *   also run kilo.shell's `uts-auth-signout-and-surfaces` spec, which drives
+ *   both sign-in gates through their signed-out, fence and expired states.
  *   kilo.anaconda's live in `e2e/specs/anaconda`; it also runs kilo.shell's
  *   account specs (its Anaconda row is in Settings → Account).
  *   kilo.nvidia's live in `e2e/specs/nvidia`; it also runs
@@ -146,6 +149,10 @@ const RELATED_SPECS: Readonly<Record<string, readonly string[]>> = {
 	notebook: [
 		specDirectory("e2e", "specs", "notebook"),
 		specDirectory("e2e", "specs", "chat") + "welcome-shortcuts",
+		// Its sign-in gate's signed-out, fence and expired states are driven there.
+		specDirectory("e2e", "specs", "shell") + "uts-auth-signout-and-surfaces",
+		// The Notebooks settings switches are covered in the shell notebook specs.
+		specDirectory("e2e", "specs", "shell", "notebook"),
 		// The Notebooks page is one of the settings sections the overview opens signed out.
 		specDirectory("e2e", "specs", "shell") + "settings-overview",
 	],
@@ -156,7 +163,11 @@ const RELATED_SPECS: Readonly<Record<string, readonly string[]>> = {
 		specDirectory("e2e", "specs", "chat") + "chat-model-selector",
 		specDirectory("e2e", "specs", "shell") + "settings-overview",
 	],
-	environments: [specDirectory("e2e", "specs", "environments")],
+	environments: [
+		specDirectory("e2e", "specs", "environments"),
+		// Its sign-in gate's signed-out, fence and expired states are driven there.
+		specDirectory("e2e", "specs", "shell") + "uts-auth-signout-and-surfaces",
+	],
 	anaconda: [
 		specDirectory("e2e", "specs", "anaconda"),
 		specDirectory("e2e", "specs", "shell") + "account",

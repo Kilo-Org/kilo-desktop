@@ -3,12 +3,13 @@
 	"version": "1.0.0",
 	"private": true,
 	"type": "module",
-	"description": "kilo.nvidia: NVIDIA's recommended GGUF models as a Local Model Server catalog, launched with NVIDIA's local inference recipes",
+	"description": "kilo.nvidia: NVIDIA's recommended GGUF models as a Local Model Server catalog, launched with NVIDIA's local inference recipes, and an onboarding step that installs one",
 	"author": "Anaconda, Inc.",
 	"license": "SEE LICENSE IN ../../LICENSE.md",
 	"exports": {
 		"./plugin.json": "./plugin.json",
 		"./main": "./src/main/index.ts",
+		"./web": "./src/web/index.ts",
 		"./contracts": "./src/contracts/index.ts"
 	},
 	"scripts": {
@@ -19,11 +20,34 @@
 	"dependencies": {
 		"@kilo-desktop/kernel": "workspace:*",
 		"@kilo-desktop/plugin-local-inference": "workspace:*",
+		"@kilo-desktop/plugin-shell": "workspace:*",
+		"lucide-react": "catalog:",
 		"zod": "catalog:"
 	},
+	"peerDependencies": {
+		"@kilo-desktop/ui": "workspace:*",
+		"@tanstack/react-query": "^5.108.9",
+		"react": "^19.0.0",
+		"react-dom": "^19.0.0"
+	},
 	"devDependencies": {
+		"@kilo-desktop/plugin-core": "workspace:*",
+		"@kilo-desktop/ui": "workspace:*",
+		"@tailwindcss/vite": "^4.3.5",
+		"@tanstack/react-query": "^5.108.9",
+		"@testing-library/react": "^16.3.2",
 		"@types/node": "^26.6.12",
+		"@types/react": "^19.3.4",
+		"@types/react-dom": "^19.3.0",
+		"@vitejs/plugin-react": "^6.3.1",
+		"@vitest/browser": "5.1.2",
+		"@vitest/browser-playwright": "5.1.2",
 		"@vitest/coverage-v8": "catalog:",
+		"oxc-transform-react": "~0.163.0",
+		"playwright": "catalog:",
+		"react": "^19.3.1",
+		"react-dom": "^19.3.1",
+		"tailwindcss": "^4.3.5",
 		"typescript": "catalog:",
 		"vite": "catalog:",
 		"vitest": "catalog:"

@@ -1,7 +1,7 @@
 import { KernelClipboard, type PluginSdk } from "@kilo-desktop/kernel";
 
-import { Workspaces } from "../../contracts";
-import { foldersOfWorkSession, relativePanePath } from "./pane-path";
+import { foldersOfWorkSession, Workspaces } from "../../contracts";
+import { relativePanePath } from "./pane-path";
 import { reportFailure } from "./report-failure";
 
 /**
@@ -19,7 +19,9 @@ export function copyPath(
 		relative,
 	}: { readonly path: string; readonly workSessionId: string; readonly relative: boolean },
 ): Promise<void> {
-	const text = relative ? relativePanePath(path, foldersOfWorkSession(sdk, workSessionId)) : path;
+	const text = relative
+		? relativePanePath(path, foldersOfWorkSession(sdk, workSessionId, { orOwnDirectory: true }))
+		: path;
 	const clipboard = sdk.domainObjects.get(KernelClipboard);
 	// Inside `then`, so a missing navigator.clipboard (a sync throw) is reported too.
 	return Promise.resolve()

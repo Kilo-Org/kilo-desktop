@@ -7,8 +7,14 @@ import {
 	type ModelCatalogEntry,
 	type ModelCatalogFile,
 	type ModelCatalogSource,
+	type RecommendedModel,
+	type RecommendedModels,
 } from "../../contracts";
 import { evaluateCatalogModel } from "../../shared/catalog/model-compatibility";
+import {
+	getCatalogRecommendations,
+	type ModelRecommendation,
+} from "../../shared/catalog/model-recommendations";
 import type { CatalogDownloadArtifact, ModelDownloadIdentity } from "./catalog-download";
 
 /** A contributed catalog: its contribution key and implementation. */
@@ -16,6 +22,17 @@ export interface CatalogSourceEntry {
 	readonly key: string;
 	readonly source: ModelCatalogSource;
 }
+
+const recommendedModel = ({ model, compatibility }: ModelRecommendation): RecommendedModel => ({
+	model,
+	quantizationId: compatibility.quantization.id,
+	fit: compatibility.fit,
+	fitLabel: compatibility.fitLabel,
+	tokensPerSecond: compatibility.estimatedTokensPerSecond && {
+		min: compatibility.estimatedTokensPerSecond[0],
+		max: compatibility.estimatedTokensPerSecond[1],
+	},
+});
 
 /**
  * Owns the most recent catalog snapshot read from each
@@ -78,6 +95,16 @@ export class ModelCatalogService {
 			this.#onRead(key, catalog);
 		}
 		return catalog;
+	}
+
+	/** Reads the catalog and ranks its models for this machine. */
+	async recommend(sourceKey?: string): Promise<RecommendedModels> {
+		const [catalog, hardware] = await Promise.all([
+			this.list(sourceKey),
+			this.#readHardwareProfile(),
+		]);
+		const { coding, small } = getCatalogRecommendations(catalog.models, hardware);
+		return { coding: coding.map(recommendedModel), small: small.map(recommendedModel) };
 	}
 
 	#bumpGeneration(key: string): number {

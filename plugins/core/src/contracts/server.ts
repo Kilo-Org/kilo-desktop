@@ -27,6 +27,12 @@ export const serverStatusSchema = z.object({
 	message: z.string().optional(),
 	/** The CLI's own output from a failed start. */
 	detail: z.string().optional(),
+	/**
+	 * A known cause of the failure, for the app to explain in its own words.
+	 * `moved-to-v2`: the Kilo v1 CLI stopped because this computer has moved to
+	 * Kilo v2; nothing starts again until the user restarts Kilo.
+	 */
+	reason: z.enum(["moved-to-v2"]).optional(),
 });
 export type ServerStatus = z.output<typeof serverStatusSchema>;
 

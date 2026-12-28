@@ -22,6 +22,7 @@ import {
 	modelCatalogSchema,
 	modelDownloadIdentitySchema,
 	modelDownloadSchema,
+	recommendedModelsSchema,
 	type ModelCatalog,
 	type ModelCatalogFile,
 	type ModelDownloadIdentity,
@@ -337,6 +338,8 @@ export const ModelServer = defineDomainObject({
 		usage: method(z.undefined(), localInferenceUsageSchema),
 		hardwareProfile: method(z.undefined(), localInferenceHardwareProfileSchema),
 		listCatalog: method(modelCatalogSourceInputSchema, modelCatalogSchema),
+		/** The catalog's models that suit this machine best, as its "Recommended Models" ranks them. */
+		recommendedModels: method(modelCatalogSourceInputSchema, recommendedModelsSchema),
 		/** Asks the catalog to work out its access (the catalog UI calls it when shown). */
 		resolveCatalogAccess: method(modelCatalogSourceInputSchema, z.undefined()),
 		signInToCatalog: method(modelCatalogSourceInputSchema, modelCatalogSignInResultSchema),

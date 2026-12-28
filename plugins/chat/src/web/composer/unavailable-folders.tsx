@@ -16,20 +16,21 @@ function useWorkspaceWithUnavailableFolders(workspaceId: string | null) {
 	if (!workspaceId || !state) return undefined;
 	const unavailable = new Set(state.unavailableFolderIds);
 	const workspace = state.workspaces.find((candidate) => candidate.id === workspaceId);
-	return workspace?.folders.some((folder) => unavailable.has(folder.id)) ? workspace : undefined;
+	if (!workspace) return undefined;
+	const unavailableCount = workspace.folders.filter((folder) => unavailable.has(folder.id)).length;
+	return unavailableCount > 0 ? { workspace, unavailableCount } : undefined;
 }
 
 /**
- * A warning beside the chat's workspace when kilo.work-sessions can't find
- * some of its folders; opens the workspace's settings to fix them.
+ * Compact warning icon beside the chat's workspace in the in-session footer
+ * when kilo.work-sessions can't find some of its folders; opens workspace
+ * settings to fix them.
  */
-const UnavailableFoldersIndicator: FC<ComposerContext & { compact: boolean }> = ({
-	workspaceId,
-	compact,
-}) => {
+const UnavailableFoldersFooterIndicator: FC<ComposerContext> = ({ workspaceId }) => {
 	const kernel = useKernel();
-	const workspace = useWorkspaceWithUnavailableFolders(workspaceId);
-	if (!workspace) return null;
+	const issue = useWorkspaceWithUnavailableFolders(workspaceId);
+	if (!issue) return null;
+	const { workspace } = issue;
 	return (
 		<Tooltip>
 			<TooltipTrigger
@@ -37,7 +38,7 @@ const UnavailableFoldersIndicator: FC<ComposerContext & { compact: boolean }> = 
 					<Button
 						type="button"
 						variant="ghost"
-						size={compact ? "icon-xs" : "icon-sm"}
+						size="icon-xs"
 						className="text-warning shrink-0"
 						aria-label={`${workspace.name} has unavailable folders`}
 						data-qa-id="kilo-composer-unavailable-folders"
@@ -58,12 +59,51 @@ const UnavailableFoldersIndicator: FC<ComposerContext & { compact: boolean }> = 
 	);
 };
 
+/**
+ * Full-width warning banner in the New Session composer's draft footer
+ * when kilo.work-sessions can't find some of the active workspace's folders.
+ */
+const UnavailableFoldersDraftIndicator: FC<ComposerContext> = ({ workspaceId }) => {
+	const kernel = useKernel();
+	const issue = useWorkspaceWithUnavailableFolders(workspaceId);
+	if (!issue) return null;
+	const { workspace, unavailableCount } = issue;
+	const summary =
+		unavailableCount === 1
+			? "1 workspace folder is unavailable."
+			: `${unavailableCount} workspace folders are unavailable.`;
+	return (
+		<div
+			data-qa-id="kilo-composer-unavailable-folders"
+			className="flex min-w-0 flex-1 items-center justify-between gap-2 px-2 text-xs"
+		>
+			<span className="text-muted-foreground flex min-w-0 items-center gap-1.5">
+				<TriangleAlertIcon aria-hidden="true" className="text-warning size-3.5 shrink-0" />
+				<span className="truncate">{summary}</span>
+			</span>
+			<Button
+				type="button"
+				variant="ghost"
+				size="xs"
+				className="text-foreground shrink-0"
+				onClick={() =>
+					void kernel.commands
+						.execute(EDIT_WORKSPACE_COMMAND, { workspaceId: workspace.id })
+						.catch(() => undefined)
+				}
+			>
+				Open workspace settings
+			</Button>
+		</div>
+	);
+};
+
 export const unavailableFoldersFooterAction: ComposerActionImplementation = {
 	kind: "view",
-	Component: (context) => <UnavailableFoldersIndicator {...context} compact />,
+	Component: UnavailableFoldersFooterIndicator,
 };
 
 export const unavailableFoldersDraftAction: ComposerActionImplementation = {
 	kind: "view",
-	Component: (context) => <UnavailableFoldersIndicator {...context} compact={false} />,
+	Component: UnavailableFoldersDraftIndicator,
 };

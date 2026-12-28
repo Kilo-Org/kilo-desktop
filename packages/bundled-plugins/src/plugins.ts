@@ -59,7 +59,7 @@ export const BUNDLED_PLUGINS: readonly BundledPlugin[] = [
 	{ manifest: localInferenceManifest, definitions: LOCAL_INFERENCE_DEFINITIONS },
 	{ manifest: environmentsManifest, definitions: ENVIRONMENTS_DEFINITIONS },
 	{ manifest: anacondaManifest, definitions: ANACONDA_DEFINITIONS },
-	{ manifest: nvidiaManifest, definitions: NVIDIA_DEFINITIONS, mainOnly: true },
+	{ manifest: nvidiaManifest, definitions: NVIDIA_DEFINITIONS },
 	{ manifest: boardManifest, definitions: BOARD_DEFINITIONS },
 	{ manifest: workSessionDesktopManifest, definitions: WORK_SESSION_DESKTOP_DEFINITIONS },
 	{ manifest: developerManifest, definitions: DEVELOPER_DEFINITIONS },

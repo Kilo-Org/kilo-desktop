@@ -1,6 +1,7 @@
 import { ChatApprovalSelectorPage } from "../pages/chat/chat-approval-selector-page.js";
 import { ChatStubProviderPage } from "../pages/chat/chat-stub-provider-page.js";
 import { ChatComposerPage } from "../pages/chat/chat-composer-page.js";
+import { ChatMessageActionsPage } from "../pages/chat/chat-message-actions-page.js";
 import { ChatModeSelectorPage } from "../pages/chat/chat-mode-selector-page.js";
 import { ChatModelSelectorPage } from "../pages/chat/chat-model-selector-page.js";
 import { DesktopToolsPage } from "../pages/chat/desktop-tools-page.js";
@@ -13,6 +14,7 @@ type ChatFixtures = {
 	chatApprovalSelectorPage: ChatApprovalSelectorPage;
 	chatStubProviderPage: ChatStubProviderPage;
 	chatComposerPage: ChatComposerPage;
+	chatMessageActionsPage: ChatMessageActionsPage;
 	chatModeSelectorPage: ChatModeSelectorPage;
 	chatModelSelectorPage: ChatModelSelectorPage;
 	desktopToolsPage: DesktopToolsPage;
@@ -47,6 +49,10 @@ export const test = workSessionsTest.extend<ChatFixtures>({
 	// oxlint-disable-next-line no-empty-pattern -- Playwright requires `{}` destructuring
 	chatModelSelectorPage: async ({}, use) => {
 		await use(new ChatModelSelectorPage());
+	},
+	// oxlint-disable-next-line no-empty-pattern -- Playwright requires `{}` destructuring
+	chatMessageActionsPage: async ({}, use) => {
+		await use(new ChatMessageActionsPage());
 	},
 	// oxlint-disable-next-line no-empty-pattern -- Playwright requires `{}` destructuring
 	desktopToolsPage: async ({}, use) => {

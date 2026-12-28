@@ -8,6 +8,7 @@ import { execa } from "execa";
 
 import { getAppIdentity } from "./app-identity.js";
 import { getReleaseTrack } from "./release.js";
+import { findWindowsPydFiles } from "./windows-sign.js";
 import { assertVcRuntimeBundled } from "./windows-vc-runtime.js";
 
 const desktopRoot = path.resolve(import.meta.dirname, "..");
@@ -30,7 +31,7 @@ export function assertWindowsAuthenticodeSignature(signature: WindowsAuthenticod
 		signature.StatusMessage.includes(internalPkiTrustError);
 	if (!isValid && !isTrustedInternalSignature) {
 		throw new Error(
-			`Invalid release executable signature: ${signature.Status} ${signature.StatusMessage}`,
+			`Invalid Authenticode signature: ${signature.Status} ${signature.StatusMessage}`,
 		);
 	}
 }
@@ -53,6 +54,35 @@ export function windowsAuthenticodeCheck(executable: string): {
 }
 
 /**
+ * PowerShell decodes stdin and encodes stdout with the console code page, not
+ * UTF-8, so both directions stay pure ASCII: non-ASCII path characters travel as
+ * JSON `\uXXXX` escapes.
+ */
+function toAsciiJson(value: unknown): string {
+	return JSON.stringify(value).replace(
+		/[\u0080-\uffff]/g,
+		(character) => `\\u${character.charCodeAt(0).toString(16).padStart(4, "0")}`,
+	);
+}
+
+export function windowsAuthenticodeBatchCheck(files: readonly string[]): {
+	file: string;
+	args: string[];
+	input: string;
+} {
+	return {
+		file: "pwsh",
+		args: [
+			"-NoProfile",
+			"-NonInteractive",
+			"-Command",
+			"$files = [Console]::In.ReadToEnd() | ConvertFrom-Json; @($files | ForEach-Object { $signature = Get-AuthenticodeSignature -LiteralPath $_; [PSCustomObject]@{ Path = $_; Status = $signature.Status.ToString(); StatusMessage = $signature.StatusMessage; SignerThumbprint = $signature.SignerCertificate.Thumbprint } }) | ConvertTo-Json -Compress -AsArray -EscapeHandling EscapeNonAscii",
+		],
+		input: toAsciiJson(files),
+	};
+}
+
+/**
  * Executables in the full nupkg that Windows runs on launch or update. Squirrel
  * installs `Squirrel.exe` as Update.exe and the execution stub as the root
  * launcher the shortcuts start; Smart App Control blocks launch if either is
@@ -70,6 +100,58 @@ async function assertWindowsFileSigned(file: string): Promise<void> {
 	} catch (error) {
 		throw new Error(`${path.basename(file)}: ${(error as Error).message}`, { cause: error });
 	}
+}
+
+function isBatchSignatureFor(value: unknown, file: string): value is WindowsAuthenticodeSignature {
+	if (typeof value !== "object" || value === null) return false;
+	const { Path, Status, StatusMessage } = value as Record<string, unknown>;
+	return Path === file && typeof Status === "string" && typeof StatusMessage === "string";
+}
+
+/**
+ * Checks the JSON that `windowsAuthenticodeBatchCheck` prints for `files`: one
+ * accepted signature per file, in request order (ForEach-Object preserves it), so
+ * a skipped, duplicated, or unrelated result cannot stand in for an unsigned file.
+ */
+export function assertWindowsAuthenticodeBatchResult(
+	appDirectory: string,
+	files: readonly string[],
+	stdout: string,
+): void {
+	const signatures: unknown = JSON.parse(stdout);
+	if (!Array.isArray(signatures) || signatures.length !== files.length) {
+		throw new Error(
+			`Expected ${files.length} Authenticode signature results; got ${Array.isArray(signatures) ? signatures.length : "a non-array"}.`,
+		);
+	}
+	files.forEach((file, index) => {
+		const relative = path.relative(appDirectory, file);
+		const signature: unknown = signatures[index];
+		if (!isBatchSignatureFor(signature, file)) {
+			throw new Error(
+				`${relative}: Authenticode result ${index} is malformed or for a different file.`,
+			);
+		}
+		try {
+			assertWindowsAuthenticodeSignature(signature);
+		} catch (error) {
+			throw new Error(`${relative}: ${(error as Error).message}`, { cause: error });
+		}
+	});
+}
+
+async function assertWindowsPydFilesSigned(appDirectory: string): Promise<void> {
+	const pydFiles = await findWindowsPydFiles(appDirectory);
+	// Both Windows architectures ship the conda bridge, whose CPython carries .pyd
+	// modules, and packaging fails without it; none here means the payload is gone.
+	if (pydFiles.length === 0) {
+		throw new Error(
+			`No .pyd files found under ${appDirectory}; the bundled conda bridge is missing.`,
+		);
+	}
+	const check = windowsAuthenticodeBatchCheck(pydFiles);
+	const { stdout } = await execa(check.file, check.args, { input: check.input });
+	assertWindowsAuthenticodeBatchResult(appDirectory, pydFiles, stdout);
 }
 
 async function walkFiles(directory: string): Promise<string[]> {
@@ -250,6 +332,7 @@ export async function smokeReleaseArtifact(platform: NodeJS.Platform): Promise<v
 				// react-doctor-disable-next-line react-doctor/async-await-in-loop
 				await assertWindowsFileSigned(await findFile(extractedDirectory, fileName));
 			}
+			await assertWindowsPydFilesSigned(path.dirname(executable));
 			await assertNativePeerCredentialAddon(path.join(path.dirname(executable), "resources"));
 			// The runner has the VC++ Redistributable in System32, so booting the
 			// app below cannot detect a binary that depends on it.

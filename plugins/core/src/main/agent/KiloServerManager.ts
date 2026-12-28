@@ -18,18 +18,31 @@ import { kiloInlineConfigContent } from "./kilo-inline-config.js";
 import { resolveUserConfigDirectory } from "./user-config-directory.js";
 import { listManagedKiloPluginFiles } from "./managed-kilo-plugins.js";
 import { WEBMCP_ENDPOINT_TOKEN_ENV, WEBMCP_ENDPOINT_URL_ENV } from "./webmcp-relay-config.js";
+import { sanitizeContributedEnv, scrubInheritedServerEnv } from "../server-env-policy";
 
 const execFile = promisify(execFileCallback);
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost"]);
 const GENERIC_STARTUP_ERROR = "Kilo server failed to start.";
 
-// Dropped from the inherited env so the host shell can't hand the CLI a Kilo credential.
-const INHERITED_KILO_CREDENTIAL_ENV = new Set(["KILO_API_KEY"]);
-
 // The CLI's own default gateway origin, used when nothing injects KILO_API_URL.
 const DEFAULT_KILO_GATEWAY_ORIGIN = "https://api.kilo.ai";
 
 class KiloOperationalError extends Error {}
+
+/**
+ * The Kilo v1 CLI exits with 78 (EX_CONFIG) once Kilo v2 has taken over this
+ * computer (`<XDG data home>/kilo/v2-install.json` exists), before it opens any
+ * Kilo data. It is permanent until the user goes back to v1, so it is never
+ * retried on another port; its stderr names the restore steps and backup folder.
+ */
+const MOVED_TO_V2_EXIT_CODE = 78;
+const MOVED_TO_V2_MESSAGE = "Kilo v1 stopped because this computer has moved to Kilo v2.";
+
+class KiloMovedToV2Error extends KiloOperationalError {
+	constructor() {
+		super(MOVED_TO_V2_MESSAGE);
+	}
+}
 
 export interface KiloInstallation {
 	readonly executablePath: string;
@@ -43,10 +56,15 @@ export interface KiloChildProcess {
 	readonly stdout: Readable | null;
 	readonly stderr: Readable | null;
 	readonly exitCode: number | null;
+	readonly signalCode?: NodeJS.Signals | null;
 	kill(signal?: NodeJS.Signals | number): boolean;
 	on: EventEmitter["on"];
 	once: EventEmitter["once"];
 	off: EventEmitter["off"];
+}
+
+function childExited(child: KiloChildProcess): boolean {
+	return child.exitCode !== null || child.signalCode != null;
 }
 
 export interface KiloLogger {
@@ -103,6 +121,8 @@ export interface KiloServerManagerOptions {
 	readonly onStatusChange?: (status: KiloServerStatus) => void;
 	readonly logger: KiloLogger;
 	readonly startupTimeoutMs?: number;
+	/** How long to wait for the rest of stderr after the process exited during startup. */
+	readonly stderrDrainTimeoutMs?: number;
 	readonly healthTimeoutMs?: number;
 	readonly healthRequestTimeoutMs?: number;
 	readonly healthRetryDelayMs?: number;
@@ -175,9 +195,12 @@ class StderrCollector {
 	readonly #stream: Readable;
 	readonly #rl: ReturnType<typeof createInterface>;
 
+	readonly #closed: Promise<void>;
+
 	constructor(stream: Readable) {
 		this.#stream = stream;
 		this.#rl = createInterface({ input: stream });
+		this.#closed = new Promise((resolve) => this.#rl.once("close", resolve));
 		this.#rl.on("line", (line) => {
 			if (this.#capped) return;
 			if (this.#lines.length >= STDERR_MAX_LINES || this.#totalBytes >= STDERR_MAX_BYTES) {
@@ -187,6 +210,20 @@ class StderrCollector {
 			this.#lines.push(line);
 			this.#totalBytes += line.length;
 		});
+	}
+
+	/**
+	 * Waits until the stream has ended, at most `timeoutMs`. A process's `exit`
+	 * can come before its last stderr lines are read, and those lines carry
+	 * the cause (the moved-to-v2 restore steps among them).
+	 */
+	async drained(timeoutMs: number): Promise<void> {
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		await Promise.race([
+			this.#closed,
+			new Promise<void>((resolve) => (timer = setTimeout(resolve, timeoutMs))),
+		]);
+		clearTimeout(timer);
 	}
 
 	/**
@@ -257,6 +294,7 @@ export class KiloServerManager {
 			| "onStatusChange"
 			| "logger"
 			| "startupTimeoutMs"
+			| "stderrDrainTimeoutMs"
 			| "healthTimeoutMs"
 			| "healthRequestTimeoutMs"
 			| "healthRetryDelayMs"
@@ -280,6 +318,8 @@ export class KiloServerManager {
 	readonly #intentionalExits = new WeakSet<KiloChildProcess>();
 	#status: KiloServerStatus = { status: "stopped" };
 	#child: KiloChildProcess | undefined;
+	/** Child currently inside `#waitForListeningUrl`, where exit 78 is translated to `KiloMovedToV2Error`. */
+	#awaitingListeningUrl: KiloChildProcess | undefined;
 	#connection: (KiloServerConnection & { pid: number }) | undefined;
 	#startPromise: Promise<KiloServerConnection> | undefined;
 	#disposed = false;
@@ -329,6 +369,7 @@ export class KiloServerManager {
 			// The CLI's first listening line has taken 20s+ when it cold-starts
 			// alongside the app's other sidecars on a contended machine.
 			startupTimeoutMs: options.startupTimeoutMs ?? 60_000,
+			stderrDrainTimeoutMs: options.stderrDrainTimeoutMs ?? 1_000,
 			healthTimeoutMs: options.healthTimeoutMs ?? 10_000,
 			healthRequestTimeoutMs: options.healthRequestTimeoutMs ?? 3_000,
 			healthRetryDelayMs: options.healthRetryDelayMs ?? 250,
@@ -507,6 +548,10 @@ export class KiloServerManager {
 		return this.#startOnce(previousPort, previousPassword);
 	}
 
+	get #movedToV2(): boolean {
+		return this.#status.status === "error" && this.#status.reason === "moved-to-v2";
+	}
+
 	/** Port of the running connection, if any, parsed from its baseUrl. */
 	#currentPort(): number | undefined {
 		if (!this.#connection) return undefined;
@@ -528,7 +573,7 @@ export class KiloServerManager {
 
 		this.#startPromise = this.#start(preferredPort, preferredPassword)
 			.catch(async (error) => {
-				if (preferredPort === undefined || this.#disposed) throw error;
+				if (preferredPort === undefined || this.#disposed || this.#movedToV2) throw error;
 				this.#options.logger.warn(
 					`Kilo server failed to start on preferred port ${preferredPort}; retrying once on a new OS-assigned port.`,
 				);
@@ -589,7 +634,13 @@ export class KiloServerManager {
 			stderrCollector = child.stderr ? new StderrCollector(child.stderr) : undefined;
 			if (!stderrCollector) child.stderr?.resume();
 
-			const baseUrl = await this.#waitForListeningUrl(child);
+			this.#awaitingListeningUrl = child;
+			let baseUrl: string;
+			try {
+				baseUrl = await this.#waitForListeningUrl(child);
+			} finally {
+				if (this.#awaitingListeningUrl === child) this.#awaitingListeningUrl = undefined;
+			}
 			const listeningAt = performance.now();
 			// Server is listening — stderr is no longer needed for diagnostics.
 			stderrCollector?.stop();
@@ -627,6 +678,9 @@ export class KiloServerManager {
 			);
 			return this.#publicConnection(connection);
 		} catch (error) {
+			if (child && childExited(child)) {
+				await stderrCollector?.drained(this.#options.stderrDrainTimeoutMs);
+			}
 			stderrCollector?.stop();
 			if (child) await this.#terminate(child);
 			const stderrOutput = redactSecrets(stderrCollector?.text() ?? "", [password, authHeader]);
@@ -642,6 +696,7 @@ export class KiloServerManager {
 				status: "error",
 				message: publicMessage,
 				...(stderrOutput ? { detail: stderrOutput } : {}),
+				...(error instanceof KiloMovedToV2Error ? { reason: "moved-to-v2" as const } : {}),
 			});
 			if (stderrOutput) this.#options.logger.error(stderrOutput);
 			this.#options.logger.error(internalMessage);
@@ -667,58 +722,17 @@ export class KiloServerManager {
 	}
 
 	/**
-	 * Reserved env keys contributors cannot override. Compared case-insensitively
-	 * (Windows treats env var names case-insensitively at the CreateProcess /
-	 * libuv layer, and macOS/Linux tools sometimes ship UPPER-and lower- variants
-	 * in the same environment — sanitize both).
-	 *
-	 * The list is split into exact-match and prefix-match tiers:
-	 *
-	 * - **Exact:** individual keys with security or protocol semantics. Includes
-	 *   process-search hijacks (`PATH`), dynamic-linker shim variables
-	 *   (`LD_LIBRARY_PATH`, `LD_PRELOAD`, `DYLD_INSERT_LIBRARIES`) that could
-	 *   inject arbitrary code into the child, proxy bypasses (`NO_PROXY`), Node
-	 *   runtime hooks (`NODE_OPTIONS`), Electron-as-Node (`ELECTRON_RUN_AS_NODE`),
-	 *   and Kilo's per-launch identity (`KILO_SERVER_PASSWORD`, `KILO_PARENT_PID`)
-	 *   plus its resource pointers (`KILO_TREE_SITTER_WASM_DIR`).
-	 *
-	 * - **Prefix:** whole namespaces we reserve to Kilo (`KILO_`) and the XDG
-	 *   spec (`XDG_`), plus the macOS dynamic linker family (`DYLD_`) and Linux
-	 *   loader-preload family (`LD_`). Reserving prefixes prevents a contributor
-	 *   from shipping a future variant we haven't enumerated (e.g.
-	 *   `DYLD_FALLBACK_LIBRARY_PATH`, a new `KILO_*` knob).
-	 */
-	static readonly #RESERVED_EXACT_UPPER = new Set([
-		"PATH",
-		"NO_PROXY",
-		"NODE_OPTIONS",
-		"ELECTRON_RUN_AS_NODE",
-	]);
-
-	static readonly #RESERVED_PREFIXES_UPPER = ["KILO_", "XDG_", "DYLD_", "LD_"] as const;
-
-	static #isReservedEnvKey(key: string): boolean {
-		const upper = key.toUpperCase();
-		if (KiloServerManager.#RESERVED_EXACT_UPPER.has(upper)) return true;
-		return KiloServerManager.#RESERVED_PREFIXES_UPPER.some((prefix) => upper.startsWith(prefix));
-	}
-
-	/**
 	 * Filter contributed env by reserved keys (case-insensitive because Windows
 	 * treats env var names case-insensitively at the CreateProcess/libuv layer).
 	 * Also used by `contributedEnvChangedSinceSpawn` to compare against the
 	 * snapshot taken at spawn time.
 	 */
 	#sanitizeContributedEnv(contributed: Record<string, string>): Record<string, string> {
-		const sanitized: Record<string, string> = {};
-		for (const [key, value] of Object.entries(contributed)) {
-			if (KiloServerManager.#isReservedEnvKey(key)) {
-				this.#options.logger.warn(`Contributed env key "${key}" is reserved and will be ignored.`);
-				continue;
-			}
-			sanitized[key] = value;
+		const { env, ignored } = sanitizeContributedEnv(contributed);
+		for (const key of ignored) {
+			this.#options.logger.warn(`Contributed env key "${key}" is reserved and will be ignored.`);
 		}
-		return sanitized;
+		return env;
 	}
 
 	// Mirrors the CLI's default; an injected KILO_API_URL (the e2e stub) steers it.
@@ -749,7 +763,7 @@ export class KiloServerManager {
 		this.#lastSpawnedContributedEnv = { ...sanitizedContributed };
 
 		const environment: NodeJS.ProcessEnv = {
-			...this.#options.environment,
+			...scrubInheritedServerEnv(this.#options.environment, this.#options.platform),
 			...sanitizedContributed,
 			KILO_SERVER_PASSWORD: password,
 			KILO_PARENT_PID: String(process.pid),
@@ -788,48 +802,6 @@ export class KiloServerManager {
 		};
 		const webMcpEndpoint = this.#options.webMcpEndpoint?.();
 		this.#lastSpawnedWebMcpEndpoint = webMcpEndpoint;
-		// Case-insensitive scrub of dangerous keys, in case any case-variant
-		// survived the spread from process.env. KILO_MACHINE_ID is deleted
-		// outright when this app has no installation id to stamp, so an
-		// inherited value can never leak through to the CLI.
-		for (const name of Object.keys(environment)) {
-			const upper = name.toUpperCase();
-			if (
-				(upper === "KILO_TELEMETRY_LEVEL" && name !== "KILO_TELEMETRY_LEVEL") ||
-				(upper === "KILO_MACHINE_ID" &&
-					(name !== "KILO_MACHINE_ID" || this.#options.installationId === undefined))
-			) {
-				delete environment[name];
-				continue;
-			}
-			if (upper === "KILO_CONFIG_CONTENT") {
-				delete environment[name];
-				continue;
-			}
-			if (upper === "KILO_CONFIG_DIR") {
-				// Keep our explicitly-set KILO_CONFIG_DIR; remove any inherited or
-				// case-variant entry that leaked through the process.env spread.
-				if (name !== "KILO_CONFIG_DIR") delete environment[name];
-				continue;
-			}
-			if (upper === "XDG_CONFIG_HOME" && name !== "XDG_CONFIG_HOME") {
-				delete environment[name];
-				continue;
-			}
-			if (upper === "NODE_OPTIONS" || upper === "ELECTRON_RUN_AS_NODE") {
-				delete environment[name];
-				continue;
-			}
-			if (INHERITED_KILO_CREDENTIAL_ENV.has(upper)) {
-				delete environment[name];
-				continue;
-			}
-			// Only Desktop's own endpoint may be named here; an inherited value
-			// would point Kilo's `mcp.desktop` entry somewhere else.
-			if (upper === WEBMCP_ENDPOINT_URL_ENV || upper === WEBMCP_ENDPOINT_TOKEN_ENV) {
-				delete environment[name];
-			}
-		}
 		if (webMcpEndpoint) {
 			environment[WEBMCP_ENDPOINT_URL_ENV] = webMcpEndpoint.url;
 			environment[WEBMCP_ENDPOINT_TOKEN_ENV] = webMcpEndpoint.token;
@@ -837,26 +809,19 @@ export class KiloServerManager {
 		// Desktop's inline config replaces any inherited value, so the only
 		// inline layer Kilo sees is the one Desktop owns.
 		if (configContent) environment.KILO_CONFIG_CONTENT = configContent;
-		if (this.#options.platform === "linux") {
-			for (const name of Object.keys(environment)) {
-				if (name.toUpperCase() === "LD_PRELOAD") delete environment[name];
-			}
-		}
-		if (this.#options.platform === "darwin") {
-			for (const name of Object.keys(environment)) {
-				if (name.toUpperCase().startsWith("DYLD_")) delete environment[name];
-			}
-		}
 		return environment;
 	}
 
 	#watchChild(child: KiloChildProcess): void {
 		child.on("exit", (exitCode, signal) => {
 			if (this.#child !== child) return;
+			const awaitingListeningUrl = this.#awaitingListeningUrl === child;
 			this.#child = undefined;
 			this.#connection = undefined;
 			this.#lastSpawnedInlineConfigContent = undefined;
 			if (this.#intentionalExits.has(child) || this.#disposed) return;
+			// `#waitForListeningUrl` reports this exit with its cause, never as a generic crash.
+			if (awaitingListeningUrl && !signal && exitCode === MOVED_TO_V2_EXIT_CODE) return;
 			const detail = signal ? `signal ${signal}` : `exit code ${exitCode ?? "unknown"}`;
 			const message = `Kilo server exited unexpectedly (${detail}).`;
 			this.#setStatus({ status: "error", message });
@@ -880,6 +845,10 @@ export class KiloServerManager {
 			}, this.#options.startupTimeoutMs);
 			const onExit = (exitCode: number | null, signal: NodeJS.Signals | null) => {
 				cleanup();
+				if (!signal && exitCode === MOVED_TO_V2_EXIT_CODE) {
+					reject(new KiloMovedToV2Error());
+					return;
+				}
 				reject(
 					new KiloOperationalError(
 						`Kilo server exited before becoming ready (${signal ?? `code ${exitCode ?? "unknown"}`}).`,
@@ -959,7 +928,7 @@ export class KiloServerManager {
 
 	async #terminate(child: KiloChildProcess): Promise<void> {
 		this.#intentionalExits.add(child);
-		if (child.exitCode !== null) return;
+		if (childExited(child)) return;
 		const pid = child.pid;
 		try {
 			if (this.#options.platform !== "win32" && pid) {
@@ -986,7 +955,7 @@ export class KiloServerManager {
 	}
 
 	#waitForExit(child: KiloChildProcess, timeoutMs: number): Promise<boolean> {
-		if (child.exitCode !== null) return Promise.resolve(true);
+		if (childExited(child)) return Promise.resolve(true);
 		return new Promise((resolve) => {
 			const onExit = () => {
 				clearTimeout(timeout);

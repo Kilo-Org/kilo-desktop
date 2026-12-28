@@ -93,6 +93,7 @@ import {
 	catalogArtifactKey,
 	installedCatalogSource,
 	type DownloadIdentity,
+	listedDownloads,
 	upsertDownload,
 } from "../catalog/catalog-downloads";
 import { ModelSettingsPanel } from "../models/ModelSettingsPanel";
@@ -103,6 +104,7 @@ import {
 	NoModelsEmptyState,
 } from "../models/ModelManagementStates";
 import {
+	filterDownloads,
 	filterLocalModels,
 	modelSourceFilters,
 	type ModelSourceFilter,
@@ -372,7 +374,9 @@ function LocalModelServerSettingsContent() {
 			catalogMetadata.isPending) ||
 		otherCatalogMetadata.some((query) => query.isPending);
 	const modelManagementLoading =
-		models.isPending || (catalogEnabled && hasCatalogModels && installedMetadataPending);
+		models.isPending ||
+		catalogDownloads.isPending ||
+		(catalogEnabled && hasCatalogModels && installedMetadataPending);
 	const [modelListRendered, setModelListRendered] = useState(false);
 	if (!modelManagementLoading && !modelListRendered) setModelListRendered(true);
 	const modelManagementPending = modelManagementLoading && !modelListRendered;
@@ -421,6 +425,12 @@ function LocalModelServerSettingsContent() {
 			return [[catalogArtifactKey(identity, firstCatalogSource), model] as const];
 		}),
 	);
+	const downloadRows = listedDownloads(
+		catalogDownloadRows,
+		addedCatalogArtifacts,
+		firstCatalogSource,
+	);
+	const visibleDownloadRows = filterDownloads(downloadRows, modelSearch, modelSourceFilter);
 	const updateDownload = (download: ModelDownload) => {
 		queryClient.setQueryData<ModelDownload[]>(localInferenceQueryKey("listDownloads"), (current) =>
 			upsertDownload(current, download, firstCatalogSource),
@@ -640,10 +650,20 @@ function LocalModelServerSettingsContent() {
 					) : null}
 					{modelManagementPending ? (
 						<ModelListSkeleton />
-					) : modelRows.length === 0 ? (
-						<NoModelsEmptyState failed={models.isError} catalogEnabled={showCatalogMenu} />
+					) : modelRows.length === 0 && downloadRows.length === 0 ? (
+						<NoModelsEmptyState
+							failed={models.isError || catalogDownloads.isError}
+							catalogEnabled={showCatalogMenu}
+						/>
 					) : (
 						<div className="flex min-w-0 flex-col gap-3">
+							{catalogDownloads.isError ? (
+								<Field data-invalid>
+									<FieldError>
+										{catalogDownloads.error.message || "Could not load model downloads."}
+									</FieldError>
+								</Field>
+							) : null}
 							<div className="flex items-center gap-2" data-qa-id="local-model-list-controls">
 								<InputGroup size="sm" variant="filled" className="min-w-0 flex-1">
 									<InputGroupInput
@@ -692,8 +712,11 @@ function LocalModelServerSettingsContent() {
 									</DropdownMenuContent>
 								</DropdownMenu>
 							</div>
-							{visibleModelRows.length > 0 ? (
+							{visibleModelRows.length > 0 || visibleDownloadRows.length > 0 ? (
 								<ModelList
+									downloads={visibleDownloadRows}
+									onCancelDownload={cancelCatalogDownload}
+									onRetryDownload={startCatalogDownload}
 									models={visibleModelRows}
 									catalogModels={catalogModels}
 									loadedModelIds={loadedModelIds}

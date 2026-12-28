@@ -15,8 +15,14 @@ import { ExternalLink } from "@kilo-desktop/ui/components/external-link";
 import { Spinner } from "@kilo-desktop/ui/components/spinner";
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
-import { DeviceAuthPanel, formatTime, useDeviceAuthCountdown } from "../settings/DeviceAuthPanel";
+import {
+	DeviceAuthPanel,
+	formatTime,
+	OrganizationSwitchPanel,
+	useDeviceAuthCountdown,
+} from "../settings/DeviceAuthPanel";
 import type { DeviceSignInState } from "@kilo-desktop/plugin-core/contracts";
+import { activeOrganizationName, resolveOrganizationAccess } from "../kilo-account";
 import type { KiloAccountView } from "../use-kilo-account";
 import { KiloMark } from "../settings/KiloMark";
 import { ProviderIcon } from "@kilo-desktop/ui/components/provider-icon";
@@ -47,9 +53,24 @@ export function SignInStep({
 	auth: KiloAccountView;
 	onCopy: (text: string) => void;
 }) {
+	if (auth.signOutError) {
+		return (
+			<div className="flex flex-col gap-6">
+				<div className="flex flex-col items-start gap-2.5">
+					<span className="text-sm font-medium">Finish signing out of Kilo</span>
+					<span className="text-muted-foreground text-sm">{auth.signOutError}</span>
+					<Button type="button" onClick={auth.signOut} data-qa-id="kilo-account-signout-retry">
+						Retry sign out
+					</Button>
+				</div>
+			</div>
+		);
+	}
+
 	if (auth.deviceSignIn.status === "waiting") {
 		return (
 			<ApproveInBrowser
+				key={auth.deviceSignIn.expiresAt ?? "none"}
 				deviceAuth={auth.deviceSignIn}
 				onCancel={auth.cancelSignIn}
 				onOpenBrowser={auth.openExternal}
@@ -63,7 +84,8 @@ export function SignInStep({
 			<DeviceAuthPanel
 				deviceAuth={auth.deviceSignIn}
 				onCancel={auth.cancelSignIn}
-				onRetry={auth.signIn}
+				onRetry={auth.deviceSignIn.reconnect ? auth.reconnect : auth.signIn}
+				onConfirm={auth.confirmSignIn}
 				onOpenBrowser={auth.openExternal}
 				onCopy={onCopy}
 			/>
@@ -82,9 +104,128 @@ export function SignInStep({
 		);
 	}
 
+	if (auth.signedIn !== true && auth.signInExpired) {
+		return (
+			<div className="flex flex-col gap-6">
+				<div className="flex flex-col items-start gap-2.5">
+					<span className="text-sm font-medium">Your Kilo sign-in has expired</span>
+					<span className="text-muted-foreground text-sm">
+						Sign out of the stored Kilo grant, then sign in again.
+					</span>
+					<Button type="button" onClick={auth.signOut} data-qa-id="kilo-account-sign-out">
+						Sign out
+					</Button>
+				</div>
+			</div>
+		);
+	}
+
 	if (auth.signedIn === true) {
+		if (auth.organizationSwitch.status !== "idle") {
+			return (
+				<OrganizationSwitchPanel
+					organizationSwitch={auth.organizationSwitch}
+					onCancel={auth.cancelOrganizationSwitch}
+					onRetry={auth.selectOrganization}
+					onDismiss={auth.dismissOrganizationError}
+					onOpenBrowser={auth.openExternal}
+					onCopy={onCopy}
+				/>
+			);
+		}
+		if (auth.profile === null) {
+			if (auth.profileError) {
+				return (
+					<div data-qa-id="onboarding-profile-error" className="flex flex-col gap-3">
+						<span className="text-sm font-medium">Could not load your Kilo account</span>
+						<span className="text-muted-foreground text-sm">{auth.profileError}</span>
+						<div className="flex items-center gap-2">
+							<Button
+								type="button"
+								variant="secondary"
+								disabled={auth.refreshing}
+								onClick={auth.refresh}
+								data-qa-id="kilo-account-profile-retry"
+							>
+								{auth.refreshing ? "Retrying…" : "Try again"}
+							</Button>
+							<Button type="button" variant="ghost" onClick={auth.signOut}>
+								Sign out
+							</Button>
+						</div>
+					</div>
+				);
+			}
+			return (
+				<div
+					data-qa-id="onboarding-loading-profile"
+					className="text-muted-foreground flex items-center gap-3 text-sm"
+				>
+					<Spinner />
+					Loading your Kilo account…
+				</div>
+			);
+		}
+		const orgAccess = resolveOrganizationAccess(auth.profile);
+		if (orgAccess.status === "needs_authorization") {
+			return (
+				<div data-qa-id="onboarding-org-required" className="flex flex-col gap-4">
+					<div className="flex flex-col gap-1">
+						<span className="text-sm font-medium">Authorize your organization</span>
+						<span className="text-muted-foreground text-sm">
+							{orgAccess.organizations.length === 1
+								? `Authorize ${orgAccess.organizations[0]!.name} to use Kilo Gateway models.`
+								: "Choose an organization to authorize access to Kilo Gateway models."}
+						</span>
+					</div>
+					<div className="flex flex-wrap items-center gap-2">
+						{orgAccess.organizations.map((org) => (
+							<Button
+								key={org.id}
+								type="button"
+								onClick={() => auth.selectOrganization(org.id)}
+								data-qa-id="kilo-account-org-authorize"
+							>
+								Authorize {org.name}
+							</Button>
+						))}
+					</div>
+				</div>
+			);
+		}
+		if (orgAccess.status === "blocked") {
+			return (
+				<div data-qa-id="onboarding-org-blocked" className="flex flex-col gap-3">
+					<span className="text-sm font-medium">Organization access blocked</span>
+					<span className="text-muted-foreground text-sm">{orgAccess.message}</span>
+					<div>
+						<Button type="button" variant="secondary" onClick={auth.signOut}>
+							Sign out
+						</Button>
+					</div>
+				</div>
+			);
+		}
+		if (orgAccess.status === "context_unavailable") {
+			return (
+				<div data-qa-id="onboarding-org-context-error" className="flex flex-col gap-3">
+					<span className="text-sm font-medium">Could not verify organization access</span>
+					<span className="text-muted-foreground text-sm">{orgAccess.message}</span>
+					<div>
+						<Button type="button" variant="secondary" onClick={auth.refresh}>
+							Try again
+						</Button>
+					</div>
+				</div>
+			);
+		}
 		const name = auth.profile?.profile.name ?? auth.profile?.profile.email ?? "Kilo";
-		const email = auth.profile?.profile.name ? auth.profile.profile.email : null;
+		const email = auth.profile?.profile.name ? auth.profile?.profile.email : null;
+		const orgName = activeOrganizationName(auth.profile);
+		const detail =
+			email && orgName
+				? `${email} · ${orgName}`
+				: (orgName ?? email ?? "Continue to create your first workspace.");
 		return (
 			<div data-qa-id="onboarding-signed-in" className="flex items-center gap-4">
 				<span className="bg-success-surface text-success grid size-10 shrink-0 place-items-center rounded-full">
@@ -92,9 +233,7 @@ export function SignInStep({
 				</span>
 				<div className="flex min-w-0 flex-col">
 					<span className="truncate text-sm font-medium">Signed in as {name}</span>
-					<span className="text-muted-foreground truncate text-sm">
-						{email ?? "Continue to create your first workspace."}
-					</span>
+					<span className="text-muted-foreground truncate text-sm">{detail}</span>
 				</div>
 			</div>
 		);
@@ -103,9 +242,13 @@ export function SignInStep({
 	return (
 		<div className="flex flex-col gap-6">
 			<div className="flex flex-col items-start gap-2.5">
-				<Button type="button" onClick={auth.signIn} data-qa-id="kilo-account-login">
+				<Button
+					type="button"
+					onClick={auth.legacyAccount ? auth.reconnect : auth.signIn}
+					data-qa-id={auth.legacyAccount ? "kilo-account-reconnect" : "kilo-account-login"}
+				>
 					<KiloMark className="size-4 text-current" />
-					Sign in with Kilo
+					{auth.legacyAccount ? "Reconnect Kilo" : "Sign in with Kilo"}
 					<ArrowUpRightIcon data-icon="inline-end" />
 				</Button>
 				<span className="text-muted-foreground text-xs">
@@ -153,37 +296,44 @@ function ApproveInBrowser({
 			<div className="flex flex-col gap-1">
 				<span className="text-sm font-medium">Approve the sign-in in your browser</span>
 				<span className="text-muted-foreground text-sm">
-					Check that this code matches the one shown there.
+					{code
+						? "Check that this code matches the one shown there."
+						: "We opened a browser window for you. Finish signing in there to continue."}
 				</span>
 			</div>
 
-			<div className="bg-foreground/5 flex items-center justify-between gap-3 rounded-xl py-3 pr-2 pl-4">
-				<code
-					className="truncate text-2xl font-semibold tracking-[0.2em]"
-					data-qa-id="kilo-account-device-code"
-				>
-					{code ?? "————"}
-				</code>
-				<Button
-					type="button"
-					variant="ghost"
-					size="icon-sm"
-					aria-label="Copy code"
-					disabled={!code}
-					onClick={() => code && onCopy(code)}
-					data-qa-id="kilo-account-copy-code"
-				>
-					<CopyIcon />
-				</Button>
-			</div>
+			{code ? (
+				<div className="bg-foreground/5 flex items-center justify-between gap-3 rounded-xl py-3 pr-2 pl-4">
+					<code
+						className="truncate text-2xl font-semibold tracking-[0.2em]"
+						data-qa-id="kilo-account-device-code"
+					>
+						{code}
+					</code>
+					<Button
+						type="button"
+						variant="ghost"
+						size="icon-sm"
+						aria-label="Copy code"
+						onClick={() => onCopy(code)}
+						data-qa-id="kilo-account-copy-code"
+					>
+						<CopyIcon />
+					</Button>
+				</div>
+			) : null}
 
 			<span className="text-muted-foreground -mt-2 flex items-center gap-2 text-xs">
 				<Spinner className="size-3.5" />
 				Waiting for approval
-				<span aria-hidden="true">·</span>
-				<span className="tabular-nums" aria-label={`${formatTime(remaining)} remaining`}>
-					{formatTime(remaining)}
-				</span>
+				{remaining !== undefined ? (
+					<>
+						<span aria-hidden="true">·</span>
+						<span className="tabular-nums" aria-label={`${formatTime(remaining)} remaining`}>
+							{formatTime(remaining)}
+						</span>
+					</>
+				) : null}
 			</span>
 
 			<div className="flex flex-wrap items-center gap-2">

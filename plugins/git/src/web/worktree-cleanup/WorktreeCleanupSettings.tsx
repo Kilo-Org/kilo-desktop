@@ -327,7 +327,7 @@ export function WorktreeCleanupSettings({ form }: CleanupSectionProps) {
 							id="worktree-cleanup-delete-inactive"
 							setting="kilo.git/worktree-delete-inactive"
 							title="Delete inactive worktrees"
-							description="Clean up worktrees from inactive sessions."
+							description="Clean up worktrees from inactive sessions, unless their pull request is still open."
 							checked={current.deleteInactive}
 							disabled={disabled}
 							onChange={(deleteInactive) => edit((base) => ({ ...base, deleteInactive }))}

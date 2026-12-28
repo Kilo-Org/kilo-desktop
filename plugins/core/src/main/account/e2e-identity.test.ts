@@ -14,7 +14,7 @@ describe("the packaged e2e identity", () => {
 	it("reports the fixed account and passes everything else to the server", async () => {
 		const signOut = vi.fn(async () => {});
 		const server = {
-			authStatus: async () => ({ authenticated: false }),
+			authStatus: async () => ({ managed: { state: "signed_out" as const }, legacyAccount: false }),
 			profile: async () => {
 				throw new Error("not signed in");
 			},
@@ -23,7 +23,10 @@ describe("the packaged e2e identity", () => {
 
 		const client = withE2eIdentity(server);
 
-		await expect(client.authStatus()).resolves.toEqual({ authenticated: true });
+		await expect(client.authStatus()).resolves.toEqual({
+			managed: { state: "signed_in", displayName: "E2E" },
+			legacyAccount: false,
+		});
 		await expect(client.profile()).resolves.toEqual(E2E_PROFILE);
 		await client.signOut();
 		expect(signOut).toHaveBeenCalledOnce();

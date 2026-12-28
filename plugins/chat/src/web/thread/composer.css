@@ -82,6 +82,13 @@
 	outline-color: transparent;
 }
 
+/* Join the draft footer flush beneath the starter composer instead of
+   overlapping behind its translucent fill. */
+.chat-starter-flat:has([data-slot="composer-draft-actions"]:not(:empty)) .chat-composer-glass {
+	border-bottom-left-radius: 0;
+	border-bottom-right-radius: 0;
+}
+
 /* Its toolbar's hover matches the page's pickers and tools around it: a light
    tint that lifts whatever is behind it by the same step. */
 .chat-starter-flat

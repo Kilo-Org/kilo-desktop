@@ -424,6 +424,21 @@ describe("kilo.local-inference in main", () => {
 			});
 		});
 
+		it("recommends models from the catalog named", async () => {
+			const catalog = catalogStandIn();
+			const host = await boot({ plugins: [catalog.registration] });
+
+			await expect(
+				host.server.methods.recommendedModels({ source: "test.catalog/catalog" }),
+			).resolves.toMatchObject({
+				coding: [{ model: { id: "llama" }, quantizationId: "llama-q4" }],
+				small: [],
+			});
+			await expect(
+				host.server.methods.recommendedModels({ source: "test.missing/catalog" }),
+			).rejects.toMatchObject({ code: "UNAVAILABLE" });
+		});
+
 		it("follows the catalog's access and drops its cached catalog when it changes", async () => {
 			const catalog = catalogStandIn({ access: { status: "signed-out" } });
 			const fetch = vi.fn<typeof globalThis.fetch>(async () => new Response("", { status: 500 }));

@@ -13,8 +13,13 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@kilo-desktop/ui/components/select";
-import { SummaryCard } from "@kilo-desktop/ui/components/summary-card";
+import {
+	SUMMARY_CARD_DETAIL,
+	SUMMARY_CARD_SURFACE,
+	SummaryCard,
+} from "@kilo-desktop/ui/components/summary-card";
 import { Switch } from "@kilo-desktop/ui/components/switch";
+import { cn } from "@kilo-desktop/ui/lib/utils";
 
 import {
 	INACTIVE_SESSION_CLEANUP_RULE,
@@ -49,9 +54,9 @@ const ACTION_OPTIONS: readonly { readonly value: SessionCleanupAction; readonly 
 		{ value: "delete", label: "Delete" },
 	];
 
-/** Grouped card matching the other settings pages, with a nested reveal panel under active rules. */
-const CARD = "bg-card min-w-0 overflow-hidden rounded-lg border";
-const OPTIONS = "border-border bg-background/60 border-t py-1";
+/** An active rule's options, in the drawer other settings cards expand; its rows take the drawer's padding. */
+const OPTIONS = cn(SUMMARY_CARD_DETAIL, "flex min-w-0 flex-col gap-4");
+const OPTION_ROW = "p-0";
 
 function parseInactiveDays(value: string): number | null {
 	const trimmed = value.trim();
@@ -196,59 +201,55 @@ export function SessionCleanupSettings({ form }: CleanupSectionProps) {
 	};
 
 	return (
-		<div className="flex min-w-0 flex-col gap-3" data-qa-id="session-cleanup-settings">
-			<div className={CARD}>
-				<div className="divide-border divide-y">
-					{topLevel.map((rule) => {
-						const action = actionFor(rule.key);
-						const enabled = action !== "off";
-						const children = childRules.filter((child) => child.metadata.parent === rule.key);
-						const showOptions =
-							enabled && state !== undefined && (hasDays(rule) || children.length > 0);
-						return (
-							<div key={rule.key}>
-								<RuleActionSelect
-									rule={rule}
-									action={action}
-									disabled={!state}
-									onChange={(next) =>
-										edit((base) => ({
-											...base,
-											actions: { ...base.actions, [rule.key]: next },
-										}))
-									}
-								/>
-								{showOptions ? (
-									<div className={OPTIONS} data-qa-id={`${qaId(rule.key)}-options`}>
-										{hasDays(rule) ? (
-											<InactiveDays
-												action={action === "delete" ? "delete" : "archive"}
-												value={daysText}
-												valid={daysValid}
-												onChange={(nextText) => edit((base) => ({ ...base, daysText: nextText }))}
-											/>
-										) : null}
-										{children.map((child) => (
-											<RuleToggle
-												key={child.key}
-												rule={child}
-												checked={childEnabledFor(child)}
-												disabled={false}
-												onChange={(checked) =>
-													edit((base) => ({
-														...base,
-														rules: { ...base.rules, [child.key]: checked },
-													}))
-												}
-											/>
-										))}
-									</div>
+		<div className={SUMMARY_CARD_SURFACE} data-qa-id="session-cleanup-settings">
+			{topLevel.map((rule) => {
+				const action = actionFor(rule.key);
+				const enabled = action !== "off";
+				const children = childRules.filter((child) => child.metadata.parent === rule.key);
+				const showOptions =
+					enabled && state !== undefined && (hasDays(rule) || children.length > 0);
+				return (
+					<div key={rule.key}>
+						<RuleActionSelect
+							rule={rule}
+							action={action}
+							disabled={!state}
+							onChange={(next) =>
+								edit((base) => ({
+									...base,
+									actions: { ...base.actions, [rule.key]: next },
+								}))
+							}
+						/>
+						{showOptions ? (
+							<div className={OPTIONS} data-qa-id={`${qaId(rule.key)}-options`}>
+								{hasDays(rule) ? (
+									<InactiveDays
+										action={action === "delete" ? "delete" : "archive"}
+										value={daysText}
+										valid={daysValid}
+										onChange={(nextText) => edit((base) => ({ ...base, daysText: nextText }))}
+									/>
 								) : null}
+								{children.map((child) => (
+									<RuleToggle
+										key={child.key}
+										rule={child}
+										checked={childEnabledFor(child)}
+										disabled={false}
+										onChange={(checked) =>
+											edit((base) => ({
+												...base,
+												rules: { ...base.rules, [child.key]: checked },
+											}))
+										}
+									/>
+								))}
 							</div>
-						);
-					})}
-				</div>
-			</div>
+						) : null}
+					</div>
+				);
+			})}
 		</div>
 	);
 }
@@ -290,7 +291,8 @@ function RuleActionSelect({
 						<SelectTrigger
 							id={id}
 							aria-label={rule.metadata.title}
-							className="h-8! w-28"
+							variant="secondary"
+							className="w-28"
 							data-qa-id={id}
 						>
 							<SelectValue />
@@ -329,7 +331,7 @@ function RuleToggle({
 	const id = qaId(rule.key);
 	return (
 		<div>
-			<SummaryCard.Row>
+			<SummaryCard.Row className={OPTION_ROW}>
 				<SummaryCard.Content>
 					<SummaryCard.Title>
 						<label htmlFor={id}>{rule.metadata.title}</label>
@@ -368,7 +370,7 @@ function InactiveDays({
 
 	return (
 		<div>
-			<SummaryCard.Row>
+			<SummaryCard.Row className={OPTION_ROW}>
 				<SummaryCard.Content>
 					<SummaryCard.Title>
 						<label htmlFor="session-cleanup-inactive-days">{label}</label>
@@ -386,7 +388,7 @@ function InactiveDays({
 							value={value}
 							aria-invalid={!valid}
 							onChange={(event) => onChange(event.target.value)}
-							className="h-7 w-20 text-sm"
+							className="bg-secondary dark:bg-secondary w-20 border-transparent text-sm"
 							data-qa-id="session-cleanup-inactive-days"
 						/>
 						<span className="text-muted-foreground text-sm">days</span>
@@ -394,7 +396,7 @@ function InactiveDays({
 				</SummaryCard.Actions>
 			</SummaryCard.Row>
 			{valid ? null : (
-				<FieldError className="px-3 pb-3 text-sm">
+				<FieldError className="pt-2 text-xs">
 					Enter a whole number of days from {MIN_INACTIVE_DAYS} to {MAX_INACTIVE_DAYS}.
 				</FieldError>
 			)}

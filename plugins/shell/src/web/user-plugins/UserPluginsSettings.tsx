@@ -19,8 +19,11 @@ import {
 import { useDomainObject, useDomainObjectState, useKernel } from "@kilo-desktop/kernel/web";
 import { Alert, AlertDescription, AlertTitle } from "@kilo-desktop/ui/components/alert";
 import { Button } from "@kilo-desktop/ui/components/button";
-import { FieldError, FieldLegend, FieldSet } from "@kilo-desktop/ui/components/field";
-import { SettingsPageHeader } from "@kilo-desktop/ui/components/settings-page-header";
+import { FieldError } from "@kilo-desktop/ui/components/field";
+import {
+	SettingsPageHeader,
+	SettingsSection,
+} from "@kilo-desktop/ui/components/settings-page-header";
 import { Skeleton, SkeletonText } from "@kilo-desktop/ui/components/skeleton";
 import { toast } from "@kilo-desktop/ui/components/sonner";
 import { SummaryCard } from "@kilo-desktop/ui/components/summary-card";
@@ -293,16 +296,12 @@ export function UserPluginsSettings() {
 					{error}
 				</FieldError>
 			) : null}
-			<FieldSet
-				className="min-w-0"
-				aria-labelledby="user-plugins-list-heading"
+			<SettingsSection
+				title="Installed"
+				headingId="user-plugins-list-heading"
 				data-qa-id="user-plugins-installed"
-			>
-				<div className="flex min-w-0 items-center justify-between gap-4">
-					<FieldLegend id="user-plugins-list-heading" variant="label" className="mb-0">
-						Installed
-					</FieldLegend>
-					<div className="flex shrink-0 items-center gap-2">
+				actions={
+					<>
 						<Button
 							variant="outline"
 							size="sm"
@@ -326,8 +325,9 @@ export function UserPluginsSettings() {
 							/>
 							Refresh
 						</Button>
-					</div>
-				</div>
+					</>
+				}
+			>
 				{userPlugins.plugins.length === 0 ? (
 					<p
 						className="border-border text-muted-foreground rounded-lg border px-3 py-3 text-sm"
@@ -354,7 +354,7 @@ export function UserPluginsSettings() {
 						))}
 					</ul>
 				)}
-			</FieldSet>
+			</SettingsSection>
 		</div>
 	);
 }

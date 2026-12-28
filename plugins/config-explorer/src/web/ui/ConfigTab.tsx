@@ -199,14 +199,14 @@ export function ConfigTab({ sections, selectedLayer }: ConfigTabProps) {
 		<div className="flex min-w-0 flex-col gap-4" data-qa-id="config-explorer-config-tab">
 			<div className="relative">
 				<SearchIcon
-					className="text-muted-foreground pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2"
+					className="text-muted-foreground pointer-events-none absolute top-1/2 left-3.75 size-3.5 -translate-y-1/2"
 					aria-hidden="true"
 				/>
 				<Input
 					value={search}
 					onChange={(event) => setSearch(event.target.value)}
 					placeholder="Filter merged config sections (mcp, provider, agent, command, plugin, indexing…)"
-					className="h-8 pl-8 text-xs"
+					className="h-8 pl-9.5 text-xs"
 					aria-label="Filter config entries"
 					data-qa-id="config-explorer-config-search"
 				/>

@@ -218,14 +218,14 @@ export function PermissionsTab({ model, selectedLayer }: PermissionsTabProps) {
 			<div className="flex flex-wrap items-center gap-2">
 				<div className="relative min-w-[200px] flex-1">
 					<SearchIcon
-						className="text-muted-foreground pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2"
+						className="text-muted-foreground pointer-events-none absolute top-1/2 left-3.75 size-3.5 -translate-y-1/2"
 						aria-hidden="true"
 					/>
 					<Input
 						value={search}
 						onChange={(event) => setSearch(event.target.value)}
 						placeholder="Filter rules by permission, pattern, or plugin owner…"
-						className="h-8 pl-8 text-xs"
+						className="h-8 pl-9.5 text-xs"
 						aria-label="Filter permission rules"
 						data-qa-id="config-explorer-permissions-search"
 					/>

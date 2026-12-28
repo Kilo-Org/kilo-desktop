@@ -1379,6 +1379,9 @@ export class EnvironmentsPage {
 		await this.electronApp.evaluate(({ app }, deepLink) => {
 			app.emit("open-url", { preventDefault: () => undefined }, deepLink);
 		}, url.toString());
+		// The install-link hook mounts only once Kilo sign-in and conda readiness resolve, so use
+		// the page's settled budget instead of the dialog assertion's default timeout.
+		await this.waitForEnvironmentsLoaded();
 		await expectElementToBeVisible(
 			this.installLinkDialog(),
 			`Opening "${url.toString()}" should show the install link dialog`,

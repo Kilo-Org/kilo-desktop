@@ -22,8 +22,8 @@ describe("DesktopBackgroundPreference", () => {
 
 	it("remembers the choice for the next launch", () => {
 		const storage = memoryStorage();
-		new DesktopBackgroundPreference(() => storage).set("horizon");
-		expect(new DesktopBackgroundPreference(() => storage).current).toBe("horizon");
+		new DesktopBackgroundPreference(() => storage).set("waves");
+		expect(new DesktopBackgroundPreference(() => storage).current).toBe("waves");
 	});
 
 	it("falls back to dots when the saved value is unknown", () => {

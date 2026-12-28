@@ -57,20 +57,10 @@
 					}
 				},
 				{
-					"id": "background-horizon",
-					"title": "Desktop background: Horizon",
+					"id": "background-waves",
+					"title": "Desktop background: Waves",
 					"category": "Tabs",
 					"order": 44,
-					"when": {
-						"all": ["kilo.work-sessions/workSessionActive", "kernel/flag:work-session-desktop"],
-						"none": ["kernel/secondaryWindow"]
-					}
-				},
-				{
-					"id": "background-workspace",
-					"title": "Desktop background: Workspace tint",
-					"category": "Tabs",
-					"order": 45,
 					"when": {
 						"all": ["kilo.work-sessions/workSessionActive", "kernel/flag:work-session-desktop"],
 						"none": ["kernel/secondaryWindow"]

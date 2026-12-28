@@ -38,6 +38,7 @@ import {
 	type WindowResizeEdge,
 } from "./desktop-layout";
 import { DesktopBackgroundPicker } from "./DesktopBackgroundPicker";
+import { DesktopWaves } from "./DesktopWaves";
 import { DesktopWindow } from "./DesktopWindow";
 import { useWorkspaceTint } from "./use-workspace-tint";
 
@@ -415,6 +416,7 @@ export const DesktopCanvas: FC<PaneArrangementProps> = ({
 			data-pane-arrangement-surface=""
 			data-desktop-interacting={isInteracting ? "true" : undefined}
 		>
+			{background === "waves" ? <DesktopWaves /> : null}
 			<DesktopBackgroundPicker value={background} />
 			{dockedLayout.groups.map((group) => {
 				const baseFrame = frames[group.id] ?? {

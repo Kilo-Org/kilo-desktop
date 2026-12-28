@@ -43,8 +43,7 @@ describe("kilo.work-session-desktop manifest", () => {
 			DESKTOP_COMMANDS.toggle,
 			"background-dots",
 			"background-aurora",
-			"background-horizon",
-			"background-workspace",
+			"background-waves",
 		]);
 		const arrangements = extensions["kilo.work-sessions/pane-arrangement"]!;
 		expect(arrangements).toHaveLength(1);

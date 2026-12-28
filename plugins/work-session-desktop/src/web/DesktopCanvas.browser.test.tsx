@@ -167,7 +167,7 @@ describe("kilo.work-session-desktop plugin", () => {
 		expect(document.body.querySelector("[data-qa-id='pane-body-a']")).toBe(agentNode);
 	});
 
-	it("switches between the dots, aurora and horizon backgrounds and saves the choice", async () => {
+	it("switches between the dots, aurora and waves backgrounds and saves the choice", async () => {
 		const { host } = await renderWorkSessions({
 			flags: { [DESKTOP_LAYOUT_FLAG]: true },
 			workSessions: [SESSION],
@@ -189,7 +189,7 @@ describe("kilo.work-session-desktop plugin", () => {
 		await expect.element(surface).toHaveAttribute("data-desktop-background", "dots");
 		const painted = new Set([getComputedStyle(surface.element()).backgroundImage]);
 
-		for (const background of ["aurora", "horizon", "dots"]) {
+		for (const background of ["aurora", "waves", "dots"]) {
 			await page.getByRole("combobox", { name: "Desktop background" }).click();
 			await page.getByTestId(`desktop-background-${background}`).click();
 			await expect.element(surface).toHaveAttribute("data-desktop-background", background);
@@ -197,13 +197,43 @@ describe("kilo.work-session-desktop plugin", () => {
 			painted.add(getComputedStyle(surface.element()).backgroundImage);
 		}
 		expect(painted.size).toBe(3);
-		expect(painted).not.toContain("none");
 
 		// The palette commands work even when windows cover the picker.
-		for (const background of ["aurora", "horizon", "dots"]) {
+		for (const background of ["aurora", "waves", "dots"]) {
 			await host.renderer.commands.execute(`${manifest.id}/background-${background}`);
 			await expect.element(surface).toHaveAttribute("data-desktop-background", background);
 		}
+	});
+
+	it("draws waves in the workspace colour behind the windows without blocking the desktop", async () => {
+		const { host } = await renderWorkSessions({
+			flags: { [DESKTOP_LAYOUT_FLAG]: true },
+			workSessions: [SESSION],
+			workspaces: [APP],
+			activeWorkspaceId: APP.id,
+			open: SESSION.id,
+			panes: {
+				[SESSION.id]: panesOf([paneRecord("a", "test.desktop/agent", { title: "Agent" })], {
+					activePaneId: "a",
+					arrangement: DESKTOP_ARRANGEMENT_ID,
+				}),
+			},
+			guests: [desktopPlugin, testPanesPlugin],
+		});
+		const waves = page.getByTestId("desktop-waves");
+		await expect.element(page.getByTestId("chat-pane-desktop-surface")).toBeVisible();
+		await expect.element(waves).not.toBeInTheDocument();
+
+		await host.renderer.commands.execute(`${manifest.id}/background-waves`);
+		await expect.element(waves).toBeVisible();
+		// The test workspace's colour, #5EA0F7.
+		expect(getComputedStyle(waves.element().querySelector("path")!).fill).toBe("rgb(94, 160, 247)");
+
+		// Windows and the picker stay clickable over the waves.
+		await page.getByTestId("chat-pane-minimize-group:a").click();
+		await page.getByRole("combobox", { name: "Desktop background" }).click();
+		await page.getByTestId("desktop-background-dots").click();
+		await expect.element(waves).not.toBeInTheDocument();
 	});
 
 	it("tints the desktop with the open work session's workspace colour", async () => {
@@ -227,7 +257,7 @@ describe("kilo.work-session-desktop plugin", () => {
 			panes: { wses_red: desktop, wses_green: desktop, wses_loose: desktop },
 			guests: [desktopPlugin, testPanesPlugin],
 		});
-		await host.renderer.commands.execute(`${manifest.id}/background-workspace`);
+		await host.renderer.commands.execute(`${manifest.id}/background-aurora`);
 		const surfaces = () =>
 			[...document.querySelectorAll("[data-qa-id='chat-pane-desktop-surface']")].map((surface) => ({
 				shown: surface.checkVisibility(),

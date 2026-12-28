@@ -4,6 +4,7 @@
 @import "tailwindcss/utilities.css" layer(utilities) source(none);
 @source "../../src/web/DesktopBackgroundPicker.tsx";
 @source "../../src/web/DesktopCanvas.tsx";
+@source "../../src/web/DesktopWaves.tsx";
 @source "../../src/web/DesktopWindow.tsx";
 @source "./pane-tabs.tsx";
 

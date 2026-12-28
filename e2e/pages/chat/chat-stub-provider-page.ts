@@ -1,5 +1,10 @@
 import { expect } from "@playwright/test";
-import { click, fill, getLocatorByTestId, isElementVisible } from "@anaconda/playwright-utils";
+import {
+	click,
+	expectElementToBeVisible,
+	fill,
+	getLocatorByTestId,
+} from "@anaconda/playwright-utils";
 import { getPage } from "@anaconda/playwright-utils/page-utils";
 import { getRequest, postRequest } from "@anaconda/playwright-utils/api-utils";
 
@@ -16,6 +21,8 @@ const CUSTOM_PROVIDER_NAME = "E2E Chat Completions Stub";
 export const CUSTOM_PROVIDER_ID = "e2e-chat-completions-stub";
 const CUSTOM_MODEL_ID = "e2e-stub-model";
 export const CUSTOM_MODEL_OPTION_ID = `${CUSTOM_PROVIDER_ID}/${CUSTOM_MODEL_ID}`;
+/** Saving rewrites the Kilo config and reads the providers again from the Kilo server. */
+const PROVIDER_SAVED_TIMEOUT_MS = 45_000;
 const REQUEST_POLL_TIMEOUT_MS = 20_000;
 const REQUEST_POLL_INTERVAL_MS = 250;
 
@@ -58,12 +65,15 @@ export class ChatStubProviderPage {
 	 * collision) on the second call in the same worker, leaving
 	 * `CUSTOM_PROVIDER_ID`/`CUSTOM_MODEL_OPTION_ID` pointing at the wrong one.
 	 * The catalog must settle before the existence check, or a still-loading
-	 * page reads an already-saved provider's row as absent and re-adds it.
+	 * page reads an already-saved provider's row as absent and re-adds it. Once
+	 * it has, the rows are complete (the page draws both from one state), so the
+	 * check is instant. It returns with the row listed, so a second call can't
+	 * run while the first one's save is still in flight.
 	 */
 	async configureStubProvider(): Promise<void> {
 		await this.aiProviders.openFromSettings();
 		await this.aiProviders.verifyCatalogLoaded();
-		if (await isElementVisible(this.existingProviderRow())) return;
+		if (await this.existingProviderRow().isVisible()) return;
 		await click(this.addProviderButton());
 		await click(this.addCustomOption());
 		await fill(this.nameInput(), CUSTOM_PROVIDER_NAME);
@@ -72,6 +82,10 @@ export class ChatStubProviderPage {
 		await click(this.modelImagesCheckbox());
 		await click(this.addModelButton());
 		await click(this.saveButton());
+		await expectElementToBeVisible(this.existingProviderRow(), {
+			message: "The saved stub provider should be listed",
+			timeout: PROVIDER_SAVED_TIMEOUT_MS,
+		});
 	}
 
 	/**

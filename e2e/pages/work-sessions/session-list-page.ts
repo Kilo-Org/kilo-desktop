@@ -16,7 +16,6 @@ import {
 	getLocatorByText,
 	getLocatorCount,
 	hover,
-	isElementVisible,
 	pressPageKeyboard,
 	reloadPage,
 } from "@anaconda/playwright-utils";
@@ -480,25 +479,14 @@ export class SessionListPage {
 	}
 
 	/**
-	 * Deletes the session wherever it sits. `delete` is for an archived one and
-	 * reads the Archived toggle, which is absent while nothing is archived —
-	 * this checks for the shelf before expanding it, so it suits teardown that
-	 * runs after either outcome.
+	 * Deletes the session wherever it sits, for teardown that runs after either
+	 * outcome. Decides on the active row, which callers have settled, and not on
+	 * the Archived shelf: while nothing is archived there is no shelf, and
+	 * `isElementVisible` waits out its whole timeout before saying so.
 	 */
 	async deleteAnywhere(title: string): Promise<void> {
-		const archivedToggle = this.archivedShelf();
-		if (
-			(await isElementVisible(archivedToggle)) &&
-			(await getAttribute(archivedToggle, "aria-expanded")) !== "true"
-		) {
-			await click(archivedToggle);
-		}
-		await this.openRowMenu(title);
-		await click(this.menuDelete());
-		await click(this.deleteConfirm());
-		await expectElementToBeHidden(this.row(title), {
-			message: `${title} should leave the list once deleted`,
-		});
+		if (await this.activeRow(title).isVisible()) await this.deleteFromRowMenu(title);
+		else await this.delete(title);
 	}
 
 	/** The row as it renders on the Archived shelf, which must be expanded first. */
@@ -690,11 +678,15 @@ export class SessionListPage {
 		if ((await getAttribute(archivedToggle, "aria-expanded")) !== "true") {
 			await click(archivedToggle);
 		}
+		await this.deleteFromRowMenu(title);
+	}
+
+	private async deleteFromRowMenu(title: string): Promise<void> {
 		await this.openRowMenu(title);
 		await click(this.menuDelete());
 		await click(this.deleteConfirm());
 		await expectElementToBeHidden(this.row(title), {
-			message: "A deleted session should leave the list",
+			message: `${title} should leave the list once deleted`,
 		});
 	}
 }

@@ -9,13 +9,13 @@
 		"Browser tab @smoke @packaged › navigates an embedded guest and adopts its page title": 2.2
 	},
 	"e2e/specs/chat/active-chat-layout.spec.ts": {
-		"Active chat layout › the starter becomes the selected chat with transcript, docked composer and footer after the first send @packaged": 23.3
+		"Active chat layout › the starter becomes the selected chat with transcript, docked composer and footer after the first send @packaged": 13.3
 	},
 	"e2e/specs/chat/attachment-matrix.spec.ts": {
 		"Chat attachment matrix › adds nothing for an unsupported file dropped onto the composer @packaged": 0.5,
 		"Chat attachment matrix › drops an image onto the welcome composer @smoke @packaged": 1.5,
-		"Chat attachment matrix › sends only the remaining attachment after removing one @packaged": 8.1,
-		"Chat attachment matrix › sends two attachments in one message @packaged": 19.7
+		"Chat attachment matrix › sends only the remaining attachment after removing one @packaged": 3.1,
+		"Chat attachment matrix › sends two attachments in one message @packaged": 9.7
 	},
 	"e2e/specs/chat/chat-approval-selector.spec.ts": {
 		"Chat approval selector › Manual and Auto labels always match the selected radio item": 1.5,
@@ -25,13 +25,13 @@
 		"Chat approval selector › the approval choice applies across persisted chats": 4.5
 	},
 	"e2e/specs/chat/chat-attachments.spec.ts": {
-		"Chat attachments › uploads an image, sends it, and renders the mock model's reply @smoke @packaged": 22.8
+		"Chat attachments › uploads an image, sends it, and renders the mock model's reply @smoke @packaged": 12.8
 	},
 	"e2e/specs/chat/chat-chrome-controls.spec.ts": {
-		"an active chat's top bar, tab strip and right rail controls are named, focusable and safe @packaged": 27.7
+		"an active chat's top bar, tab strip and right rail controls are named, focusable and safe @packaged": 17.7
 	},
 	"e2e/specs/chat/chat-composer-controls.spec.ts": {
-		"composer controls render, stay in view, and restore their values @packaged": 38.5
+		"composer controls render, stay in view, and restore their values @packaged": 23.5
 	},
 	"e2e/specs/chat/chat-composer.spec.ts": {
 		"Chat composer › enables send once the composer has text @smoke": 1.4,
@@ -51,42 +51,42 @@
 		"Chat mode selector › the mode is scoped to the chat": 2.7
 	},
 	"e2e/specs/chat/chat-model-selector-favorites.spec.ts": {
-		"Chat model selector › favorites keep every favorited Kilo Gateway model listed together @smoke": 19.1
+		"Chat model selector › favorites keep every favorited Kilo Gateway model listed together @smoke": 9.1
 	},
 	"e2e/specs/chat/chat-model-selector.spec.ts": {
-		"Chat model selector › Escape closes the menu and switching rails keeps the search box visible": 5.9,
-		"Chat model selector › opens a well-formed info tooltip for a Kilo Gateway model @smoke": 11.8,
-		"Chat model selector › shows only the favorites empty message in the list": 5.7,
-		"Chat model selector › shows the local model server empty state": 7.1,
-		"Chat model selector › shows the model search box with its placeholder @smoke": 5.8,
-		"Chat model selector › shows the model trigger and opens the menu @smoke": 6,
-		"Chat model selector › shows the provider rail with the Favorites button @smoke": 6
+		"Chat model selector › Escape closes the menu and switching rails keeps the search box visible": 0.9,
+		"Chat model selector › opens a well-formed info tooltip for a Kilo Gateway model @smoke": 6.8,
+		"Chat model selector › shows only the favorites empty message in the list": 0.7,
+		"Chat model selector › shows the local model server empty state": 2.1,
+		"Chat model selector › shows the model search box with its placeholder @smoke": 0.8,
+		"Chat model selector › shows the model trigger and opens the menu @smoke": 1,
+		"Chat model selector › shows the provider rail with the Favorites button @smoke": 1
 	},
 	"e2e/specs/chat/chat-response-actions.spec.ts": {
-		"response actions on a completed reply work and leave the turn intact @packaged": 19.8
+		"response actions on a completed reply work and leave the turn intact @packaged": 9.8
 	},
 	"e2e/specs/chat/desktop-tools.spec.ts": {
 		"Desktop agent tools @packaged › serves kilo.chat's tools to Kilo through kilo.core's gateway @smoke": 1.5,
 		"Desktop agent tools @packaged › serves open_work_session, which refuses a call without a chat @smoke": 0.7
 	},
 	"e2e/specs/chat/file-mentions.spec.ts": {
-		"Chat welcome file mentions › mentions a workspace file and sends its resolved path in the first message @smoke @packaged": 24
+		"Chat welcome file mentions › mentions a workspace file and sends its resolved path in the first message @smoke @packaged": 14
 	},
 	"e2e/specs/chat/find.spec.ts": {
 		"Chat transcript find @smoke @packaged › opens a scoped find bar on the platform find chord": 2.2
 	},
 	"e2e/specs/chat/first-send-failures.spec.ts": {
-		"shows a rejected first prompt in the opened chat without retrying into success @smoke @packaged": 14.7
+		"shows a rejected first prompt in the opened chat without retrying into success @smoke @packaged": 9.7
 	},
 	"e2e/specs/chat/follow-up-failure.spec.ts": {
-		"a failed follow-up keeps the chat intact and a recovery follow-up continues it @packaged": 17.9
+		"a failed follow-up keeps the chat intact and a recovery follow-up continues it @packaged": 12.9
 	},
 	"e2e/specs/chat/invalid-sends.spec.ts": {
-		"Invalid and duplicate sends › Enter pressed twice before the first turn completes sends one message and one request @packaged": 9.6,
-		"Invalid and duplicate sends › whitespace-only input in an open chat keeps Send disabled and starts no turn @packaged": 20.3
+		"Invalid and duplicate sends › Enter pressed twice before the first turn completes sends one message and one request @packaged": 4.6,
+		"Invalid and duplicate sends › whitespace-only input in an open chat keeps Send disabled and starts no turn @packaged": 15.3
 	},
 	"e2e/specs/chat/kilo-chat.spec.ts": {
-		"kilo.chat @smoke › starts a work session from the New Session page with a prompt, shows the reply and titles the session": 18.2
+		"kilo.chat @smoke › starts a work session from the New Session page with a prompt, shows the reply and titles the session": 3.2
 	},
 	"e2e/specs/chat/menu-keyboard.spec.ts": {
 		"Chat welcome menu keyboard › ArrowDown moves the / menu highlight off the first row @packaged": 0.5,
@@ -94,10 +94,10 @@
 		"Chat welcome menu keyboard › Escape closes the / menu and leaves the typed command unsent in the composer @smoke @packaged": 2,
 		"Chat welcome menu keyboard › Escape closes the @ menu and leaves the typed mention text unsent @smoke @packaged": 0.3,
 		"Chat welcome menu keyboard › a mid-sentence / opens no menu": 0.2,
-		"Chat welcome menu keyboard › an unknown /command opens an empty menu and sends as plain text once closed @packaged": 12.7
+		"Chat welcome menu keyboard › an unknown /command opens an empty menu and sends as plain text once closed @packaged": 7.7
 	},
 	"e2e/specs/chat/multi-turn.spec.ts": {
-		"a first prompt and two follow-ups stay in one open chat @packaged": 18
+		"a first prompt and two follow-ups stay in one open chat @packaged": 13
 	},
 	"e2e/specs/chat/new-chat.spec.ts": {
 		"New chat › an Agent pane added to a session opens with the composer docked at the bottom @smoke": 1.2,
@@ -105,12 +105,12 @@
 	},
 	"e2e/specs/chat/reading.spec.ts": {
 		"Reading Mode @smoke › reads a reply in Focus, saves text from it and goes back to it from Saved": 16.3,
-		"Reading Mode @smoke › saves, switches, updates, renames and deletes reading presets from the Aa menu": 13
+		"Reading Mode @smoke › saves, switches, updates, renames and deletes reading presets from the Aa menu": 8
 	},
 	"e2e/specs/chat/send-keys.spec.ts": {
-		"Chat welcome send keys › Enter sends a typed message, starting the session and showing the reply @smoke @packaged": 14.3,
-		"Chat welcome send keys › Shift+Enter adds a line without sending, and Enter sends both lines in order @packaged": 9,
-		"Chat welcome send keys › a draft of only spaces keeps Send disabled, and Enter starts nothing @smoke": 7.3
+		"Chat welcome send keys › Enter sends a typed message, starting the session and showing the reply @smoke @packaged": 9.3,
+		"Chat welcome send keys › Shift+Enter adds a line without sending, and Enter sends both lines in order @packaged": 4,
+		"Chat welcome send keys › a draft of only spaces keeps Send disabled, and Enter starts nothing @smoke": 2.3
 	},
 	"e2e/specs/chat/slash-commands.spec.ts": {
 		"Chat welcome slash commands › lists the Kilo CLI's commands and keeps the chosen one in the draft @smoke @packaged": 1
@@ -247,11 +247,11 @@
 		"Agent Behavior settings @smoke › installs and removes a global MCP": 7.3
 	},
 	"e2e/specs/notebook/notebook-agent-chat.spec.ts": {
-		"Notebook beside a chat @packaged › Verify a notebook opens beside the chat that runs in its workspace": 28.5
+		"Notebook beside a chat @packaged › Verify a notebook opens beside the chat that runs in its workspace": 18.5
 	},
 	"e2e/specs/notebook/notebook-frame-ui.spec.ts": {
 		"Notebook frame UI @packaged › Verify adding a markdown cell renders its heading": 10,
-		"Notebook frame UI @packaged › Verify the notebook shell renders its toolbar, an empty cell, and a kernel": 67.1
+		"Notebook frame UI @packaged › Verify the notebook shell renders its toolbar, an empty cell, and a kernel": 27.1
 	},
 	"e2e/specs/notebook/notebook-runtime-unavailable.spec.ts": {
 		"Notebook runtime unavailable @packaged › Verify an unavailable runtime explains itself and retries in place": 4.7
@@ -428,7 +428,7 @@
 		"Cleanup settings @smoke › shows the Sessions and Worktrees sections with their defaults and toggles their rules": 5.1
 	},
 	"e2e/specs/work-sessions/sidemenu-attention.spec.ts": {
-		"Side menu with a session needing attention @packaged › Verify the Pinned shelf is listed above a session needing attention": 24
+		"Side menu with a session needing attention @packaged › Verify the Pinned shelf is listed above a session needing attention": 14
 	},
 	"e2e/specs/work-sessions/sidemenu-bulk-actions.spec.ts": {
 		"Side menu bulk actions @packaged › Verify cancelling a bulk delete keeps every selected session": 3.4,
@@ -436,7 +436,7 @@
 		"Side menu bulk actions @packaged › restores an archived selection, and offers no Archive for it": 2.7
 	},
 	"e2e/specs/work-sessions/sidemenu-delete.spec.ts": {
-		"Side menu delete confirmation @packaged › names the session it would delete, and Cancel keeps it @smoke": 8.4
+		"Side menu delete confirmation @packaged › names the session it would delete, and Cancel keeps it @smoke": 3.4
 	},
 	"e2e/specs/work-sessions/sidemenu-edge.spec.ts": {
 		"Side menu edge cases @packaged › Verify a session's workspace label goes once its workspace is removed": 1.8,
@@ -456,7 +456,7 @@
 		"Side menu negative scenarios @packaged › Verify a mixed selection offers to archive the active rows and restore the archived ones": 1.6,
 		"Side menu negative scenarios @packaged › Verify both sessions are listed when a rename repeats another session's title": 1.9,
 		"Side menu negative scenarios @packaged › Verify the filter falls back to All workspaces when the focused workspace is removed": 1.6,
-		"Side menu negative scenarios @packaged › Verify the list empties and the New Session page shows once the last session is deleted": 6.7,
+		"Side menu negative scenarios @packaged › Verify the list empties and the New Session page shows once the last session is deleted": 1.7,
 		"Side menu negative scenarios @packaged › Verify the search says No results. for a query no workspace matches": 0.5
 	},
 	"e2e/specs/work-sessions/sidemenu-order.spec.ts": {
@@ -472,17 +472,17 @@
 	},
 	"e2e/specs/work-sessions/sidemenu-sessions.spec.ts": {
 		"Side menu with sessions @packaged › Verify an archived session offers Restore, and neither Pin nor Archive": 2.6,
-		"Side menu with sessions @packaged › Verify the focus returns to the row when a rename ends": 6.1,
-		"Side menu with sessions @packaged › abandons an inline rename on Escape, keeping the old title": 6.2,
+		"Side menu with sessions @packaged › Verify the focus returns to the row when a rename ends": 1.1,
+		"Side menu with sessions @packaged › abandons an inline rename on Escape, keeping the old title": 1.2,
 		"Side menu with sessions @packaged › archiving a session moves it onto the Archived shelf": 1.2,
-		"Side menu with sessions @packaged › keeps a session pinned across a window reload": 6.3,
+		"Side menu with sessions @packaged › keeps a session pinned across a window reload": 1.3,
 		"Side menu with sessions @packaged › keeps the Archived shelf expanded across a window reload": 1.7,
-		"Side menu with sessions @packaged › keeps the old title when the new one is blank": 6.1,
-		"Side menu with sessions @packaged › keeps the title when the new one repeats it": 6.2,
-		"Side menu with sessions @packaged › offers the row actions for a listed session @smoke": 7.3,
-		"Side menu with sessions @packaged › pinning a session adds the Pinned shelf and unpinning removes it": 7.1,
-		"Side menu with sessions @packaged › says why the session search is empty, per query and scope": 6.2,
-		"Side menu with sessions @packaged › selects a session with the row's Shift+Click shortcut": 6
+		"Side menu with sessions @packaged › keeps the old title when the new one is blank": 1.1,
+		"Side menu with sessions @packaged › keeps the title when the new one repeats it": 1.2,
+		"Side menu with sessions @packaged › offers the row actions for a listed session @smoke": 2.3,
+		"Side menu with sessions @packaged › pinning a session adds the Pinned shelf and unpinning removes it": 2.1,
+		"Side menu with sessions @packaged › says why the session search is empty, per query and scope": 1.2,
+		"Side menu with sessions @packaged › selects a session with the row's Shift+Click shortcut": 1
 	},
 	"e2e/specs/work-sessions/sidemenu-shortcuts.spec.ts": {
 		"Side menu keyboard shortcut @packaged › opens the session search with its shortcut": 0.9
@@ -500,8 +500,8 @@
 		"Side menu with a long history @packaged › walks the arrow keys past the mounted window, scrolling rows in as it goes": 5.4
 	},
 	"e2e/specs/work-sessions/sidemenu-working.spec.ts": {
-		"Side menu with a working session @packaged › Verify a working session is left out of the selection's Archive": 18.5,
-		"Side menu with a working session @packaged › Verify a working session's own row menu still offers Archive": 7.1
+		"Side menu with a working session @packaged › Verify a working session is left out of the selection's Archive": 8.5,
+		"Side menu with a working session @packaged › Verify a working session's own row menu still offers Archive": 2.1
 	},
 	"e2e/specs/work-sessions/sidemenu.spec.ts": {
 		"Side menu on a new account @packaged › offers Sign in while no account is signed in": 2.3,

@@ -21,6 +21,7 @@ import {
 import { desktopChat, FakeKiloChats, rawChat } from "../../../test/agent/fake-kilo-chats";
 import type { FakeServer } from "../../../test/agent/fake-server";
 import type { KiloToolEndpointConnection } from "./kilo-tool-endpoint";
+import { KILO_SMALL_CONTEXT_PLUGIN_FILENAME } from "../kilo-small-context-plugin";
 import {
 	KILO_CALLER_CONTEXT_KEY,
 	KILO_CALLER_CONTEXT_PLUGIN_FILENAME,
@@ -118,6 +119,17 @@ describe("the agent tool gateway", () => {
 				"utf8",
 			),
 		).resolves.toContain(KILO_CALLER_CONTEXT_KEY);
+	});
+
+	it("hands the server the small-context plugin", async () => {
+		const { storage } = await boot([]);
+
+		await expect(
+			readFile(
+				path.join(storage, "agent/runtime/kilo-plugins", KILO_SMALL_CONTEXT_PLUGIN_FILENAME),
+				"utf8",
+			),
+		).resolves.toContain("cron_create");
 	});
 
 	it("serves contributed tools to Kilo, with the calling chat's stamp", async () => {

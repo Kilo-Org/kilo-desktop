@@ -426,6 +426,7 @@
 					"plugins/local-inference/vitest.config.ts": 2,
 					"plugins/marketplace/vitest.config.ts": 1,
 					"plugins/notebook/vitest.config.ts": 2,
+					"plugins/nvidia/vitest.config.ts": 1,
 					"plugins/shell/vitest.config.ts": 1,
 					"plugins/terminal/vitest.config.ts": 1,
 					"plugins/work-sessions/vitest.config.ts": 2,

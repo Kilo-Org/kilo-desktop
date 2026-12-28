@@ -603,6 +603,7 @@ export function createLocalInferenceMainEntry(
 					usage: () => usage.read(),
 					hardwareProfile: () => hardware.read(),
 					listCatalog: (input) => guarded(() => catalog.list(input?.source)),
+					recommendedModels: (input) => guarded(() => catalog.recommend(input?.source)),
 					resolveCatalogAccess: async (input) => {
 						await guarded(() => catalogFor(input)?.source.resolveAccess?.());
 					},

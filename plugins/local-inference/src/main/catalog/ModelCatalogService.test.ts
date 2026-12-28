@@ -128,6 +128,47 @@ describe("ModelCatalogService", () => {
 		).rejects.toMatchObject({ code: "BUSINESS" });
 	});
 
+	it("recommends the catalog's models that suit this machine, best first", async () => {
+		const quantization = (id: string) => [
+			{ id, method: "Q4_K_M", sizeBytes: 1_000_000_000, sha256: "a".repeat(64) },
+		];
+		const models = [
+			catalogModel({
+				id: "tiny",
+				name: "Tiny 1B",
+				numParameters: 1_000_000_000,
+				quantizations: quantization("tiny-q4"),
+			}),
+			catalogModel({
+				id: "best",
+				name: "Qwen3.8-27B",
+				numParameters: 27_000_000_000,
+				quantizations: quantization("best-q4"),
+			}),
+			catalogModel({
+				id: "too-big",
+				name: "Huge 900B",
+				numParameters: 900_000_000_000,
+				quantizations: quantization("too-big-q4"),
+			}),
+		];
+		const service = new ModelCatalogService(
+			() => ({ key: "test/catalog", source: source(models) }),
+			hardware,
+		);
+
+		const { coding, small } = await service.recommend("test/catalog");
+
+		expect(coding.map((entry) => entry.model.id)).toEqual(["best", "tiny"]);
+		expect(coding[0]).toMatchObject({
+			quantizationId: "best-q4",
+			fit: "tight-fit",
+			fitLabel: "Tight Fit",
+			tokensPerSecond: { min: expect.any(Number), max: expect.any(Number) },
+		});
+		expect(small.map((entry) => entry.model.id)).toEqual(["tiny"]);
+	});
+
 	it("asks the catalog for the chosen quantization's download URL", async () => {
 		const catalogSource = source();
 		const service = new ModelCatalogService(

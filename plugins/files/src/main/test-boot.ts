@@ -174,6 +174,7 @@ function fakeWorkSessions(
 					setBranch: unused,
 					remove: unused,
 					isolationOptions: () => null,
+					requestOpen: () => undefined,
 				},
 			}));
 			if (options.withoutPanes) return;

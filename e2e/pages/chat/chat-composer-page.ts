@@ -24,6 +24,7 @@ import {
 
 import { boxOf } from "../../utils/boxes.js";
 import { verifyNamedChromeButton } from "../../utils/chrome-controls.js";
+import type { Locator } from "@playwright/test";
 import {
 	clearActiveWorkspace,
 	createAndActivateWorkspace,
@@ -65,7 +66,7 @@ export class ChatComposerPage {
 	private readonly highlightedTriggerRow = () =>
 		this.triggerMenu().locator('[role="option"][aria-selected="true"]');
 	private readonly sendButton = () => getLocatorByTestId("kilo-composer-send");
-	private readonly stopButton = () => this.agentPane().getByTestId("kilo-composer-stop");
+	private readonly stopButton = () => this.composerRoot().getByTestId("kilo-composer-stop");
 	private readonly userMessage = (text: string) =>
 		this.thread().locator('[data-role="user"]').getByText(text, { exact: true });
 	private readonly addAttachmentButton = () =>
@@ -89,8 +90,7 @@ export class ChatComposerPage {
 	private readonly attachmentRemoveButton = () =>
 		this.attachmentRoots().getByRole("button", { name: "Remove file" });
 	private readonly chatMessageError = () => this.thread().getByTestId("chat-message-error");
-	// Specs send one message per test, so strict mode throws rather than
-	// grabbing the wrong reply if a future spec sends more than once.
+	// All assistant messages in the thread; multi-turn callers filter by reply text.
 	private readonly assistantMessage = () => this.thread().locator('[data-role="assistant"]');
 
 	/** The New Session page's starter, in a fresh workspace for `folderPath`. */
@@ -372,13 +372,59 @@ export class ChatComposerPage {
 
 	async verifySendFailureVisible(expectedMessage: string): Promise<void> {
 		await expectElementToBeVisible(this.chatMessageError(), {
-			message: "The failed first prompt should show the chat error banner",
+			message: "The failed prompt should show the chat error banner",
 		});
 		await expectElementToContainText(
 			this.chatMessageError().locator(".aui-message-error-message"),
 			expectedMessage,
 			{ message: `The chat error should explain "${expectedMessage}"` },
 		);
+	}
+
+	async verifyAttachControl(): Promise<void> {
+		await verifyNamedChromeButton("Add attachment");
+	}
+
+	async verifySendAccessibleName(): Promise<void> {
+		await expectElementToHaveAttribute(this.sendButton(), "aria-label", "Send message", {
+			message: 'Send should expose the accessible name "Send message"',
+		});
+	}
+
+	async clearComposer(): Promise<void> {
+		await clear(this.messageInput());
+	}
+
+	/** Each chrome control renders exactly once, inside the window and unobscured. */
+	async verifyComposerControlsInBounds(): Promise<void> {
+		const controls: Array<[string, Locator]> = [
+			["attach", this.addAttachmentButton()],
+			["send", this.sendButton()],
+			["agent", getLocatorByTestId("kilo-agent-selector-trigger", { onlyVisible: true })],
+			["model", getLocatorByTestId("kilo-model-selector-trigger", { onlyVisible: true })],
+			["approval", getLocatorByTestId("kilo-approval-selector-trigger", { onlyVisible: true })],
+		];
+		for (const [name, control] of controls) {
+			await expectElementToHaveCount(control, 1, {
+				message: `Exactly one ${name} control should render`,
+			});
+			const usable = await control.evaluate((element) => {
+				const rect = element.getBoundingClientRect();
+				const hit = document.elementFromPoint(
+					rect.left + rect.width / 2,
+					rect.top + rect.height / 2,
+				);
+				const inWindow =
+					rect.left >= 0 &&
+					rect.top >= 0 &&
+					rect.right <= window.innerWidth &&
+					rect.bottom <= window.innerHeight;
+				return inWindow && hit !== null && (hit === element || element.contains(hit));
+			});
+			expect(usable, `The ${name} control should sit inside the window and not be obscured`).toBe(
+				true,
+			);
+		}
 	}
 
 	async verifySendDisabled(): Promise<void> {
@@ -492,12 +538,114 @@ export class ChatComposerPage {
 		);
 	}
 
-	/** The stub's reply rendered on the assistant message — the send reached the model and the reply round-tripped into the thread. */
+	/** The stub's reply rendered on an assistant message — the send reached the model and the reply round-tripped into the thread. */
 	async verifyAssistantReplyVisible(replyText: string): Promise<void> {
-		await expectElementToContainText(this.assistantMessage(), replyText, {
+		const reply = this.assistantMessage().filter({ hasText: replyText });
+		await expectElementToContainText(reply, replyText, {
 			message: `Assistant message should contain the stub's reply "${replyText}"`,
 			timeout: ASSISTANT_REPLY_TIMEOUT_MS,
 		});
+	}
+
+	/** Types `text` and presses Enter twice back-to-back, before the first turn can settle. */
+	async sendWithDoubleEnter(text: string): Promise<void> {
+		await this.typeMessage(text);
+		await this.pressKey("Enter");
+		await this.pressKey("Enter");
+	}
+
+	/**
+	 * The composer still holds `expected` exactly as typed, whitespace
+	 * included — raw `textContent` because `getText` trims it away.
+	 */
+	async verifyComposerKeepsDraft(expected: string): Promise<void> {
+		const draft = await this.messageInput().evaluate((element) => element.textContent ?? "");
+		expect(draft, "The composer should keep its whitespace draft").toBe(expected);
+	}
+
+	/** Nothing waits in the composer's queue shelf. */
+	async verifyQueueEmpty(): Promise<void> {
+		await expectElementToHaveCount(getLocatorByTestId("kilo-composer-queue"), 0, {
+			message: "No prompt should be waiting in the composer queue",
+		});
+	}
+
+	/** The chat is mid-turn: Stop generating shows and Send is gone. */
+	async verifyChatWorking(): Promise<void> {
+		await expectElementToBeVisible(this.stopButton(), {
+			message: "Stop generating should show while the turn runs",
+		});
+		await expectElementToBeHidden(this.sendButton(), {
+			message: "Send should hide while the turn runs",
+		});
+	}
+
+	/** The chat is idle: Send is back and Stop generating is gone, so another turn can start. */
+	async verifyChatIdle(): Promise<void> {
+		await expectElementToBeVisible(this.sendButton(), { message: "Send should return when idle" });
+		await expectElementToBeHidden(this.stopButton(), { message: "Stop should hide when idle" });
+	}
+
+	/** Waits for the previous turn to settle, sends a follow-up in the open chat and waits for its reply. */
+	async sendFollowUp(prompt: string, reply: string): Promise<void> {
+		await this.verifyChatIdle();
+		await this.typeMessage(prompt);
+		await click(this.sendButton());
+		await expectElementToBeVisible(
+			this.userMessage(prompt),
+			`"${prompt}" should be in the transcript`,
+		);
+		await this.verifyAssistantReplyVisible(reply);
+	}
+
+	/** Waits for idle, sends a follow-up the stub rejects, and checks its user message, error banner and idle composer. */
+	async sendFailingFollowUp(prompt: string, expectedError: string): Promise<void> {
+		await this.verifyChatIdle();
+		await this.typeMessage(prompt);
+		await click(this.sendButton());
+		await expectElementToBeVisible(
+			this.userMessage(prompt),
+			`"${prompt}" should show in the transcript`,
+		);
+		await this.verifySendFailureVisible(expectedError);
+		await this.verifyChatIdle();
+	}
+
+	/** These user and assistant messages are each shown once, in this DOM order. */
+	async verifyTranscriptOrder(
+		entries: ReadonlyArray<{ role: "user" | "assistant"; text: string }>,
+	): Promise<void> {
+		const messages = this.thread().locator('[data-role="user"], [data-role="assistant"]');
+		await expectElementToHaveCount(messages, entries.length, {
+			message: `The thread should hold ${entries.length} user and assistant messages`,
+		});
+		for (const { role, text } of entries) {
+			await expectElementToHaveCount(
+				this.thread().locator(`[data-role="${role}"]`).filter({ hasText: text }),
+				1,
+				{ message: `The thread should show "${text}" once as a ${role} message` },
+			);
+		}
+		await expectElementToContainText(
+			messages,
+			entries.map(({ text }) => text),
+			{ message: "Messages should appear in the order they were sent" },
+		);
+	}
+
+	/** One user message and one assistant reply per turn, in the order they were sent. */
+	async verifyConversationOrder(
+		turns: ReadonlyArray<{ prompt: string; reply: string }>,
+	): Promise<void> {
+		const messages = this.thread().locator('[data-role="user"], [data-role="assistant"]');
+		await expectElementToHaveCount(messages, turns.length * 2, {
+			message: `The thread should hold ${turns.length} user turns and ${turns.length} assistant replies`,
+		});
+		await expectElementToContainText(
+			messages,
+			turns.flatMap(({ prompt, reply }) => [prompt, reply]),
+			{ message: "Prompts and replies should appear in the order they were sent" },
+		);
 	}
 
 	/**
@@ -513,6 +661,13 @@ export class ChatComposerPage {
 			getLocatorByTestId("session-breadcrumb").getByText(title, { exact: true }),
 			`The session header should name the session "${title}"`,
 		);
+	}
+
+	/** The session list shows one row for the open chat, not one per turn. */
+	async verifySessionListedOnce(title: string): Promise<void> {
+		await expectElementToHaveCount(sessionListRow(title), 1, {
+			message: `The session list should show exactly one row named "${title}"`,
+		});
 	}
 
 	private readonly chatTab = (title: string) =>

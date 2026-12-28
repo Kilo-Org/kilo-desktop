@@ -41,11 +41,24 @@ export function removePathAfterAppStops(targetPath: string): void {
 async function removeDeferredPaths(): Promise<void> {
 	const paths = [...deferredRemovalPaths];
 	deferredRemovalPaths.clear();
-	await Promise.all(
-		paths.map((targetPath) =>
-			rm(targetPath, { recursive: true, force: true, maxRetries: 8, retryDelay: 200 }),
-		),
-	);
+	await Promise.all(paths.map(removeTempPath));
+}
+
+/**
+ * Removes a temporary path, tolerating a Windows child process that still
+ * holds a handle just after Electron exits. Only Windows gets that tolerance,
+ * and a leak is reported rather than fatal: a passing worker must not fail
+ * teardown because a stale handle outlived it.
+ */
+async function removeTempPath(targetPath: string): Promise<void> {
+	try {
+		await rm(targetPath, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 });
+	} catch (error) {
+		const code = (error as NodeJS.ErrnoException).code;
+		const held = code === "EBUSY" || code === "EPERM" || code === "ENOTEMPTY";
+		if (process.platform !== "win32" || !held) throw error;
+		console.warn(`[e2e] Left ${targetPath} in place: ${code} (a child process still holds it).`);
+	}
 }
 
 /**
@@ -55,6 +68,31 @@ async function removeDeferredPaths(): Promise<void> {
  */
 const WINDOW_RENDERED =
 	'[data-qa-id="shell-main"], [data-qa-id="onboarding-overlay"], [data-qa-id="kernel-recovery"]';
+
+/**
+ * A take-over (Reading Mode) or a modal left open by the previous test keeps
+ * the shell's own areas inert, so the next test's first click waits forever.
+ * Matches only open modals (`data-open` skips dialogs animating out with
+ * `data-closed`, matching `MODAL_SELECTOR` in `apps/web/src/kernel/boot.tsx`)
+ * and excludes intentional app-state overlays (`onboarding-overlay`,
+ * `moved-to-v2-dialog`) that specs expect to remain across tests.
+ */
+const LEFTOVER_OVERLAY = [
+	'[data-qa-id="shell-takeover"]',
+	'[data-slot="dialog-content"][data-open]:not([data-qa-id="onboarding-overlay"]):not([data-qa-id="moved-to-v2-dialog"])',
+	'[data-slot="alert-dialog-content"][data-open]',
+].join(", ");
+
+async function dismissLeftoverOverlays(page: Page): Promise<void> {
+	for (let attempt = 0; attempt < 3; attempt++) {
+		if ((await page.locator(LEFTOVER_OVERLAY).count()) === 0) return;
+		await page.keyboard.press("Escape");
+		await page.evaluate(
+			() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())),
+		);
+	}
+	if ((await page.locator(LEFTOVER_OVERLAY).count()) > 0) await page.reload();
+}
 
 /**
  * Waits for the window to render after a load or a hash reset, so a spec's
@@ -160,10 +198,7 @@ async function stopApp(app: ElectronApplication): Promise<void> {
 }
 
 async function removeProfile(userDataDir: string): Promise<void> {
-	await Promise.all([
-		removeDeferredPaths(),
-		rm(userDataDir, { recursive: true, force: true, maxRetries: 8, retryDelay: 200 }),
-	]);
+	await Promise.all([removeDeferredPaths(), removeTempPath(userDataDir)]);
 }
 
 /**
@@ -233,6 +268,7 @@ export const electronFixture = baseTest.extend<ElectronFixtures, ElectronWorkerF
 			localStorage.clear();
 			globalThis.location.hash = "#/";
 		});
+		await dismissLeftoverOverlays(page);
 		await waitForWindowRendered(page);
 		await use(sharedApp.app);
 		// Clear renderer localStorage after each test so plugin preferences

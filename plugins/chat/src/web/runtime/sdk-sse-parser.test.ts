@@ -3,7 +3,7 @@ import { createKiloClient as createV2Client } from "@kilocode/sdk/v2/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 // Guards the pnpm patch to `@kilocode/sdk`'s generated SSE reader
-// (patches/@kilocode__sdk@7.8.40.patch): the stock reader re-normalized and
+// (patches/@kilocode__sdk@7.10.0.patch): the stock reader re-normalized and
 // re-split the whole pending buffer on every chunk, so one large
 // `/global/event` frame went quadratic and ran the renderer out of memory.
 

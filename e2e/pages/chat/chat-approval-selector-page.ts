@@ -11,6 +11,7 @@ import {
 	getLocator,
 	getLocatorByRole,
 	getLocatorByTestId,
+	getText,
 	pressPageKeyboard,
 	reloadPage,
 } from "@anaconda/playwright-utils";
@@ -121,6 +122,9 @@ export class ChatApprovalSelectorPage {
 		this.createdSessions = [];
 	}
 
+	async readApprovalLabel(): Promise<string> {
+		return (await getText(this.triggerLabel())).trim();
+	}
 	async verifyApprovalLabel(text: string): Promise<void> {
 		await expectElementToHaveText(this.triggerLabel(), text, {
 			message: `Approval selector should read "${text}"`,

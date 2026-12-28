@@ -62,6 +62,14 @@ export const workSessionSchema = z.object({
 	baseRef: z.string().optional(),
 	/** True when kilo.work-sessions created the copy (not one picked from existing ones). */
 	copyCreated: z.boolean().optional(),
+	/** The chat whose agent created the work session (`open_work_session`); absent when a person did. */
+	createdByChatId: z.string().optional(),
+	/**
+	 * Its chats that another chat's agent started (`start_agent`) and their
+	 * forks, by chat id, with the chat that started each. Saved, so an agent-started chat still
+	 * can't start more after a restart.
+	 */
+	agentStartedChats: z.record(z.string(), z.string()).optional(),
 });
 export type WorkSession = z.output<typeof workSessionSchema>;
 
@@ -76,6 +84,13 @@ export const workSessionIsolationSchema = z.discriminatedUnion("kind", [
 	z.object({ kind: z.literal("existing-copy"), directory: z.string().min(1) }),
 ]);
 export type WorkSessionIsolation = z.output<typeof workSessionIsolationSchema>;
+
+/** True when another chat's agent started the chat, in any work session. */
+export function isAgentStartedChat(workSessions: readonly WorkSession[], chatId: string): boolean {
+	return workSessions.some(({ agentStartedChats }) =>
+		agentStartedChats ? Object.hasOwn(agentStartedChats, chatId) : false,
+	);
+}
 
 export const isolationOptionsSchema = z.object({
 	/** The workspace's primary folder. */
@@ -137,6 +152,8 @@ export const WorkSessions = defineDomainObject({
 				workspaceId: z.string().nullable().optional(),
 				title: z.string().optional(),
 				isolation: workSessionIsolationSchema.optional(),
+				/** The chat whose agent asks for it. */
+				createdByChatId: z.string().min(1).optional(),
 			}),
 			workSessionSchema,
 		),
@@ -150,13 +167,23 @@ export const WorkSessions = defineDomainObject({
 				agent: z.string().min(1).optional(),
 				model: chatModelSchema.optional(),
 				title: z.string().trim().min(1).optional(),
+				/** The chat whose agent starts it. */
+				startedByChatId: z.string().min(1).optional(),
 			}),
 			chatSummarySchema,
 		),
 		/**
+		 * Asks the main window to show the work session (`open-requested`), for
+		 * callers in main and in pop-outs, which can't reach the main window's
+		 * `kilo.work-sessions/window`. It doesn't bring that window to the front.
+		 * Does nothing while no main window is open.
+		 */
+		requestOpen: method(workSessionIdInput, z.undefined()),
+		/**
 		 * Forks one of the work session's chats at a user message
 		 * (`kilo.core/chats` `fork`): a new chat in the same work session and
-		 * directory, listed in it before this resolves. `NOT_FOUND` when the
+		 * directory, listed in it before this resolves. A fork of an
+		 * agent-started chat counts as agent-started. `NOT_FOUND` when the
 		 * chat isn't the work session's.
 		 */
 		forkChat: method(
@@ -209,6 +236,8 @@ export const WorkSessions = defineDomainObject({
 	events: {
 		created: z.object({ workSession: workSessionSchema }),
 		updated: z.object({ before: workSessionSchema, after: workSessionSchema }),
+		/** The main window should show the work session (`requestOpen`). */
+		"open-requested": z.object({ workSessionId: z.string() }),
 		deleted: z.object({
 			workSession: workSessionSchema,
 			/** True when the caller asked `remove` to remove the session's copy itself. */

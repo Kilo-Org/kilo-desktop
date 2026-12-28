@@ -244,6 +244,7 @@ export async function bootFilesHost(options: FilesHostOptions = {}) {
 					setBranch: unused("setBranch"),
 					remove: unused("remove"),
 					isolationOptions: () => null,
+					requestOpen: () => undefined,
 				},
 			}));
 			panes = sdk.domainObjects.provide(Panes, () => ({

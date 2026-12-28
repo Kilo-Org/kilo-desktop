@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import { WorkSessions } from "@kilo-desktop/plugin-work-sessions/contracts";
+import { Panes, WorkSessions } from "@kilo-desktop/plugin-work-sessions/contracts";
 
-import { Drafts } from "../../contracts";
+import { AGENT_PANE_KIND, Drafts } from "../../contracts";
 import { workSession } from "../../test/fake-work-sessions";
 import { bootChatMain, settle } from "../test-boot";
 
@@ -72,6 +72,29 @@ describe("composer drafts", () => {
 
 		await drafts.methods.setText({ text: "" });
 		expect(drafts.getState()).toEqual({ drafts: {} });
+	});
+
+	it("forgets a closed agent pane's draft text without touching sibling panes", async () => {
+		const { chatSdk, kernel } = await bootChatMain({
+			workSessions: { workSessions: [workSession()] },
+		});
+		const drafts = chatSdk.domainObjects.get(Drafts)!;
+		const panes = kernel.kernelSdk.domainObjects.get(Panes)!;
+		const paneA = await panes.methods.open({ workSessionId: "wses_1", kind: AGENT_PANE_KIND });
+		const paneB = await panes.methods.open({ workSessionId: "wses_1", kind: AGENT_PANE_KIND });
+
+		await drafts.methods.setText({ workSessionId: "wses_1", paneId: paneA.id, text: "Drop me" });
+		await drafts.methods.setText({ workSessionId: "wses_1", paneId: paneB.id, text: "Keep me" });
+
+		await panes.methods.close({ workSessionId: "wses_1", paneId: paneA.id });
+		await settle();
+		expect(drafts.getState().drafts).toEqual({
+			wses_1: { text: "", panes: { [paneB.id]: "Keep me" } },
+		});
+
+		await panes.methods.close({ workSessionId: "wses_1", paneId: paneB.id });
+		await settle();
+		expect(drafts.getState().drafts).toEqual({});
 	});
 
 	it("is kept by kilo.chat alone", async () => {

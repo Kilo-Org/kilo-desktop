@@ -23,12 +23,14 @@ import {
 	type ServerConnection,
 	type ServerStatus,
 } from "../../contracts";
+import { provideAgentCatalog } from "./agent-catalog";
 import { CONFIG_INSPECTION_PLUGINS, onlyCallers } from "./callers";
 import { inspectKiloConfig } from "./config-inspection";
 import { trackAiProviders, trackKiloExtensions, trackServerEnv } from "./contributions";
 import { ContributedEnvManager } from "./ContributedEnvManager";
 import { provideConversations, type KiloChatClient } from "./conversations";
 import { provideGeneration } from "./conversations/generation";
+import { provideSessionInfo } from "./session-info";
 import { createUnscopedChatDirectory } from "./conversations/unscoped-directory";
 import { createInstanceDisposer, type InstanceDisposer } from "./dispose-instance";
 import { resolveGlobalConfigFile } from "./global-config-file";
@@ -324,6 +326,9 @@ export async function activateAgent(
 		},
 		sdk,
 	);
+
+	provideSessionInfo(sdk, conversations);
+	provideAgentCatalog(sdk, conversations);
 
 	const configInspectionOnly = onlyCallers(
 		CONFIG_INSPECTION_PLUGINS,

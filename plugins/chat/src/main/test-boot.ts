@@ -6,6 +6,7 @@ import { vi } from "vitest";
 
 import {
 	definePlugin,
+	KernelError,
 	type DomainObjectProvider,
 	type KernelLogger,
 	type PluginEntry,
@@ -18,11 +19,15 @@ import coreManifest from "@kilo-desktop/plugin-core/plugin.json";
 import {
 	Chats,
 	CORE_DEFINITIONS,
+	Models,
 	Tool,
 	type ChatActivity,
+	type ChatConfigContext,
 	type ChatSummary,
+	type ModelsState,
 	type PermissionRequest,
 	type PromptChatInput,
+	type ResolvedChatConfig,
 } from "@kilo-desktop/plugin-core/contracts";
 import workSessionsManifest from "@kilo-desktop/plugin-work-sessions/plugin.json";
 import { WORK_SESSIONS_DEFINITIONS } from "@kilo-desktop/plugin-work-sessions/contracts";
@@ -66,15 +71,23 @@ export function request(
  */
 export class FakeCore {
 	chats: DomainObjectProvider<typeof Chats> | undefined;
+	models: DomainObjectProvider<typeof Models> | undefined;
 	sdk: PluginSdk | undefined;
 	readonly requests = new Map<string, PermissionRequest[]>();
 	readonly replies: { chatId: string; permissionId: string; reply: string }[] = [];
 	readonly prompts: PromptChatInput[] = [];
 	readonly aborts: string[] = [];
+	readonly deletes: string[] = [];
+	readonly chatConfigCalls: ChatConfigContext[] = [];
+	chatConfigResult: ResolvedChatConfig = { instructions: [], disableTools: [], permissions: [] };
 	failReplies = false;
 	failReads = false;
 	failPrompts = false;
 	failAborts = false;
+	failCreates = false;
+	failDeletes = false;
+	failChatConfig = false;
+	#nextChatId = 1;
 	/** While set, reading a chat's requests waits for it. */
 	readGate: Promise<void> | undefined;
 	/** While set, a prompt waits for it before the server has it. */
@@ -84,7 +97,11 @@ export class FakeCore {
 
 	constructor(
 		private readonly initial: readonly ChatSummary[] = [],
-		private readonly options: { readonly ready?: boolean; readonly signedIn?: boolean } = {},
+		private readonly options: {
+			readonly ready?: boolean;
+			readonly signedIn?: boolean;
+			readonly models?: ModelsState;
+		} = {},
 	) {}
 
 	readonly registration: PluginRegistration = {
@@ -117,12 +134,33 @@ export class FakeCore {
 			methods: {
 				refreshPendingWakeups: this.refreshWakeups,
 				expirePendingWakeups: this.expireWakeups,
-				create: unused,
+				create: (input) => {
+					if (this.failCreates) throw new Error("server unavailable");
+					const id = `ses_created_${this.#nextChatId++}`;
+					const created = chat(id, {
+						title: input.title ?? id,
+						directory: input.directory ?? "/projects/app",
+						workSessionId: input.workSessionId ?? null,
+						workspaceId: input.workspaceId ?? null,
+						worktreeBranch: input.worktreeBranch ?? null,
+						workspaceFolders: input.workspaceFolders ?? [],
+					});
+					this.upsert(created);
+					return created;
+				},
 				setWorktreeBranch: unused,
 				fork: unused,
-				chatConfig: unused,
+				chatConfig: (context) => {
+					this.chatConfigCalls.push(context);
+					if (this.failChatConfig) throw new Error("chatConfig failed");
+					return this.chatConfigResult;
+				},
 				rename: unused,
-				delete: unused,
+				delete: ({ id }) => {
+					if (this.failDeletes) throw new Error("delete failed");
+					this.deletes.push(id);
+					if (this.chats?.state.chats[id]) this.remove(id);
+				},
 				setArchived: unused,
 				replyQuestion: unused,
 				rejectQuestion: unused,
@@ -138,7 +176,7 @@ export class FakeCore {
 				},
 				prompt: async (input) => {
 					await this.promptGate;
-					if (this.failPrompts) throw new Error("model unavailable");
+					if (this.failPrompts) throw new KernelError("UNAVAILABLE", "model unavailable");
 					this.prompts.push(input);
 				},
 				abort: ({ id }) => {
@@ -147,6 +185,28 @@ export class FakeCore {
 				},
 			},
 		}));
+		if (this.options.models) {
+			const initialModels = this.options.models;
+			this.models = sdk.domainObjects.provide(Models, () => ({
+				initialState: initialModels,
+				methods: {
+					refresh: unused,
+					refreshGatewayCatalog: unused,
+					remember: unused,
+					recordRecent: unused,
+					setFavorite: unused,
+					setAutoFreeModels: unused,
+					connectAiProvider: unused,
+					authorizeAiProviderOAuth: unused,
+					completeAiProviderOAuth: unused,
+					cancelAiProviderOAuth: unused,
+					disconnectAiProvider: unused,
+					saveCustomAiProvider: unused,
+					customAiProvider: unused,
+					presentEnv: unused,
+				},
+			}));
+		}
 	}
 
 	signIn(signedIn: boolean): void {
@@ -269,6 +329,7 @@ export interface BootOptions extends ChatMainOptions {
 	readonly chats?: readonly ChatSummary[];
 	readonly ready?: boolean;
 	readonly signedIn?: boolean;
+	readonly models?: ModelsState;
 	/** Leaves kilo.core out. */
 	readonly withoutCore?: boolean;
 	/** kilo.core can be taken away and brought back (`setCorePresent`). */
@@ -291,6 +352,7 @@ export async function bootChatMain(options: BootOptions = {}) {
 	const core = new FakeCore(options.chats ?? [], {
 		...(options.ready !== undefined ? { ready: options.ready } : {}),
 		...(options.signedIn !== undefined ? { signedIn: options.signedIn } : {}),
+		...(options.models !== undefined ? { models: options.models } : {}),
 	});
 	const workSessions =
 		options.workSessions === null ? null : fakeWorkSessionsMain(options.workSessions ?? {});

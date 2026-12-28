@@ -1,12 +1,15 @@
 import {
 	click,
+	expect,
 	expectElementToBeHidden,
 	expectElementToBeVisible,
 	expectElementToContainText,
 	expectElementToHaveAttribute,
 	expectElementToHaveText,
+	fill,
 	getLocatorByTestId,
-	isElementVisible,
+	getPage,
+	pressPageKeyboard,
 } from "@anaconda/playwright-utils";
 
 import { accountData } from "../../testdata/account.js";
@@ -16,9 +19,13 @@ import {
 	type SettingsSection,
 } from "../../testdata/settings.js";
 
+/** Settings teardown fails (rather than hanging the test) if Escape does not close it in this time. */
+const SETTINGS_CLOSE_TIMEOUT_MS = 15_000;
+
 export class SettingsPage {
 	private readonly settingsIcon = () => getLocatorByTestId("nav-settings");
 	private readonly sidebar = () => getLocatorByTestId("settings-sidebar");
+	private readonly modal = () => getLocatorByTestId("settings-modal");
 	private readonly closeButton = () => getLocatorByTestId("settings-close");
 	private readonly search = () => getLocatorByTestId("settings-search");
 	private readonly sectionNav = () => getLocatorByTestId("settings-section-nav");
@@ -120,11 +127,31 @@ export class SettingsPage {
 		);
 	}
 
-	/** Returns the app to its main view when a test left Settings open. */
+	/**
+	 * Returns the app to its main view when a test left Settings open. Closes via Escape rather
+	 * than the header's close button: that button sits next to the section's portaled title/actions
+	 * slots, which re-render (and re-create the button node) on the panel's query activity, so a
+	 * click can race a detach. Escape reaches the dialog regardless of those re-renders.
+	 */
 	async returnToAppIfOpen(): Promise<void> {
-		if (!(await isElementVisible(this.sidebar(), { timeout: 0 }))) return;
-		await click(this.closeButton());
-		await expectElementToBeHidden(this.sidebar(), "Close button should close Settings");
+		// `:not([data-closed])` excludes a modal already in its exit animation, so a retry's Escape
+		// can never reach the main app and clear the session selection. It is re-evaluated on every
+		// probe, so it never waits on a node that has detached.
+		const openModal = this.modal().and(getPage().locator(":not([data-closed])"));
+		await expect(async () => {
+			if (!(await openModal.isVisible())) return;
+			// A search with text swallows Escape (the sidebar clears it, and the layout cancels the
+			// close), so clear it before the press.
+			const search = this.search();
+			if ((await search.inputValue()) !== "") {
+				await fill(search, "");
+			}
+			await pressPageKeyboard("Escape");
+			await expectElementToBeHidden(this.modal(), {
+				message: "Escape should close Settings",
+				timeout: 1_000,
+			});
+		}).toPass({ timeout: SETTINGS_CLOSE_TIMEOUT_MS });
 	}
 
 	private async verifySectionActive(section: SettingsSection): Promise<void> {

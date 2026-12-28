@@ -70,6 +70,8 @@ describe("askTurnNeedsCode", () => {
 		"Toggle the setting to switch to dark mode.",
 		"The function switches to another branch.",
 		"Hi! What can I help you with today?\n\nI'm in Ask mode, so I'll answer questions without modifying your project. If you'd like me to actually edit files or run changes, switch to a different agent.",
+		"Here is the prompt text:\n\n```md\nSwitch to Code mode to edit files.\n```",
+		"Here is the error handler:\n\n```ts\nthrow new Error('The file could not be created.');\n```",
 	])("is null for an answer: %j", (reply) => {
 		expect(askTurnNeedsCode([tool("bash", { isError: true }), text(reply)], COMPLETE)).toBeNull();
 	});

@@ -89,7 +89,7 @@ export function askTurnNeedsCode(
 	const checked = withoutCommands(parts);
 	if (status?.type !== "complete" || turnDidWork(checked)) return null;
 	if (writeWasBlocked(parts)) return "refusal";
-	const reply = lastReplyText(checked)?.replaceAll(/[*_`]/g, "") ?? "";
+	const reply = lastReplyText(checked) ?? "";
 	if (isActionRefusal(checked, status) || suggestsCodeAgent(reply)) return "refusal";
 	if (turnTriedToAct(parts) && sentences(reply).some((line) => CHANGE_DID_NOT_HAPPEN.test(line))) {
 		return "refusal";

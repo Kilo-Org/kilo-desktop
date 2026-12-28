@@ -104,7 +104,7 @@ export function OnboardingFrame({
 				<MotionConfig reducedMotion="user">
 					<header
 						className={cn(
-							"drag-region absolute inset-x-0 top-0 z-10 flex h-12 items-center justify-end pr-3 pl-[84px]",
+							"drag-region absolute inset-x-0 top-0 z-10 flex h-12 items-center justify-end pr-[calc(0.75rem+var(--window-controls-width))] pl-[84px]",
 							layout === "card" && "bg-background",
 						)}
 					>

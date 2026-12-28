@@ -17,18 +17,28 @@ import { cn } from "@kilo-desktop/ui/lib/utils";
 import { ComposerHeader } from "../checkpoints/composer-header";
 import { Composer } from "../composer/composer";
 import { ComposerFooter } from "../composer/composer-footer";
+import { MissingFolderNotice } from "../composer/missing-folder";
 import { OpenCodeComposerInteraction } from "../interactions/opencode-composer-interaction";
+import { useChatReading } from "../reading/chat-reading";
 import {
 	ReplyFocusPortal,
 	TranscriptFocusRail,
 	useTranscriptReading,
 } from "../reading/reply-focus";
-import { useChatReading } from "../reading/chat-reading";
-import { useOlderHistoryStatus } from "../runtime/use-optional-opencode-runtime-extras";
+import {
+	replyHighlightMessageIds,
+	useReplyHighlightPainter,
+	useReplyHighlightTargets,
+} from "../reading/reply-highlights";
+import {
+	useOlderHistoryStatus,
+	useOptionalOpenCodeSession,
+} from "../runtime/use-optional-opencode-runtime-extras";
 import { useExcerptPasteTelemetry } from "../reading/excerpt-paste";
 import { SavedLayer } from "../saved/saved-layer";
 import { useRevealRequests } from "../saved/use-reveal-requests";
 import { ManualDisclosureMemoryProvider } from "../tools/activity-group";
+import { useChatMarkdownContext } from "./chat-markdown";
 import { ConversationMapRail } from "./conversation-map-rail";
 import { WindowedMessages } from "./message-window";
 import { ThreadMessage, UnansweredTurnError } from "./messages";
@@ -155,6 +165,14 @@ export const Thread: FC = () => {
 	const [column, setColumn] = useState<HTMLDivElement | null>(null);
 	const reading = useTranscriptReading(column);
 	const chatReading = useChatReading();
+	const markdownContext = useChatMarkdownContext();
+	const session = useOptionalOpenCodeSession();
+	const replyHighlightTargets = useReplyHighlightTargets(
+		chatReading?.workSessionId ?? markdownContext?.workSessionId ?? "",
+		chatReading?.chatId ?? session?.id ?? null,
+	);
+	useReplyHighlightPainter(column, replyHighlightTargets);
+	const activeReplyMessageIds = replyHighlightMessageIds(replyHighlightTargets);
 	const secondary = useContextKey("kernel/secondaryWindow");
 	const [toastSlot, setToastSlot] = useState<HTMLDivElement | null>(null);
 	const viewport = () => column?.closest('[data-slot="aui_thread-viewport"]') ?? null;
@@ -212,7 +230,7 @@ export const Thread: FC = () => {
 					className={cn("relative mx-auto flex flex-1 flex-col pt-4", THREAD_COLUMN_WIDTH_CLASS)}
 				>
 					{reading.available ? <TranscriptFocusRail column={column} enter={reading.enter} /> : null}
-					<ReplyFocusPortal />
+					<ReplyFocusPortal targets={replyHighlightTargets} />
 					<SavedLayer
 						saved={chatReading?.reading.saved}
 						workSessionId={chatReading?.workSessionId ?? ""}
@@ -223,7 +241,7 @@ export const Thread: FC = () => {
 						canView={!secondary}
 					>
 						<div data-slot="aui_message-group" className={cn("mb-16", MESSAGE_GROUP_CLASS)}>
-							<TranscriptMessages />
+							<TranscriptMessages activeReplyMessageIds={activeReplyMessageIds} />
 						</div>
 					</SavedLayer>
 					<div aria-hidden className="h-(--composer-inset) shrink-0" />
@@ -253,6 +271,7 @@ export const Thread: FC = () => {
 								</div>
 								<div className="relative flex w-full flex-col">
 									<ComposerDockMask />
+									<MissingFolderNotice />
 									<ComposerHeader />
 									<div className="flex flex-col" data-qa-id="kilo-composer-dock">
 										<div className="relative flex flex-col gap-3">
@@ -281,12 +300,19 @@ export const Thread: FC = () => {
 
 /**
  * The transcript's messages, windowed to those near the viewport (see
- * message-window.tsx); all of them while the find bar searches.
+ * message-window.tsx); all of them while the find bar searches, plus any
+ * message with an active reply highlight.
  */
-const TranscriptMessages: FC = () => (
+const TranscriptMessages: FC<{ activeReplyMessageIds?: readonly string[] }> = ({
+	activeReplyMessageIds,
+}) => (
 	<ManualDisclosureMemoryProvider>
 		<OlderHistoryStatus />
-		<WindowedMessages Message={ThreadMessage} disabled={useFindScopeOpen()} />
+		<WindowedMessages
+			Message={ThreadMessage}
+			disabled={useFindScopeOpen()}
+			activeMessageIds={activeReplyMessageIds ?? []}
+		/>
 		<UnansweredTurnError />
 	</ManualDisclosureMemoryProvider>
 );

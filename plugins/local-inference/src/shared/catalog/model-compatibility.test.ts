@@ -299,6 +299,36 @@ describe("model compatibility", () => {
 		]);
 	});
 
+	it("ranks Qwen4-35B-A3B above Qwen3.6-35B-A3B", () => {
+		const qwen4 = model({
+			id: "qwen-4",
+			name: "Qwen4-35B-A3B",
+			numParameters: 35_000_000_000,
+			quantizations: [{ id: "qwen-4-q4", method: "Q4_K_M", sizeBytes: GIBIBYTE }],
+		});
+		const qwen36 = model({
+			id: "qwen-3.6",
+			name: "Qwen3.6-35B-A3B",
+			numParameters: 35_000_000_000,
+			quantizations: [{ id: "qwen-3.6-q4", method: "Q4_K_M", sizeBytes: GIBIBYTE }],
+		});
+		const m2Pro32: LocalInferenceHardwareProfile = {
+			name: "Apple M2 Pro",
+			kind: "unified-memory",
+			accelerator: "metal",
+			memoryTotalBytes: 32 * GIBIBYTE,
+			systemMemoryTotalBytes: 32 * GIBIBYTE,
+			memoryBandwidthGBps: 200,
+		};
+
+		const recommendations = getCatalogRecommendations([qwen36, qwen4], m2Pro32);
+
+		expect(recommendations.coding.map(({ model: entry }) => entry.id)).toEqual([
+			"qwen-4",
+			"qwen-3.6",
+		]);
+	});
+
 	it("excludes embedding, base, and guard models using returned metadata", () => {
 		const valid = model({ id: "valid", name: "Unlisted Instruct 8B" });
 		const embedding = model({

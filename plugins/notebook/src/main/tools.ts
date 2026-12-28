@@ -1,5 +1,3 @@
-import path from "node:path";
-
 import { z } from "zod";
 
 import { KernelError, type DomainObjectHandle } from "@kilo-desktop/kernel";
@@ -8,15 +6,8 @@ import {
 	type ToolCallContext,
 	type ToolImplementation,
 } from "@kilo-desktop/plugin-core/contracts";
-import type { Panes } from "@kilo-desktop/plugin-work-sessions/contracts";
 
-import {
-	FILE_ENTITY,
-	NOTEBOOK_PANE_KIND,
-	NOTEBOOK_PANE_METADATA,
-	notebookIdOf,
-} from "../contracts/index.js";
-import type { NotebookPanes } from "./notebook-panes.js";
+import type { Notebooks } from "../contracts/index.js";
 
 /**
  * Model-facing policy for the desktop notebook tools: their descriptions steer
@@ -31,22 +22,11 @@ const DESKTOP_NOTEBOOK_PANEL_POLICY =
 const NO_CALLER_SESSION =
 	"Notebook pane tools require an originating Kilo chat session and cannot use visual focus as ownership.";
 
-const PANES_UNAVAILABLE = "Panes are unavailable. The sessions plugin may not be loaded.";
-
-export interface NotebookToolsOptions {
-	readonly panes: () => DomainObjectHandle<typeof Panes> | null;
-	readonly notebookPanes: NotebookPanes;
-}
+type NotebooksHandle = DomainObjectHandle<typeof Notebooks>;
 
 function callerWorkSession(context: ToolCallContext): string {
 	if (!context.workSessionId) throw new KernelError("PERMISSION_DENIED", NO_CALLER_SESSION);
 	return context.workSessionId;
-}
-
-function requirePanes(options: NotebookToolsOptions): DomainObjectHandle<typeof Panes> {
-	const panes = options.panes();
-	if (!panes) throw new KernelError("UNAVAILABLE", PANES_UNAVAILABLE);
-	return panes;
 }
 
 const openFileInput = z.object({
@@ -54,12 +34,18 @@ const openFileInput = z.object({
 });
 
 /**
- * Origin's WebMCP notebook tools, in main (Kilo chats only): list the calling
- * chat's work session's notebooks, open a new one, or open an `.ipynb` file
- * (reusing its pane). The ids they return are what nteract's notebook tools
- * take.
+ * Origin's WebMCP notebook tools, in main (Kilo chats only): the `notebooks`
+ * methods for the calling chat's work session. The ids they return are what
+ * nteract's notebook tools take.
  */
-export function notebookTools(options: NotebookToolsOptions): Record<string, ToolImplementation> {
+export function notebookTools(
+	notebooks: () => NotebooksHandle | null,
+): Record<string, ToolImplementation> {
+	const methods = () => {
+		const handle = notebooks();
+		if (!handle) throw new KernelError("UNAVAILABLE", "Notebooks are unavailable right now.");
+		return handle.methods;
+	};
 	return {
 		list_open: defineTool({
 			description:
@@ -69,10 +55,17 @@ export function notebookTools(options: NotebookToolsOptions): Record<string, Too
 				"Call this to see which notebooks are already open before creating another, and to find " +
 				"the notebook_id for notebooks_diagnose when the user reports a notebook or kernel error.",
 			input: z.object({}),
-			run: (_input, context) => {
+			run: async (_input, context) => {
 				const workSessionId = callerWorkSession(context);
-				requirePanes(options);
-				return { workSessionId, notebooks: options.notebookPanes.list(workSessionId) };
+				const open = await methods().list({ workSessionId });
+				return {
+					workSessionId,
+					notebooks: open.map(({ notebookId, title, active }) => ({
+						notebook_id: notebookId,
+						title,
+						active,
+					})),
+				};
 			},
 		}),
 		open: defineTool({
@@ -87,12 +80,8 @@ export function notebookTools(options: NotebookToolsOptions): Record<string, Too
 			input: z.object({}),
 			run: async (_input, context) => {
 				const workSessionId = callerWorkSession(context);
-				const pane = await requirePanes(options).methods.open({
-					workSessionId,
-					kind: NOTEBOOK_PANE_KIND,
-				});
-				const resolved = await options.notebookPanes.resolve(workSessionId, pane.id);
-				return { workSessionId, notebook_id: notebookIdOf(resolved), title: resolved.title };
+				const { notebookId, title } = await methods().open({ workSessionId });
+				return { workSessionId, notebook_id: notebookId, title };
 			},
 		}),
 		open_file: defineTool({
@@ -104,31 +93,12 @@ export function notebookTools(options: NotebookToolsOptions): Record<string, Too
 			input: openFileInput,
 			run: async ({ path: notebookPath }, context) => {
 				const workSessionId = callerWorkSession(context);
-				const panes = requirePanes(options);
-				if (!path.isAbsolute(notebookPath)) {
-					throw new KernelError("VALIDATION", "Notebook paths must be absolute.");
-				}
-				const existing = options.notebookPanes.findFile(workSessionId, notebookPath);
-				const pane = existing
-					? await panes.methods.open({
-							workSessionId,
-							kind: NOTEBOOK_PANE_KIND,
-							paneId: existing.id,
-							metadata: existing.metadata,
-						})
-					: await panes.methods.openObject({
-							workSessionId,
-							ref: { type: FILE_ENTITY, id: notebookPath },
-						});
-				if (!pane || pane.kind !== NOTEBOOK_PANE_KIND) {
-					throw new KernelError("UNAVAILABLE", "Notebook files can't be opened in a pane here.");
-				}
-				const resolved = await options.notebookPanes.resolve(workSessionId, pane.id);
+				const opened = await methods().openFile({ workSessionId, path: notebookPath });
 				return {
 					workSessionId,
-					notebook_id: notebookIdOf(resolved),
-					title: resolved.title,
-					path: resolved.metadata[NOTEBOOK_PANE_METADATA.notebookPath] ?? notebookPath,
+					notebook_id: opened.notebookId,
+					title: opened.title,
+					path: opened.path ?? notebookPath,
 				};
 			},
 		}),

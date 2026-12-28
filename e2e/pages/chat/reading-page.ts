@@ -85,6 +85,15 @@ export class ReadingPage {
 		});
 	}
 
+	/** Leaves Reading Mode, closing the Aa menu first when it is still open. */
+	async leaveReadingMode(): Promise<void> {
+		for (let attempt = 0; attempt < 3; attempt++) {
+			if (!(await this.takeover().isVisible())) return;
+			await getPage().keyboard.press("Escape");
+		}
+		await expectElementToBeHidden(this.takeover(), { message: "Esc should leave Focus." });
+	}
+
 	/** Enters Reading Mode from the last reply's Read action and opens its top-right Aa menu. */
 	async openReadingPanel(): Promise<void> {
 		await click(this.readReplyButton());

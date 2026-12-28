@@ -33,6 +33,7 @@ import {
 	willAutoAnswerPermission,
 } from "../../contracts";
 import { createHeldPanePermissions } from "./held-pane-permissions";
+import { openAgent, startAgent } from "./start-agent";
 
 type ChatsState = ReturnType<DomainObjectHandle<typeof Chats>["getState"]>;
 
@@ -98,6 +99,8 @@ export function withUnread(
 /**
  * kilo.chat's panes in main, for every window:
  *
+ * - **New agent panes** (`startAgent`, `openAgent`), for callers without a
+ *   window: agent tools and other plugins.
  * - **Agent panes for chat-adopted work sessions.** A work session that holds
  *   chats but has no panes record at all (kilo.work-sessions made it from a
  *   chat: one created on the Kilo CLI, by an external app, imported from
@@ -331,7 +334,10 @@ export function activateChatPanes(sdk: PluginSdk): void {
 
 		return {
 			initialState: {},
-			methods: {},
+			methods: {
+				startAgent: (input) => startAgent(ctx, input),
+				openAgent: (input) => openAgent(ctx, input),
+			},
 			start() {
 				follow(Panes, () => {
 					openAllAdopted();

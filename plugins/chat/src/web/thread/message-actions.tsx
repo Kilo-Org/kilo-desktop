@@ -15,33 +15,16 @@ import {
 	type MessageActionSlot,
 } from "../../contracts";
 import { useOptionalOpenCodeSession } from "../runtime/use-optional-opencode-runtime-extras";
+import { finalAnswerText } from "./answer-text";
 import { useChatMarkdownContext } from "./chat-markdown";
 
 type ActionContribution = Contribution<typeof MessageAction>;
-
-type MessagePart = { readonly type: string; readonly text?: string };
-
-/**
- * The reply's final answer: its text after the last tool call. Kilo merges
- * every step of a turn into one reply, and the text a step says before its
- * tool call ("Let me check the file") is part of the work the transcript
- * folds away, not the answer. Only tool calls mark work: every step also ends
- * in a data part (`opencode-step-finish`), which comes after the answer.
- * Reasoning is never the answer.
- */
-function answerText(parts: readonly MessagePart[]): string {
-	const lastWork = parts.findLastIndex((part) => part.type === "tool-call");
-	return parts
-		.slice(lastWork + 1)
-		.flatMap((part) => (part.type === "text" && part.text ? [part.text] : []))
-		.join("\n\n");
-}
 
 function useMessageActionContext(): MessageActionContext {
 	const workSessionId = useChatMarkdownContext()?.workSessionId ?? null;
 	const chatId = useOptionalOpenCodeSession()?.id ?? null;
 	const messageId = useAuiState((s) => s.message.id);
-	const text = useAuiState((s) => answerText(s.message.content));
+	const text = useAuiState((s) => finalAnswerText(s.message.content));
 	return { workSessionId, chatId, messageId, text };
 }
 

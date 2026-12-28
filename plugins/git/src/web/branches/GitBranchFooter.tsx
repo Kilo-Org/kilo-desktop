@@ -1,8 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
 import { GitBranchIcon } from "lucide-react";
 
-import { useDomainObject } from "@kilo-desktop/kernel/web";
+import { useDomainObject, useDomainObjectState } from "@kilo-desktop/kernel/web";
 import type { ComposerContext } from "@kilo-desktop/plugin-chat/contracts";
+import { WorkSessions } from "@kilo-desktop/plugin-work-sessions/contracts";
 
 import { Repository } from "../../contracts";
 import { branchesQuery, repositoryTypeQuery } from "../shared/repository-queries";
@@ -37,8 +38,24 @@ function useBranchProbe(directory: string): Probe | null {
 	return { kind: "branch", branch: branches.data.currentBranch ?? "Detached HEAD" };
 }
 
+/** The branch of the worktree at `directory`, as its work session records it. */
+function useWorktreeBranch(directory: string): string | null {
+	const branch = useDomainObjectState(
+		WorkSessions,
+		({ workSessions }) =>
+			workSessions.find((session) => session.directory === directory && session.branch)?.branch,
+	);
+	return branch ?? null;
+}
+
 function BranchLabel({ directory }: { directory: string }) {
-	const probe = useBranchProbe(directory);
+	const probed = useBranchProbe(directory);
+	const worktreeBranch = useWorktreeBranch(directory);
+	// A removed worktree comes back on its branch with the next message.
+	const probe: Probe | null =
+		probed?.kind === "missing" && worktreeBranch
+			? { kind: "branch", branch: worktreeBranch }
+			: probed;
 	if (!probe) return null;
 	if (probe.kind === "missing") {
 		return (

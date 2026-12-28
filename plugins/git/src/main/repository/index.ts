@@ -27,7 +27,7 @@ export interface RepositoryOptions {
 export interface RepositoryArea {
 	/** kilo.git's `kilo.work-sessions/vcs` implementation, as contributed. */
 	readonly vcs: VcsImplementation;
-	/** Pull request lookups through the same git service. */
+	/** Pull request lookups and creation through the same git service. */
 	readonly pullRequestSource: PullRequestSource;
 }
 
@@ -82,17 +82,6 @@ function provideRepository(
 			pull: ({ directory }) => service.pull(directory),
 			originUrl: ({ directory }) => service.originUrl(directory),
 			githubCliStatus: ({ force }) => service.githubCliStatus(force),
-			pullRequest: ({ directory }) => service.pullRequest(directory),
-			pullRequestSnapshot: ({ directory }) => service.pullRequestSnapshot(directory),
-			pullRequestSnapshots: async ({ directories }) =>
-				(await service.pullRequestSnapshots(directories)).map(({ workingDirectory, snapshot }) => ({
-					directory: workingDirectory,
-					snapshot,
-				})),
-			createPullRequest: ({ directory, ...input }) =>
-				service.createPullRequest({ workingDirectory: directory, ...input }),
-			pullRequestContext: ({ directory, baseBranch }) =>
-				service.pullRequestContext(directory, baseBranch),
 			workingTreeStats: ({ directory }) => service.workingTreeStats(directory),
 		},
 	}));
@@ -131,6 +120,11 @@ function vcsOf(
 			}),
 		resolveCopy: ({ directory, copy }) =>
 			service.resolveWorktree({ workingDirectory: directory, directory: copy }),
+		restoreCopy: async ({ copy, branch }) => {
+			const result = await service.restoreWorktree({ path: copy, branch });
+			if (result.restored) repository.emit("worktree-restored", { directory: copy });
+			return result;
+		},
 		removeCopy: ({ directory, deleteBranch }) =>
 			service.removeWorktree({
 				path: directory,
@@ -199,6 +193,16 @@ export function activateRepository(sdk: PluginSdk, options: RepositoryOptions): 
 					directory: workingDirectory,
 					snapshot,
 				})),
+			branchSnapshot: ({ directory, branch }) =>
+				service.branchPullRequestSnapshot(directory, branch),
+			branchSnapshots: (branches) =>
+				service.branchPullRequestSnapshots(
+					branches.map(({ directory, branch }) => ({ workingDirectory: directory, branch })),
+				),
+			workBranch: (directory) => service.workBranch(directory),
+			context: (directory, baseBranch) => service.pullRequestContext(directory, baseBranch),
+			create: ({ directory, ...input }) =>
+				service.createPullRequest({ workingDirectory: directory, ...input }),
 		},
 	};
 }

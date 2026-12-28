@@ -9,7 +9,7 @@ import {
 	type Workspace,
 } from "@kilo-desktop/plugin-work-sessions/contracts";
 
-import { PullRequests } from "../../contracts";
+import { PullRequests, workSessionPullRequestEntry } from "../../contracts";
 import { workSessionDirectory } from "./select";
 
 interface Watched<TDomain extends AnyDomainObject> {
@@ -67,14 +67,16 @@ export function createPullRequestFacet(
 	const sources: Partial<Sources> = {};
 
 	const update = () => {
-		const byDirectory = sources.pullRequests?.current()?.getState().byDirectory ?? {};
+		const pullRequests = sources.pullRequests?.current()?.getState();
 		const folders = sources.workspaces?.current()?.getState().workspaces ?? NO_WORKSPACES;
 		const next: Record<string, WorkSessionPullRequestState> = {};
 		const workSessions =
 			sources.workSessions?.current()?.getState().workSessions ?? NO_WORK_SESSIONS;
 		for (const workSession of workSessions) {
 			const directory = workSessionDirectory(workSession, folders);
-			const state = directory ? byDirectory[directory]?.snapshot.pullRequest?.state : undefined;
+			const entry =
+				pullRequests && workSessionPullRequestEntry(pullRequests, workSession, directory);
+			const state = entry?.snapshot.pullRequest?.state;
 			if (state) next[workSession.id] = state;
 		}
 		const keys = Object.keys(next);
@@ -99,8 +101,8 @@ export function createPullRequestFacet(
 }
 
 /**
- * Tells `kilo.git/pull-requests` which directory this window shows (its open
- * work session's) and whether it is visible, whenever either changes, so the
+ * Tells `kilo.git/pull-requests` which work session this window has open, its
+ * directory, and whether it is visible, whenever either changes, so the
  * open work session's pull request is polled on the short interval.
  */
 export function reportShownDirectories(sdk: PluginSdk, windowId: string): void {
@@ -123,6 +125,7 @@ export function reportShownDirectories(sdk: PluginSdk, windowId: string): void {
 			windowId,
 			directories: directory ? [directory] : [],
 			visible: globalThis.document?.visibilityState !== "hidden",
+			...(workSession ? { workSessionId: workSession.id } : {}),
 		};
 		const key = JSON.stringify(input);
 		if (key === reported) return;

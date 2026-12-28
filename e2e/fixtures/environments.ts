@@ -14,27 +14,40 @@ async function seedEnvironment(envsDir: string, name: string): Promise<void> {
 	await writeFile(path.join(meta, "history"), "");
 }
 
-async function seedPythonEnvironment(envsDir: string, name: string): Promise<void> {
-	await seedEnvironment(envsDir, name);
-	const version = environmentsData.pythonVersion;
+async function seedPackage(
+	envsDir: string,
+	name: string,
+	pkg: { name: string; version: string; channel: string },
+): Promise<void> {
+	const build = "h0";
+	const fn = `${pkg.name}-${pkg.version}-${build}.conda`;
 	await writeFile(
-		path.join(envsDir, name, "conda-meta", `python-${version}-h0.json`),
+		path.join(envsDir, name, "conda-meta", `${pkg.name}-${pkg.version}-${build}.json`),
 		JSON.stringify({
-			name: "python",
-			version,
-			build: "h0",
+			name: pkg.name,
+			version: pkg.version,
+			build,
 			build_number: 0,
-			channel: "defaults",
+			channel: pkg.channel,
 			subdir: "noarch",
-			fn: `python-${version}-h0.conda`,
-			url: `https://repo.anaconda.com/pkgs/main/noarch/python-${version}-h0.conda`,
+			fn,
+			url: `https://repo.anaconda.com/pkgs/main/noarch/${fn}`,
 			depends: [],
 			files: [],
 			paths_data: { paths_version: 1, paths: [] },
-			link: { source: `/tmp/kilo-e2e-python-${version}`, type: 1 },
-			requested_spec: "python",
+			link: { source: `/tmp/kilo-e2e-${pkg.name}-${pkg.version}`, type: 1 },
+			requested_spec: pkg.name,
 		}),
 	);
+}
+
+async function seedPythonEnvironment(envsDir: string, name: string): Promise<void> {
+	await seedEnvironment(envsDir, name);
+	await seedPackage(envsDir, name, {
+		name: "python",
+		version: environmentsData.pythonVersion,
+		channel: "defaults",
+	});
 }
 
 async function createCondaSandbox(): Promise<CondaSandbox> {
@@ -52,6 +65,20 @@ async function createCondaSandbox(): Promise<CondaSandbox> {
 	// spec's setup filesystem-only rather than a bridge create, so it leaves room in the test budget.
 	await seedEnvironment(envsDir, environmentsData.packageActions.cloneEnvName);
 	await seedPythonEnvironment(envsDir, environmentsData.pythonEnvName);
+	await seedEnvironment(envsDir, environmentsData.packageDetail.envName);
+	for (const pkg of environmentsData.packageDetail.packages) {
+		await seedPackage(envsDir, environmentsData.packageDetail.envName, pkg);
+	}
+	await seedEnvironment(envsDir, environmentsData.packageDetail.updateEnvName);
+	await seedPackage(envsDir, environmentsData.packageDetail.updateEnvName, {
+		name: environmentsData.packageActions.packageName,
+		version: environmentsData.packageDetail.updateInstalledVersion,
+		channel: "defaults",
+	});
+	await seedEnvironment(envsDir, environmentsData.packageDetail.bulkRemoveEnvName);
+	for (const pkg of environmentsData.packageDetail.bulkRemovePackages) {
+		await seedPackage(envsDir, environmentsData.packageDetail.bulkRemoveEnvName, pkg);
+	}
 	// One environment per directory: sorting by name (alpha, MIKE, zulu) and by
 	// location (sort-a, sort-b, sort-c) then produce different orders. MIKE is
 	// all caps to pin the sort's case handling.

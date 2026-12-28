@@ -5,7 +5,6 @@ import {
 	KernelOs,
 	KernelRoot,
 	KernelWindows,
-	type DomainObjectContext,
 	type PluginSdk,
 } from "@kilo-desktop/kernel";
 
@@ -24,17 +23,15 @@ import { createShellUiState, type ShellUiState } from "./ui-state";
  * navigation bridge, deep links, and frame); secondary windows close with
  * `close-window`.
  */
-export function activateFrame(sdk: PluginSdk): DomainObjectContext<typeof ShellWindow> {
+export function activateFrame(sdk: PluginSdk): void {
 	startThemeRuntime(sdk);
 
-	let windowCtx!: DomainObjectContext<typeof ShellWindow>;
 	const secondary = Boolean(sdk.context.get("kernel/secondaryWindow"));
 	const router = secondary ? undefined : createShellRouter();
 	const ui = secondary ? undefined : createShellUiState();
 	const go = router ? routerGo(router) : undefined;
 
 	sdk.domainObjects.provide(ShellWindow, (ctx) => {
-		windowCtx = ctx;
 		return {
 			initialState: {},
 			methods: {},
@@ -57,7 +54,7 @@ export function activateFrame(sdk: PluginSdk): DomainObjectContext<typeof ShellW
 		sdk.domainObjects.get(KernelOs)?.methods.openExternal({ url: DOCUMENTATION_URL }),
 	);
 
-	if (!router || !ui || !go) return windowCtx;
+	if (!router || !ui || !go) return;
 
 	publishTakeoverShown(sdk, ui);
 	sdk.extensions.implement(KernelRoot, "frame", function ShellFrame() {
@@ -73,7 +70,6 @@ export function activateFrame(sdk: PluginSdk): DomainObjectContext<typeof ShellW
 	sdk.extensions.implement(KernelCommand, "show-shortcuts", () =>
 		ui.setShortcutsOpen(!ui.isShortcutsOpen()),
 	);
-	return windowCtx;
 }
 
 /** Keeps `kilo.shell/takeoverShown` true while a take-over covers this window. */

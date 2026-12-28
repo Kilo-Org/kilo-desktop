@@ -7,6 +7,7 @@ import { provideNotifications } from "./notifications";
 import { provideSurveyPrompt, type SurveyPromptOptions } from "./feedback";
 import { provideOnboarding, type OnboardingOptions } from "./onboarding";
 import { provideReading, type ReadingOptions } from "./reading";
+import { provideServerAlert } from "./server-alert";
 import { originPath, shellTelemetry } from "./telemetry";
 
 export interface ShellMainOptions extends OnboardingOptions {
@@ -37,6 +38,7 @@ export function createShellMainEntry(options: ShellMainOptions = {}): PluginEntr
 				onPathChanged: (_windowId, path) => track("page-visit", { path: originPath(path) }),
 			});
 			provideNotifications(sdk);
+			provideServerAlert(sdk);
 			provideLegal(sdk, options.legalResources?.(sdk) ?? NO_LEGAL_RESOURCES);
 		},
 	});

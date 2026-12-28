@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 
-import { resolvePathInFolders, workSessionFolders } from "./work-session-folders";
+import type { DomainObjectAccess } from "@kilo-desktop/kernel";
+
+import {
+	foldersOfWorkSession,
+	resolvePathInFolders,
+	workSessionFolders,
+} from "./work-session-folders";
+import { WorkSessions } from "./work-sessions";
 
 const MULTI = [
 	{ path: "/work/project", isPrimary: true },
@@ -24,6 +31,39 @@ describe("a work session's folders", () => {
 			{ path: "/worktrees/feature", isPrimary: true },
 		]);
 		expect(workSessionFolders([], null)).toEqual([]);
+	});
+});
+
+describe("the folders of a work session, by its id", () => {
+	const access = (workSession: object | null) => ({
+		domainObjects: {
+			get: (domain: { id: string }) => ({
+				getState: () =>
+					domain.id === WorkSessions.id
+						? { workSessions: workSession ? [{ id: "s1", ...workSession }] : [] }
+						: { workspaces: [{ id: "w1", folders: MULTI }] },
+			}),
+		} as unknown as DomainObjectAccess,
+	});
+
+	it("are its workspace's, with a worktree in place of the primary", () => {
+		expect(foldersOfWorkSession(access({ workspaceId: "w1", branch: null }), "s1")).toEqual(MULTI);
+		expect(
+			foldersOfWorkSession(
+				access({ workspaceId: "w1", branch: "kilo/x", directory: "/worktrees/x" }),
+				"s1",
+			)[0],
+		).toEqual({ path: "/worktrees/x", isPrimary: true });
+	});
+
+	it("are none without a workspace, unless its own directory may stand in", () => {
+		const loose = access({ workspaceId: null, branch: null, directory: "/chats/x" });
+
+		expect(foldersOfWorkSession(loose, "s1")).toEqual([]);
+		expect(foldersOfWorkSession(loose, "s1", { orOwnDirectory: true })).toEqual([
+			{ path: "/chats/x", isPrimary: true },
+		]);
+		expect(foldersOfWorkSession(access(null), "s1", { orOwnDirectory: true })).toEqual([]);
 	});
 });
 

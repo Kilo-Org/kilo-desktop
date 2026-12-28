@@ -658,6 +658,43 @@ describe("kilo.notebook in main", () => {
 		expect(errors).toEqual([]);
 	});
 
+	describe("opening and listing notebooks", () => {
+		it("opens a new notebook and a file for any caller, and lists them", async () => {
+			const host = await boot();
+			const { methods } = host.notebooks;
+
+			await expect(methods.open({ workSessionId: SESSION_ID })).resolves.toEqual({
+				paneId: expect.any(String),
+				notebookId: NEW_ID,
+				title: "Notebook",
+			});
+			const file = await methods.openFile({
+				workSessionId: SESSION_ID,
+				path: "/work/analysis.ipynb",
+			});
+			expect(file).toMatchObject({
+				notebookId: NOTEBOOK_ID,
+				title: "analysis.ipynb",
+				path: "/work/analysis.ipynb",
+			});
+			await expect(
+				methods.openFile({ workSessionId: SESSION_ID, path: "/work/analysis.ipynb" }),
+			).resolves.toEqual(file);
+			await expect(methods.list({ workSessionId: SESSION_ID })).resolves.toMatchObject([
+				{ notebookId: NEW_ID },
+				{ notebookId: NOTEBOOK_ID },
+			]);
+		});
+
+		it("refuses relative paths and files no notebook pane opens", async () => {
+			const { methods } = (await boot()).notebooks;
+			const openFile = (path: string) => methods.openFile({ workSessionId: SESSION_ID, path });
+
+			await expect(openFile("analysis.ipynb")).rejects.toMatchObject({ code: "VALIDATION" });
+			await expect(openFile("/work/data.csv")).rejects.toMatchObject({ code: "UNAVAILABLE" });
+		});
+	});
+
 	describe("agent tools", () => {
 		it("lists the calling work session's notebooks", async () => {
 			const host = await boot({

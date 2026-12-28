@@ -147,6 +147,11 @@ const handlers = (): DocumentMethods => ({
 	rename: async ({ relativePath, newName }) => ({
 		relativePath: [...relativePath.split("/").slice(0, -1), newName].join("/"),
 	}),
+	open: async ({ path }) => ({
+		paneId: "pane_opened",
+		workspaceDirectory: "/workspace",
+		relativePath: path,
+	}),
 	trash: async () => ({ trashed: true }),
 	write: async () => ({ status: "saved", revision: "b".repeat(64) }),
 	gitStatus: async () => null,

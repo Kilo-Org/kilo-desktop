@@ -1,37 +1,8 @@
+import { ModelFitIndicator } from "@kilo-desktop/ui/components/model-fit-indicator";
 import { Skeleton, SkeletonText } from "@kilo-desktop/ui/components/skeleton";
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
-import type { ModelCompatibility, ModelFit } from "../../shared/catalog/model-compatibility";
-
-type PerformanceFitKind = ModelFit | "doesnt-fit";
-
-const performanceFitMarkerClasses: Record<PerformanceFitKind, string> = {
-	"runs-great": "bg-success",
-	"runs-well": "bg-info",
-	"tight-fit": "bg-warning",
-	"runs-slowly": "bg-warning",
-	"doesnt-fit": "bg-destructive",
-};
-
-function PerformanceFitIndicator({
-	kind,
-	label,
-	className,
-}: {
-	kind: PerformanceFitKind;
-	label: string;
-	className?: string | undefined;
-}) {
-	return (
-		<span className={cn("inline-flex items-center gap-2 text-xs font-medium", className)}>
-			<span
-				className={cn("size-2 shrink-0 rounded-full", performanceFitMarkerClasses[kind])}
-				aria-hidden="true"
-			/>
-			<span>{label}</span>
-		</span>
-	);
-}
+import type { ModelCompatibility } from "../../shared/catalog/model-compatibility";
 
 export function ModelPerformance({
 	compatibility,
@@ -56,9 +27,7 @@ export function ModelPerformance({
 
 	if (!compatibility) {
 		if (hasQuantizations) {
-			return (
-				<PerformanceFitIndicator kind="doesnt-fit" label="Doesn’t Fit" className={fitClassName} />
-			);
+			return <ModelFitIndicator kind="doesnt-fit" label="Doesn’t Fit" className={fitClassName} />;
 		}
 		return <span className="text-muted-foreground text-xs">No GGUF estimate</span>;
 	}
@@ -72,7 +41,7 @@ export function ModelPerformance({
 				stackOnNarrow && "flex-col items-start @xl:flex-row @xl:items-center",
 			)}
 		>
-			<PerformanceFitIndicator
+			<ModelFitIndicator
 				kind={compatibility.fit}
 				label={compatibility.fitLabel}
 				className={fitClassName}

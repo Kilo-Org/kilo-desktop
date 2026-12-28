@@ -23,7 +23,7 @@ export function globToRegExp(glob: string): RegExp {
  * plugin order), so a specific opener (`*.ipynb`) outranks a general one that
  * takes a low priority.
  */
-export function openerFor(sdk: PluginSdk, ref: EntityRef): string | undefined {
+export function openerFor(sdk: Pick<PluginSdk, "extensions">, ref: EntityRef): string | undefined {
 	return sdk.extensions
 		.list(Opener)
 		.find(

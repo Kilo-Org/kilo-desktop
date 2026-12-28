@@ -53,6 +53,9 @@ export const terminalSummarySchema = z.object({
 	title: z.string(),
 	/** A shell is running in it now. */
 	running: z.boolean(),
+	/** What it last ran and where; absent when nothing is known of its shell. */
+	...terminalReadoutSchema.pick({ status: true, label: true, cwd: true, exitCode: true }).partial()
+		.shape,
 });
 export type TerminalSummary = z.output<typeof terminalSummarySchema>;
 
@@ -69,7 +72,7 @@ export const Terminals = defineDomainObject({
 	description: "The terminals in each work session: list, read and close them.",
 	state: z.object({}),
 	methods: {
-		/** The work session's terminal panes, in tab order. */
+		/** The work session's terminal panes, in tab order, with what each runs. */
 		list: method(
 			z.object({ workSessionId: terminalTarget.shape.workSessionId }),
 			z.array(terminalSummarySchema),

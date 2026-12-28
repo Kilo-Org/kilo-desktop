@@ -179,6 +179,35 @@ describe("git status decorations through kilo.work-sessions/vcs", () => {
 	});
 });
 
+describe("documents.open", () => {
+	it("opens a file for any caller, by its session, at a line", async () => {
+		const { documents, panes, workspace } = await boot();
+
+		await expect(
+			documents.methods.open({ workSessionId: "s1", path: "src/a.ts", line: 3 }),
+		).resolves.toEqual({
+			paneId: "pane_1",
+			workspaceDirectory: workspace,
+			relativePath: "src/a.ts",
+		});
+		expect(panes()[0]?.metadata).toMatchObject({ line: "3" });
+	});
+
+	it("says why it can't open a path, opening nothing", async () => {
+		const { documents, opened } = await boot();
+		const open = (path: string, workSessionId = "s1") =>
+			documents.methods.open({ workSessionId, path });
+
+		await expect(open("../secret.txt")).rejects.toMatchObject({
+			code: "VALIDATION",
+			message: expect.stringContaining("is outside"),
+		});
+		await expect(open("missing.ts")).rejects.toMatchObject({ code: "NOT_FOUND" });
+		await expect(open("hello.txt", "gone")).rejects.toThrow("no workspace folders");
+		expect(opened).toEqual([]);
+	});
+});
+
 describe("the open agent tool", () => {
 	it("is offered to Kilo chats only, as Open file", async () => {
 		const { tool } = await boot();

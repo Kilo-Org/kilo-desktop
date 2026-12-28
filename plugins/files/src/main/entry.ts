@@ -16,8 +16,8 @@ import { ExternalEditorService } from "./external-editors";
 import { FilesService } from "./files-service";
 import { createGitStatusLookup } from "./git-status";
 import { provideOpenFiles } from "./open-files";
+import { openDocument } from "./open-document";
 import { implementOpenTool } from "./open-tool";
-import { foldersOfWorkSession } from "../shared/session-folders";
 
 export interface ExternalEditorLauncher {
 	listAvailable(): Promise<readonly ExternalEditorId[]>;
@@ -74,8 +74,8 @@ function nameOpenedFilePanes(
  * kilo.files in main. `documents` is origin's file service: every call
  * re-authorizes its folder with `kilo.work-sessions/workspaces` and keeps
  * file targets inside it after resolving symlinks; tree decorations come
- * from `kilo.work-sessions/vcs`. The `open` agent tool shows a file of the
- * calling chat's work session through kilo.work-sessions' openers, and file
+ * from `kilo.work-sessions/vcs`. `documents.open`, and the `open` agent tool
+ * over it, show a work session's file through kilo.work-sessions' openers; file
  * panes any opener creates are titled with their file's name. `open-files`
  * tracks what every window's Files panes show (see `provideOpenFiles`).
  */
@@ -129,6 +129,15 @@ export function createFilesMainEntry(options: FilesMainOptions = {}): PluginEntr
 							await editorLauncher.open(editor, targetPath);
 							return { opened: true as const };
 						},
+						open: (input) =>
+							openDocument(
+								{
+									domainObjects: ctx.domainObjects,
+									existingPaths: (workspaceDirectory, relativePaths) =>
+										service.existingPaths(workspaceDirectory, relativePaths),
+								},
+								input,
+							),
 						rename: ({ workspaceDirectory, relativePath, newName }) =>
 							service.rename(workspaceDirectory, relativePath, newName),
 						trash: ({ workspaceDirectory, relativePath }) =>
@@ -142,11 +151,7 @@ export function createFilesMainEntry(options: FilesMainOptions = {}): PluginEntr
 
 			provideOpenFiles(sdk);
 
-			implementOpenTool(sdk, {
-				foldersOf: (workSessionId) => foldersOfWorkSession(sdk, workSessionId),
-				existingPaths: (workspaceDirectory, relativePaths) =>
-					service.existingPaths(workspaceDirectory, relativePaths),
-			});
+			implementOpenTool(sdk);
 		},
 	});
 }

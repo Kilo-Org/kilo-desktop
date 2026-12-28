@@ -83,7 +83,7 @@
 		{
 			"id": "chat-panes",
 			"home": "main",
-			"description": "Keeps agent and subagent panes synchronized with their work sessions and chats."
+			"description": "Opens agent panes, and keeps agent and subagent panes synchronized with their work sessions and chats."
 		},
 		{
 			"id": "window",

@@ -20,6 +20,7 @@ import {
 	type TerminalConnectionArgs,
 	type TerminalIdentity,
 	type TerminalReadout,
+	type TerminalSummary,
 } from "../contracts";
 import { implementTerminalTools } from "./agent-tools";
 import { createTerminalCwdResolver } from "./cwd";
@@ -89,16 +90,24 @@ export function createTerminalMainEntry(options: TerminalMainOptions): PluginEnt
 			let panes: DomainObjectHandle<typeof Panes> | null = null;
 			const panesState = () => panes?.getState() ?? { byWorkSession: {} };
 
-			const listTerminals = (workSessionId: string) =>
-				terminalPanesOf(panesState(), workSessionId).map((pane) => ({
-					terminalId: pane.id,
-					title: pane.title,
-					running: manager.isRunning(terminalIdentityOf(workSessionId, pane)),
-				}));
-			const readTerminal = async (workSessionId: string, terminalId: string, lines: number) => {
-				const pane = terminalPanesOf(panesState(), workSessionId).find(
-					(candidate) => candidate.id === terminalId,
+			const findTerminal = (workSessionId: string, terminalId: string) =>
+				terminalPanesOf(panesState(), workSessionId).find((pane) => pane.id === terminalId);
+			const listTerminals = (workSessionId: string): Promise<TerminalSummary[]> =>
+				Promise.all(
+					terminalPanesOf(panesState(), workSessionId).map(async (pane) => {
+						const summary = {
+							terminalId: pane.id,
+							title: pane.title,
+							running: manager.isRunning(terminalIdentityOf(workSessionId, pane)),
+						};
+						const readout = await readTerminal(workSessionId, pane.id, 0).catch(() => null);
+						if (!readout) return summary;
+						const { status, label, cwd, exitCode } = readout;
+						return { ...summary, status, label, cwd, exitCode };
+					}),
 				);
+			const readTerminal = async (workSessionId: string, terminalId: string, lines: number) => {
+				const pane = findTerminal(workSessionId, terminalId);
 				if (!pane) return null;
 				await ready;
 				return manager.read(terminalIdentityOf(workSessionId, pane), lines);
@@ -162,9 +171,7 @@ export function createTerminalMainEntry(options: TerminalMainOptions): PluginEnt
 						read: ({ workSessionId, terminalId, lines }) =>
 							readTerminal(workSessionId, terminalId, lines ?? DEFAULT_TERMINAL_READ_LINES),
 						close: async ({ workSessionId, terminalId, deleteHistory }) => {
-							const pane = terminalPanesOf(panesState(), workSessionId).find(
-								(candidate) => candidate.id === terminalId,
-							);
+							const pane = findTerminal(workSessionId, terminalId);
 							await manager.close(
 								pane
 									? terminalIdentityOf(workSessionId, pane)
@@ -221,6 +228,7 @@ export function createTerminalMainEntry(options: TerminalMainOptions): PluginEnt
 			implementTerminalTools(sdk, {
 				panes: () => panes,
 				list: listTerminals,
+				find: findTerminal,
 				read: readTerminal,
 			});
 

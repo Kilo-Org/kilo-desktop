@@ -25,6 +25,7 @@ const PROMPT_COUNT_LOG_LIMIT = 2000;
  * where both `url` and `file_data` are `data:<mime>;base64,<...>` strings.
  */
 type ChatCompletionsRequestBody = {
+	model?: string;
 	stream?: boolean;
 	messages?: ReadonlyArray<{
 		role: string;
@@ -50,6 +51,7 @@ export type CapturedCompletionRequest = {
 	promptText: string;
 	/** The newest user message's text alone: the prompt the model is answering right now. */
 	lastUserPromptText: string;
+	requestedModel: string | null;
 	/** Kilo asked for the chat's title, not a reply. */
 	isTitleRequest: boolean;
 	/** No tool result is in the conversation yet: the model has not acted. */
@@ -427,6 +429,7 @@ function extractCaptured(body: ChatCompletionsRequestBody | undefined): Captured
 	return {
 		promptText: promptChunks.join(" "),
 		lastUserPromptText,
+		requestedModel: typeof body?.model === "string" ? body.model : null,
 		isTitleRequest,
 		isFirstTurn,
 		images,

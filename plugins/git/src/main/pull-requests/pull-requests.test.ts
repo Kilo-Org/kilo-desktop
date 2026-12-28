@@ -4,6 +4,7 @@ import {
 	definePlugin,
 	KernelError,
 	type DomainObjectHandle,
+	type DomainObjectMethodImpls,
 	type DomainObjectProvider,
 	type PluginSdk,
 } from "@kilo-desktop/kernel";
@@ -17,6 +18,7 @@ import {
 	PullRequests,
 	Repositories,
 	workSessionPullRequestEntry,
+	type GithubCliStatus,
 	type PullRequest,
 	type PullRequestContext,
 	type PullRequestSnapshot,
@@ -131,6 +133,13 @@ class FakeLookups implements PullRequestSource {
 	created: PullRequest | null = PULL_REQUEST;
 	readonly creations: CreatePullRequestInput[] = [];
 
+	github: GithubCliStatus = "ready";
+	readonly githubChecks: boolean[] = [];
+
+	async githubStatus(force: boolean) {
+		this.githubChecks.push(force);
+		return this.github;
+	}
 	async context(): Promise<PullRequestContext> {
 		return CONTEXT;
 	}
@@ -282,7 +291,7 @@ describe("kilo.git/pull-requests", () => {
 			beside: (sdk) => {
 				repositories = sdk.domainObjects.provide(Repositories, () => ({
 					initialState: { byDirectory: {} },
-					methods: { setShown: () => undefined, refresh: () => undefined },
+					methods: {} as DomainObjectMethodImpls<typeof Repositories>,
 				}));
 			},
 		});
@@ -315,6 +324,19 @@ describe("kilo.git/pull-requests", () => {
 		});
 		await settle(20);
 		expect(lookups.single).toHaveLength(asked);
+	});
+
+	it("checks the GitHub CLI when asked, and records the answer", async () => {
+		const host = await boot({ sessions: SESSIONS });
+		host.lookups.github = "unauthenticated";
+
+		await expect(host.pullRequests.methods.checkGithub({})).resolves.toBe("unauthenticated");
+		expect(host.state().githubStatus?.status).toBe("unauthenticated");
+
+		host.lookups.github = "ready";
+		await expect(host.pullRequests.methods.checkGithub({ force: true })).resolves.toBe("ready");
+		expect(host.state().githubStatus?.status).toBe("ready");
+		expect(host.lookups.githubChecks).toEqual([false, true]);
 	});
 
 	it("describes what a pull request would contain", async () => {

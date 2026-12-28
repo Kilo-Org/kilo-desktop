@@ -1,7 +1,7 @@
 import type { PluginSdk } from "@kilo-desktop/kernel";
 import { WorkspaceSource } from "@kilo-desktop/plugin-work-sessions/contracts";
 
-import { GithubRepositories, Repository } from "../../contracts";
+import { GithubRepositories, PullRequests } from "../../contracts";
 import type { GitWindow } from "../shared/git-window";
 import { withRepositoryQueries } from "../shared/repository-queries";
 import { gitUrlSource } from "./GitUrlSource";
@@ -22,7 +22,7 @@ export function activateClone(sdk: PluginSdk, { queries }: GitWindow): void {
 		prepare: () =>
 			void prefetchGithubRepositories(
 				queries,
-				sdk.domainObjects.get(Repository),
+				sdk.domainObjects.get(PullRequests),
 				sdk.domainObjects.get(GithubRepositories),
 			),
 	});

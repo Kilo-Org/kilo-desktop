@@ -39,9 +39,9 @@ afterEach(() => {
 	for (const stop of stops.splice(0)) stop();
 });
 
-/** A window cache with live `repositoryType` and `branches` reads of `/repo/project`. */
+/** A window cache with live `worktrees` and `branches` reads of `/repo/project`. */
 function watch(reads: {
-	repositoryType?: () => string | Promise<string>;
+	worktrees?: () => string | Promise<string>;
 	branches?: () => string | Promise<string>;
 }) {
 	const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -54,10 +54,10 @@ function watch(reads: {
 		stops.push(observer.subscribe(() => undefined));
 		return () => observer.getCurrentResult().data;
 	};
-	const repositoryType = observe("repositoryType", reads.repositoryType ?? (() => "regular"));
+	const worktrees = observe("worktrees", reads.worktrees ?? (() => "regular"));
 	const branches = observe("branches", reads.branches ?? (() => "clean"));
 	stops.push(watchRepositoryQueries(files, queries));
-	return { files, repositoryType, branches };
+	return { files, worktrees, branches };
 }
 
 describe("keeping repository reads current from file changes", () => {
@@ -72,40 +72,40 @@ describe("keeping repository reads current from file changes", () => {
 	])("refreshes repository metadata when %s changes", async (path) => {
 		let kind = "missing";
 		const read = vi.fn(() => kind);
-		const { files, repositoryType } = watch({ repositoryType: read });
-		await vi.waitFor(() => expect(repositoryType()).toBe("missing"), WAIT);
+		const { files, worktrees } = watch({ worktrees: read });
+		await vi.waitFor(() => expect(worktrees()).toBe("missing"), WAIT);
 
 		kind = "regular";
 		files.emit(path);
 
-		await vi.waitFor(() => expect(repositoryType()).toBe("regular"), WAIT);
+		await vi.waitFor(() => expect(worktrees()).toBe("regular"), WAIT);
 		expect(read).toHaveBeenCalledTimes(2);
 	});
 
 	it("keeps a .git refresh when an ordinary change follows within the debounce", async () => {
 		let kind = "missing";
 		const read = vi.fn(() => kind);
-		const { files, repositoryType } = watch({ repositoryType: read });
-		await vi.waitFor(() => expect(repositoryType()).toBe("missing"), WAIT);
+		const { files, worktrees } = watch({ worktrees: read });
+		await vi.waitFor(() => expect(worktrees()).toBe("missing"), WAIT);
 
 		kind = "regular";
 		files.emit("/repo/project/.git/HEAD");
 		files.emit("/repo/project/src/index.ts");
 
-		await vi.waitFor(() => expect(repositoryType()).toBe("regular"), WAIT);
+		await vi.waitFor(() => expect(worktrees()).toBe("regular"), WAIT);
 		expect(read).toHaveBeenCalledTimes(2);
 	});
 
 	it("leaves ordinary edits alone", async () => {
-		const readType = vi.fn(() => "regular");
+		const readWorktrees = vi.fn(() => "regular");
 		const readBranches = vi.fn(() => "main");
-		const { files, branches } = watch({ repositoryType: readType, branches: readBranches });
+		const { files, branches } = watch({ worktrees: readWorktrees, branches: readBranches });
 		await vi.waitFor(() => expect(branches()).toBe("main"), WAIT);
 
 		files.emit("/repo/project/src/index.ts");
 
 		await settle();
-		expect(readType).toHaveBeenCalledTimes(1);
+		expect(readWorktrees).toHaveBeenCalledTimes(1);
 		expect(readBranches).toHaveBeenCalledTimes(1);
 	});
 
@@ -125,15 +125,15 @@ describe("keeping repository reads current from file changes", () => {
 		"/repo/project/node_modules/x/index.js",
 		String.raw`C:\repo\project\.git\index.lock`,
 	])("ignores noise: %s", async (path) => {
-		const readType = vi.fn(() => "regular");
+		const readWorktrees = vi.fn(() => "regular");
 		const readBranches = vi.fn(() => "clean");
-		const { files, branches } = watch({ repositoryType: readType, branches: readBranches });
+		const { files, branches } = watch({ worktrees: readWorktrees, branches: readBranches });
 		await vi.waitFor(() => expect(branches()).toBe("clean"), WAIT);
 
 		files.emit(path);
 
 		await settle();
-		expect(readType).toHaveBeenCalledTimes(1);
+		expect(readWorktrees).toHaveBeenCalledTimes(1);
 		expect(readBranches).toHaveBeenCalledTimes(1);
 	});
 

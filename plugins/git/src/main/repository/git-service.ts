@@ -596,7 +596,7 @@ function parseJsonValue(json: string): unknown {
  * actions) asks kilo.work-sessions' `authorize` (rule `inside`) per request and
  * rejects with a `VALIDATION` KernelError unless the directory is a
  * workspace folder or inside one — this choke point covers both the
- * `kilo.git/repository` methods and the `kilo-git://` protocol handler in one
+ * `kilo.git/repositories` methods and the `kilo-git://` protocol handler in one
  * place. Workspaces are looked up per call, so readiness never matters, and
  * their absence fails closed. Legitimate renderer traffic always passes
  * workspace folder paths, so the guard never trips in normal use.

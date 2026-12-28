@@ -37,7 +37,7 @@ import { cn } from "@kilo-desktop/ui/lib/utils";
 import {
 	Clone,
 	GithubRepositories,
-	Repository,
+	PullRequests,
 	type GithubCliStatus,
 	type GithubRepository,
 } from "../../contracts";
@@ -118,12 +118,12 @@ function RepositoryPicker({
 	onSelect(selected: SelectedRepository): void;
 }) {
 	const queries = useQueryClient();
-	const repository = useDomainObject(Repository);
+	const pullRequests = useDomainObject(PullRequests);
 	const github = useDomainObject(GithubRepositories);
 	const os = useDomainObject(KernelOs);
-	const unavailable = repository === null || github === null;
-	const status = useQuery(githubStatusQuery(repository));
-	const cliStatus = status.data?.status ?? "error";
+	const unavailable = pullRequests === null || github === null;
+	const status = useQuery(githubStatusQuery(pullRequests));
+	const cliStatus = status.data ?? "error";
 	const isReady = cliStatus === "ready";
 	const noticeStatus: NoticeStatus | null = unavailable
 		? "unavailable"
@@ -132,7 +132,7 @@ function RepositoryPicker({
 			: null;
 	const repositories = useGithubRepositories(github, isReady);
 	const recheck = useMutation({
-		mutationFn: () => (repository ?? gitUnavailable()).methods.githubCliStatus({ force: true }),
+		mutationFn: () => (pullRequests ?? gitUnavailable()).methods.checkGithub({ force: true }),
 		onSuccess: (result) => queries.setQueryData(GITHUB_STATUS_KEY, result),
 	});
 	const reload = useMutation({

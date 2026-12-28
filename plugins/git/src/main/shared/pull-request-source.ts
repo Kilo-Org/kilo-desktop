@@ -1,6 +1,11 @@
 import type { WorkSession, Workspace } from "@kilo-desktop/plugin-work-sessions/contracts";
 
-import type { PullRequest, PullRequestContext, PullRequestSnapshot } from "../../contracts";
+import type {
+	GithubCliStatus,
+	PullRequest,
+	PullRequestContext,
+	PullRequestSnapshot,
+} from "../../contracts";
 
 /** A branch of the repository checked out in `directory`, whether or not it is checked out itself. */
 export interface DirectoryBranch {
@@ -30,6 +35,8 @@ export interface PullRequestSource {
 	): Promise<readonly (PullRequestSnapshot | null)[]>;
 	/** The branch work in `directory` belongs to; null on the default branch or a detached HEAD. */
 	workBranch(directory: string): Promise<string | null>;
+	/** Whether the GitHub CLI can be used; a recent answer is reused unless `force`. */
+	githubStatus(force: boolean): Promise<GithubCliStatus>;
 	/** What a pull request of `directory`'s branch against `baseBranch` would contain. */
 	context(directory: string, baseBranch: string): Promise<PullRequestContext>;
 	/** Creates a draft. */

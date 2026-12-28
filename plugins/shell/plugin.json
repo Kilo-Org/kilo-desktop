@@ -178,11 +178,6 @@
 			"id": "reading-usage",
 			"home": "main",
 			"description": "Local counts of Focus visits, for content-free telemetry only."
-		},
-		{
-			"id": "window",
-			"home": "renderer",
-			"description": "This window's shell runtime (menu, navigation, deep links, and server status notices)."
 		}
 	],
 	"contextKeys": [

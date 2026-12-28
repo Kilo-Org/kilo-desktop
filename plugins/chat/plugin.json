@@ -84,11 +84,6 @@
 			"id": "chat-panes",
 			"home": "main",
 			"description": "Opens agent panes, and keeps agent and subagent panes synchronized with their work sessions and chats."
-		},
-		{
-			"id": "window",
-			"home": "renderer",
-			"description": "This window's shared Kilo server connection, live event stream, and chat query cache."
 		}
 	],
 	"extensionPoints": [

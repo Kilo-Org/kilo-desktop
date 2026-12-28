@@ -1,6 +1,6 @@
 import { createContext, use, useSyncExternalStore, type ReactNode } from "react";
 
-import { KernelCommand, type DomainObjectAccess, type PluginSdk } from "@kilo-desktop/kernel";
+import { KernelCommand, type ContributionContext, type PluginSdk } from "@kilo-desktop/kernel";
 import { useDomainObject, useDomainObjectState } from "@kilo-desktop/kernel/web";
 import {
 	Appearance,
@@ -221,10 +221,7 @@ export class ChatReading {
  * Starts Reading Mode in a window: the take-over link, the command, the
  * context key, and ending Focus when the open work session changes.
  */
-export function activateChatReading(
-	sdk: PluginSdk,
-	domainObjects?: DomainObjectAccess,
-): ChatReading {
+export function activateChatReading(sdk: PluginSdk): ChatReading {
 	const reading = new ChatReading(sdk);
 	const { focus } = reading;
 	focus.openTakeover = async (session) => {
@@ -237,32 +234,43 @@ export function activateChatReading(
 	};
 	focus.onEnded = (session, reason) => reading.ended(session, reason);
 
-	sdk.extensions.implement(KernelCommand, "toggle-focus", async () => {
-		if (focus.session()) return focus.exit("shortcut");
-		if (sdk.context.get("kernel/secondaryWindow")) {
-			reading.track("focus-entry-failed", { reason: "secondary-window" });
-			return;
-		}
-		const source = reading.activeSource();
-		const target = source?.available() ? source.targetNearMiddle() : null;
-		if (!source || !target) {
-			reading.track("focus-entry-failed", { reason: source ? "no-content" : "unavailable" });
-			return;
-		}
-		await reading.enter(source, target, "shortcut", source.entryContext(target));
+	sdk.extensions.implementWith(KernelCommand, "toggle-focus", (ctx) => {
+		followOpenWorkSession(ctx, reading);
+		return async () => {
+			if (focus.session()) return focus.exit("shortcut");
+			if (sdk.context.get("kernel/secondaryWindow")) {
+				reading.track("focus-entry-failed", { reason: "secondary-window" });
+				return;
+			}
+			const source = reading.activeSource();
+			const target = source?.available() ? source.targetNearMiddle() : null;
+			if (!source || !target) {
+				reading.track("focus-entry-failed", { reason: source ? "no-content" : "unavailable" });
+				return;
+			}
+			await reading.enter(source, target, "shortcut", source.entryContext(target));
+		};
 	});
 	for (const id of ["exit-focus", "focus-move"] as const) {
 		sdk.extensions.implement(KernelCommand, id, () => undefined);
 	}
+	sdk.onDispose(() => {
+		void focus.exit("window-closed");
+	});
+	return reading;
+}
 
+/** Keeps `focusAvailable` on what `toggle-focus` can open, and ends Focus when the open work session changes. */
+function followOpenWorkSession(ctx: ContributionContext, reading: ChatReading): void {
+	const { focus } = reading;
 	let available = false;
 	const publish = () => {
 		const next = focus.session() !== null || Boolean(reading.activeSource()?.available());
 		if (next === available) return;
 		available = next;
-		sdk.context.set(FOCUS_AVAILABLE_KEY, next);
+		ctx.context.set(FOCUS_AVAILABLE_KEY, next);
 	};
-	sdk.onDispose(focus.subscribe(publish));
+	ctx.onDispose(focus.subscribe(publish));
 	const followWindow = (state: { activeWorkSessionId: string | null; view: string | null }) => {
 		const session = focus.session();
 		if (session && (state.activeWorkSessionId !== session.workSessionId || state.view !== null)) {
@@ -270,33 +278,23 @@ export function activateChatReading(
 		}
 		publish();
 	};
-	if (domainObjects) {
-		for (const domain of [WorkSessionsWindow, Panes] as const) {
-			let stop: (() => void) | undefined;
-			const stopTrack = domainObjects.track(domain, {
-				added: (handle) => {
-					stop = handle.subscribe(() => {
-						const window = sdk.domainObjects.get(WorkSessionsWindow)?.getState();
-						if (window) followWindow(window);
-						else publish();
-					});
-					publish();
-				},
-				removed: () => {
-					stop?.();
-					publish();
-				},
-			});
-			sdk.onDispose(() => {
-				stopTrack();
+	for (const domain of [WorkSessionsWindow, Panes] as const) {
+		let stop: (() => void) | undefined;
+		ctx.domainObjects.track(domain, {
+			added: (handle) => {
+				stop = handle.subscribe(() => {
+					const window = ctx.domainObjects.get(WorkSessionsWindow)?.getState();
+					if (window) followWindow(window);
+					else publish();
+				});
+				publish();
+			},
+			removed: () => {
 				stop?.();
-			});
-		}
+				publish();
+			},
+		});
 	}
-	sdk.onDispose(() => {
-		void focus.exit("window-closed");
-	});
-	return reading;
 }
 
 interface ChatReadingContextValue {

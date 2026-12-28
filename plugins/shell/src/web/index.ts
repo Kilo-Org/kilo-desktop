@@ -17,7 +17,7 @@ import { activateWorkStyleStep } from "./work-style";
  */
 export const shellWebEntry = definePlugin({
 	register(sdk) {
-		const windowCtx = activateFrame(sdk);
+		activateFrame(sdk);
 		activateSettings(sdk);
 		activateUpdates(sdk);
 		activateAccount(sdk);
@@ -25,6 +25,6 @@ export const shellWebEntry = definePlugin({
 		activateExternalApps(sdk);
 		activateUserPlugins(sdk);
 		activateWorkStyleStep(sdk);
-		activateSupport(sdk, windowCtx);
+		activateSupport(sdk);
 	},
 });

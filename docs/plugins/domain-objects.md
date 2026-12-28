@@ -105,7 +105,10 @@ your own storage (`mainHost(ctx).storage.kv`), as the
 For imperative contributions (`kernel/command`, `kilo.core/tool`,
 `kernel/daemon`, etc.) that subscribe to domain objects, use
 `sdk.extensions.implementWith(Point, id, (ctx) => impl)` so subscriptions are
-attributed to the contribution and disposed when it is unbound. React
+attributed to the contribution and disposed when it is unbound. The same goes
+for window plumbing a contribution needs, such as a pane kind's server
+connection: let the contribution own it rather than declaring a domain object
+to hold it. React
 contributions rendered through `RenderContribution` receive a
 contribution-scoped SDK automatically via `useDomainObject` /
 `useDomainObjectState`.

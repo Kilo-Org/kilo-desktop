@@ -1,4 +1,8 @@
-import type { AnyDomainObject, DomainObjectHandle, PluginSdk } from "@kilo-desktop/kernel";
+import type {
+	AnyDomainObject,
+	ContributionContext,
+	DomainObjectHandle,
+} from "@kilo-desktop/kernel";
 import {
 	WorkSessions,
 	WorkSessionsWindow,
@@ -16,16 +20,16 @@ interface Watched<TDomain extends AnyDomainObject> {
 	current(): DomainObjectHandle<TDomain> | null;
 }
 
-/** Follows a domain object's handle and state for the plugin's lifetime, calling `onChange` on either. */
+/** Follows a domain object's handle and state for the contribution's lifetime, calling `onChange` on either. */
 function watch<TDomain extends AnyDomainObject>(
-	sdk: PluginSdk,
+	ctx: ContributionContext,
 	domainObject: TDomain,
 	onChange: () => void,
 ): Watched<TDomain> {
 	let handle: DomainObjectHandle<TDomain> | null = null;
 	let stop: (() => void) | undefined;
-	sdk.onDispose(
-		sdk.domainObjects.track(domainObject, {
+	ctx.onDispose(
+		ctx.domainObjects.track(domainObject, {
 			added: (added) => {
 				handle = added;
 				stop = added.subscribe(onChange);
@@ -38,7 +42,7 @@ function watch<TDomain extends AnyDomainObject>(
 			},
 		}),
 	);
-	sdk.onDispose(() => stop?.());
+	ctx.onDispose(() => stop?.());
 	return { current: () => handle };
 }
 
@@ -59,7 +63,7 @@ const NO_WORKSPACES: readonly Workspace[] = [];
  * lookup lands. Listeners hear only real changes.
  */
 export function createPullRequestFacet(
-	sdk: PluginSdk,
+	ctx: ContributionContext,
 ): WorkSessionFacetSource<WorkSessionPullRequestState> {
 	const listeners = new Set<() => void>();
 	let value: Readonly<Record<string, WorkSessionPullRequestState>> = {};
@@ -86,9 +90,9 @@ export function createPullRequestFacet(
 		value = next;
 		for (const listener of listeners) listener();
 	};
-	sources.pullRequests = watch(sdk, PullRequests, update);
-	sources.workSessions = watch(sdk, WorkSessions, update);
-	sources.workspaces = watch(sdk, Workspaces, update);
+	sources.pullRequests = watch(ctx, PullRequests, update);
+	sources.workSessions = watch(ctx, WorkSessions, update);
+	sources.workspaces = watch(ctx, Workspaces, update);
 	update();
 
 	return {
@@ -105,7 +109,7 @@ export function createPullRequestFacet(
  * directory, and whether it is visible, whenever either changes, so the
  * open work session's pull request is polled on the short interval.
  */
-export function reportShownDirectories(sdk: PluginSdk, windowId: string): void {
+export function reportShownDirectories(ctx: ContributionContext, windowId: string): void {
 	let reported: string | null = null;
 	const sources: Partial<Sources & { window: Watched<typeof WorkSessionsWindow> }> = {};
 	const report = () => {
@@ -134,11 +138,11 @@ export function reportShownDirectories(sdk: PluginSdk, windowId: string): void {
 			if (reported === key) reported = null;
 		});
 	};
-	sources.window = watch(sdk, WorkSessionsWindow, report);
-	sources.workSessions = watch(sdk, WorkSessions, report);
-	sources.workspaces = watch(sdk, Workspaces, report);
-	sources.pullRequests = watch(sdk, PullRequests, report);
+	sources.window = watch(ctx, WorkSessionsWindow, report);
+	sources.workSessions = watch(ctx, WorkSessions, report);
+	sources.workspaces = watch(ctx, Workspaces, report);
+	sources.pullRequests = watch(ctx, PullRequests, report);
 	report();
 	globalThis.document?.addEventListener("visibilitychange", report);
-	sdk.onDispose(() => globalThis.document?.removeEventListener("visibilitychange", report));
+	ctx.onDispose(() => globalThis.document?.removeEventListener("visibilitychange", report));
 }

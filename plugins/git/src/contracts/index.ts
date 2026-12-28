@@ -330,14 +330,6 @@ export const BranchNamer = defineDomainObject({
 	state: z.object({}),
 });
 
-/** This window's git query cache invalidation and active pull-request directories. */
-export const GitWindowDomain = defineDomainObject({
-	id: "kilo.git/window",
-	home: "renderer",
-	description: "This window's git query cache invalidation and active pull-request directories.",
-	state: z.object({}),
-});
-
 export const GIT_DEFINITIONS: PluginDefinitions = {
 	domainObjects: [
 		Repository,
@@ -347,7 +339,6 @@ export const GIT_DEFINITIONS: PluginDefinitions = {
 		BranchNamer,
 		WorktreeCleanup,
 		Changes,
-		GitWindowDomain,
 	],
 	entities: [PullRequestEntity],
 };

@@ -288,18 +288,6 @@ export const Legal = defineDomainObject({
 	},
 });
 
-/**
- * This window's shell runtime: binds the native app menu, routes navigation
- * requests and deep links into the window router, and posts server-failure notices.
- */
-export const ShellWindow = defineDomainObject({
-	id: "kilo.shell/window",
-	home: "renderer",
-	description:
-		"This window's shell runtime (menu, navigation, deep links, and server status notices).",
-	state: z.object({}),
-});
-
 export const SHELL_DOMAIN_OBJECTS = [
 	Appearance,
 	Theme,
@@ -308,5 +296,4 @@ export const SHELL_DOMAIN_OBJECTS = [
 	Onboarding,
 	SurveyPrompt,
 	Legal,
-	ShellWindow,
 ];

@@ -8,7 +8,7 @@ import {
 	WorkSessionsWindow,
 } from "@kilo-desktop/plugin-work-sessions/contracts";
 
-import { BOARD_COMMANDS, BOARD_VIEW, BoardWindow, CLEAR_BOARD_DIALOG } from "../contracts";
+import { BOARD_COMMANDS, BOARD_VIEW, CLEAR_BOARD_DIALOG } from "../contracts";
 import {
 	addColumnForNaming,
 	requestClear,
@@ -49,26 +49,14 @@ function columnsWidth(): number | undefined {
 export const boardWebEntry = definePlugin({
 	register(sdk) {
 		resetUiState();
-		sdk.domainObjects.provide(BoardWindow, (ctx) => {
-			const store = createBoardStore(ctx);
-			setBoardStore(store);
-			return {
-				initialState: { board: store.snapshot(), available: store.available() },
-				methods: {},
-				start() {
-					ctx.onDispose(
-						store.subscribe(() =>
-							ctx.setState({ board: store.snapshot(), available: store.available() }),
-						),
-					);
-				},
-			};
-		});
 		startTelemetry(sdk);
-		sdk.extensions.implement(WorkSessionsView, "board", {
-			component: BoardView,
-			headerActions: BoardHeaderActions,
-			preferredWidth: columnsWidth,
+		sdk.extensions.implementWith(WorkSessionsView, "board", (ctx) => {
+			setBoardStore(createBoardStore(ctx));
+			return {
+				component: BoardView,
+				headerActions: BoardHeaderActions,
+				preferredWidth: columnsWidth,
+			};
 		});
 		// The cards' session menu shows wherever the board does, popped out included.
 		for (const [id, item] of Object.entries(BOARD_MENU_ITEMS)) {

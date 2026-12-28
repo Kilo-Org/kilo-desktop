@@ -7,7 +7,7 @@ import { HtmlPages } from "./html-pages";
 import { MediaViewers } from "./media-viewers";
 import { MessageAction } from "./message-actions";
 import { ModelSource } from "./model-sources";
-import { ChatPanes, ChatWindow } from "./panes";
+import { ChatPanes } from "./panes";
 import { PermissionRenderer } from "./permission-renderer";
 import { PromptQueues } from "./prompt-queues";
 import { ReplyHighlight } from "./reply-highlights";
@@ -67,14 +67,5 @@ export const CHAT_DEFINITIONS: PluginDefinitions = {
 		PermissionRenderer,
 		ModelSource,
 	],
-	domainObjects: [
-		Composer,
-		Drafts,
-		PromptQueues,
-		AutoApprove,
-		HtmlPages,
-		MediaViewers,
-		ChatPanes,
-		ChatWindow,
-	],
+	domainObjects: [Composer, Drafts, PromptQueues, AutoApprove, HtmlPages, MediaViewers, ChatPanes],
 };

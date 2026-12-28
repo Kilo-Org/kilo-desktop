@@ -19,7 +19,6 @@ import { createPullRequestFacet, reportShownDirectories } from "./window-sources
  * directory this window shows reported to `kilo.git/pull-requests`.
  */
 export function activatePullRequests(sdk: PluginSdk, { queries }: GitWindow): void {
-	reportShownDirectories(sdk, sdk.windowId ?? "main");
 	sdk.extensions.implement(
 		WorkSessionDecoration,
 		"pull-request",
@@ -35,5 +34,8 @@ export function activatePullRequests(sdk: PluginSdk, { queries }: GitWindow): vo
 		"pull-request-details",
 		withRepositoryQueries(queries, GitSessionDetailsPullRequest),
 	);
-	sdk.extensions.implement(WorkSessionFacet, "pull-request", createPullRequestFacet(sdk));
+	sdk.extensions.implementWith(WorkSessionFacet, "pull-request", (ctx) => {
+		reportShownDirectories(ctx, ctx.windowId ?? "main");
+		return createPullRequestFacet(ctx);
+	});
 }

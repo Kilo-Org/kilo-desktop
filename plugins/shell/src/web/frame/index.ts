@@ -5,11 +5,9 @@ import {
 	KernelOs,
 	KernelRoot,
 	KernelWindows,
-	type DomainObjectContext,
 	type PluginSdk,
 } from "@kilo-desktop/kernel";
 
-import { ShellWindow } from "../../contracts";
 import { DOCUMENTATION_URL } from "../documentation";
 import { startAppMenu } from "./app-menu";
 import { connectWindowNavigation, routeDeepLinks, routerGo } from "./navigation";
@@ -20,48 +18,39 @@ import { createShellUiState, type ShellUiState } from "./ui-state";
 
 /**
  * The frame area. Every window gets the theme runtime (`kilo.shell/theme`) and
- * `kilo.shell/window` (its native app menu, and in the main window its router,
- * navigation bridge, deep links, and frame); secondary windows close with
- * `close-window`.
+ * its native app menu. In the main window the frame owns that menu, the
+ * navigation bridge and deep links; a secondary window has no frame, so its
+ * `close-window` command owns the menu.
  */
-export function activateFrame(sdk: PluginSdk): DomainObjectContext<typeof ShellWindow> {
+export function activateFrame(sdk: PluginSdk): void {
 	startThemeRuntime(sdk);
-
-	let windowCtx!: DomainObjectContext<typeof ShellWindow>;
 	const secondary = Boolean(sdk.context.get("kernel/secondaryWindow"));
-	const router = secondary ? undefined : createShellRouter();
-	const ui = secondary ? undefined : createShellUiState();
-	const go = router ? routerGo(router) : undefined;
-
-	sdk.domainObjects.provide(ShellWindow, (ctx) => {
-		windowCtx = ctx;
-		return {
-			initialState: {},
-			methods: {},
-			start() {
-				startAppMenu(ctx);
-				if (router && ui && go) {
-					connectWindowNavigation(ctx, router, ui);
-					routeDeepLinks(ctx, go);
-				}
-			},
-		};
-	});
 
 	// Bound only in secondary windows (its `when`); there ⌘W closes the window itself.
-	sdk.extensions.implement(KernelCommand, "close-window", () => {
-		if (!sdk.windowId) return;
-		return sdk.domainObjects.get(KernelWindows)?.methods.close({ windowId: sdk.windowId });
+	sdk.extensions.implementWith(KernelCommand, "close-window", (ctx) => {
+		if (secondary) startAppMenu(ctx);
+		return () => {
+			if (!ctx.windowId) return;
+			return ctx.domainObjects.get(KernelWindows)?.methods.close({ windowId: ctx.windowId });
+		};
 	});
 	sdk.extensions.implement(KernelCommand, "open-documentation", () =>
 		sdk.domainObjects.get(KernelOs)?.methods.openExternal({ url: DOCUMENTATION_URL }),
 	);
 
-	if (!router || !ui || !go) return windowCtx;
+	if (secondary) return;
 
+	const router = createShellRouter();
+	const ui = createShellUiState();
+	const go = routerGo(router);
 	publishTakeoverShown(sdk, ui);
-	sdk.extensions.implement(KernelRoot, "frame", function ShellFrame() {
-		return createElement(ShellRoot, { router, ui });
+	sdk.extensions.implementWith(KernelRoot, "frame", (ctx) => {
+		startAppMenu(ctx);
+		connectWindowNavigation(ctx, router, ui);
+		routeDeepLinks(ctx, go);
+		return function ShellFrame() {
+			return createElement(ShellRoot, { router, ui });
+		};
 	});
 
 	sdk.extensions.implement(KernelCommand, "open-settings", () => go("/settings"));
@@ -73,7 +62,6 @@ export function activateFrame(sdk: PluginSdk): DomainObjectContext<typeof ShellW
 	sdk.extensions.implement(KernelCommand, "show-shortcuts", () =>
 		ui.setShortcutsOpen(!ui.isShortcutsOpen()),
 	);
-	return windowCtx;
 }
 
 /** Keeps `kilo.shell/takeoverShown` true while a take-over covers this window. */

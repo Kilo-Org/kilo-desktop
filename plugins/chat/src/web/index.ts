@@ -1,6 +1,6 @@
 import { QueryClient } from "@tanstack/react-query";
 
-import { definePlugin, KernelCommand, type DomainObjectAccess } from "@kilo-desktop/kernel";
+import { definePlugin, KernelCommand } from "@kilo-desktop/kernel";
 import { Chats, KiloServer } from "@kilo-desktop/plugin-core/contracts";
 import {
 	PaneKind,
@@ -11,7 +11,6 @@ import {
 import { Takeover } from "@kilo-desktop/plugin-shell/contracts";
 
 import {
-	ChatWindow,
 	ComposerAction,
 	MessageAction,
 	OPEN_WORK_SESSION_RENDERER_ID,
@@ -55,42 +54,36 @@ const LOCALLY_HANDLED_COMMANDS = ["send-message", "new-line", "cycle-agent"] as 
  * (`kilo.work-sessions/permission-auto-answer`), and Reading Mode (Focus
  * as a `kilo.shell/takeover`, the reading control). One `ChatServices` (the live
  * connection to the Kilo server and its event stream) and one query cache are
- * shared by every pane in the window.
+ * shared by every pane in the window; the agent pane kind owns the connection.
  */
 export const chatWebEntry = definePlugin({
 	register(sdk) {
 		let chat!: ChatServices;
-		let queries!: QueryClient;
-		let windowDomainObjects: DomainObjectAccess | undefined;
-		sdk.domainObjects.provide(ChatWindow, (ctx) => {
-			windowDomainObjects = ctx.domainObjects;
-			chat = new ChatServices(() => ctx.domainObjects.get(KiloServer));
-			queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-			ctx.onDispose(() => {
-				chat.dispose();
-				queries.clear();
-			});
-			return { initialState: {}, methods: {} };
-		});
+		const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+		sdk.onDispose(() => queries.clear());
 		const focus = new ComposerFocus();
 		activateComposerFocus(sdk, focus);
-		const reading = activateChatReading(sdk, windowDomainObjects);
+		const reading = activateChatReading(sdk);
 		reading.saved = activateChatSaved(sdk, reading);
 		sdk.extensions.implement(Takeover, "focus", createFocusTakeover(reading));
 
-		sdk.extensions.implement(PaneKind, "agent", {
-			component: createAgentPane({ chat, focus, queries, reading }),
-			icon: AgentIcon,
-			title: createAgentPaneTitleSource(sdk),
-			// Loads the chat the pane would show, so opening the work session shows it at once.
-			prefetch: ({ workSession, pane }) => {
-				const chatId = paneChatId(pane);
-				if (!chatId) return;
-				const directory =
-					sdk.domainObjects.get(Chats)?.getState().chats[chatId]?.directory ??
-					workSession.directory;
-				chat.prefetchHistory(chatId, directory);
-			},
+		sdk.extensions.implementWith(PaneKind, "agent", (ctx) => {
+			chat = new ChatServices(() => ctx.domainObjects.get(KiloServer));
+			ctx.onDispose(() => chat.dispose());
+			return {
+				component: createAgentPane({ chat, focus, queries, reading }),
+				icon: AgentIcon,
+				title: createAgentPaneTitleSource(sdk),
+				// Loads the chat the pane would show, so opening the work session shows it at once.
+				prefetch: ({ workSession, pane }) => {
+					const chatId = paneChatId(pane);
+					if (!chatId) return;
+					const directory =
+						ctx.domainObjects.get(Chats)?.getState().chats[chatId]?.directory ??
+						workSession.directory;
+					chat.prefetchHistory(chatId, directory);
+				},
+			};
 		});
 		sdk.extensions.implement(PaneKind, "plan", {
 			component: createPlanPane({ chat, queries, reading }),

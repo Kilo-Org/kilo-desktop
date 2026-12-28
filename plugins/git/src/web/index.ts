@@ -1,59 +1,13 @@
-import { definePlugin, type DomainObjectContext, type PluginSdk } from "@kilo-desktop/kernel";
-import { FileWatcher } from "@kilo-desktop/plugin-work-sessions/contracts";
+import { definePlugin } from "@kilo-desktop/kernel";
 
-import { GitWindowDomain, Repository } from "../contracts";
 import { activateActions } from "./actions";
 import { activateBranches } from "./branches";
 import { activateChanges } from "./changes";
 import { activateClone } from "./clone";
 import { activatePullRequests } from "./pull-requests";
 import { activateWorktreeCleanupSettings } from "./worktree-cleanup";
-import { refetchOnWindowFocus } from "./shared/focus-refetch";
 import type { GitWindow } from "./shared/git-window";
-import { createGitQueryClient, invalidateRepositoryQueries } from "./shared/repository-queries";
-import { watchRepositoryQueries } from "./shared/repository-watcher";
-
-/** Keeps the window's repository reads current from file changes, branch renames and restored worktrees. */
-function keepRepositoryReadsCurrent(sdk: PluginSdk, { queries }: GitWindow): void {
-	sdk.onDispose(refetchOnWindowFocus(queries));
-	let stopWatching: (() => void) | undefined;
-	sdk.onDispose(
-		sdk.domainObjects.track(FileWatcher, {
-			added: (fileWatcher) => {
-				stopWatching = watchRepositoryQueries(fileWatcher, queries);
-			},
-			removed: () => stopWatching?.(),
-		}),
-	);
-	sdk.onDispose(() => stopWatching?.());
-	let stopRepositoryEvents: (() => void) | undefined;
-	sdk.onDispose(
-		sdk.domainObjects.track(Repository, {
-			added: (repository) => {
-				const stops = [
-					repository.on("worktree-branch-renamed", () => {
-						void invalidateRepositoryQueries(queries, ["branches", "status"]);
-					}),
-					repository.on("worktree-restored", () => {
-						void invalidateRepositoryQueries(queries, [
-							"repositoryType",
-							"branches",
-							"status",
-							"worktrees",
-							"originUrl",
-							"workingTreeStats",
-						]);
-					}),
-				];
-				stopRepositoryEvents = () => {
-					for (const stop of stops) stop();
-				};
-			},
-			removed: () => stopRepositoryEvents?.(),
-		}),
-	);
-	sdk.onDispose(() => stopRepositoryEvents?.());
-}
+import { createGitQueryClient } from "./shared/repository-queries";
 
 /**
  * kilo.git's window entry, composed from areas that share one cache of
@@ -69,30 +23,11 @@ function keepRepositoryReadsCurrent(sdk: PluginSdk, { queries }: GitWindow): voi
 export const gitWebEntry = definePlugin({
 	register(sdk) {
 		const window: GitWindow = { queries: createGitQueryClient() };
-		let windowCtx!: DomainObjectContext<typeof GitWindowDomain>;
-		sdk.domainObjects.provide(GitWindowDomain, (ctx) => {
-			windowCtx = ctx;
-			ctx.onDispose(() => window.queries.clear());
-			return {
-				initialState: {},
-				methods: {},
-				start() {
-					const windowSdk: PluginSdk = {
-						...sdk,
-						domainObjects: { ...sdk.domainObjects, ...ctx.domainObjects },
-					};
-					keepRepositoryReadsCurrent(windowSdk, window);
-				},
-			};
-		});
-		const windowSdk: PluginSdk = {
-			...sdk,
-			domainObjects: { ...sdk.domainObjects, ...windowCtx.domainObjects },
-		};
+		sdk.onDispose(() => window.queries.clear());
 		activateChanges(sdk, window);
 		activateBranches(sdk, window);
 		activateActions(sdk, window);
-		activatePullRequests(windowSdk, window);
+		activatePullRequests(sdk, window);
 		activateClone(sdk, window);
 		activateWorktreeCleanupSettings(sdk);
 	},

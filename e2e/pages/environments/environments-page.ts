@@ -1454,6 +1454,9 @@ export class EnvironmentsPage {
 			this.createDialog(),
 			"Create new environment from an install link should open the Create dialog",
 		);
+		await expectElementValueNotToBeEmpty(this.createLocationInput(), {
+			message: "Create new environment from an install link should fill its location from conda",
+		});
 		await expectElementToBeVisible(this.createSelectedItem(packageName), {
 			message: "The linked package should be preselected in Create environment",
 		});
@@ -1467,6 +1470,13 @@ export class EnvironmentsPage {
 			message: "A created environment from an install link should open its detail",
 			timeout: environmentsData.createTimeoutMs,
 		});
+		await expectElementToBeVisible(
+			this.environmentDetailPackages().or(this.environmentDetailEmpty()),
+			{
+				message: "The created environment's package list should finish loading",
+				timeout: environmentsData.packageTimeoutMs,
+			},
+		);
 	}
 
 	/** Cancels the install link flow without installing or creating anything. */

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import { definePlugin, type PluginSdk } from "@kilo-desktop/kernel";
@@ -198,6 +198,20 @@ describe("onboarding", () => {
 
 		await expect.element(overlay()).not.toBeInTheDocument();
 		await expect.poll(outcome).toBe("skipped");
+	});
+
+	it("keeps Exit setup clear of the native window controls", async () => {
+		const root = document.documentElement;
+		root.style.setProperty("--window-controls-width", "138px");
+		onTestFinished(() => void root.style.removeProperty("--window-controls-width"));
+		await renderOnboarding([tourSteps()]);
+
+		const exit = page.getByTestId("onboarding-exit");
+		await expect.element(exit).toBeVisible();
+
+		expect(exit.element().getBoundingClientRect().right).toBeLessThanOrEqual(
+			window.innerWidth - 138,
+		);
 	});
 
 	it("stays closed once finished", async () => {

@@ -72,6 +72,7 @@ const ORIGIN_KEYS: Readonly<Record<string, string>> = {
 	usage: "usage.get",
 	hardwareProfile: "hardware.profile",
 	listCatalog: "catalog.list",
+	recommendedModels: "catalog.recommended",
 	listDownloads: "catalog.downloads.list",
 	startDownload: "catalog.download.start",
 	cancelDownload: "catalog.download.cancel",

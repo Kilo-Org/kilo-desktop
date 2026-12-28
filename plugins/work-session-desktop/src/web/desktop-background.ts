@@ -46,8 +46,8 @@ export const DESKTOP_BACKGROUNDS = {
 		title: "Workspace tint",
 		style: {
 			backgroundImage: [
-				`radial-gradient(ellipse 85% 75% at 12% 8%, color-mix(in srgb, ${WORKSPACE_TINT} 20%, transparent), transparent 65%)`,
-				`radial-gradient(ellipse 80% 75% at 92% 95%, color-mix(in srgb, ${WORKSPACE_TINT} 38%, transparent), transparent 65%)`,
+				`radial-gradient(ellipse 85% 75% at 12% 8%, color-mix(in srgb, ${WORKSPACE_TINT} 12%, transparent), transparent 65%)`,
+				`radial-gradient(ellipse 80% 75% at 92% 95%, color-mix(in srgb, ${WORKSPACE_TINT} 24%, transparent), transparent 65%)`,
 			].join(", "),
 		},
 	},

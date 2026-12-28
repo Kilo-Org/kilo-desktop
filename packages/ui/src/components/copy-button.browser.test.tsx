@@ -98,4 +98,25 @@ describe("CopyButton", () => {
 		await vi.waitFor(() => expect(onError).toHaveBeenCalledWith(failure));
 		await expect.element(button).toHaveAccessibleName("Copy");
 	});
+
+	it("clears the confirmation when its value changes", async () => {
+		const writeText = vi.fn<(text: string) => Promise<void>>(() => Promise.resolve());
+		const { baseElement, rerender } = render(
+			<TooltipProvider>
+				<CopyButton value="first" writeText={writeText} data-qa-id="copy" />
+			</TooltipProvider>,
+		);
+		const button = page.elementLocator(baseElement).getByTestId("copy");
+
+		await button.click();
+		await expect.element(button).toHaveAccessibleName("Copied");
+
+		rerender(
+			<TooltipProvider>
+				<CopyButton value="second" writeText={writeText} data-qa-id="copy" />
+			</TooltipProvider>,
+		);
+
+		expect(nameOf(button)).toBe("Copy");
+	});
 });

@@ -139,13 +139,16 @@ describe("Enter while the agent works", () => {
 describe("the footer", () => {
 	it("shows where a chat works and its context usage", async () => {
 		const server = serverWithChat(0.42);
-		await renderChat({
+		const host = await renderChat({
 			server,
 			pane: agentPane({ object: chatPaneObject("ses_a") }),
 			chats: [chatSummary("ses_a")],
 		});
 
-		await expect.element(page.getByTestId("kilo-composer-session-mode")).toHaveTextContent("Local");
+		const mode = page.getByTestId("kilo-composer-session-mode");
+		await expect.element(mode).toHaveTextContent("Local");
+		await mode.click();
+		expect(host.copied).toEqual([]);
 		await page.getByRole("button", { name: "Context usage" }).click();
 		await expect.element(page.getByTestId("kilo-composer-context-popover")).toBeVisible();
 	});
@@ -164,7 +167,7 @@ describe("the footer", () => {
 		expect(footer.top - composer.bottom).toBeGreaterThanOrEqual(6);
 	});
 
-	it("names a worktree chat's worktree", async () => {
+	it("names a worktree chat's worktree and copies it when the name or icon is clicked", async () => {
 		const server = new FakeKiloServer();
 		server.addChat({
 			id: "ses_a",
@@ -172,7 +175,7 @@ describe("the footer", () => {
 			title: "Fix login",
 			messages: [userMessage("ses_a", "msg_u1", "Hello")],
 		});
-		await renderChat({
+		const host = await renderChat({
 			server,
 			directory: "/worktrees/fix-login",
 			workSession: workSession({ directory: "/worktrees/fix-login", branch: "fix-login" }),
@@ -180,9 +183,15 @@ describe("the footer", () => {
 			chats: [chatSummary("ses_a", { directory: "/worktrees/fix-login" })],
 		});
 
-		await expect
-			.element(page.getByTestId("kilo-composer-session-mode"))
-			.toHaveTextContent("fix-login");
+		const mode = page.getByTestId("kilo-composer-session-mode");
+		await expect.element(mode).toHaveTextContent("fix-login");
+
+		await page.elementLocator(mode.element().querySelector("svg")!).click();
+		await vi.waitFor(() => expect(host.copied).toEqual(["fix-login"]));
+		await expect.element(mode).toHaveAccessibleName("Copied");
+
+		await mode.getByText("fix-login").click();
+		await vi.waitFor(() => expect(host.copied).toEqual(["fix-login", "fix-login"]));
 	});
 });
 

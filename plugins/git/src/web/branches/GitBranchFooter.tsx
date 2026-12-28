@@ -1,16 +1,20 @@
 import { useQuery } from "@tanstack/react-query";
-import { GitBranchIcon } from "lucide-react";
+import { CheckIcon, GitBranchIcon } from "lucide-react";
 
 import { useDomainObject } from "@kilo-desktop/kernel/web";
 import type { ComposerContext } from "@kilo-desktop/plugin-chat/contracts";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@kilo-desktop/ui/components/tooltip";
+import { useCopyConfirmation } from "@kilo-desktop/ui/hooks/use-copy-to-clipboard";
 
 import { Repository } from "../../contracts";
+import { useCopyText } from "../changes/use-copy-text";
 import { branchesQuery, repositoryTypeQuery } from "../shared/repository-queries";
 import { InitializeGitButton } from "./InitializeGitButton";
 
 type Probe =
 	| { readonly kind: "missing" }
 	| { readonly kind: "branch"; readonly branch: string }
+	| { readonly kind: "detached" }
 	| { readonly kind: "other" };
 
 /**
@@ -34,7 +38,44 @@ function useBranchProbe(directory: string): Probe | null {
 	if (!regular || branches.isError) return { kind: "other" };
 	if (branches.data === undefined) return null;
 	if (!branches.data) return { kind: "other" };
-	return { kind: "branch", branch: branches.data.currentBranch ?? "Detached HEAD" };
+	return branches.data.currentBranch
+		? { kind: "branch", branch: branches.data.currentBranch }
+		: { kind: "detached" };
+}
+
+function CopyableBranchLabel({ branch }: { branch: string }) {
+	const writeText = useCopyText();
+	const [isCopied, copyToClipboard] = useCopyConfirmation(writeText, { value: branch });
+	return (
+		<Tooltip>
+			<TooltipTrigger
+				closeOnClick={false}
+				render={
+					<button
+						type="button"
+						data-qa-id="git-branch-label"
+						aria-label={isCopied ? "Copied" : `Branch ${branch}`}
+						className="text-foreground/70 hover:text-foreground focus-visible:ring-ring/50 -mx-1 flex h-7 min-w-0 items-center gap-1.5 rounded-md px-1 text-xs transition-[color,background-color,transform] duration-150 outline-none select-none hover:bg-(color:--ghost-hover) focus-visible:ring-2 focus-visible:ring-inset active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100"
+						onClick={() => copyToClipboard(branch)}
+						onMouseDown={(event) => event.preventDefault()}
+					/>
+				}
+			>
+				{isCopied ? (
+					<CheckIcon
+						className="text-foreground/70 animate-in fade-in zoom-in-50 size-3 shrink-0 duration-200"
+						aria-hidden
+					/>
+				) : (
+					<GitBranchIcon className="text-foreground/40 size-3 shrink-0" aria-hidden />
+				)}
+				<span className="truncate">{branch}</span>
+			</TooltipTrigger>
+			<TooltipContent className="break-all">
+				{isCopied ? "Copied" : `Copy ${branch}`}
+			</TooltipContent>
+		</Tooltip>
+	);
 }
 
 function BranchLabel({ directory }: { directory: string }) {
@@ -49,18 +90,21 @@ function BranchLabel({ directory }: { directory: string }) {
 			/>
 		);
 	}
+	if (probe.kind === "detached") {
+		return (
+			<span
+				data-qa-id="git-branch-label"
+				aria-label="Branch Detached HEAD"
+				title="Detached HEAD"
+				className="text-foreground/70 flex h-7 min-w-0 items-center gap-1.5 text-xs"
+			>
+				<GitBranchIcon className="text-foreground/40 size-3 shrink-0" aria-hidden />
+				<span className="truncate">Detached HEAD</span>
+			</span>
+		);
+	}
 	if (probe.kind !== "branch") return null;
-	return (
-		<span
-			data-qa-id="git-branch-label"
-			aria-label={`Branch ${probe.branch}`}
-			title={probe.branch}
-			className="text-foreground/70 flex h-7 min-w-0 items-center gap-1.5 text-xs"
-		>
-			<GitBranchIcon className="text-foreground/40 size-3 shrink-0" aria-hidden />
-			<span className="truncate">{probe.branch}</span>
-		</span>
-	);
+	return <CopyableBranchLabel branch={probe.branch} />;
 }
 
 /**

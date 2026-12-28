@@ -777,6 +777,64 @@ describe("AI providers and models", () => {
 		expect(models.getState().aiProviders["local-server"]).not.toHaveProperty("local");
 	});
 
+	it("ignores reserved contributed env keys and scrubbed inherited vars", async () => {
+		const fake = createFakeKiloClient({
+			list: { all: [kilo], connected: ["kilo", "local-server"] },
+			config: {
+				provider: {
+					inherited: {
+						npm: "@ai-sdk/openai-compatible",
+						options: { baseURL: "http://{env:KILO_API_KEY}/v1" },
+					},
+				},
+			},
+		});
+		const { models } = await bootModels({
+			fake,
+			localServer: true,
+			localBaseUrl: "http://{env:PATH}/v1",
+			localEnv: { PATH: "127.0.0.1:5555" },
+			env: { KILO_API_KEY: "127.0.0.1:5555" },
+		});
+		await models.methods.refresh(undefined);
+
+		expect(models.getState().aiProviders["local-server"]).toMatchObject({ source: "plugin" });
+		expect(models.getState().aiProviders["local-server"]).not.toHaveProperty("local");
+		expect(models.getState().aiProviders.inherited).not.toHaveProperty("local");
+	});
+
+	it("resolves matching contributed env values but leaves conflicting ones unclassified", async () => {
+		const fake = createFakeKiloClient({
+			list: { all: [kilo], connected: ["kilo", "local-server"] },
+		});
+		const resolved = await bootModels({
+			fake,
+			localServer: true,
+			localBaseUrl: "http://{env:SHARED_HOST}/v1",
+			localEnv: { SHARED_HOST: "127.0.0.1:5555" },
+			serverEnv: { SHARED_HOST: "127.0.0.1:5555" },
+			env: {},
+		});
+		await resolved.models.methods.refresh(undefined);
+		expect(resolved.models.getState().aiProviders["local-server"]).toMatchObject({
+			local: "machine",
+		});
+
+		const conflicting = await bootModels({
+			fake,
+			localServer: true,
+			localBaseUrl: "http://{env:SHARED_HOST}/v1",
+			localEnv: { SHARED_HOST: "127.0.0.1:5555" },
+			serverEnv: { SHARED_HOST: "192.168.1.20:8000" },
+			env: {},
+		});
+		await conflicting.models.methods.refresh(undefined);
+		expect(conflicting.models.getState().aiProviders["local-server"]).toMatchObject({
+			source: "plugin",
+		});
+		expect(conflicting.models.getState().aiProviders["local-server"]).not.toHaveProperty("local");
+	});
+
 	it("classifies a saved custom provider from its configured base URL", async () => {
 		const fake = createFakeKiloClient({
 			config: {

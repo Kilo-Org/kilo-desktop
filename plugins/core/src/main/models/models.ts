@@ -31,6 +31,7 @@ import { fetchGatewayModelDetails, GATEWAY_CATALOG_FRESH_MS } from "./gateway-ca
 import type { CreateKiloModelsClient, KiloModelsClient } from "./kilo-models-client";
 import { openModelPreferences, type SavedPreferenceSources } from "./preferences";
 import { presentEnvNames } from "./present-env";
+import { sanitizeContributedEnv, scrubInheritedServerEnv } from "../server-env-policy";
 
 /**
  * The `kilo.core/models` domain object: every model the app can use, with
@@ -83,6 +84,15 @@ export interface ModelsOptions {
 const CREDENTIAL_CALLERS: ReadonlySet<string> = new Set([CORE_PLUGIN_ID, "kilo.shell"]);
 
 const EMPTY_LIST_RETRIES = 5;
+
+function stringEnv(value: unknown): Record<string, string> | undefined {
+	if (!value || typeof value !== "object") return undefined;
+	const entries: [string, string][] = [];
+	for (const [name, item] of Object.entries(value)) {
+		if (typeof item === "string") entries.push([name, item]);
+	}
+	return entries.length > 0 ? Object.fromEntries(entries) : undefined;
+}
 
 function assertCredentialCaller(caller: DomainObjectCaller): void {
 	if (CREDENTIAL_CALLERS.has(caller.pluginId)) return;
@@ -280,10 +290,10 @@ export async function activateModels(sdk: PluginSdk, options: ModelsOptions): Pr
 
 	function contributedProviderInfo(): {
 		baseUrls: Record<string, string>;
-		env: Record<string, string>;
+		envSources: Record<string, string>[];
 	} {
 		const baseUrls = Object.create(null) as Record<string, string>;
-		const env = Object.create(null) as Record<string, string>;
+		const envSources: Record<string, string>[] = [];
 		for (const contribution of sdk.extensions.list(AiProviderPoint)) {
 			try {
 				const config = contribution.implementation?.read();
@@ -293,35 +303,48 @@ export async function activateModels(sdk: PluginSdk, options: ModelsOptions): Pr
 					const baseURL = (options as Record<string, unknown>).baseURL;
 					if (typeof baseURL === "string") baseUrls[contribution.metadata.aiProviderId] = baseURL;
 				}
-				if (config.env && typeof config.env === "object") {
-					for (const [name, value] of Object.entries(config.env)) {
-						if (typeof value === "string") env[name] = value;
-					}
-				}
+				const env = stringEnv(config.env);
+				if (env) envSources.push(env);
 			} catch {
 				// A failing contribution is skipped rather than breaking every provider's classification.
 			}
 		}
-		return { baseUrls, env };
+		return { baseUrls, envSources };
 	}
 
-	/** The environment Kilo resolves `{env:NAME}` against: spawned env plus contributed variables. */
+	/**
+	 * The environment Kilo resolves `{env:NAME}` against, mirroring the server's
+	 * inherited-env scrubbing and reserved-key filtering. Contributed values use
+	 * last-write-wins by contribution recency on the server; that order lives in
+	 * the agent's env manager, so conflicting values here stay unresolved rather
+	 * than risk classifying with a value the server does not use.
+	 */
 	function providerResolutionEnv(
-		contributedEnv: Readonly<Record<string, string>>,
+		contributedEnvSources: readonly Readonly<Record<string, string>>[],
 	): Record<string, string | undefined> {
-		const env: Record<string, string | undefined> = { ...(options.env ?? process.env) };
+		const env = scrubInheritedServerEnv(options.env ?? process.env);
+		const sources: Record<string, string>[] = [];
 		for (const contribution of sdk.extensions.list(ServerEnv)) {
 			try {
-				const values = contribution.implementation?.read();
-				if (!values || typeof values !== "object") continue;
-				for (const [name, value] of Object.entries(values)) {
-					if (typeof value === "string") env[name] = value;
-				}
+				const values = stringEnv(contribution.implementation?.read());
+				if (values) sources.push(sanitizeContributedEnv(values).env);
 			} catch {
 				// A failing server-env contribution is skipped.
 			}
 		}
-		for (const [name, value] of Object.entries(contributedEnv)) env[name] = value;
+		for (const source of contributedEnvSources) sources.push(sanitizeContributedEnv(source).env);
+		const valuesByName = new Map<string, Set<string>>();
+		for (const source of sources) {
+			for (const [name, value] of Object.entries(source)) {
+				const values = valuesByName.get(name) ?? new Set<string>();
+				values.add(value);
+				valuesByName.set(name, values);
+			}
+		}
+		for (const [name, values] of valuesByName) {
+			if (values.size === 1) env[name] = [...values][0];
+			else delete env[name];
+		}
 		return env;
 	}
 
@@ -404,7 +427,7 @@ export async function activateModels(sdk: PluginSdk, options: ModelsOptions): Pr
 			contributed: contributedAiProviders(),
 			contributedContextWindows: contributedContextWindows(),
 			contributedBaseUrls: contributedProvider.baseUrls,
-			env: providerResolutionEnv(contributedProvider.env),
+			env: providerResolutionEnv(contributedProvider.envSources),
 			authMethods,
 		});
 		models.update(({ configuredModel: _previous, ...state }) => ({

@@ -16,7 +16,6 @@ import {
 	getLocatorByText,
 	getLocatorCount,
 	hover,
-	isElementVisible,
 	pressPageKeyboard,
 	reloadPage,
 } from "@anaconda/playwright-utils";
@@ -447,8 +446,15 @@ export class SessionListPage {
 	 * hover rather than leaving the layer, so it can sit over the "…" trigger
 	 * and swallow the click; the trigger itself is visible and stable, so the
 	 * hit-target check is the only thing in the way.
+	 *
+	 * A menu closed a moment ago stays mounted while it animates out. Opening
+	 * over it finds the old menu's items, which then vanish under the click, so
+	 * its Delete item (every row menu has one) must be gone first.
 	 */
 	async openRowMenu(title: string): Promise<void> {
+		await expectElementToHaveCount(this.menuDelete(), 0, {
+			message: "A row menu closed earlier should be gone before another opens",
+		});
 		await hover(this.row(title));
 		await click(this.rowMore(title), { force: true });
 	}
@@ -480,25 +486,14 @@ export class SessionListPage {
 	}
 
 	/**
-	 * Deletes the session wherever it sits. `delete` is for an archived one and
-	 * reads the Archived toggle, which is absent while nothing is archived —
-	 * this checks for the shelf before expanding it, so it suits teardown that
-	 * runs after either outcome.
+	 * Deletes the session wherever it sits, for teardown that runs after either
+	 * outcome. Decides on the active row, which callers have settled, and not on
+	 * the Archived shelf: while nothing is archived there is no shelf, and
+	 * `isElementVisible` waits out its whole timeout before saying so.
 	 */
 	async deleteAnywhere(title: string): Promise<void> {
-		const archivedToggle = this.archivedShelf();
-		if (
-			(await isElementVisible(archivedToggle)) &&
-			(await getAttribute(archivedToggle, "aria-expanded")) !== "true"
-		) {
-			await click(archivedToggle);
-		}
-		await this.openRowMenu(title);
-		await click(this.menuDelete());
-		await click(this.deleteConfirm());
-		await expectElementToBeHidden(this.row(title), {
-			message: `${title} should leave the list once deleted`,
-		});
+		if (await this.activeRow(title).isVisible()) await this.deleteFromRowMenu(title);
+		else await this.delete(title);
 	}
 
 	/** The row as it renders on the Archived shelf, which must be expanded first. */
@@ -690,11 +685,15 @@ export class SessionListPage {
 		if ((await getAttribute(archivedToggle, "aria-expanded")) !== "true") {
 			await click(archivedToggle);
 		}
+		await this.deleteFromRowMenu(title);
+	}
+
+	private async deleteFromRowMenu(title: string): Promise<void> {
 		await this.openRowMenu(title);
 		await click(this.menuDelete());
 		await click(this.deleteConfirm());
 		await expectElementToBeHidden(this.row(title), {
-			message: "A deleted session should leave the list",
+			message: `${title} should leave the list once deleted`,
 		});
 	}
 }

@@ -141,15 +141,19 @@ export class ChatModelSelectorPage {
 	 * A menu an earlier test left open closes, animated, on the next outside
 	 * press (e.g. New session) and stays visible meanwhile, so that close is
 	 * awaited before deciding: rails clicked during it vanish mid-test.
+	 * Returns with the menu open, so a caller's own "is it open?" check cannot
+	 * run before it mounts and toggle it shut.
 	 */
 	async openModelSelector(): Promise<void> {
 		await expectElementToBeHidden(
 			this.closingMenu(),
 			"A closing model selector should finish closing",
 		);
-		if (await isElementVisible(this.menu())) return;
+		// Not `isElementVisible`: it waits 5 s before answering that the menu is closed.
+		if (await this.menu().isVisible()) return;
 		await this.waitForTriggerSettled();
 		await click(this.trigger());
+		await expectElementToBeVisible(this.menu(), "The model selector should open");
 	}
 
 	async selectFavorites(): Promise<void> {

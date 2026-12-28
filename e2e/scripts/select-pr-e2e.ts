@@ -40,13 +40,16 @@
  *   kilo.workspace-board's live in `e2e/specs/workspace-board`; the board is a
  *   view of kilo.work-sessions, so kilo.work-sessions (and `packages/pane-layout`)
  *   runs them too.
- * - Harness changes (`e2e/`, the run-e2e and install-test-runtime actions,
- *   `ci.yml`, which wires this selection into the e2e jobs, and the shard
- *   planner) run everything, as do changes every plugin is built on: the
- *   kernel, the bundled plugin list, the shared UI primitives and the hosts
- *   (`apps/`).
- * - Any other change (root manifests and lockfile, shared configs, packages
- *   without a mapped plugin) runs `@smoke`, a cross-area safety net.
+ * - A spec, page object, fixture or test data file under `e2e/` runs the specs
+ *   that load it (e2e/utils/spec-imports.ts). One the whole suite loads, or
+ *   whose readers cannot be told, runs everything.
+ * - Harness changes (this selection and the shard planner, the run-e2e and
+ *   install-test-runtime actions, and `ci.yml`, which wires them into the e2e
+ *   jobs) run everything, as do changes every plugin is built on: the kernel,
+ *   the bundled plugin list, the shared UI primitives and the hosts (`apps/`).
+ * - Any other change (manifests, the hosts' included, and the lockfile, shared
+ *   configs, packages without a mapped plugin) runs `@smoke`, a cross-area
+ *   safety net.
  * - No remaining change: an empty pattern, and the PR runs no e2e at all.
  *
  * Playwright matches `grep` against the test's title path, which starts with
@@ -61,12 +64,13 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { createSpecImportGraph } from "../utils/spec-imports.ts";
+
 const SEPARATOR = String.raw`[\\/]`;
 export const EVERYTHING = ".";
-const SMOKE = "@smoke";
+export const SMOKE = "@smoke";
 const HARNESS_PATHS = [
 	"scripts/shard-plan.mjs",
-	"e2e/",
 	".github/actions/run-e2e/",
 	".github/actions/install-test-runtime/",
 	".github/workflows/ci.yml",
@@ -75,6 +79,9 @@ const HARNESS_PATHS = [
 	"packages/ui/",
 	"apps/",
 ];
+
+/** Dependency bumps: `@smoke` like the lockfile they come with, although `apps/` is harness. */
+const HOST_MANIFEST = /^apps\/[^/]+\/package\.json$/;
 
 /** Paths that cannot change the packaged app or how e2e runs. */
 const IGNORED: readonly RegExp[] = [
@@ -92,12 +99,10 @@ const IGNORED: readonly RegExp[] = [
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
-function specDirectory(...segments: string[]): string {
-	return (
-		segments.map((segment) => segment.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join(SEPARATOR) +
-		SEPARATOR
-	);
-}
+const pathPattern = (segments: readonly string[]) =>
+	segments.map((segment) => segment.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join(SEPARATOR);
+const specDirectory = (...segments: string[]) => pathPattern(segments) + SEPARATOR;
+const specFile = (spec: string) => pathPattern(spec.split("/"));
 
 /**
  * Plugin directories (`plugins/<dir>`) → the spec paths under `e2e/specs`
@@ -185,7 +190,8 @@ const PACKAGE_PLUGINS: Readonly<Record<string, string>> = {
 	"git-client": "git",
 };
 
-const isHarness = (changed: string) => HARNESS_PATHS.some((prefix) => changed.startsWith(prefix));
+const isHarness = (changed: string) =>
+	!HOST_MANIFEST.test(changed) && HARNESS_PATHS.some((prefix) => changed.startsWith(prefix));
 const isIgnored = (changed: string) => IGNORED.some((pattern) => pattern.test(changed));
 
 export function selectPrE2eGrep(
@@ -198,7 +204,17 @@ export function selectPrE2eGrep(
 		.filter((changed) => !isIgnored(changed));
 	if (normalized.some(isHarness)) return EVERYTHING;
 	const patterns = new Set<string>();
+	const e2eFiles = normalized.filter((changed) => changed.startsWith("e2e/"));
+	if (e2eFiles.length > 0) {
+		const specsLoading = createSpecImportGraph(repoRoot);
+		for (const file of e2eFiles) {
+			const specs = specsLoading(file);
+			if (!specs) return EVERYTHING;
+			for (const spec of specs) patterns.add(specFile(spec));
+		}
+	}
 	for (const changed of normalized) {
+		if (changed.startsWith("e2e/")) continue;
 		const pluginMatch = /^plugins\/([^/]+)\//.exec(changed)?.[1];
 		const packageMatch = /^packages\/([^/]+)\//.exec(changed)?.[1];
 		const pluginId = pluginMatch ?? (packageMatch ? PACKAGE_PLUGINS[packageMatch] : undefined);

@@ -94,5 +94,9 @@ if (import.meta.main) {
 			].join("\n"),
 		);
 	}
+	// Lets the run-e2e action keep the traces of a run that passed only on retry.
+	if (process.env.GITHUB_OUTPUT) {
+		appendFileSync(process.env.GITHUB_OUTPUT, `flaky=${flakes.length > 0}\n`);
+	}
 	console.log(`report-flaky: ${flakes.length} flaky test(s)`);
 }

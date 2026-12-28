@@ -1,4 +1,5 @@
 import { readdir, readFile, stat } from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import type { Readable } from "node:stream";
 import { StringDecoder } from "node:string_decoder";
@@ -6,7 +7,7 @@ import { StringDecoder } from "node:string_decoder";
 import type { TestInfo } from "@playwright/test";
 import type { ElectronApplication } from "playwright";
 
-import { profileKiloLogDirectory } from "./app-launcher.js";
+import { profileKiloLogDirectory, profileXdgDirectories } from "./app-launcher.js";
 
 const MAX_BUFFERED_LINES = 20_000;
 const TRIM_BATCH_LINES = 2_000;
@@ -100,6 +101,26 @@ export async function readLatestKiloCliLog(userDataDir: string): Promise<string 
 }
 
 /**
+ * The tail of the notebook daemon's log. The daemon reports a kernel it cannot
+ * start only there: the notebook just stays on "resolving environment". On
+ * Linux each profile has its own daemon; macOS and Windows share the user's
+ * (see kilo.notebook's socket-path.ts), so the tail can hold other tests' lines.
+ */
+async function readNotebookDaemonLog(userDataDir: string): Promise<string | undefined> {
+	const caches: Partial<Record<NodeJS.Platform, string>> = {
+		darwin: path.join(os.homedir(), "Library", "Caches"),
+		win32: process.env.LOCALAPPDATA ?? path.join(os.homedir(), "AppData", "Local"),
+	};
+	const cache = caches[process.platform] ?? profileXdgDirectories(userDataDir).cache;
+	try {
+		const text = await readFile(path.join(cache, "runt", "runtimed.log"), "utf8");
+		return text.slice(-KILO_LOG_TAIL_CHARS);
+	} catch {
+		return undefined;
+	}
+}
+
+/**
  * Worker-fixture failures (app launch, sidecar readiness) happen before any
  * test-scoped fixture can attach files, so the evidence rides on the error
  * message itself and lands in the CI log and the report.
@@ -129,7 +150,7 @@ export async function withStartupDiagnostics(
 	return enriched;
 }
 
-/** Attach the main-process output written during a failed test plus the Kilo CLI log. */
+/** Attach the main-process output written during a failed test, the Kilo CLI log and the notebook daemon's. */
 export async function attachProcessLogs(
 	testInfo: Pick<TestInfo, "attach">,
 	log: MainProcessLog,
@@ -143,5 +164,9 @@ export async function attachProcessLogs(
 	const kiloLog = await readLatestKiloCliLog(userDataDir);
 	if (kiloLog) {
 		await testInfo.attach("kilo-cli.log", { body: kiloLog, contentType: "text/plain" });
+	}
+	const notebookLog = await readNotebookDaemonLog(userDataDir);
+	if (notebookLog) {
+		await testInfo.attach("runtimed.log", { body: notebookLog, contentType: "text/plain" });
 	}
 }

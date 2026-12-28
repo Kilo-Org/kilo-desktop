@@ -1,258 +1,527 @@
 {
 	"e2e/specs/anaconda/anaconda-account.spec.ts": {
-		"Anaconda account \u203a contributes a signed-out Anaconda row to Account settings @smoke": 1.7
+		"Anaconda account › contributes a signed-out Anaconda row to Account settings @smoke": 1.8
 	},
 	"e2e/specs/browser/browser-loopback-guard.spec.ts": {
-		"Browser loopback guard @smoke @packaged \u203a blocks a remote page from embedding a loopback sub-resource": 1.8,
-		"Browser loopback guard @smoke @packaged \u203a navigates directly to a loopback dev server and adopts its title": 1.6
+		"Browser loopback guard @smoke @packaged › blocks a remote page from embedding a loopback sub-resource": 1.8
 	},
 	"e2e/specs/browser/browser.spec.ts": {
-		"Browser tab @smoke @packaged \u203a navigates an embedded guest and adopts its page title": 4.4
+		"Browser tab @smoke @packaged › navigates an embedded guest and adopts its page title": 2.2
+	},
+	"e2e/specs/chat/active-chat-layout.spec.ts": {
+		"Active chat layout › the starter becomes the selected chat with transcript, docked composer and footer after the first send @packaged": 13.3
+	},
+	"e2e/specs/chat/attachment-matrix.spec.ts": {
+		"Chat attachment matrix › adds nothing for an unsupported file dropped onto the composer @packaged": 0.5,
+		"Chat attachment matrix › drops an image onto the welcome composer @smoke @packaged": 1.5,
+		"Chat attachment matrix › sends only the remaining attachment after removing one @packaged": 3.1,
+		"Chat attachment matrix › sends two attachments in one message @packaged": 9.7
 	},
 	"e2e/specs/chat/chat-approval-selector.spec.ts": {
-		"Chat approval selector \u203a Manual and Auto labels always match the selected radio item": 1.8,
-		"Chat approval selector \u203a defaults to Manual and opens the approval menu @smoke": 3.2,
-		"Chat approval selector \u203a selecting Auto updates the label and checked state and persists across reload @smoke": 3.6,
-		"Chat approval selector \u203a selecting Manual again persists across reload": 3.2,
-		"Chat approval selector \u203a the approval choice applies across persisted chats": 8.4
+		"Chat approval selector › Manual and Auto labels always match the selected radio item": 1.5,
+		"Chat approval selector › defaults to Manual and opens the approval menu @smoke": 1.9,
+		"Chat approval selector › selecting Auto updates the label and checked state and persists across reload @smoke": 2.6,
+		"Chat approval selector › selecting Manual again persists across reload": 2.3,
+		"Chat approval selector › the approval choice applies across persisted chats": 4.5
 	},
 	"e2e/specs/chat/chat-attachments.spec.ts": {
-		"Chat attachments \u203a uploads an image, sends it, and renders the mock model's reply @smoke @packaged": 35.1
+		"Chat attachments › uploads an image, sends it, and renders the mock model's reply @smoke @packaged": 12.8
+	},
+	"e2e/specs/chat/chat-chrome-controls.spec.ts": {
+		"an active chat's top bar, tab strip and right rail controls are named, focusable and safe @packaged": 17.7
+	},
+	"e2e/specs/chat/chat-composer-controls.spec.ts": {
+		"composer controls render, stay in view, and restore their values @packaged": 23.5
 	},
 	"e2e/specs/chat/chat-composer.spec.ts": {
-		"Chat composer \u203a enables send once the composer has text @smoke": 2.7,
-		"Chat composer \u203a starts an unscoped session's chat in its own folder @packaged": 3.2,
-		"Chat composer \u203a starts the session's chat in its workspace on the first send @smoke @packaged": 10.1
+		"Chat composer › enables send once the composer has text @smoke": 1.4,
+		"Chat composer › starts an unscoped session's chat in its own folder @packaged": 0.9,
+		"Chat composer › starts the session's chat in its workspace on the first send @smoke @packaged": 6
 	},
 	"e2e/specs/chat/chat-mode-selector.spec.ts": {
-		"Chat mode selector \u203a Escape closes the menu without changing the selection": 1.8,
-		"Chat mode selector \u203a clicking outside closes the menu without changing the selection": 1.1,
-		"Chat mode selector \u203a defaults to Code and lists the built-in modes in order @smoke": 9.8,
-		"Chat mode selector \u203a every rendered mode updates the trigger label when selected": 2,
-		"Chat mode selector \u203a lists exactly the modes the Kilo CLI reports @smoke": 1.2,
-		"Chat mode selector \u203a records each mode as the created session agent": 10.2,
-		"Chat mode selector \u203a records the Plan mode as the created session agent @smoke": 3.9,
-		"Chat mode selector \u203a records the last selected mode when the mode changes before sending": 4.3,
-		"Chat mode selector \u203a selecting a mode updates the trigger label and its checked state": 1.2,
-		"Chat mode selector \u203a the mode is scoped to the chat": 3.8
+		"Chat mode selector › Escape closes the menu without changing the selection": 1,
+		"Chat mode selector › clicking outside closes the menu without changing the selection": 1,
+		"Chat mode selector › defaults to Code and lists the built-in modes in order @smoke": 3.6,
+		"Chat mode selector › every rendered mode updates the trigger label when selected": 1.1,
+		"Chat mode selector › lists exactly the modes the Kilo CLI reports @smoke": 0.7,
+		"Chat mode selector › records each mode as the created session agent": 5,
+		"Chat mode selector › records the Plan mode as the created session agent @smoke": 2.8,
+		"Chat mode selector › records the last selected mode when the mode changes before sending": 2,
+		"Chat mode selector › selecting a mode updates the trigger label and its checked state": 0.8,
+		"Chat mode selector › the mode is scoped to the chat": 2.7
 	},
 	"e2e/specs/chat/chat-model-selector-favorites.spec.ts": {
-		"Chat model selector \u203a favorites keep every favorited Kilo Gateway model listed together @smoke": 18.4
+		"Chat model selector › favorites keep every favorited Kilo Gateway model listed together @smoke": 9.1
 	},
 	"e2e/specs/chat/chat-model-selector.spec.ts": {
-		"Chat model selector \u203a Escape closes the menu and switching rails keeps the search box visible": 7.1,
-		"Chat model selector \u203a opens a well-formed info tooltip for a Kilo Gateway model @smoke": 8.1,
-		"Chat model selector \u203a shows only the favorites empty message in the list": 15.1,
-		"Chat model selector \u203a shows the local model server empty state": 10,
-		"Chat model selector \u203a shows the model search box with its placeholder @smoke": 15.2,
-		"Chat model selector \u203a shows the model trigger and opens the menu @smoke": 15.2,
-		"Chat model selector \u203a shows the provider rail with the Favorites button @smoke": 15.7
+		"Chat model selector › Escape closes the menu and switching rails keeps the search box visible": 0.9,
+		"Chat model selector › opens a well-formed info tooltip for a Kilo Gateway model @smoke": 6.8,
+		"Chat model selector › shows only the favorites empty message in the list": 0.7,
+		"Chat model selector › shows the local model server empty state": 2.1,
+		"Chat model selector › shows the model search box with its placeholder @smoke": 0.8,
+		"Chat model selector › shows the model trigger and opens the menu @smoke": 1,
+		"Chat model selector › shows the provider rail with the Favorites button @smoke": 1
+	},
+	"e2e/specs/chat/chat-response-actions.spec.ts": {
+		"response actions on a completed reply work and leave the turn intact @packaged": 9.8
 	},
 	"e2e/specs/chat/desktop-tools.spec.ts": {
-		"Desktop agent tools @packaged \u203a serves kilo.chat's tools to Kilo through kilo.core's gateway @smoke": 5.1
+		"Desktop agent tools @packaged › serves kilo.chat's tools to Kilo through kilo.core's gateway @smoke": 1.5,
+		"Desktop agent tools @packaged › serves open_work_session, which refuses a call without a chat @smoke": 0.7
+	},
+	"e2e/specs/chat/file-mentions.spec.ts": {
+		"Chat welcome file mentions › mentions a workspace file and sends its resolved path in the first message @smoke @packaged": 14
 	},
 	"e2e/specs/chat/find.spec.ts": {
-		"Chat transcript find @smoke @packaged \u203a opens a scoped find bar on the platform find chord": 4.2
+		"Chat transcript find @smoke @packaged › opens a scoped find bar on the platform find chord": 2.2
+	},
+	"e2e/specs/chat/first-send-failures.spec.ts": {
+		"shows a rejected first prompt in the opened chat without retrying into success @smoke @packaged": 9.7
+	},
+	"e2e/specs/chat/follow-up-failure.spec.ts": {
+		"a failed follow-up keeps the chat intact and a recovery follow-up continues it @packaged": 12.9
+	},
+	"e2e/specs/chat/invalid-sends.spec.ts": {
+		"Invalid and duplicate sends › Enter pressed twice before the first turn completes sends one message and one request @packaged": 4.6,
+		"Invalid and duplicate sends › whitespace-only input in an open chat keeps Send disabled and starts no turn @packaged": 15.3
 	},
 	"e2e/specs/chat/kilo-chat.spec.ts": {
-		"kilo.chat @smoke \u203a starts a work session from the New Session page with a prompt, shows the reply and titles the session": 45
+		"kilo.chat @smoke › starts a work session from the New Session page with a prompt, shows the reply and titles the session": 3.2
+	},
+	"e2e/specs/chat/menu-keyboard.spec.ts": {
+		"Chat welcome menu keyboard › ArrowDown moves the / menu highlight off the first row @packaged": 0.5,
+		"Chat welcome menu keyboard › Enter picks the highlighted command as a chip without sending @packaged": 0.5,
+		"Chat welcome menu keyboard › Escape closes the / menu and leaves the typed command unsent in the composer @smoke @packaged": 2,
+		"Chat welcome menu keyboard › Escape closes the @ menu and leaves the typed mention text unsent @smoke @packaged": 0.3,
+		"Chat welcome menu keyboard › a mid-sentence / opens no menu": 0.2,
+		"Chat welcome menu keyboard › an unknown /command opens an empty menu and sends as plain text once closed @packaged": 7.7
+	},
+	"e2e/specs/chat/multi-turn.spec.ts": {
+		"a first prompt and two follow-ups stay in one open chat @packaged": 13
 	},
 	"e2e/specs/chat/new-chat.spec.ts": {
-		"New chat \u203a an Agent pane added to a session opens with the composer docked at the bottom @smoke": 2.1,
-		"New chat \u203a the New Session page welcomes without a workspace and shows tools below the session starter @smoke": 7.5
+		"New chat › an Agent pane added to a session opens with the composer docked at the bottom @smoke": 1.2,
+		"New chat › the New Session page welcomes without a workspace and shows tools below the session starter @smoke": 1
+	},
+	"e2e/specs/chat/reading.spec.ts": {
+		"Reading Mode @smoke › reads a reply in Focus, saves text from it and goes back to it from Saved": 16.3,
+		"Reading Mode @smoke › saves, switches, updates, renames and deletes reading presets from the Aa menu": 8
+	},
+	"e2e/specs/chat/send-keys.spec.ts": {
+		"Chat welcome send keys › Enter sends a typed message, starting the session and showing the reply @smoke @packaged": 9.3,
+		"Chat welcome send keys › Shift+Enter adds a line without sending, and Enter sends both lines in order @packaged": 4,
+		"Chat welcome send keys › a draft of only spaces keeps Send disabled, and Enter starts nothing @smoke": 2.3
+	},
+	"e2e/specs/chat/slash-commands.spec.ts": {
+		"Chat welcome slash commands › lists the Kilo CLI's commands and keeps the chosen one in the draft @smoke @packaged": 1
 	},
 	"e2e/specs/chat/welcome-shortcuts.spec.ts": {
-		"Welcome shortcuts @packaged \u203a opens Files with an explanation when no workspace is selected": 1.3,
-		"Welcome shortcuts @packaged \u203a opens Files with the selected workspace's file list @smoke": 1.5,
-		"Welcome shortcuts @packaged \u203a opens a Browser and loads a page from the welcome page @smoke": 1.1,
-		"Welcome shortcuts @packaged \u203a opens a Notebook from the welcome page": 8.1,
-		"Welcome shortcuts @packaged \u203a opens a working Terminal from the welcome page @smoke": 7.8
+		"Welcome shortcuts @packaged › opens Files with an explanation when no workspace is selected": 0.8,
+		"Welcome shortcuts @packaged › opens Files with the selected workspace's file list @smoke": 0.8,
+		"Welcome shortcuts @packaged › opens a Browser and loads a page from the welcome page @smoke": 1.1,
+		"Welcome shortcuts @packaged › opens a Notebook from the welcome page": 4.5,
+		"Welcome shortcuts @packaged › opens a working Terminal from the welcome page @smoke": 4.8
+	},
+	"e2e/specs/chat/workspace-picker.spec.ts": {
+		"Chat welcome workspace picker › selects, switches and clears a workspace before the first message @smoke @packaged": 4.6
+	},
+	"e2e/specs/config-explorer/config-explorer.spec.ts": {
+		"Config Explorer @smoke › stays hidden until enabled in Settings → Developer, then opens in the right sidebar": 4.7
 	},
 	"e2e/specs/core/kilo-core.spec.ts": {
-		"kilo.core @smoke @packaged \u203a starts the packaged Kilo server once the terms are accepted and signs in the e2e identity": 26
+		"kilo.core @smoke @packaged › starts the packaged Kilo server once the terms are accepted and signs in the e2e identity": 9.4
 	},
 	"e2e/specs/developer/diagnostics.spec.ts": {
-		"Diagnostics @smoke \u203a lists the kernel, the running plugins and the developer flag under Developer": 6.7
+		"Diagnostics @smoke › stays hidden until enabled in Settings → Developer, then shows kernel, plugins, flags and daemons in the right sidebar": 3.6
+	},
+	"e2e/specs/domain-map/domain-map.spec.ts": {
+		"Domain Map @smoke › stays hidden until enabled in Settings → Developer, then draws in the right sidebar": 4.2
+	},
+	"e2e/specs/environments/environments-clone.spec.ts": {
+		"Conda Environments clone › verify an environment can be cloned from the page": 7.2,
+		"Conda Environments clone › verify the clone dialog can be cancelled without cloning": 0.8,
+		"Conda Environments clone › verify the clone dialog can be dismissed with the close button without cloning": 0.9,
+		"Conda Environments clone › verify the clone dialog rejects an empty name": 1.7,
+		"Conda Environments clone › verify the clone dialog rejects an invalid name": 2.1
+	},
+	"e2e/specs/environments/environments-config.spec.ts": {
+		"Conda Environments configuration @smoke › verify the environment detail reflects the installed Python version": 1.3,
+		"Conda Environments configuration @smoke › verify the package channel list reflects the configured channels": 7.4
+	},
+	"e2e/specs/environments/environments-create-dialog.spec.ts": {
+		"Conda Environments create popup › verify Create is enabled for an available environment name": 2.6,
+		"Conda Environments create popup › verify a new environment is created and listed on the page": 2.9,
+		"Conda Environments create popup › verify conda's reserved environment name is rejected": 2.7,
+		"Conda Environments create popup › verify the create dialog opens with a location filled from conda": 5.7,
+		"Conda Environments create popup › verify the sandbox directory is listed in the location picker": 2.4,
+		"Conda Environments create popup › verify the seeded environment name is rejected": 2.9
+	},
+	"e2e/specs/environments/environments-import.spec.ts": {
+		"Conda Environments import › verify Browse selects a YAML file and previews its contents": 2.4,
+		"Conda Environments import › verify a cancelled file picker leaves the drop zone ready": 2.2,
+		"Conda Environments import › verify a failed import keeps the dialog open and a retry succeeds": 3.9,
+		"Conda Environments import › verify a name override replaces the name from the file": 2.9,
+		"Conda Environments import › verify a non-YAML file is rejected": 2.1,
+		"Conda Environments import › verify an invalid name override is rejected": 2.4,
+		"Conda Environments import › verify cancelling the dialog closes it without importing": 2.2,
+		"Conda Environments import › verify importing an environment file creates and lists the environment": 3.1,
+		"Conda Environments import › verify removing the selected file returns to the drop zone": 2.1,
+		"Conda Environments import › verify the import dialog opens with the file drop zone": 8
+	},
+	"e2e/specs/environments/environments-package-list-budget.spec.ts": {
+		"Conda Environments package list budget @smoke › verify the create package list's first page loads within two seconds": 6.8
+	},
+	"e2e/specs/environments/environments-packages-detail.spec.ts": {
+		"Conda Environments packages › verify an environment with no packages shows the empty state": 5.3,
+		"Conda Environments packages › verify an installed package cannot be selected again in Add Package": 2.3,
+		"Conda Environments packages › verify an outdated package shows an update and can be updated": 2.4,
+		"Conda Environments packages › verify cancelling a package removal keeps it installed": 0.8,
+		"Conda Environments packages › verify installed packages can be filtered by name and cleared": 1.5,
+		"Conda Environments packages › verify installed packages show their version, source and channel": 1.5,
+		"Conda Environments packages › verify packages can be selected and removed in bulk": 1.8,
+		"Conda Environments packages › verify the Add Package search shows an empty state for an unknown package": 2.8
+	},
+	"e2e/specs/environments/environments-packages.spec.ts": {
+		"Conda Environments actions › verify a package can be added to an environment": 7.9,
+		"Conda Environments actions › verify a package can be removed from an environment": 8.8,
+		"Conda Environments actions › verify an environment can be deleted from the page": 8.4
+	},
+	"e2e/specs/environments/environments-page-load.spec.ts": {
+		"Conda Environments page load time › verify loading the Environments page displays the environment list within two seconds": 5.3
+	},
+	"e2e/specs/environments/environments-search.spec.ts": {
+		"Conda Environments search › verify one-letter search lists only matching rows, then narrows to the full name": 1,
+		"Conda Environments search › verify search matches an environment prefix": 0.8,
+		"Conda Environments search › verify search matches environment names case-insensitively": 3.3,
+		"Conda Environments search › verify the filtered empty state clears the search": 0.9,
+		"Conda Environments search › verify the search field's clear icon resets the filter": 0.9
+	},
+	"e2e/specs/environments/environments-settings.spec.ts": {
+		"Conda Environments settings › lists the sandbox's conda environments @smoke": 3
+	},
+	"e2e/specs/environments/environments-sort.spec.ts": {
+		"Conda Environments sorting › verify environments sort by location": 3,
+		"Conda Environments sorting › verify environments sort by name in both directions, including an all-caps name": 4.8
+	},
+	"e2e/specs/environments/environments-unavailable.spec.ts": {
+		"Conda Environments without a bridge › verify the page states that Conda Environments is unavailable": 1.7
 	},
 	"e2e/specs/environments/environments.spec.ts": {
-		"Conda environments @smoke \u203a activates and registers the conda bridge service": 2.5
+		"Conda environments @smoke › activates and registers the conda bridge daemon": 3.3
 	},
 	"e2e/specs/files/files.spec.ts": {
-		"Files @packaged \u203a auto-refreshes the tree when files change on disk @smoke": 4.1,
-		"Files @packaged \u203a opens the bundled files pane and exposes a workspace file": 6.9,
-		"Files @packaged \u203a reloads an open file when it changes on disk": 3.8,
-		"Files @packaged \u203a shows git status decorations for a worktree-root workspace": 4.1
+		"Files @packaged › auto-refreshes the tree when files change on disk @smoke": 3.2,
+		"Files @packaged › reloads an open file when it changes on disk": 2.5,
+		"Files @packaged › shows git status decorations for a worktree-root workspace": 2.1
 	},
 	"e2e/specs/files/table-viewer.spec.ts": {
-		"Files table viewer @packaged \u203a saves the CSV draft shown in the table view": 5.4,
-		"Files table viewer @packaged \u203a shows a Parquet file as a read-only Sift table @smoke": 5.9
+		"Files table viewer @packaged › saves the CSV draft shown in the table view": 3.6,
+		"Files table viewer @packaged › shows a Parquet file as a read-only Sift table @smoke": 3.1
 	},
 	"e2e/specs/git/branch-selector.spec.ts": {
-		"Git branch selector \u203a opens the grouped branch popover in the launcher": 4.3
+		"Git branch selector › opens the grouped branch popover in the launcher": 2.7
 	},
 	"e2e/specs/git/changes.spec.ts": {
-		"Git changes live reload @packaged \u203a reflects working tree edits and terminal commits": 10.8,
-		"Git changes pane @smoke @packaged \u203a opens the Changes pane in a work session and streams the modified file": 6.2,
-		"Git changes pane file actions @packaged \u203a opens a changed file in a Files pane from its diff header": 2.9,
-		"Git changes pane init \u203a initializes a plain folder from the Changes pane's error state": 4.5
+		"Git changes live reload @packaged › reflects working tree edits and terminal commits": 8.6,
+		"Git changes pane @smoke @packaged › opens the Changes pane in a work session and streams the modified file": 2.4,
+		"Git changes pane file actions @packaged › opens a changed file in a Files pane from its diff header": 3.1,
+		"Git changes pane init › initializes a plain folder from the Changes pane's error state": 2.3
 	},
 	"e2e/specs/git/init.spec.ts": {
-		"Git init \u203a initializes a plain folder from the chat's composer footer @smoke @packaged": 14.6,
-		"Git init \u203a swaps the footer button for the branch label when git init runs outside the app": 8.9
+		"Git init › initializes a plain folder from the chat's composer footer @smoke @packaged": 4.6,
+		"Git init › swaps the footer button for the branch label when git init runs outside the app": 3
 	},
 	"e2e/specs/git/worktrees.spec.ts": {
-		"Git worktrees @packaged \u203a a new session can reuse an existing worktree": 21.7,
-		"Git worktrees @packaged \u203a local sessions keep the checkout's branch picker": 3.7,
-		"Git worktrees @packaged \u203a starts a session in a new worktree and removes the worktree when the session is deleted @smoke": 35.7
+		"Git worktrees @packaged › a new session can reuse an existing worktree": 6.3,
+		"Git worktrees @packaged › local sessions keep the checkout's branch picker": 1.3,
+		"Git worktrees @packaged › starts a session in a new worktree and removes the worktree when the session is deleted @smoke": 9.3
 	},
 	"e2e/specs/kernel/boot.spec.ts": {
-		"Kernel boot @smoke @packaged \u203a starts the bundled plugins over an isolated kernel bridge, without its own screen": 0.2,
-		"Kernel boot @smoke @packaged \u203a starts with no plugins in safe mode and offers a normal restart": 5.6
+		"Kernel boot @smoke @packaged › starts the bundled plugins over an isolated kernel bridge, without its own screen": 0.2,
+		"Kernel boot @smoke @packaged › starts with no plugins in safe mode and offers a normal restart": 2.5
 	},
 	"e2e/specs/local-inference/local-model-server.spec.ts": {
-		"Local Model Server @smoke \u203a opens Local Model Server settings and offers the model sources": 3.8
+		"Local Model Server @smoke › opens Local Model Server settings and offers the model sources": 1.8
 	},
 	"e2e/specs/marketplace/marketplace.spec.ts": {
-		"Agent Behavior settings @smoke \u203a installs and removes a global MCP": 9
+		"Agent Behavior settings @smoke › installs and removes a global MCP": 7.3
+	},
+	"e2e/specs/notebook/notebook-agent-chat.spec.ts": {
+		"Notebook beside a chat @packaged › Verify a notebook opens beside the chat that runs in its workspace": 18.5
+	},
+	"e2e/specs/notebook/notebook-frame-ui.spec.ts": {
+		"Notebook frame UI @packaged › Verify adding a markdown cell renders its heading": 10,
+		"Notebook frame UI @packaged › Verify the notebook shell renders its toolbar, an empty cell, and a kernel": 27.1
+	},
+	"e2e/specs/notebook/notebook-runtime-unavailable.spec.ts": {
+		"Notebook runtime unavailable @packaged › Verify an unavailable runtime explains itself and retries in place": 4.7
+	},
+	"e2e/specs/notebook/notebook-settings-signed-out.spec.ts": {
+		"Notebook settings signed out @smoke › Verify the Notebooks page asks a signed-out user to sign in": 9.3
+	},
+	"e2e/specs/notebook/notebook-settings.spec.ts": {
+		"Notebook settings @packaged › Verify the Notebooks page lists both switches with their copy and toggles": 3.4
 	},
 	"e2e/specs/notebook/notebook-signed-out.spec.ts": {
-		"Notebook signed out @smoke @packaged \u203a offers a Notebook pane that asks a signed-out user to sign in": 2
+		"Notebook signed out @smoke @packaged › offers a Notebook pane that asks a signed-out user to sign in": 0.6
+	},
+	"e2e/specs/notebook/notebook-ui.spec.ts": {
+		"Notebook UI @packaged › Verify a file-backed notebook opens, titles its tab, and offers Copy path": 6.9,
+		"Notebook UI @packaged › Verify an untitled notebook tab closes accessibly and offers no Copy path": 3.1,
+		"Notebook UI @packaged › Verify the carousel toggle and a session switch keep the notebook panes": 10.9,
+		"Notebook UI @packaged › Verify the launcher card opens a notebook by pointer and keyboard": 5.5,
+		"Notebook UI @packaged › Verify the notebook frame is titled, allowed the clipboard, and not sandboxed": 3.6,
+		"Notebook UI @packaged › Verify the notebook tab and panel stay visible at the minimum window size and zoom": 4,
+		"Notebook UI @packaged › Verify the palette lists the open notebook command and opens one": 4.3,
+		"Notebook UI @packaged › Verify two notebooks in one session keep separate tabs and documents": 6.1
 	},
 	"e2e/specs/notebook/notebook.spec.ts": {
-		"Notebook @smoke @packaged \u203a offers a Notebook pane to a signed-in user": 4.3
+		"Notebook @smoke @packaged › offers a Notebook pane to a signed-in user": 1.9
+	},
+	"e2e/specs/nvidia/nvidia-catalog.spec.ts": {
+		"NVIDIA models › adds an NVIDIA catalog option to the Local Model Server Add model menu @smoke": 3.6
+	},
+	"e2e/specs/nvidia/onboarding.spec.ts": {
+		"NVIDIA onboarding step › offers a local model on an NVIDIA machine and can be skipped": 6.7
+	},
+	"e2e/specs/pages/pages.spec.ts": {
+		"Pages plugin @smoke › boots kilo.pages as an active bundled plugin": 4.2
 	},
 	"e2e/specs/shell/about-kilo-config.spec.ts": {
-		"About settings: Kilo config \u203a shows the existing global kilo.jsonc path, enables show in file manager, and reveals that exact file": 6.1,
-		"About settings: Kilo config \u203a verifies kilo config row when the global kilo.jsonc does not exist": 3
+		"About settings: Kilo config › shows the existing global kilo.jsonc path, enables show in file manager, and reveals that exact file": 2.6,
+		"About settings: Kilo config › verifies kilo config row when the global kilo.jsonc does not exist": 1.3
 	},
 	"e2e/specs/shell/about.spec.ts": {
-		"About settings \u203a offers the terms of service and shows the third-party notices the app ships @smoke @packaged": 8.5,
-		"About settings \u203a reads the version and update state and offers the application logs @smoke @packaged": 1.8,
-		"About settings \u203a show in file manager reveals the log file path shown in the Application logs row": 0.7,
-		"About settings \u203a verifies about page layout": 0.7,
-		"About settings \u203a verifies application logs row": 0.9,
-		"About settings \u203a verifies support section": 0.7,
-		"About settings \u203a verifies update status without an update feed": 0.7,
-		"About settings \u203a verifies update track": 0.8,
-		"About settings \u203a verifies version details": 0.6
+		"About settings › offers the terms of service and shows the third-party notices the app ships @smoke @packaged": 4.2,
+		"About settings › reads the version and update state and offers the application logs @smoke @packaged": 1.4,
+		"About settings › show in file manager reveals the log file path shown in the Application logs row": 0.6,
+		"About settings › verifies about page layout": 0.6,
+		"About settings › verifies application logs row": 0.7,
+		"About settings › verifies update status without an update feed": 0.8
 	},
 	"e2e/specs/shell/account-signed-out.spec.ts": {
-		"Account settings signed out @smoke \u203a verifies account state after reopening settings": 1,
-		"Account settings signed out @smoke \u203a verifies kilo row when not signed in": 2.8
+		"Account settings signed out @smoke › verifies account state after reopening settings": 1.6,
+		"Account settings signed out @smoke › verifies kilo row when not signed in": 4.4
 	},
 	"e2e/specs/shell/account.spec.ts": {
-		"Account settings @smoke \u203a shows the signed-in account at the foot of the sidebar": 1.2,
-		"Account settings @smoke \u203a verifies account page layout": 9.4,
-		"Account settings @smoke \u203a verifies kilo row when signed in": 1.1
+		"Account settings @smoke › shows the signed-in account at the foot of the sidebar": 0.8,
+		"Account settings @smoke › verifies account page layout": 3.3,
+		"Account settings @smoke › verifies kilo row when signed in": 0.6
 	},
 	"e2e/specs/shell/ai-providers.spec.ts": {
-		"AI Providers settings \u203a opens AI Providers with the Kilo Gateway panel above the AI providers kilo.core lists @smoke": 8.3
+		"AI Providers settings › opens AI Providers with the Kilo Gateway panel above the AI providers kilo.core lists @smoke": 7.7
 	},
 	"e2e/specs/shell/app-menu.spec.ts": {
-		"Native app menu @smoke @packaged \u203a offers shell's commands and runs the one chosen": 1.8
+		"Native app menu @smoke @packaged › offers shell's commands and runs the one chosen": 0.9
 	},
 	"e2e/specs/shell/appearance.spec.ts": {
-		"Appearance color theme and accent @regression @packaged \u203a applies an accent color and keeps it after a reload": 2.6,
-		"Appearance color theme and accent @regression @packaged \u203a applies every color theme from the picker": 6.8,
-		"Appearance color theme and accent @regression @packaged \u203a restores the theme's accent color": 3.1,
-		"Appearance sidebar vibrancy @regression @packaged \u203a turns sidebar vibrancy back on": 1.6,
-		"Appearance sidebar vibrancy @regression @packaged \u203a turns sidebar vibrancy off and keeps it off after a reload": 1.7,
-		"Appearance text size @smoke @packaged \u203a adjusts and persists the chat text size": 1.9,
-		"Appearance text size @smoke @packaged \u203a adjusts and persists the interface text size": 1.7,
-		"Appearance text size @smoke @packaged \u203a limits the chat text size to its supported range": 1.1,
-		"Appearance text size @smoke @packaged \u203a limits the interface text size to its supported range": 1.3,
-		"Appearance text size @smoke @packaged \u203a resets the chat text size to its default": 2.7,
-		"Appearance text size @smoke @packaged \u203a resets the interface text size to its default": 2.3
+		"Appearance color theme and accent @regression @packaged › applies an accent color and keeps it after a reload": 2.7,
+		"Appearance color theme and accent @regression @packaged › applies every color theme from the picker": 9.8,
+		"Appearance color theme and accent @regression @packaged › restores the theme's accent color": 3.5,
+		"Appearance sidebar vibrancy @regression @packaged › turns sidebar vibrancy back on": 2.2,
+		"Appearance sidebar vibrancy @regression @packaged › turns sidebar vibrancy off and keeps it off after a reload": 2,
+		"Appearance text size @smoke @packaged › adjusts and persists the chat text size": 2.2,
+		"Appearance text size @smoke @packaged › adjusts and persists the interface text size": 2.6,
+		"Appearance text size @smoke @packaged › limits the chat text size to its supported range": 1.4,
+		"Appearance text size @smoke @packaged › limits the interface text size to its supported range": 1.5,
+		"Appearance text size @smoke @packaged › resets the chat text size to its default": 2.3,
+		"Appearance text size @smoke @packaged › resets the interface text size to its default": 2.9
 	},
 	"e2e/specs/shell/boot.spec.ts": {
-		"Shell boot @smoke @packaged \u203a loads the renderer over the custom protocol with an isolated preload": 1.1
+		"Shell boot @smoke @packaged › loads the renderer over the custom protocol with an isolated preload": 0.3
 	},
 	"e2e/specs/shell/context-menu.spec.ts": {
-		"Native context menu @smoke @packaged \u203a offers native edit actions when right-clicking a text field": 4.7
+		"Native context menu @smoke @packaged › offers native edit actions when right-clicking a text field": 0.7
 	},
 	"e2e/specs/shell/external-ai-apps.spec.ts": {
-		"External AI apps @packaged \u203a pairs an external app, serves it Desktop tools, and revokes it @smoke": 1.9
+		"External AI apps @packaged › pairs an external app, serves it Desktop tools, and revokes it @smoke": 3.6
 	},
 	"e2e/specs/shell/frame.spec.ts": {
-		"Shell frame @smoke @packaged \u203a shrinks an empty top bar while the sidebar is docked": 1.9
+		"Shell frame @smoke @packaged › shrinks an empty top bar while the sidebar is docked": 0.7
 	},
 	"e2e/specs/shell/keyboard-shortcuts.spec.ts": {
-		"Keyboard shortcuts @smoke \u203a dispatches app shortcuts captured in the main process": 1.5,
-		"Keyboard shortcuts @smoke \u203a runs a command chosen in the command palette": 1
+		"Keyboard shortcuts @smoke › dispatches app shortcuts captured in the main process": 1.2,
+		"Keyboard shortcuts @smoke › runs a command chosen in the command palette": 0.8
+	},
+	"e2e/specs/shell/moved-to-v2.spec.ts": {
+		"Kilo moved to Kilo v2 dialog › blocks the window and opens the restore steps": 0.8
+	},
+	"e2e/specs/shell/notebook/notebook-settings-defaults.spec.ts": {
+		"Notebook settings defaults @packaged › Verify the Notebooks page shows both switches with their default values": 3.5
+	},
+	"e2e/specs/shell/notebook/notebook-settings.spec.ts": {
+		"Notebook settings toggles @packaged › Verify Notebooks settings persist after the app reloads": 3.6,
+		"Notebook settings toggles @packaged › Verify each Notebooks switch toggles independently and persists after reopening Settings": 6.2
 	},
 	"e2e/specs/shell/onboarding.spec.ts": {
-		"Onboarding \u203a walks a fresh profile through the terms, sign-in, work style, workspace and features steps": 14.6
+		"Onboarding › walks a fresh profile through the terms, sign-in, work style and workspace steps": 7.3
 	},
 	"e2e/specs/shell/privacy.spec.ts": {
-		"Privacy @smoke \u203a defaults on and keeps the opt-out saved by the host": 1.7
+		"Privacy @smoke › defaults on and keeps the opt-out saved by the host": 2.2
 	},
 	"e2e/specs/shell/settings-overview.spec.ts": {
-		"Settings overview \u203a verifies the settings UI and sections for a signed-in user": 6.5,
-		"Settings overview \u203a verifies the settings UI and sign-in prompts on gated sections for a signed-out user": 19.5
+		"Settings overview › verifies the settings UI and sections for a signed-in user": 5.7,
+		"Settings overview › verifies the settings UI and sign-in prompts on gated sections for a signed-out user": 9.8
 	},
 	"e2e/specs/shell/settings-search.spec.ts": {
-		"Settings search \u203a verifies clearing search with the clear icon": 1.8,
-		"Settings search \u203a verifies search with invalid data": 0.8,
-		"Settings search \u203a verifies search with two-letter data": 1,
-		"Settings search \u203a verifies search with valid data": 1.1
+		"Settings search › verifies clearing search with the clear icon": 0.7,
+		"Settings search › verifies search with invalid data": 0.4,
+		"Settings search › verifies search with two-letter data": 0.5,
+		"Settings search › verifies search with valid data": 0.9
 	},
 	"e2e/specs/shell/settings.spec.ts": {
-		"Settings @smoke \u203a opens Appearance settings from the app bar": 1
+		"Settings @smoke › opens Appearance settings from the app bar": 1.5
 	},
 	"e2e/specs/shell/theme.spec.ts": {
-		"Theme @smoke @packaged \u203a restores the palette and native chrome after an app restart": 33.5,
-		"Theme @smoke @packaged \u203a syncs native appearance live when switching between Light, System, and Dark": 1.7
+		"Theme @smoke @packaged › restores the palette and native chrome after an app restart": 12.1,
+		"Theme @smoke @packaged › syncs native appearance live when switching between Light, System, and Dark": 1.9
+	},
+	"e2e/specs/shell/user-plugins.spec.ts": {
+		"User plugins @smoke @packaged › loads an approved plugin from the plugins folder into the packaged app": 13.1
+	},
+	"e2e/specs/shell/uts-auth-errors.spec.ts": {
+		"UTS managed sign-in failures › bounds rate limits, then reports an in-progress sign-in": 4.2,
+		"UTS managed sign-in failures › completes a legacy reconnect through confirmation, busy, cancel and mismatch": 4.3,
+		"UTS managed sign-in failures › keeps a cancelled device sign-in reachable from an error panel": 1.6,
+		"UTS managed sign-in failures › moves an ordinary sign-in to reconnect when the CLI requires it": 1.3,
+		"UTS managed sign-in failures › recovers a failed profile read, then signs out an expired sign-in": 1.5,
+		"UTS managed sign-in failures › recovers from a lost callback reply, signed out or already committed": 1.7,
+		"UTS managed sign-in failures › surfaces every terminal callback error without a stale attempt": 2.4
+	},
+	"e2e/specs/shell/uts-auth-onboarding.spec.ts": {
+		"UTS managed sign-in in onboarding › completes a device sign-in and finishes onboarding signed in @smoke": 13.2,
+		"UTS managed sign-in in onboarding › handles sign-in errors, reconnect, expiry and a sign-out fence": 8.8
+	},
+	"e2e/specs/shell/uts-auth-organizations.spec.ts": {
+		"UTS managed organization authorization › auto-authorizes a required SSO organization after sign-in when personal access is disabled @smoke": 5.6,
+		"UTS managed organization authorization › flags required organization authorization in sidebar and Account panel when user cancels auto-start": 2.3,
+		"UTS managed organization authorization › switches between Personal and an SSO organization with cancel and retry recovery": 3.4,
+		"UTS onboarding required organization gate › blocks Continue in onboarding until the required organization is authorized": 7
+	},
+	"e2e/specs/shell/uts-auth-signin.spec.ts": {
+		"UTS managed sign-in › cancels while initiating and ends the late attempt on the server": 1.1,
+		"UTS managed sign-in › cancels while waiting through 404, 409 and 500, then recovers": 2.9,
+		"UTS managed sign-in › completes an ordinary device sign-in through every phase @smoke": 2.4,
+		"UTS managed sign-in › hides the device code during loopback sign-in and falls back to device flow when loopback is unavailable": 1.5,
+		"UTS managed sign-in › keeps the CLI's device deadline across leaving Account settings": 3.6,
+		"UTS managed sign-in › takes the device code from the instructions and omits a missing countdown": 1.3,
+		"UTS managed sign-in › verifies the managed-wire contract of the pinned bundled Kilo CLI while the stub is detached @smoke": 5.9
+	},
+	"e2e/specs/shell/uts-auth-signout-and-surfaces.spec.ts": {
+		"UTS managed sign-out and account surfaces › abandons a device sign-in when the bundled CLI restarts": 3.3,
+		"UTS managed sign-out and account surfaces › drives the same account actions from the sidebar and AI Providers": 4.3,
+		"UTS managed sign-out and account surfaces › enforces the sign-in gates across all five states and unlocks Notebooks": 3.6,
+		"UTS managed sign-out and account surfaces › offers the durable fence's sign-out retry from the sidebar": 1.6,
+		"UTS managed sign-out and account surfaces › refuses to sign in an inactive grant and recovers by signing out": 1.2,
+		"UTS managed sign-out and account surfaces › signs out, keeps a durable fence across a restart, and clears it @smoke": 9.7
 	},
 	"e2e/specs/terminal/terminal.spec.ts": {
-		"Terminal @smoke @packaged \u203a runs isolated shells in a terminal-only session": 38.9
+		"Terminal @smoke @packaged › runs isolated shells in a terminal-only session": 22.4
 	},
 	"e2e/specs/work-sessions/kilo-work-sessions.spec.ts": {
-		"kilo.work-sessions @smoke \u203a adds a workspace, starts an empty session in it from the New Session page, then renames and pins it": 3
+		"kilo.work-sessions @smoke › adds a workspace, starts an empty session in it from the New Session page, then renames and pins it": 4
 	},
 	"e2e/specs/work-sessions/layout-presets.spec.ts": {
-		"Session layout presets @smoke \u203a saves the current panes as the default layout and applies it to new sessions after a reload": 10
+		"Session layout presets @smoke › saves the current panes as the default layout and applies it to new sessions after a reload": 5.5
+	},
+	"e2e/specs/work-sessions/session-settings.spec.ts": {
+		"Cleanup settings @smoke › shows the Sessions and Worktrees sections with their defaults and toggles their rules": 5.1
+	},
+	"e2e/specs/work-sessions/sidemenu-attention.spec.ts": {
+		"Side menu with a session needing attention @packaged › Verify the Pinned shelf is listed above a session needing attention": 14
 	},
 	"e2e/specs/work-sessions/sidemenu-bulk-actions.spec.ts": {
-		"Side menu bulk actions @packaged \u203a restores an archived selection, and offers no Archive for it": 7.8
+		"Side menu bulk actions @packaged › Verify cancelling a bulk delete keeps every selected session": 3.4,
+		"Side menu bulk actions @packaged › Verify right-clicking below the rows opens no menu and keeps the selection": 1.5,
+		"Side menu bulk actions @packaged › restores an archived selection, and offers no Archive for it": 2.7
+	},
+	"e2e/specs/work-sessions/sidemenu-delete.spec.ts": {
+		"Side menu delete confirmation @packaged › names the session it would delete, and Cancel keeps it @smoke": 3.4
+	},
+	"e2e/specs/work-sessions/sidemenu-edge.spec.ts": {
+		"Side menu edge cases @packaged › Verify a session's workspace label goes once its workspace is removed": 1.8,
+		"Side menu edge cases @packaged › Verify a very long workspace name stays inside the filter trigger": 2.5,
+		"Side menu edge cases @packaged › Verify rapid pin and archive toggles settle on the last action": 3.3,
+		"Side menu edge cases @packaged › Verify several default-titled sessions are all listed apart": 0.6,
+		"Side menu edge cases @packaged › Verify the expanded Archived shelf mounts only part of a long archive": 9.4,
+		"Side menu edge cases @packaged › Verify the search matches regex characters and emoji literally": 2.5,
+		"Side menu edge cases @packaged › Verify the workspace picker searches fifty workspaces": 9.6
+	},
+	"e2e/specs/work-sessions/sidemenu-filter.spec.ts": {
+		"Side menu with an awkward title @packaged › lists and opens a session whose title is long and not latin": 1.1,
+		"Side menu workspace filter choices @packaged › keeps the filter's choice across a window reload": 2.8,
+		"Side menu workspace filter choices @packaged › narrows to the sessions outside a workspace, then All brings them all back @smoke": 2.7
+	},
+	"e2e/specs/work-sessions/sidemenu-negative.spec.ts": {
+		"Side menu negative scenarios @packaged › Verify a mixed selection offers to archive the active rows and restore the archived ones": 1.6,
+		"Side menu negative scenarios @packaged › Verify both sessions are listed when a rename repeats another session's title": 1.9,
+		"Side menu negative scenarios @packaged › Verify the filter falls back to All workspaces when the focused workspace is removed": 1.6,
+		"Side menu negative scenarios @packaged › Verify the list empties and the New Session page shows once the last session is deleted": 1.7,
+		"Side menu negative scenarios @packaged › Verify the search says No results. for a query no workspace matches": 0.5
+	},
+	"e2e/specs/work-sessions/sidemenu-order.spec.ts": {
+		"Side menu session order @packaged › counts a pinned session first, as the Pinned shelf shows it": 2.5,
+		"Side menu session order @packaged › skips the archived sessions the Archived shelf is showing": 1.9,
+		"Side menu session order @packaged › walks the list's own order, so a reorder changes where Next goes @smoke": 3.2
+	},
+	"e2e/specs/work-sessions/sidemenu-search.spec.ts": {
+		"Side menu session search @packaged › Verify the search lists no more than fifty matching sessions": 5.4,
+		"Side menu session search @packaged › finds a session by its workspace, not only by its title @smoke": 2,
+		"Side menu session search @packaged › forgets the query and the scope once closed": 1.4,
+		"Side menu session search @packaged › narrows to sessions alone, dropping the workspaces that match": 1.5
 	},
 	"e2e/specs/work-sessions/sidemenu-sessions.spec.ts": {
-		"Side menu with sessions @packaged \u203a abandons an inline rename on Escape, keeping the old title": 6.5,
-		"Side menu with sessions @packaged \u203a archiving a session moves it onto the Archived shelf": 1.5,
-		"Side menu with sessions @packaged \u203a keeps a session pinned across a window reload": 6.8,
-		"Side menu with sessions @packaged \u203a keeps the Archived shelf expanded across a window reload": 2.6,
-		"Side menu with sessions @packaged \u203a keeps the old title when the new one is blank": 6.4,
-		"Side menu with sessions @packaged \u203a offers the row actions for a listed session @smoke": 11.1,
-		"Side menu with sessions @packaged \u203a pinning a session adds the Pinned shelf and unpinning removes it": 9.2,
-		"Side menu with sessions @packaged \u203a says why the session search is empty, per query and scope": 6.5,
-		"Side menu with sessions @packaged \u203a selects a session with the row's Shift+Click shortcut": 7.3
+		"Side menu with sessions @packaged › Verify an archived session offers Restore, and neither Pin nor Archive": 2.6,
+		"Side menu with sessions @packaged › Verify the focus returns to the row when a rename ends": 1.1,
+		"Side menu with sessions @packaged › abandons an inline rename on Escape, keeping the old title": 1.2,
+		"Side menu with sessions @packaged › archiving a session moves it onto the Archived shelf": 1.2,
+		"Side menu with sessions @packaged › keeps a session pinned across a window reload": 1.3,
+		"Side menu with sessions @packaged › keeps the Archived shelf expanded across a window reload": 1.7,
+		"Side menu with sessions @packaged › keeps the old title when the new one is blank": 1.1,
+		"Side menu with sessions @packaged › keeps the title when the new one repeats it": 1.2,
+		"Side menu with sessions @packaged › offers the row actions for a listed session @smoke": 2.3,
+		"Side menu with sessions @packaged › pinning a session adds the Pinned shelf and unpinning removes it": 2.1,
+		"Side menu with sessions @packaged › says why the session search is empty, per query and scope": 1.2,
+		"Side menu with sessions @packaged › selects a session with the row's Shift+Click shortcut": 1
+	},
+	"e2e/specs/work-sessions/sidemenu-shortcuts.spec.ts": {
+		"Side menu keyboard shortcut @packaged › opens the session search with its shortcut": 0.9
 	},
 	"e2e/specs/work-sessions/sidemenu-unavailable-folders.spec.ts": {
-		"Side menu workspace filter @packaged \u203a warns about folders it cannot reach, and opens the workspace's settings": 3.8
+		"Side menu workspace filter @packaged › warns about folders it cannot reach, and opens the workspace's settings": 1.5
+	},
+	"e2e/specs/work-sessions/sidemenu-view.spec.ts": {
+		"Side menu view options @packaged › Verify the list adopts the ordering another window chooses": 2.1,
+		"Side menu view options @packaged › keeps the list ordered by title across a window reload": 2.7
 	},
 	"e2e/specs/work-sessions/sidemenu-virtualization.spec.ts": {
-		"Side menu with a long history @packaged \u203a keeps the row list as tall as the whole history": 14.5,
-		"Side menu with a long history @packaged \u203a mounts only the rows near the viewport, and reaches the rest by scrolling @smoke": 15.2,
-		"Side menu with a long history @packaged \u203a walks the arrow keys past the mounted window, scrolling rows in as it goes": 13.7
+		"Side menu with a long history @packaged › keeps the row list as tall as the whole history": 5.8,
+		"Side menu with a long history @packaged › mounts only the rows near the viewport, and reaches the rest by scrolling @smoke": 8.1,
+		"Side menu with a long history @packaged › walks the arrow keys past the mounted window, scrolling rows in as it goes": 5.4
+	},
+	"e2e/specs/work-sessions/sidemenu-working.spec.ts": {
+		"Side menu with a working session @packaged › Verify a working session is left out of the selection's Archive": 8.5,
+		"Side menu with a working session @packaged › Verify a working session's own row menu still offers Archive": 2.1
 	},
 	"e2e/specs/work-sessions/sidemenu.spec.ts": {
-		"Side menu on a new account @packaged \u203a offers Sign in while no account is signed in": 3.4,
-		"Side menu on a new account @packaged \u203a opens the session list options menu from the grouping header": 0.3,
-		"Side menu on a new account @packaged \u203a opens the session search dialog and dismisses it with Escape": 0.6,
-		"Side menu on a new account @packaged \u203a shows the chat actions, session list, and footer controls @smoke": 1.4,
-		"Side menu on a new account @packaged \u203a starts with no sessions, and so no Pinned or Archived shelf": 0.4
+		"Side menu on a new account @packaged › offers Sign in while no account is signed in": 2.3,
+		"Side menu on a new account @packaged › opens the session list options menu from the grouping header": 0.2,
+		"Side menu on a new account @packaged › opens the session search dialog and dismisses it with Escape": 0.6,
+		"Side menu on a new account @packaged › shows the chat actions, session list, and footer controls @smoke": 0.4,
+		"Side menu on a new account @packaged › starts with no sessions, and so no Pinned or Archived shelf": 0.2
 	},
 	"e2e/specs/work-sessions/work-sessions.spec.ts": {
-		"Work sessions @packaged \u203a creates two sessions, switches between them and keeps both across a reload @smoke": 10.2
+		"Work sessions @packaged › creates two sessions, switches between them and keeps both across a reload @smoke": 5.1
 	},
 	"e2e/specs/work-sessions/workspace-watcher.spec.ts": {
-		"Workspace watcher @smoke @packaged \u203a publishes a file-change batch for a registered workspace folder": 0.7
+		"Workspace watcher @smoke @packaged › publishes a file-change batch for a registered workspace folder": 0.5
 	},
 	"e2e/specs/work-sessions/workspaces.spec.ts": {
-		"Workspaces @packaged \u203a adds a workspace from the folder picker and lists it @smoke": 2.9
+		"Workspaces @packaged › adds a workspace from the folder picker and lists it @smoke": 2.3
 	},
 	"e2e/specs/workspace-board/workspace-board.spec.ts": {
-		"Workspace board @packaged \u203a places a session on the board, drags it between columns, and keeps it after reload @smoke": 5.9,
-		"Workspace board @packaged \u203a pops the board out, opens a session from its window, and docks it back": 2.6,
-		"Workspace board @packaged \u203a takes a session list row dropped on a column": 1
+		"Workspace board @packaged › places a session on the board, drags it between columns, and keeps it after reload @smoke": 2.4,
+		"Workspace board @packaged › pops the board out, opens a session from its window, and docks it back": 1.5,
+		"Workspace board @packaged › takes a session list row dropped on a column": 0.6
 	}
 }

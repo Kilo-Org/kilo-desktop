@@ -21,16 +21,17 @@ import { fileURLToPath } from "node:url";
 import { weigh, weighSpecFiles } from "../../scripts/shard-plan.mjs";
 import { readSpecDurations, type SpecDurations } from "../utils/shard-specs.ts";
 import { discoverSpecFiles } from "../utils/spec-files.ts";
-import { EVERYTHING, selectPrE2eGrep } from "./select-pr-e2e.ts";
+import { EVERYTHING, selectPrE2eGrep, SMOKE } from "./select-pr-e2e.ts";
 
 /**
  * Test-seconds a 4-worker, 8-vCPU runner gets through per second (measured
  * on Windows in PR #113: workers contend for CPU, so not 4).
  */
 const RUNNER_THROUGHPUT = 2.2;
-/** Aim for about this much test time per shard, on top of ~2 min of setup. */
-const TARGET_SHARD_SECONDS = 75;
-const MAX_SHARDS = 6;
+/** Aim for about this much test time per shard, on top of ~35 s of setup and packaging. */
+const TARGET_SHARD_SECONDS = 35;
+/** More shards than this stop helping: one cannot finish before its longest spec file. */
+const MAX_SHARDS = 10;
 
 export interface E2ePlan {
 	grep: string;
@@ -52,7 +53,9 @@ export function planPrE2e(
 	// selected; its titles are unknown, so a title-only match (@smoke) cannot
 	// be judged and it counts too.
 	const median = weigh(files, recorded);
-	const unrecorded = files.filter((file) => !(file in recorded));
+	const unrecorded = files.filter(
+		(file) => !(file in recorded) && (grep.includes(SMOKE) || pattern.test(file)),
+	);
 	const estimate =
 		Object.values(recorded).reduce((sum, seconds) => sum + seconds, 0) +
 		unrecorded.reduce((sum, file) => sum + (median.get(file) ?? 0), 0);

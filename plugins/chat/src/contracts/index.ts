@@ -11,6 +11,7 @@ import { ChatPanes, ChatWindow } from "./panes";
 import { PermissionRenderer } from "./permission-renderer";
 import { PromptQueues } from "./prompt-queues";
 import { ReplyHighlight } from "./reply-highlights";
+import { SelectionAction } from "./selection-actions";
 import { MarkdownExtension, McpApp, ToolRenderer } from "./transcript";
 
 export * from "./agent-tools";
@@ -27,6 +28,7 @@ export * from "./panes";
 export * from "./permission-renderer";
 export * from "./prompt-queues";
 export * from "./reply-highlights";
+export * from "./selection-actions";
 export * from "./system-prompts";
 export * from "./transcript";
 
@@ -36,7 +38,8 @@ export * from "./transcript";
  * `composer-mention` and `client-slash-command` points and the
  * `composerFocused` key), its
  * transcript (the `tool-renderer`, `mcp-app`, `markdown-extension`,
- * `message-action` and `reply-highlight` points, and `html-pages` for saving
+ * `message-action`, `reply-highlight` and `selection-action` points, and
+ * `html-pages` for saving
  * the agent's pages), its permission
  * and question cards (the `permission-renderer` point), local model servers
  * in the model picker and before prompts (the `model-source` point), unsent text
@@ -60,6 +63,7 @@ export const CHAT_DEFINITIONS: PluginDefinitions = {
 		MarkdownExtension,
 		MessageAction,
 		ReplyHighlight,
+		SelectionAction,
 		PermissionRenderer,
 		ModelSource,
 	],

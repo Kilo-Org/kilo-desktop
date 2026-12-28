@@ -139,12 +139,6 @@ export class ChatStubProviderPage {
 		return payload.request;
 	}
 
-	/** No model request has carried `promptMarker` as its newest user message yet. */
-	async verifyCapturedRequestAbsent(promptMarker: string): Promise<void> {
-		const { request } = await this.getCapturedRequestAndErrors(promptMarker, () => true);
-		expect(request, `The model should not have received "${promptMarker}" yet`).toBeNull();
-	}
-
 	async verifyCapturedErrorResponse(
 		marker: string,
 		status: number,

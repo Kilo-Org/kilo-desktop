@@ -30,7 +30,7 @@ test("queues a follow-up while busy, pauses on Stop, and resumes it @packaged", 
 
 	await chatComposerPage.queueFollowUpWhileBusy(followUpPrompt);
 	await chatComposerPage.verifyQueuedFollowUp(followUpPrompt);
-	await chatStubProviderPage.verifyCapturedRequestAbsent(marker);
+	await chatStubProviderPage.verifyMatchingRequestCount(marker, 0);
 	await chatComposerPage.pauseQueuedFollowUp();
 	await chatComposerPage.resumeQueue(false);
 	await chatComposerPage.verifyQueuedFollowUp(followUpPrompt);

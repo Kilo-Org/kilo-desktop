@@ -100,12 +100,12 @@ export function activateWorkSessions(sdk: PluginSdk, options: WorkSessionsOption
 					return workSession;
 				},
 				createChat: async ({ id, agent, model, title, startedByChatId }) => {
-					requireWorkSession(id);
+					const found = requireWorkSession(id);
 					const handle = chats.current();
 					if (!handle) {
 						throw new KernelError("UNAVAILABLE", "Chats are unavailable — Kilo is not running.");
 					}
-					const workSession = await withCopy(id);
+					const workSession = found.branch ? await withCopy(id) : found;
 					const folders = workspaceFolders(workSession.workspaceId);
 					const primary = folders.find((folder) => folder.isPrimary)?.path;
 					const directory = workSession.directory ?? primary;
@@ -137,7 +137,7 @@ export function activateWorkSessions(sdk: PluginSdk, options: WorkSessionsOption
 					if (!handle) {
 						throw new KernelError("UNAVAILABLE", "Chats are unavailable — Kilo is not running.");
 					}
-					const { agentStartedChats } = await withCopy(id);
+					const { agentStartedChats } = workSession.branch ? await withCopy(id) : workSession;
 					const startedByChatId = agentStartedChats?.[chatId];
 					const chat = await handle.methods.fork({ id: chatId, messageId });
 					if (startedByChatId) await recordAgentStarted(id, chat.id, startedByChatId);

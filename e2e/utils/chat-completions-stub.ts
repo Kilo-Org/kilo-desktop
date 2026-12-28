@@ -12,6 +12,8 @@ const DEFAULT_REPLY = "MOCK_REPLY_NO_MATCH";
 /** Kilo's title agent opens its system prompt with this (case-insensitive). */
 const TITLE_REQUEST_PATTERN = /title generator/i;
 const REQUEST_LOG_LIMIT = 20;
+/** Keeps marker counts accurate across a run without retaining every prompt string indefinitely. */
+const PROMPT_COUNT_LOG_LIMIT = 2000;
 
 /**
  * Minimal shape of the OpenAI-compatible body `@ai-sdk/openai-compatible`
@@ -58,6 +60,7 @@ export type CapturedCompletionRequest = {
 
 export type CapturedCompletionError = {
 	promptText: string;
+	lastUserPromptText: string;
 	status: number;
 	message: string;
 	attempts: number;
@@ -121,9 +124,9 @@ export async function startChatCompletionsStub(
 ): Promise<ChatCompletionsStub> {
 	const requests: CapturedCompletionRequest[] = [];
 	/**
-	 * Every non-title request's newest user message text, kept for the whole
-	 * run. `requests` is a bounded log shared by all workers, so marker counts
-	 * for introspection must not be derived from it.
+	 * The newest user message text of recent non-title requests. `requests` is
+	 * a bounded log shared by all workers, so marker counts for introspection
+	 * must not be derived from it.
 	 */
 	const lastUserPromptTexts: string[] = [];
 	const errorsByPrompt = new Map<string, CapturedCompletionError>();
@@ -139,17 +142,23 @@ export async function startChatCompletionsStub(
 				requests.push(captured);
 				if (requests.length > REQUEST_LOG_LIMIT) requests.shift();
 				lastUserPromptTexts.push(captured.lastUserPromptText);
+				if (lastUserPromptTexts.length > PROMPT_COUNT_LOG_LIMIT) lastUserPromptTexts.shift();
 			},
 			getError: (captured) => {
 				const error = resolveMatch(captured.lastUserPromptText, errors);
 				if (!error || captured.isTitleRequest) return undefined;
-				const previous = errorsByPrompt.get(captured.promptText);
+				const previous = errorsByPrompt.get(captured.lastUserPromptText);
 				if (previous) {
 					previous.attempts += 1;
 					return error;
 				}
-				const firstAttempt = { promptText: captured.promptText, ...error, attempts: 1 };
-				errorsByPrompt.set(captured.promptText, firstAttempt);
+				const firstAttempt = {
+					promptText: captured.promptText,
+					lastUserPromptText: captured.lastUserPromptText,
+					...error,
+					attempts: 1,
+				};
+				errorsByPrompt.set(captured.lastUserPromptText, firstAttempt);
 				return error;
 			},
 			getErrorHistory: () => [...errorsByPrompt.values()],
@@ -264,10 +273,9 @@ async function handle(
 
 /**
  * `?marker=<promptMarker>` returns how many captured requests had it in their
- * newest user message — counted over the unbounded `lastUserPromptTexts`
- * history, since `requests` is only a bounded log — the most recent matching
- * request still in that log (null if none arrived, or it was evicted), and
- * any matching errors.
+ * newest user message — counted over `lastUserPromptTexts`, since `requests`
+ * is only a bounded log — the most recent matching request still in that log
+ * (null if none arrived, or it was evicted), and any matching errors.
  */
 function serveIntrospection(
 	response: ServerResponse,
@@ -284,7 +292,7 @@ function serveIntrospection(
 		? lastUserPromptTexts.filter((text) => text.includes(marker)).length
 		: 0;
 	const matchingErrors = marker
-		? errors.filter((captured) => captured.promptText.includes(marker))
+		? errors.filter((captured) => captured.lastUserPromptText.includes(marker))
 		: [];
 	response.writeHead(200, { "content-type": "application/json" });
 	response.end(

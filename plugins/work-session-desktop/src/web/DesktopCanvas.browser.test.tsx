@@ -112,11 +112,15 @@ describe("kilo.work-session-desktop plugin", () => {
 			guests: [desktopPlugin, testPanesPlugin],
 		});
 
-		await expect.element(page.getByTestId("chat-pane-arrangement")).toBeVisible();
-		await expect.element(page.getByTestId("chat-pane-arrangement-desktop")).not.toBeInTheDocument();
+		const layoutMenu = page.getByTestId("chat-layouts-menu");
+		await expect.element(layoutMenu).toBeVisible();
+		await layoutMenu.click();
+		await expect
+			.element(page.getByTestId(`chat-pane-arrangement-${DESKTOP_ARRANGEMENT_ID}`))
+			.not.toBeInTheDocument();
 	});
 
-	it("toggles Desktop mode via the header button and command and preserves live pane DOM", async () => {
+	it("toggles Desktop mode via the Layout menu and command and preserves live pane DOM", async () => {
 		const { calls, host } = await renderWorkSessions({
 			flags: { [DESKTOP_LAYOUT_FLAG]: true },
 			workSessions: [SESSION],
@@ -135,27 +139,71 @@ describe("kilo.work-session-desktop plugin", () => {
 			guests: [desktopPlugin, testPanesPlugin],
 		});
 
-		const desktopButton = page.getByTestId("chat-pane-arrangement-desktop");
-		await expect.element(desktopButton).toBeVisible();
-		await expect.element(desktopButton).toHaveAttribute("aria-pressed", "false");
+		const layoutMenu = page.getByTestId("chat-layouts-menu");
+		await expect.element(layoutMenu).toBeVisible();
+		await expect.element(layoutMenu).toHaveAttribute("data-arrangement", "tiles");
 
 		const agentNode = document.body.querySelector("[data-qa-id='pane-body-a']");
 		const termNode = document.body.querySelector("[data-qa-id='pane-body-b']");
 		expect(agentNode).not.toBeNull();
 		expect(termNode).not.toBeNull();
 
-		await desktopButton.click();
+		await layoutMenu.click();
+		const desktopOption = page.getByTestId(`chat-pane-arrangement-${DESKTOP_ARRANGEMENT_ID}`);
+		await expect.element(desktopOption).toBeVisible();
+		await expect.element(desktopOption).toHaveAttribute("aria-pressed", "false");
+		await desktopOption.click();
 		await vi.waitFor(() =>
 			expect(calls.setArrangement).toHaveBeenCalledWith(DESKTOP_ARRANGEMENT_ID),
 		);
 		await expect.element(page.getByTestId("chat-pane-desktop-surface")).toBeVisible();
+		await expect.element(layoutMenu).toHaveAttribute("data-arrangement", DESKTOP_ARRANGEMENT_ID);
 		expect(document.body.querySelector("[data-qa-id='pane-body-a']")).toBe(agentNode);
 		expect(document.body.querySelector("[data-qa-id='pane-body-b']")).toBe(termNode);
 
 		await host.renderer.commands.execute(`${manifest.id}/${DESKTOP_COMMANDS.toggle}`);
 		await vi.waitFor(() => expect(calls.setArrangement).toHaveBeenCalledWith("tiles"));
-		await expect.element(desktopButton).toHaveAttribute("aria-pressed", "false");
+		await expect.element(layoutMenu).toHaveAttribute("data-arrangement", "tiles");
 		expect(document.body.querySelector("[data-qa-id='pane-body-a']")).toBe(agentNode);
+	});
+
+	it("switches between the dots, aurora and horizon backgrounds and saves the choice", async () => {
+		const { host } = await renderWorkSessions({
+			flags: { [DESKTOP_LAYOUT_FLAG]: true },
+			workSessions: [SESSION],
+			workspaces: [APP],
+			activeWorkspaceId: APP.id,
+			open: SESSION.id,
+			panes: {
+				[SESSION.id]: panesOf([paneRecord("a", "test.desktop/agent", { title: "Agent" })], {
+					activePaneId: "a",
+					arrangement: DESKTOP_ARRANGEMENT_ID,
+				}),
+			},
+			guests: [desktopPlugin, testPanesPlugin],
+		});
+
+		// Windows fill the desktop by default, so uncover its picker first.
+		await page.getByTestId("chat-pane-minimize-group:a").click();
+		const surface = page.getByTestId("chat-pane-desktop-surface");
+		await expect.element(surface).toHaveAttribute("data-desktop-background", "dots");
+		const painted = new Set([getComputedStyle(surface.element()).backgroundImage]);
+
+		for (const background of ["aurora", "horizon", "dots"]) {
+			await page.getByRole("combobox", { name: "Desktop background" }).click();
+			await page.getByTestId(`desktop-background-${background}`).click();
+			await expect.element(surface).toHaveAttribute("data-desktop-background", background);
+			expect(localStorage.getItem("kilo.work-session-desktop.background")).toBe(background);
+			painted.add(getComputedStyle(surface.element()).backgroundImage);
+		}
+		expect(painted.size).toBe(3);
+		expect(painted).not.toContain("none");
+
+		// The palette commands work even when windows cover the picker.
+		for (const background of ["aurora", "horizon", "dots"]) {
+			await host.renderer.commands.execute(`${manifest.id}/background-${background}`);
+			await expect.element(surface).toHaveAttribute("data-desktop-background", background);
+		}
 	});
 
 	it("moves windows from titlebar or window controls, resizes with min bounds, and shows shield", async () => {
@@ -605,7 +653,8 @@ describe("kilo.work-session-desktop plugin", () => {
 		});
 
 		// Switch out to tiles, then apply the saved preset and confirm desktop geometry is restored.
-		await page.getByTestId("chat-pane-arrangement-desktop").click();
+		await page.getByTestId("chat-layouts-menu").click();
+		await page.getByTestId("chat-pane-arrangement-tiles").click();
 		await expect.element(page.getByTestId("kilo-chat-pane-canvas")).toBeVisible();
 
 		await page.getByTestId("chat-layouts-menu").click();

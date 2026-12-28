@@ -33,7 +33,7 @@ describe("kilo.work-session-desktop manifest", () => {
 		expect(discover().issues).toEqual([]);
 	});
 
-	it("contributes the desktop pane arrangement, toggle command and flag", () => {
+	it("contributes the desktop pane arrangement, commands and flag", () => {
 		const plugin = discover().plugins.find((entry) => entry.manifest.id === DESKTOP_PLUGIN_ID)!;
 		const extensions = plugin.manifest.contributes!.extensions!;
 		expect(extensions["kernel/flag"]).toEqual([
@@ -41,6 +41,9 @@ describe("kilo.work-session-desktop manifest", () => {
 		]);
 		expect(extensions["kernel/command"]?.map((entry) => entry.id)).toEqual([
 			DESKTOP_COMMANDS.toggle,
+			"background-dots",
+			"background-aurora",
+			"background-horizon",
 		]);
 		const arrangements = extensions["kilo.work-sessions/pane-arrangement"]!;
 		expect(arrangements).toHaveLength(1);

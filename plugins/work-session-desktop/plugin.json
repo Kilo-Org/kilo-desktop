@@ -33,17 +33,43 @@
 						"all": ["kilo.work-sessions/workSessionActive", "kernel/flag:work-session-desktop"],
 						"none": ["kernel/secondaryWindow"]
 					}
+				},
+				{
+					"id": "background-dots",
+					"title": "Desktop background: Dots",
+					"category": "Tabs",
+					"order": 42,
+					"when": {
+						"all": ["kilo.work-sessions/workSessionActive", "kernel/flag:work-session-desktop"],
+						"none": ["kernel/secondaryWindow"]
+					}
+				},
+				{
+					"id": "background-aurora",
+					"title": "Desktop background: Aurora",
+					"category": "Tabs",
+					"order": 43,
+					"when": {
+						"all": ["kilo.work-sessions/workSessionActive", "kernel/flag:work-session-desktop"],
+						"none": ["kernel/secondaryWindow"]
+					}
+				},
+				{
+					"id": "background-horizon",
+					"title": "Desktop background: Horizon",
+					"category": "Tabs",
+					"order": 44,
+					"when": {
+						"all": ["kilo.work-sessions/workSessionActive", "kernel/flag:work-session-desktop"],
+						"none": ["kernel/secondaryWindow"]
+					}
 				}
 			],
 			"kilo.work-sessions/pane-arrangement": [
 				{
 					"id": "desktop",
 					"title": "Desktop",
-					"activeHint": "Desktop · Drag titlebar to move",
 					"order": 20,
-					"qaId": "chat-pane-arrangement-desktop",
-					"iconQaId": "chat-pane-arrangement-desktop-icon",
-					"hintQaId": "chat-pane-desktop-hint",
 					"when": {
 						"all": ["kernel/flag:work-session-desktop"]
 					}

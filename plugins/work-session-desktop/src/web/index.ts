@@ -11,6 +11,7 @@ import {
 } from "@kilo-desktop/plugin-work-sessions/contracts";
 
 import { DESKTOP_ARRANGEMENT_ID, DESKTOP_COMMANDS } from "../contracts";
+import { DESKTOP_BACKGROUND_IDS, desktopBackground } from "./desktop-background";
 import { DesktopCanvas } from "./DesktopCanvas";
 import {
 	captureDesktopTemplateData,
@@ -21,7 +22,8 @@ import {
 
 /**
  * kilo.work-session-desktop in a window: registers the floating OS-style
- * `kilo.work-sessions/pane-arrangement` and the `toggle-desktop` command.
+ * `kilo.work-sessions/pane-arrangement`, the `toggle-desktop` command and a
+ * command per desktop background.
  */
 export const workSessionDesktopWebEntry = definePlugin({
 	register(sdk) {
@@ -59,5 +61,10 @@ export const workSessionDesktopWebEntry = definePlugin({
 				.setArrangement({ workSessionId, arrangement: next })
 				.catch(() => undefined);
 		});
+
+		// Windows usually cover the desktop's own picker, so each background is a command too.
+		for (const id of DESKTOP_BACKGROUND_IDS) {
+			sdk.extensions.implement(KernelCommand, `background-${id}`, () => desktopBackground.set(id));
+		}
 	},
 });

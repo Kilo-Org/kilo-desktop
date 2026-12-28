@@ -15,8 +15,8 @@ import {
 	type PaneArrangementProps,
 	type PaneLayout,
 } from "@kilo-desktop/plugin-work-sessions/contracts";
-import { cn } from "@kilo-desktop/ui/lib/utils";
 
+import { DESKTOP_BACKGROUNDS, useDesktopBackground } from "./desktop-background";
 import {
 	DESKTOP_PINNED_Z_BASE,
 	detachPaneToWindow,
@@ -33,6 +33,7 @@ import {
 	type WindowFrame,
 	type WindowResizeEdge,
 } from "./desktop-layout";
+import { DesktopBackgroundPicker } from "./DesktopBackgroundPicker";
 import { DesktopWindow } from "./DesktopWindow";
 
 const FALLBACK_VIEWPORT: DesktopViewport = { width: 960, height: 640 };
@@ -108,6 +109,7 @@ export const DesktopCanvas: FC<PaneArrangementProps> = ({
 	parkDescendants,
 }) => {
 	const surfaceRef = useRef<HTMLDivElement>(null);
+	const background = useDesktopBackground();
 	const [viewport, setViewport] = useState<DesktopViewport>(FALLBACK_VIEWPORT);
 	const [interaction, setInteraction] = useState<ActiveInteraction | null>(null);
 
@@ -396,14 +398,14 @@ export const DesktopCanvas: FC<PaneArrangementProps> = ({
 	return (
 		<div
 			ref={surfaceRef}
-			className={cn(
-				"relative isolate min-h-0 min-w-0 flex-1 overflow-hidden rounded-lg border border-border/40 bg-muted/25",
-				"[background-image:radial-gradient(color-mix(in_srgb,var(--color-foreground)_10%,transparent)_1px,transparent_1px)] [background-size:20px_20px]",
-			)}
+			className="border-border/40 bg-muted/25 relative isolate min-h-0 min-w-0 flex-1 overflow-hidden rounded-lg border"
+			style={DESKTOP_BACKGROUNDS[background].style}
+			data-desktop-background={background}
 			data-qa-id="chat-pane-desktop-surface"
 			data-pane-arrangement-surface=""
 			data-desktop-interacting={isInteracting ? "true" : undefined}
 		>
+			<DesktopBackgroundPicker value={background} />
 			{dockedLayout.groups.map((group) => {
 				const baseFrame = frames[group.id] ?? {
 					x: 12,

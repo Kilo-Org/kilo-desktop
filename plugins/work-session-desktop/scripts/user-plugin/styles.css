@@ -2,6 +2,7 @@
    No Preflight and no :root overrides: `@theme inline` resolves every token against the
    host app's live theme variables so this sheet never alters host styling. */
 @import "tailwindcss/utilities.css" layer(utilities) source(none);
+@source "../../src/web/DesktopBackgroundPicker.tsx";
 @source "../../src/web/DesktopCanvas.tsx";
 @source "../../src/web/DesktopWindow.tsx";
 @source "./pane-tabs.tsx";

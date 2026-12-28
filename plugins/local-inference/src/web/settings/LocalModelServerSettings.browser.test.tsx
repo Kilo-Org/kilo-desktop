@@ -720,6 +720,144 @@ describe("LocalModelServerSettings", () => {
 			.toBeEnabled();
 	});
 
+	describe("downloads in the models list", () => {
+		const identity = { modelId: "catalog-model", quantizationId: "catalog-model-q4" };
+		const download: ModelDownload = {
+			...identity,
+			name: "Catalog Model",
+			publisher: "google",
+			quantization: "Q4_K_M",
+			status: "downloading",
+			transferredBytes: 1024 ** 3,
+			totalBytes: 4 * 1024 ** 3,
+			percentage: 25,
+		};
+		const imported: LocalModel = {
+			id: "imported",
+			name: "Imported",
+			path: "/models/imported.gguf",
+			available: true,
+			addedAt: 1,
+		};
+		const renderDownloads = async (
+			handlers: Parameters<typeof renderSettings>[0] = {},
+			flags?: Parameters<typeof renderSettings>[4],
+		) => {
+			const { baseElement, host } = await renderSettings(
+				{
+					"catalog.downloads.list": async () => [download],
+					"status.get": async () => ({ status: "ready", loadedModelIds: [] }),
+					"usage.get": async () => usageSnapshot,
+					...handlers,
+				},
+				undefined,
+				undefined,
+				undefined,
+				flags,
+			);
+			const screen = page.elementLocator(baseElement);
+			return {
+				host,
+				screen,
+				list: screen.getByRole("list", { name: "Available models" }),
+				progress: screen.getByRole("progressbar", { name: "Catalog Model download progress" }),
+			};
+		};
+
+		it("follows a download until its model takes its place", async () => {
+			let models: LocalModel[] = [];
+			const { host, screen, list, progress } = await renderDownloads({
+				"models.list": async () => models,
+			});
+
+			await expect.element(progress).toHaveAttribute("aria-valuenow", "25");
+			await expect.element(list.getByText("Downloading 25% · Q4_K_M · 4 GB")).toBeVisible();
+			await expect.element(screen.getByText("No models added")).not.toBeInTheDocument();
+
+			await host.emitDownload({ ...download, percentage: 60 });
+			await expect.element(progress).toHaveAttribute("aria-valuenow", "60");
+			await host.emitDownload({ ...download, status: "verifying", percentage: 80 });
+			await expect.element(list.getByText("Verifying 80% · Q4_K_M · 4 GB")).toBeVisible();
+
+			models = [
+				{
+					...imported,
+					id: "downloaded",
+					name: "Catalog Model (Q4_K_M)",
+					catalog: identity,
+				},
+			];
+			await host.setModels(models);
+			await host.emitDownload({ ...download, status: "completed", percentage: 100 });
+
+			await expect.element(screen.getByTestId("local-model-item-downloaded")).toBeVisible();
+			await expect.element(progress).not.toBeInTheDocument();
+		});
+
+		it("shows a download while the model catalog is off", async () => {
+			const { progress } = await renderDownloads({}, { "local-model-catalog": false });
+
+			await expect.element(progress).toBeVisible();
+		});
+
+		it("cancels a download", async () => {
+			const cancelDownload = vi.fn(async () => ({ ...download, status: "cancelling" as const }));
+			const { host, screen, progress } = await renderDownloads({
+				"catalog.download.cancel": cancelDownload,
+			});
+
+			await screen.getByRole("button", { name: "Cancel Catalog Model download" }).click();
+
+			await expect.poll(() => cancelDownload).toHaveBeenCalledWith(identity);
+			await expect
+				.element(screen.getByRole("button", { name: "Cancelling Catalog Model download" }))
+				.toBeDisabled();
+			await host.emitDownload({ ...download, status: "cancelled" });
+			await expect.element(progress).not.toBeInTheDocument();
+			await expect.element(screen.getByText("No models added")).toBeVisible();
+		});
+
+		it("says why a download failed and tries it again", async () => {
+			const startDownload = vi
+				.fn(async () => ({ ...download, percentage: 0 }))
+				.mockRejectedValueOnce(new Error("The catalog is unavailable."));
+			const { screen, progress } = await renderDownloads({
+				"catalog.downloads.list": async () => [
+					{ ...download, status: "failed", error: "There is not enough disk space." },
+				],
+				"catalog.download.start": startDownload,
+			});
+			await expect.element(screen.getByText("There is not enough disk space.")).toBeVisible();
+			await expect.element(progress).not.toBeInTheDocument();
+			const retry = screen.getByRole("button", { name: "Try downloading Catalog Model again" });
+
+			await retry.click();
+			await expect.element(page.getByText("The catalog is unavailable.")).toBeVisible();
+
+			await retry.click();
+			await expect.poll(() => startDownload).toHaveBeenCalledTimes(2);
+			await expect.element(progress).toHaveAttribute("aria-valuenow", "0");
+		});
+
+		it("is searched and filtered with the models", async () => {
+			const { screen, progress } = await renderDownloads({ "models.list": async () => [imported] });
+			const importedRow = screen.getByTestId("local-model-item-imported");
+			await expect.element(progress).toBeVisible();
+			await expect.element(importedRow).toBeVisible();
+
+			const search = screen.getByRole("searchbox", { name: "Search models" });
+			await search.fill("catalog");
+			await expect.element(importedRow).not.toBeInTheDocument();
+			await expect.element(progress).toBeVisible();
+			await search.fill("");
+
+			await screen.getByRole("button", { name: "Filter models: All models" }).click();
+			await page.getByRole("menuitemradio", { name: "Imported models" }).click();
+			await expect.element(progress).not.toBeInTheDocument();
+			await expect.element(importedRow).toBeVisible();
+		});
+	});
+
 	it("starts a disconnected server", async () => {
 		const connect = vi.fn(async () => ({ ok: true as const }));
 		const { baseElement, tracked } = await renderSettings({

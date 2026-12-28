@@ -30,25 +30,46 @@ type Step = Contribution<typeof OnboardingStep>;
 
 const selectState = (state: OnboardingState) => state;
 
-function isOffered(
-	kernel: ReturnType<typeof useKernel>,
-	showWhen: Step["metadata"]["showWhen"],
-): boolean {
-	return showWhen === undefined || kernel.contextKeys.evaluate(showWhen as WhenExpression);
-}
-
-/** The steps this run shows: those offered when onboarding opened (or now, before it opens), plus a required step. */
+/** The steps this run shows: those offered so far (or applying now, before it opens), plus a required step. */
 function offeredSteps(
-	kernel: ReturnType<typeof useKernel>,
 	implemented: readonly Step[],
+	applicable: ReadonlySet<string>,
 	offered: ReadonlySet<string> | null,
 	required: Step | undefined,
 ): readonly Step[] {
 	return implemented.filter((step) =>
-		offered
-			? offered.has(step.key) || step === required
-			: isOffered(kernel, step.metadata.showWhen),
+		offered ? offered.has(step.key) || step === required : applicable.has(step.key),
 	);
+}
+
+/** Steps ahead of the current one that came to apply after onboarding opened. */
+function lateSteps(
+	implemented: readonly Step[],
+	applicable: ReadonlySet<string>,
+	offered: ReadonlySet<string>,
+	current: Step,
+): readonly string[] {
+	return implemented
+		.slice(implemented.indexOf(current) + 1)
+		.map((step) => step.key)
+		.filter((key) => applicable.has(key) && !offered.has(key));
+}
+
+/** The steps whose `showWhen` holds (or that have none), re-evaluated as context keys change. */
+function useApplicableSteps(steps: readonly Step[]): ReadonlySet<string> {
+	const kernel = useKernel();
+	const subscribe = (onChange: () => void) => kernel.contextKeys.subscribe(onChange);
+	// One string, so an unrelated key changing doesn't render the host again.
+	const read = () =>
+		steps
+			.filter(
+				({ metadata }) =>
+					metadata.showWhen === undefined ||
+					kernel.contextKeys.evaluate(metadata.showWhen as WhenExpression),
+			)
+			.map((step) => step.key)
+			.join("\n");
+	return new Set(useSyncExternalStore(subscribe, read, read).split("\n"));
 }
 
 /** The first step whose `required` condition holds, re-evaluated as context keys change. */
@@ -81,17 +102,19 @@ export function OnboardingHost() {
 	const forced = useContextKey(FORCE_ONBOARDING_KEY);
 	const onboarding = useDomainObject(Onboarding);
 	const state = useDomainObjectState(Onboarding, selectState);
-	const kernel = useKernel();
 	const contributed = useExtensions(OnboardingStep);
 	const implemented = contributed.filter((step) => step.implementation !== undefined);
 	const required = useRequiredStep(implemented);
+	const applicable = useApplicableSteps(implemented);
 	const [closed, setClosed] = useState(false);
-	// Which `showWhen` steps apply is decided once, when onboarding opens.
+	// A `showWhen` step is offered from when its condition holds, until the tour
+	// has passed its place (hardware detection and flags may settle after
+	// onboarding opens), and then stays offered.
 	const [offered, setOffered] = useState<ReadonlySet<string> | null>(null);
 	const [chosen, setChosen] = useState<string | null>(null);
 	const [furthest, setFurthest] = useState(0);
 	const shown = useRef(false);
-	const steps = offeredSteps(kernel, implemented, offered, required);
+	const steps = offeredSteps(implemented, applicable, offered, required);
 	// The current step's footer state and primary action, reported by the step
 	// as it renders (the frame stays mounted across steps, so steps animate).
 	const [chrome, setChrome] = useState<{ stepKey: string; chrome: StepChrome } | null>(null);
@@ -107,8 +130,11 @@ export function OnboardingHost() {
 	const index = current ? steps.indexOf(current) : -1;
 
 	if (index > furthest) setFurthest(index);
-	if (offered === null && tourVisible && current) {
-		setOffered(new Set(steps.map((step) => step.key)));
+	if (tourVisible && current) {
+		const added = offered
+			? lateSteps(implemented, applicable, offered, current)
+			: steps.map((step) => step.key);
+		if (added.length > 0) setOffered(new Set([...(offered ?? []), ...added]));
 	}
 
 	useEffect(() => {

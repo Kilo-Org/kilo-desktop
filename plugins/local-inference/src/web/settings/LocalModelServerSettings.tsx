@@ -93,6 +93,7 @@ import {
 	catalogArtifactKey,
 	installedCatalogSource,
 	type DownloadIdentity,
+	listedDownloads,
 	upsertDownload,
 } from "../catalog/catalog-downloads";
 import { ModelSettingsPanel } from "../models/ModelSettingsPanel";
@@ -103,6 +104,7 @@ import {
 	NoModelsEmptyState,
 } from "../models/ModelManagementStates";
 import {
+	filterDownloads,
 	filterLocalModels,
 	modelSourceFilters,
 	type ModelSourceFilter,
@@ -421,6 +423,12 @@ function LocalModelServerSettingsContent() {
 			return [[catalogArtifactKey(identity, firstCatalogSource), model] as const];
 		}),
 	);
+	const downloadRows = listedDownloads(
+		catalogDownloadRows,
+		addedCatalogArtifacts,
+		firstCatalogSource,
+	);
+	const visibleDownloadRows = filterDownloads(downloadRows, modelSearch, modelSourceFilter);
 	const updateDownload = (download: ModelDownload) => {
 		queryClient.setQueryData<ModelDownload[]>(localInferenceQueryKey("listDownloads"), (current) =>
 			upsertDownload(current, download, firstCatalogSource),
@@ -640,7 +648,7 @@ function LocalModelServerSettingsContent() {
 					) : null}
 					{modelManagementPending ? (
 						<ModelListSkeleton />
-					) : modelRows.length === 0 ? (
+					) : modelRows.length === 0 && downloadRows.length === 0 ? (
 						<NoModelsEmptyState failed={models.isError} catalogEnabled={showCatalogMenu} />
 					) : (
 						<div className="flex min-w-0 flex-col gap-3">
@@ -692,8 +700,11 @@ function LocalModelServerSettingsContent() {
 									</DropdownMenuContent>
 								</DropdownMenu>
 							</div>
-							{visibleModelRows.length > 0 ? (
+							{visibleModelRows.length > 0 || visibleDownloadRows.length > 0 ? (
 								<ModelList
+									downloads={visibleDownloadRows}
+									onCancelDownload={cancelCatalogDownload}
+									onRetryDownload={startCatalogDownload}
 									models={visibleModelRows}
 									catalogModels={catalogModels}
 									loadedModelIds={loadedModelIds}

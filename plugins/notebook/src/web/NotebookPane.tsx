@@ -25,9 +25,11 @@ import {
 	notebookIdOf,
 	notebookOpenState,
 	Notebooks,
+	type NotebookEnvSetupAction,
 } from "../contracts/index.js";
 import { useCloseGuard } from "./close-guards.js";
 import { KiloSignInGate } from "./KiloSignInGate.js";
+import { NotebookEnvHandoverBanner } from "./NotebookEnvHandoverBanner.js";
 import { DESKTOP_SCHEME_PREFIX, notebookHostConnectionArgs, nteractSrc } from "./notebook-frame.js";
 import { notebookThemeMessage, notebookThemeTokensFromDocument } from "./notebook-theme.js";
 
@@ -38,6 +40,17 @@ type RuntimeState =
 
 const RUNTIME_CHECKING: RuntimeState = { status: "checking" };
 const RUNTIME_AVAILABLE: RuntimeState = { status: "available" };
+
+/**
+ * Setup the pane starts on its own, and only for a notebook created in this
+ * session: creating the workspace's first environment is part of making a new
+ * notebook. Installing into an environment that already exists (and any
+ * notebook opened from disk) waits for an explicit click on the banner.
+ */
+const AUTO_SETUP_ACTION = {
+	"needs-create-default": "create-default",
+	"needs-build-yml": "build-yml",
+} as const satisfies Partial<Record<string, NotebookEnvSetupAction>>;
 
 const selectMode = (state: { mode: "light" | "dark" }) => state.mode;
 
@@ -135,8 +148,12 @@ function NotebookPaneContent({
 	const { object, metadata, title } = pane;
 	const notebookId = notebookIdOf(pane);
 	const openState = notebookOpenState(metadata);
+	const handover = useDomainObjectState(Notebooks, (state) =>
+		notebookId ? state.envHandover[notebookId] : undefined,
+	);
 	const viewRef = useRef<HTMLDivElement>(null);
 	const frameRef = useRef<HTMLIFrameElement>(null);
+	const autoStartedRef = useRef<string | null>(null);
 	const frameSrc = notebookId ? nteractSrc(notebookId) : undefined;
 	const desktopFrame = frameSrc?.startsWith(DESKTOP_SCHEME_PREFIX) ?? false;
 	const [retryVersion, setRetryVersion] = useState(0);
@@ -152,20 +169,6 @@ function NotebookPaneContent({
 		: runtimeCheck?.attempt === retryVersion && runtimeCheck.notebooks === notebooks
 			? runtimeCheck.state
 			: RUNTIME_CHECKING;
-	// New untitled notebooks settle their workspace environment.yml before the
-	// frame connects: the daemon picks the environment when the room is created.
-	const untitled = !notebookFileOf(pane);
-	const needsEnvironment = desktopFrame && untitled && directory !== null;
-	const [preparedEnvironment, setPreparedEnvironment] = useState<{
-		readonly runtime: RuntimeState;
-		readonly notebookId: string;
-		readonly directory: string;
-	}>();
-	const environmentReady =
-		!needsEnvironment ||
-		(preparedEnvironment?.runtime === runtime &&
-			preparedEnvironment.notebookId === notebookId &&
-			preparedEnvironment.directory === directory);
 
 	useEffect(() => {
 		if (notebookId || openState === "error" || !notebooks) return;
@@ -202,20 +205,33 @@ function NotebookPaneContent({
 	}, [desktopFrame, notebooks, retryVersion]);
 
 	useEffect(() => {
-		if (!needsEnvironment || !notebookId || !directory || !notebooks) return;
+		if (!desktopFrame || !notebookId || !directory || !notebooks) return;
 		if (runtime.status !== "available") return;
-		let active = true;
-		// Whatever the outcome, the notebook opens: the environment file is a convenience.
-		const open = () => {
-			if (active) setPreparedEnvironment({ runtime, notebookId, directory });
-		};
 		void notebooks.methods
-			.prepareEnvironment({ notebookId, workingDirectory: directory })
-			.then(open, open);
-		return () => {
-			active = false;
-		};
-	}, [directory, needsEnvironment, notebookId, notebooks, runtime]);
+			.inspectEnvironment({ notebookId, workingDirectory: directory })
+			.catch(() => undefined);
+	}, [desktopFrame, directory, notebookId, notebooks, runtime.status]);
+
+	useEffect(() => {
+		if (!desktopFrame || !notebookId || !directory || !notebooks || !handover) return;
+		if (notebookFileOf(pane)) return;
+		if (!(handover.status in AUTO_SETUP_ACTION)) return;
+		const action = AUTO_SETUP_ACTION[handover.status as keyof typeof AUTO_SETUP_ACTION];
+		const key = `${notebookId}\u0000${directory}\u0000${action}`;
+		if (autoStartedRef.current === key) return;
+		autoStartedRef.current = key;
+		void notebooks.methods
+			.setupEnvironment({
+				notebookId,
+				workingDirectory: directory,
+				action,
+				...(handover.envName ? { envName: handover.envName } : {}),
+				...(handover.channels && handover.channels.length > 0
+					? { channels: handover.channels }
+					: {}),
+			})
+			.catch(() => undefined);
+	}, [desktopFrame, directory, handover, notebookId, notebooks, pane]);
 
 	useEffect(() => {
 		if (!frameSrc || !notebookId) return;
@@ -374,27 +390,62 @@ function NotebookPaneContent({
 						</Button>
 					</EmptyContent>
 				</Empty>
-			) : !environmentReady ? (
-				<Waiting
-					qaId="notebook-environment-preparing"
-					title="Preparing the notebook environment…"
-				/>
 			) : (
-				// Deliberately no `sandbox` attribute. The trusted nteract application is
-				// isolated from the app renderer by its dedicated protocol origin and CSP.
-				// Untrusted notebook output is separately confined in output-frame.html.
-				// Sandboxing this application frame while granting both scripts and its own
-				// origin would add no boundary and would interfere with browser capabilities
-				// the notebook shell legitimately uses.
-				// react-doctor-disable-next-line react-doctor/iframe-missing-sandbox
-				<iframe
-					ref={frameRef}
-					src={frameSrc}
-					title="nteract notebook"
-					className="min-h-0 flex-1 border-0"
-					allow="clipboard-read; clipboard-write; fullscreen"
-					data-qa-id="notebook-frame"
-				/>
+				<>
+					{handover && notebookId && directory && notebooks ? (
+						<NotebookEnvHandoverBanner
+							handover={handover}
+							onSetup={(action: NotebookEnvSetupAction) => {
+								void notebooks.methods
+									.setupEnvironment({
+										notebookId,
+										workingDirectory: directory,
+										action,
+										...(handover.envName ? { envName: handover.envName } : {}),
+										...(handover.channels && handover.channels.length > 0
+											? { channels: handover.channels }
+											: {}),
+									})
+									.catch(() => undefined);
+							}}
+							onUseDefaults={() => {
+								void notebooks.methods
+									.addDefaultChannel({
+										notebookId,
+										workingDirectory: directory,
+										channel: "defaults",
+									})
+									.catch(() => undefined);
+							}}
+							onDismiss={() => {
+								void notebooks.methods
+									.dismissEnvironmentHandover({ notebookId })
+									.catch(() => undefined);
+							}}
+							onCancel={() => {
+								if (!handover.jobId) return;
+								void notebooks.methods
+									.cancelEnvironmentSetup({ notebookId, jobId: handover.jobId })
+									.catch(() => undefined);
+							}}
+						/>
+					) : null}
+					{/* Deliberately no `sandbox` attribute. The trusted nteract application is
+					isolated from the app renderer by its dedicated protocol origin and CSP.
+					Untrusted notebook output is separately confined in output-frame.html.
+					Sandboxing this application frame while granting both scripts and its own
+					origin would add no boundary and would interfere with browser capabilities
+					the notebook shell legitimately uses. */}
+					{/* react-doctor-disable-next-line react-doctor/iframe-missing-sandbox */}
+					<iframe
+						ref={frameRef}
+						src={frameSrc}
+						title="nteract notebook"
+						className="min-h-0 flex-1 border-0"
+						allow="clipboard-read; clipboard-write; fullscreen"
+						data-qa-id="notebook-frame"
+					/>
+				</>
 			)}
 		</div>
 	);

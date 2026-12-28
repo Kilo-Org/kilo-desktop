@@ -94,6 +94,9 @@ export interface CondaRepodataFilter {
 export interface CondaCreateFromFileRequest {
 	readonly file: string;
 	readonly name?: string;
+	readonly prefix?: string;
+	readonly extraPackages?: readonly string[];
+	readonly channels?: readonly string[];
 }
 
 export interface CondaBackend {

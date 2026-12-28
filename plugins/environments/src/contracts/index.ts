@@ -41,7 +41,10 @@ import {
 	condaPackagesUpdateResultSchema,
 	condaRepodataFindInputSchema,
 	condaRepodataFindResultSchema,
+	environmentFilePathSchema,
 	environmentNameSchema,
+	envPrefixSchema,
+	isYamlEnvFilePath,
 	matchSpecSchema,
 } from "./providers/conda";
 
@@ -283,6 +286,64 @@ export function condaExecutable(
 	return `${prefixPath.replace(/\/+$/, "")}/bin/${name}`;
 }
 
+export const condaRuntimeCreateInputSchema = ensureEnvironmentInputSchema;
+
+export const workspaceChannelSummaryResultSchema = z.object({
+	available: z.boolean(),
+	channels: condaChannelsListResultSchema,
+	channelPolicies: condaChannelPoliciesResultSchema,
+	envsDirs: z.array(z.string().min(1)),
+});
+export type WorkspaceChannelSummaryResult = z.infer<typeof workspaceChannelSummaryResultSchema>;
+
+export const workspaceEnvCreateInputSchema = z.object({
+	name: environmentNameSchema,
+	packages: z.array(matchSpecSchema).optional(),
+	channels: z.array(channelSchema).min(1).optional(),
+});
+export type WorkspaceEnvCreateInput = z.infer<typeof workspaceEnvCreateInputSchema>;
+
+export const workspaceEnvBuildFromFileInputSchema = z.object({
+	file: environmentFilePathSchema.refine(isYamlEnvFilePath, {
+		message: "File must be a YAML environment file (.yml or .yaml).",
+	}),
+	name: environmentNameSchema.optional(),
+	prefix: envPrefixSchema.optional(),
+	ensureIpykernel: z.boolean().optional(),
+	channels: z.array(channelSchema).min(1).optional(),
+});
+export type WorkspaceEnvBuildFromFileInput = z.infer<typeof workspaceEnvBuildFromFileInputSchema>;
+
+/**
+ * User-visible workspace conda operations backed by the shared conda bridge.
+ * Always available when the bridge payload exists (regardless of
+ * `environments-feature`), so notebook handover creates real environments
+ * in the user's configured `envs_dirs` (or from `environment.yml`) and
+ * surfaces the exact same org policy and Anaconda sign-in errors.
+ */
+export const WorkspaceConda = defineDomainObject({
+	id: "kilo.environments/workspace-conda",
+	home: "main",
+	description: "On-demand workspace conda environment setup and inspection for notebook hosts.",
+	state: z.object({}),
+	methods: {
+		channelSummary: method(nothing, workspaceChannelSummaryResultSchema),
+		listEnvironments: method(nothing, z.array(condaEnvSchema)),
+		listPackages: method(condaPackagesListInputSchema, condaPackagesListResultSchema),
+		createWorkspaceEnv: method(workspaceEnvCreateInputSchema, condaEnvsCreateResultSchema),
+		buildFromEnvironmentYml: method(
+			workspaceEnvBuildFromFileInputSchema,
+			condaEnvsCreateResultSchema,
+		),
+		installIntoTarget: method(condaPackagesInstallInputSchema, condaPackagesInstallResultSchema),
+		addChannel: method(condaChannelsAddInputSchema, condaChannelsListResultSchema),
+		cancelJob: method(cancelInputSchema, cancelResultSchema),
+	},
+	events: {
+		"job-progress": jobProgressEventSchema,
+	},
+});
+
 export const ENVIRONMENTS_DEFINITIONS: PluginDefinitions = {
-	domainObjects: [Conda, CondaRuntime],
+	domainObjects: [Conda, CondaRuntime, WorkspaceConda],
 };

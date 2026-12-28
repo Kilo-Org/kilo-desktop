@@ -68,6 +68,7 @@ import {
 	ENVIRONMENTS_DEFINITIONS,
 	ENVIRONMENTS_FLAG,
 	ENVIRONMENTS_PLUGIN_ID,
+	WorkspaceConda,
 } from "../contracts/index";
 import { createEnvironmentsMainEntry, type EnvironmentsMainOptions } from "./entry";
 import type { CondaBackend } from "./providers/conda/CondaBackend";
@@ -388,6 +389,7 @@ export async function bootEnvironmentsMain(options: BootOptions = {}) {
 		list.find((candidate) => candidate.key === `${ENVIRONMENTS_PLUGIN_ID}/${id}`);
 	const conda = () => main.kernelSdk.domainObjects.get(Conda)!;
 	const condaRuntime = () => main.kernelSdk.domainObjects.get(CondaRuntime)!;
+	const workspaceConda = () => main.kernelSdk.domainObjects.get(WorkspaceConda)!;
 	const tool = (id: string) => own(main.kernelSdk.extensions.list(Tool), id);
 	const callTool = (id: string, input: unknown = {}) => {
 		const { implementation } = tool(id)!;
@@ -422,6 +424,7 @@ export async function bootEnvironmentsMain(options: BootOptions = {}) {
 		tracked,
 		conda,
 		condaRuntime,
+		workspaceConda,
 		tool,
 		callTool,
 		chatConfigContribution,

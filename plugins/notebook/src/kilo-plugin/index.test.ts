@@ -1106,26 +1106,52 @@ describe("nteract Kilo plugin", () => {
 			});
 		});
 
-		it("asks about unapproved channels when a removal clears every unapproved package", async () => {
+		it("rejects conda mutations via notebooks_dependencies and notebooks_run_cell and directs to KD conda tools", async () => {
 			const session = approvalSession({
-				conda: { dependencies: ["evil-pkg", "numpy"], channels: ["my-org"] },
-				fingerprint: "deps-1",
-				trust: { status: "untrusted", needsApproval: true, approvedCondaDependencies: ["numpy"] },
+				conda: { dependencies: ["numpy"], channels: ["defaults"] },
 			});
-			const ask = approving();
+			const hooks = await hooksFor(session);
 
-			await (
-				await hooksFor(session)
-			).tool.notebooks_dependencies.execute(
-				{ notebook_id: NOTEBOOK_ID, action: "remove", packages: ["evil-pkg"] },
-				contextWithAsk(ask),
-			);
+			await expect(
+				hooks.tool.notebooks_dependencies.execute(
+					{ notebook_id: NOTEBOOK_ID, action: "add", packages: ["pandas"] },
+					contextWithAsk(approving()),
+				),
+			).rejects.toThrow(/desktop_environments_conda_/);
+			await expect(
+				hooks.tool.notebooks_dependencies.execute(
+					{ notebook_id: NOTEBOOK_ID, action: "remove", packages: ["numpy"] },
+					contextWithAsk(approving()),
+				),
+			).rejects.toThrow(/desktop_environments_conda_/);
+			await expect(
+				hooks.tool.notebooks_run_cell.execute(
+					{ notebook_id: NOTEBOOK_ID, code: "import pandas", dependencies: ["pandas"] },
+					contextWithAsk(approving()),
+				),
+			).rejects.toThrow(/desktop_environments_conda_/);
+			expect(session.addDependencies).not.toHaveBeenCalled();
+			expect(session.removeDependencies).not.toHaveBeenCalled();
+		});
 
-			expect(ask.mock.calls[0]?.[0]).toMatchObject({
-				patterns: ["conda channel: my-org"],
-				always: [],
+		it("rejects explicit package_manager=conda even on an uninitialized notebook", async () => {
+			const session = approvalSession({
+				uv: { dependencies: ["numpy"] },
 			});
-			expect(session.removeDependencies).toHaveBeenCalledOnce();
+			const hooks = await hooksFor(session);
+
+			await expect(
+				hooks.tool.notebooks_dependencies.execute(
+					{
+						notebook_id: NOTEBOOK_ID,
+						action: "add",
+						packages: ["pandas"],
+						package_manager: "conda",
+					},
+					contextWithAsk(approving()),
+				),
+			).rejects.toThrow(/desktop_environments_conda_/);
+			expect(session.addDependencies).not.toHaveBeenCalled();
 		});
 
 		it("asks about unapproved conda channels when every package is approved", async () => {

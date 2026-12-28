@@ -1335,6 +1335,68 @@ describe("ElectronNotebookHostService", () => {
 			os.homedir(),
 		);
 	});
+
+	it("handles conda.requestEnvironmentSetup and emits kernel.start command on triggerKernelStart", async () => {
+		let acceptSetup: boolean | void = true;
+		const requested: unknown[] = [];
+		const service = new ElectronNotebookHostService({
+			platform: fakePlatform(),
+			socketPath: "/tmp/nightly.sock",
+			onEnvironmentSetupRequested: (request) => {
+				requested.push(request);
+				return acceptSetup;
+			},
+		});
+		await service.connect(
+			port(),
+			{
+				notebookId: "669d39ec-39d6-4160-815c-b46e170cde8d",
+				workSessionId: "kilo-1",
+				title: "Analysis",
+				workingDirectory: "/work/proj",
+			},
+			"91",
+		);
+		service.setDefaultSaveDirectory("669d39ec-39d6-4160-815c-b46e170cde8d", "/work/proj");
+
+		await expect(
+			(handler.invoke as (method: string, params: unknown) => Promise<unknown>)(
+				"conda.requestEnvironmentSetup",
+				{
+					reason: "CondaEnvYmlMissing",
+					ymlPath: "/work/proj/environment.yml",
+					envName: "proj",
+					python: ">=3.11,<3.13",
+				},
+			),
+		).resolves.toEqual({ accepted: true });
+		expect(requested).toEqual([
+			{
+				notebookId: "669d39ec-39d6-4160-815c-b46e170cde8d",
+				reason: "CondaEnvYmlMissing",
+				workingDirectory: "/work/proj",
+				ymlPath: "/work/proj/environment.yml",
+				envName: "proj",
+				python: ">=3.11,<3.13",
+			},
+		]);
+
+		acceptSetup = false;
+		await expect(
+			(handler.invoke as (method: string, params: unknown) => Promise<unknown>)(
+				"conda.requestEnvironmentSetup",
+				{
+					reason: "HostCondaSetupRequired",
+				},
+			),
+		).resolves.toEqual({ accepted: false });
+
+		expect(service.triggerKernelStart("669d39ec-39d6-4160-815c-b46e170cde8d")).toBe(true);
+		expect(server.emit).toHaveBeenCalledWith("command", {
+			id: "kernel.start",
+			payload: undefined,
+		});
+	});
 });
 
 describe("ElectronNotebookHostService daemon authentication wiring", () => {

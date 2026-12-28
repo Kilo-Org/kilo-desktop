@@ -3,6 +3,7 @@ import path from "node:path";
 
 import { createNotebookMainEntry } from "./entry.js";
 import { ElectronNotebookHostService } from "./runtime/ElectronNotebookHostService.js";
+import type { OpenEnvironmentHostRegistration } from "./runtime/NotebookEnvironmentHost.js";
 import type { OpenTelemetryRegistration } from "./runtime/NotebookTelemetryPermission.js";
 import { translateAsarToUnpackedPath } from "./runtimed-node.js";
 
@@ -25,6 +26,15 @@ const openNativeTelemetryRegistration: OpenTelemetryRegistration = async (option
 		: null;
 };
 
+const openNativeEnvironmentHostRegistration: OpenEnvironmentHostRegistration = async (options) => {
+	const { default: runtime } = (await import("@runtimed/node")) as unknown as {
+		default: { openEnvironmentHostRegistration?: OpenEnvironmentHostRegistration };
+	};
+	return typeof runtime.openEnvironmentHostRegistration === "function"
+		? runtime.openEnvironmentHostRegistration(options)
+		: null;
+};
+
 function runtimedNodeEntry(): string | undefined {
 	try {
 		return translateAsarToUnpackedPath(createRequire(import.meta.url).resolve("@runtimed/node"));
@@ -43,5 +53,6 @@ export const notebookMainEntry = createNotebookMainEntry({
 	resolveRuntimedNodeEntry: runtimedNodeEntry,
 	openTrustSession: openNativeTrustSession,
 	openTelemetryRegistration: openNativeTelemetryRegistration,
+	openEnvironmentHostRegistration: openNativeEnvironmentHostRegistration,
 	originStorageDir: (storageDir) => path.join(storageDir, "..", "notebook"),
 });

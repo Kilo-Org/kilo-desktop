@@ -376,4 +376,125 @@ describe("kilo.environments in main", () => {
 			expect(host.openSettings).not.toHaveBeenCalled();
 		});
 	});
+
+	describe("workspace conda handover domain object", () => {
+		it("works even while environments-feature is off and reports channels/policies", async () => {
+			const { workspaceConda } = await boot({
+				flag: false,
+				answers: {
+					prefixOptions: { envsDirs: ["/opt/conda/envs"], channels: ["acme/main", "defaults"] },
+					channelPolicies: {
+						channels: [
+							{
+								channel: "acme/main",
+								entries: [
+									{
+										baseUrl: "https://repo.anaconda.cloud/repo/acme/main",
+										org: "acme",
+										policyId: BLOCKED_POLICY_ID,
+										policyName: "No critical CVEs",
+										lookupFailed: false,
+									},
+								],
+							},
+						],
+					},
+				},
+			});
+
+			await expect(workspaceConda().methods.channelSummary(undefined)).resolves.toEqual({
+				available: true,
+				channels: ["acme/main", "defaults"],
+				channelPolicies: {
+					channels: [
+						{
+							channel: "acme/main",
+							entries: [
+								{
+									baseUrl: "https://repo.anaconda.cloud/repo/acme/main",
+									org: "acme",
+									policyId: BLOCKED_POLICY_ID,
+									policyName: "No critical CVEs",
+									lookupFailed: false,
+								},
+							],
+						},
+					],
+				},
+				envsDirs: ["/opt/conda/envs"],
+			});
+		});
+
+		it("creates named workspace environments, emits job-progress, and invalidates conda read cache", async () => {
+			const { conda, workspaceConda, bridges } = await boot({
+				answers: {
+					list: [],
+					create: { name: "ws-notebook", prefix: "/opt/conda/envs/ws-notebook" },
+				},
+			});
+
+			await conda().methods.listEnvironments(undefined);
+			const events: string[] = [];
+			workspaceConda().on("job-progress", (event) => events.push(event.status));
+
+			const result = await workspaceConda().methods.createWorkspaceEnv({
+				name: "ws-notebook",
+				packages: ["ipykernel", "pandas"],
+				channels: ["defaults"],
+			});
+
+			expect(result.environment).toEqual({
+				name: "ws-notebook",
+				prefix: "/opt/conda/envs/ws-notebook",
+			});
+			await expect.poll(() => events).toEqual(["queued", "running", "running", "succeeded"]);
+
+			await conda().methods.listEnvironments(undefined);
+			expect(bridges[0]!.calls.filter((call) => call.method === "list")).toHaveLength(2);
+		});
+
+		it("builds from environment.yml and installs ipykernel when missing in the created prefix", async () => {
+			const { workspaceConda, bridges } = await boot({
+				answers: {
+					createFromFile: { name: "proj", prefix: "/opt/conda/envs/proj" },
+					listPackages: [{ name: "python", version: "3.12", build: "0", channel: "defaults" }],
+					install: { jobId: "", envName: "proj", installed: [] },
+				},
+			});
+
+			const result = await workspaceConda().methods.buildFromEnvironmentYml({
+				file: "/work/environment.yml",
+				ensureIpykernel: true,
+				channels: ["defaults"],
+			});
+
+			expect(result.environment).toEqual({ name: "proj", prefix: "/opt/conda/envs/proj" });
+			expect(bridges[0]!.calls.map((call) => call.method)).toEqual([
+				"createFromFile",
+				"listPackages",
+				"install",
+			]);
+			expect(bridges[0]!.calls[2]!.args[0]).toMatchObject({
+				prefix: "/opt/conda/envs/proj",
+				packages: ["ipykernel"],
+			});
+		});
+
+		it("propagates policy errors verbatim from buildFromEnvironmentYml", async () => {
+			const { workspaceConda } = await boot({
+				answers: {
+					createFromFile: () => {
+						throw blockedByPolicy();
+					},
+				},
+			});
+
+			await expect(
+				workspaceConda().methods.buildFromEnvironmentYml({
+					file: "/work/environment.yml",
+					ensureIpykernel: true,
+				}),
+			).rejects.toThrow("POLICY_BLOCKED:");
+		});
+	});
 });

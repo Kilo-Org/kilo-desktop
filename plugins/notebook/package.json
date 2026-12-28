@@ -26,8 +26,10 @@
 	},
 	"dependencies": {
 		"@kilo-desktop/kernel": "workspace:*",
+		"@kilo-desktop/plugin-anaconda": "workspace:*",
 		"@kilo-desktop/plugin-chat": "workspace:*",
 		"@kilo-desktop/plugin-core": "workspace:*",
+		"@kilo-desktop/plugin-environments": "workspace:*",
 		"@kilo-desktop/plugin-shell": "workspace:*",
 		"@kilo-desktop/plugin-work-sessions": "workspace:*",
 		"@kilo-desktop/ui": "workspace:*",
@@ -35,6 +37,7 @@
 		"lucide-react": "catalog:",
 		"react": "^19.3.1",
 		"react-dom": "^19.3.1",
+		"yaml": "^2.9.1",
 		"zod": "catalog:"
 	},
 	"peerDependencies": {
@@ -42,6 +45,7 @@
 	},
 	"devDependencies": {
 		"7zip-bin-full": "^26.2.1",
+		"@kilo-desktop/plugin-local-inference": "workspace:*",
 		"@runtimed/node": "0.9.0",
 		"@tailwindcss/vite": "^4.3.5",
 		"@testing-library/react": "^16.3.2",

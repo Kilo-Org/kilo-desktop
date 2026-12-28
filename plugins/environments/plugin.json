@@ -31,6 +31,11 @@
 			"id": "conda-runtime",
 			"home": "main",
 			"description": "Conda environments plugins own (e.g. the local model server's), created on demand."
+		},
+		{
+			"id": "workspace-conda",
+			"home": "main",
+			"description": "On-demand workspace conda environment setup and inspection for notebook hosts."
 		}
 	],
 	"contributes": {

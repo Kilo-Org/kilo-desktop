@@ -99,6 +99,11 @@ plugin uses the stable singleton, independently of Kilo Desktop's own release tr
   WebMCP relay continues to own notebook-panel navigation tools.
 - Opening a notebook in another desktop window and cloning a sidecar notebook are explicitly
   unsupported host operations rather than silent no-ops.
+- Conda environments for notebooks are owned by Kilo Desktop (`kilo.environments/workspace-conda`
+  via `anaconda-desktop-bridge`), with `runtimed` spawned with `--conda-pool-size 0` and an
+  in-memory `EnvironmentHost` (`host_managed`, `conda_first`) lease; `NotebookPane` renders KD's
+  non-blocking handover banner (including org policy errors and Anaconda sign-in) and signals
+  `kernel.start` once the environment is ready.
 - Blob content still uses runtimed's loopback HTTP server. Moving blobs behind the custom protocol
   could further tighten the notebook CSP later; runtime frames already use only the MessagePort.
 

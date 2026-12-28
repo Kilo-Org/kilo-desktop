@@ -122,6 +122,24 @@ export const environmentsData = {
 			{ name: "e2e-alpha", version: "1.0.0", channel: "defaults" },
 		],
 	},
+	/** Environment detail navigation and header actions. */
+	detailActions: {
+		cloneEnvName: "e2e-detail-clone",
+		deleteEnvName: "e2e-detail-delete",
+		cloneNamePrefix: "e2e-detail-copy",
+	},
+	/** Create environment with a selected package. */
+	createPackage: {
+		envNamePrefix: "e2e-create-pkg",
+	},
+	/** Anaconda.org install links routed into the environments page. */
+	installLink: {
+		envName: "e2e-install-link-target",
+		createEnvNamePrefix: "e2e-install-link-new",
+		searchQuery: "install-link-target",
+		searchNoMatchQuery: "no-such-link-env-xyz",
+		invalidMessage: "This install link is invalid.",
+	},
 	/**
 	 * Assertion budget for the bridge's solver preview and install/remove jobs.
 	 * A cold solver or package transaction can exceed Playwright's default

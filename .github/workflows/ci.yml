@@ -280,7 +280,9 @@ jobs:
   # supported desktop platforms. This replaces, rather than repeats, PR e2e,
   # and is the first Windows e2e run a change gets. Each platform's suite is
   # split across shards by recorded test time (scripts/test-durations/e2e.json);
-  # each shard packages its own app.
+  # each shard packages its own app. These jobs decide how long a merge takes.
+  # Setup and packaging are ~2 min of each, and past four shards the longest
+  # spec file sets the time, so more would only cost runners.
   e2e-merge:
     if: github.event_name == 'merge_group'
     strategy:
@@ -288,22 +290,31 @@ jobs:
       matrix:
         include:
           - os: blacksmith-6vcpu-macos-latest
-            shard: 1/2
+            shard: 1/4
             shard-name: blacksmith-6vcpu-macos-latest-1
           - os: blacksmith-6vcpu-macos-latest
-            shard: 2/2
+            shard: 2/4
             shard-name: blacksmith-6vcpu-macos-latest-2
+          - os: blacksmith-6vcpu-macos-latest
+            shard: 3/4
+            shard-name: blacksmith-6vcpu-macos-latest-3
+          - os: blacksmith-6vcpu-macos-latest
+            shard: 4/4
+            shard-name: blacksmith-6vcpu-macos-latest-4
           - os: blacksmith-8vcpu-windows-2025
-            shard: 1/3
+            shard: 1/4
             shard-name: blacksmith-8vcpu-windows-2025-1
           - os: blacksmith-8vcpu-windows-2025
-            shard: 2/3
+            shard: 2/4
             shard-name: blacksmith-8vcpu-windows-2025-2
           - os: blacksmith-8vcpu-windows-2025
-            shard: 3/3
+            shard: 3/4
             shard-name: blacksmith-8vcpu-windows-2025-3
+          - os: blacksmith-8vcpu-windows-2025
+            shard: 4/4
+            shard-name: blacksmith-8vcpu-windows-2025-4
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 12
     concurrency:
       group: e2e-merge-${{ matrix.shard-name }}-${{ github.ref }}
       cancel-in-progress: true

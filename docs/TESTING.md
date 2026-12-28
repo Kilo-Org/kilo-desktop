@@ -47,8 +47,8 @@ Playwright runs two workers locally and one per 2 vCPUs in CI (4 on the
 8-vCPU Windows and Linux runners, 3 on macOS, 2 on 4-vCPU Linux), set by the `run-e2e` action
 (`E2E_WORKERS` overrides; set `1` to serialize while debugging). Each worker owns its app and profile and stops only its own
 process tree; orphaned app instances are swept once in global setup and
-teardown. PR E2E runs in up to ten Linux shards (under xvfb), the macOS merge-queue leg in two and the Windows
-merge-queue leg in three (`E2E_SHARD=current/total`), so the merge queue is the first Windows E2E
+teardown. PR E2E runs in up to ten Linux shards (under xvfb), the macOS and Windows
+merge-queue legs in four each (`E2E_SHARD=current/total`), so the merge queue is the first Windows E2E
 run a change gets; `e2e-merge-report` merges each platform's shard reports into one HTML report. Shards split spec files by recorded test time
 (`scripts/test-durations/e2e.json`, read by `e2e/utils/shard-specs.ts`) so the
 slow specs do not stack on one shard; a spec with no recorded time gets the

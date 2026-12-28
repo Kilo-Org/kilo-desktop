@@ -129,7 +129,8 @@ function checkoutsMoved(gitPaths: readonly string[]): ReadonlySet<string> {
  * - Reads are single-flight per folder: a change during one is remembered and
  *   read once when it settles, since git processes can't be taken back.
  * - A failed read keeps what was known, and failing to read the working tree
- *   doesn't cost the branch; `unavailable` is only for a folder
+ *   doesn't cost the branch (the last known one is kept until the branch is
+ *   another); `unavailable` is only for a folder
  *   that was never read.
  */
 export function activateRepositories(
@@ -253,7 +254,9 @@ function createFollower(
 			details(main, directory, parts.has("details")),
 		]);
 		const observedAt = now();
-		const last = entryOf(directory)?.workingTree ?? null;
+		const known = entryOf(directory);
+		// What was ahead, behind and changed says nothing about another branch.
+		const last = known?.branch === branch ? known.workingTree : null;
 		const entry: RepositoryEntry = {
 			kind: "regular",
 			mainDirectory: main,
@@ -293,7 +296,11 @@ function createFollower(
 		followed = next;
 		const entries = Object.entries(ctx.state.byDirectory);
 		const kept = entries.filter(([directory]) => next.has(directory));
-		if (kept.length < entries.length) ctx.setState({ byDirectory: Object.fromEntries(kept) });
+		if (kept.length < entries.length) {
+			ctx.setState({ byDirectory: Object.fromEntries(kept) });
+			const mains = new Set(kept.map(([, { mainDirectory }]) => mainDirectory));
+			for (const main of knownDetails.keys()) if (!mains.has(main)) knownDetails.delete(main);
+		}
 		if (!started) return new Set();
 		for (const directory of added) readFully(directory);
 		return added;
@@ -326,6 +333,7 @@ function createFollower(
 	}
 
 	function filesChanged({ gitPaths, otherPaths }: RepositoryChanges): void {
+		if (!started) return;
 		const onScreen = shown();
 		if (gitPaths.length > 0) for (const directory of onScreen) read(directory, EVERYTHING);
 		else {
@@ -346,7 +354,10 @@ function createFollower(
 				.map(mainOf),
 		);
 		for (const directory of followed) {
-			if (!onScreen.has(directory) && mains.has(mainOf(directory))) read(directory, BRANCH);
+			if (onScreen.has(directory)) continue;
+			// Not read yet, or not readable then: any of these could be its HEAD.
+			const unplaced = !entryOf(directory)?.mainDirectory;
+			if (unplaced || mains.has(mainOf(directory))) read(directory, BRANCH);
 		}
 	}
 

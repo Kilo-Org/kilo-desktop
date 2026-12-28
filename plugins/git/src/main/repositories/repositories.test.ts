@@ -24,6 +24,8 @@ class FakeGit implements RepositorySource {
 	readonly files = new Map<string, number>();
 	readonly reads: string[] = [];
 	failStatus = false;
+	/** The folder `type` fails for. */
+	failType: string | null = null;
 	/** Holds the next `status` until released. */
 	hold: Promise<void> | null = null;
 
@@ -35,7 +37,8 @@ class FakeGit implements RepositorySource {
 	}
 	async type(directory: string): Promise<GitRepositoryType> {
 		this.#read("type", directory);
-		if (directory === "/outside") throw new Error("not in a workspace");
+		if (directory === "/outside" || directory === this.failType)
+			throw new Error("not in a workspace");
 		if (!this.branches.has(directory)) return { kind: "missing" };
 		return {
 			kind: "regular",
@@ -124,6 +127,7 @@ describe("kilo.git/repositories", () => {
 		const host = await boot();
 
 		await host.show([WORKTREE], false);
+		host.changeFiles("/app/.git/HEAD");
 		await settle(QUIET_MS);
 
 		expect(host.git.reads).toEqual([]);
@@ -219,17 +223,38 @@ describe("kilo.git/repositories", () => {
 		expect(host.git.count(`status ${WORKTREE}`)).toBe(before + 2);
 	});
 
-	it("keeps showing the branch, and the last known changes, when git status fails", async () => {
+	it("keeps the last known changes when git status fails, until the branch is another", async () => {
 		const host = await boot();
 		host.git.files.set(WORKTREE, 2);
 		await showWorktree(host);
+		const before = host.git.count(`branch ${WORKTREE}`);
 
 		host.git.failStatus = true;
+		host.area.refresh(WORKTREE);
+		await vi.waitFor(() => expect(host.git.count(`branch ${WORKTREE}`)).toBe(before + 1), WAIT);
+		await settle();
+		expect(host.at(WORKTREE)).toMatchObject({
+			branch: "kilo/fix",
+			workingTree: { filesChanged: 2 },
+		});
+
 		host.git.branches.set(WORKTREE, "kilo/other");
 		host.changeFiles("/app/.git/worktrees/fix/HEAD");
-
 		await vi.waitFor(() => expect(host.at(WORKTREE)?.branch).toBe("kilo/other"), WAIT);
-		expect(host.at(WORKTREE)?.workingTree?.filesChanged).toBe(2);
+		expect(host.at(WORKTREE)?.workingTree).toBeNull();
+	});
+
+	it("reads a background worktree again that could not be read at first", async () => {
+		const git = new FakeGit();
+		git.failType = WORKTREE;
+		const host = await boot({ git });
+		await host.show([]);
+		await vi.waitFor(() => expect(host.at(WORKTREE)?.kind).toBe("unavailable"), WAIT);
+
+		git.failType = null;
+		host.changeFiles("/app/.git/worktrees/fix/HEAD");
+
+		await vi.waitFor(() => expect(host.at(WORKTREE)?.branch).toBe("kilo/fix"), WAIT);
 	});
 
 	it("reads a folder again after a git action in it", async () => {

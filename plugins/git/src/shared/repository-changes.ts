@@ -43,7 +43,7 @@ export interface RepositoryChanges {
 
 export function normalizePath(value: string): string {
 	const slashed = value.replace(/\\/g, "/").replace(/\/+$/, "");
-	return /^[a-z]:\//i.test(slashed) ? slashed.toLowerCase() : slashed;
+	return /^[a-z]:(?:\/|$)/i.test(slashed) ? slashed.toLowerCase() : slashed;
 }
 
 /** Hears file changes that can matter to a repository, debounced with a max wait and without git's noise. */

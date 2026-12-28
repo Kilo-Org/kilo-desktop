@@ -29,6 +29,7 @@ import type {
 import {
 	bootGitMain,
 	chat,
+	settle,
 	stopGitMains,
 	workSession as session,
 	type MemoryStorage,
@@ -299,6 +300,21 @@ describe("kilo.git/pull-requests", () => {
 			() => expect(host.state().byDirectory["/app"]?.snapshot.pullRequest).toEqual(PULL_REQUEST),
 			WAIT,
 		);
+
+		// Nothing is asked of GitHub for a hidden app; becoming visible catches up.
+		await host.pullRequests.methods.setActive({
+			windowId: "main",
+			directories: [],
+			visible: false,
+		});
+		const asked = lookups.single.length;
+		repositories.emit("branch-changed", {
+			directory: "/app",
+			branch: "main",
+			previous: "kilo/fix",
+		});
+		await settle(20);
+		expect(lookups.single).toHaveLength(asked);
 	});
 
 	it("describes what a pull request would contain", async () => {

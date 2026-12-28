@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 
+import type { DomainObjectHandle } from "@kilo-desktop/kernel";
 import { useDomainObject, useDomainObjectState } from "@kilo-desktop/kernel/web";
 
 import { Repositories, type RepositoryEntry } from "../../contracts";
@@ -9,6 +10,23 @@ export function useKnownRepository(directory: string | null): RepositoryEntry | 
 	return useDomainObjectState(Repositories, (state) =>
 		directory ? state.byDirectory[directory] : undefined,
 	);
+}
+
+export type RepositoriesHandle = DomainObjectHandle<typeof Repositories>;
+
+/** Folders each handle is being asked to read, so views showing the same one ask once. */
+const asking = new WeakMap<RepositoriesHandle, Set<string>>();
+
+/** Has `directory` read again, unless that was asked and not answered yet. */
+export function refreshRepository(repositories: RepositoriesHandle, directory: string): void {
+	const directories = asking.get(repositories) ?? new Set();
+	asking.set(repositories, directories);
+	if (directories.has(directory)) return;
+	directories.add(directory);
+	void repositories.methods
+		.refresh({ directory })
+		.catch(() => undefined)
+		.finally(() => directories.delete(directory));
 }
 
 /**
@@ -22,10 +40,10 @@ export function useRepository(directory: string | null): RepositoryEntry | undef
 	const unknown = entry === undefined;
 	useEffect(() => {
 		if (!repositories || !directory) return;
-		const refresh = () => void repositories.methods.refresh({ directory }).catch(() => undefined);
-		if (unknown) refresh();
-		window.addEventListener("focus", refresh);
-		return () => window.removeEventListener("focus", refresh);
+		const onFocus = () => refreshRepository(repositories, directory);
+		if (unknown) onFocus();
+		window.addEventListener("focus", onFocus);
+		return () => window.removeEventListener("focus", onFocus);
 	}, [repositories, directory, unknown]);
 	return entry;
 }

@@ -497,7 +497,9 @@ export function activatePullRequests(
 	prCtx!.domainObjects.track(Repositories, {
 		added: (handle) => {
 			stopRepositories = handle.on("branch-changed", ({ directory }) => {
-				if (started && targets.some((target) => target.directory === directory)) {
+				// While hidden, becoming visible looks everything up again.
+				if (!started || !(isVisible() || shouldPollInBackground())) return;
+				if (targets.some((target) => target.directory === directory)) {
 					void scheduler.request(directory, false);
 				}
 			});

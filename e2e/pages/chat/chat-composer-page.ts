@@ -539,6 +539,39 @@ export class ChatComposerPage {
 		});
 	}
 
+	/** Types `text` and presses Enter twice back-to-back, before the first turn can settle. */
+	async sendWithDoubleEnter(text: string): Promise<void> {
+		await this.typeMessage(text);
+		await this.pressKey("Enter");
+		await this.pressKey("Enter");
+	}
+
+	/**
+	 * The composer still holds `expected` exactly as typed, whitespace
+	 * included — raw `textContent` because `getText` trims it away.
+	 */
+	async verifyComposerKeepsDraft(expected: string): Promise<void> {
+		const draft = await this.messageInput().evaluate((element) => element.textContent ?? "");
+		expect(draft, "The composer should keep its whitespace draft").toBe(expected);
+	}
+
+	/** Nothing waits in the composer's queue shelf. */
+	async verifyQueueEmpty(): Promise<void> {
+		await expectElementToHaveCount(getLocatorByTestId("kilo-composer-queue"), 0, {
+			message: "No prompt should be waiting in the composer queue",
+		});
+	}
+
+	/** The chat is mid-turn: Stop generating shows and Send is gone. */
+	async verifyChatWorking(): Promise<void> {
+		await expectElementToBeVisible(this.stopButton(), {
+			message: "Stop generating should show while the turn runs",
+		});
+		await expectElementToBeHidden(this.sendButton(), {
+			message: "Send should hide while the turn runs",
+		});
+	}
+
 	/** The chat is idle: Send is back and Stop generating is gone, so another turn can start. */
 	async verifyChatIdle(): Promise<void> {
 		await expectElementToBeVisible(this.sendButton(), { message: "Send should return when idle" });

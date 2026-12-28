@@ -33,11 +33,22 @@ search it before inventing anything.
    product area, or when something must ship, run or be removed without it.
    Check its layer: it may require only lower layers
    ([Layers and plugins](../../../docs/plugin-architecture.md#layers-and-plugins)).
-3. **State → domain objects.** List the state and actions other plugins (or
-   the owner's other half) need. Extend the owner's domain object, or add one
-   (`home: "main"` for shared state, `"renderer"` for per-window). A
-   collection is plural, has a `lookup`, and an entity if others refer
-   to its items. Never copy another plugin's state; read its domain object.
+3. **Concepts → domain objects.** Draw the feature on a whiteboard: each
+   concept in it is a domain object, including ones that only react. Extend
+   the one that already owns the concept, or add one (`home: "main"` for
+   shared state, `"renderer"` for per-window). Ask both questions of each
+   ([What is a domain object](../../../docs/plugin-architecture.md#what-is-a-domain-object)):
+   - **Clarity:** is it one concept, named the way we say it? One sentence
+     without "and" describes it, and no other object covers the same concept.
+   - **Extensibility:** can another plugin see what it is doing (state),
+     react (events) and, where it makes sense, influence it (methods, or an
+     extension point under step 8)?
+
+   A window's caches and connections, forwarded calls and subscriptions are
+   plumbing: keep them in the concept, contribution or view they serve. When
+   the owner's main and web halves need to share something, find the concept
+   it belongs to and put it there. A collection is plural, has a `lookup`,
+   and an entity if others refer to its items. Never copy another plugin's state; read its domain object.
 4. **UI → contributions.** For each piece of UI, find the existing extension
    point it belongs in (schema → Extension points: pane kinds, settings
    sections, composer actions, work session menu items and decorations,
@@ -70,7 +81,7 @@ search it before inventing anything.
 ```md
 ### Design: <feature>
 - Owner: kilo.<plugin> (new area `src/<main|web>/<area>`) | new plugin kilo.<x> (why)
-- Domain objects: kilo.<plugin>/<name> (home, new / changed state, methods, events)
+- Domain objects: kilo.<plugin>/<name> (the concept in one sentence; home, new / changed state, methods, events; how others see, react to, influence it)
 - Entities: …
 - Contributes to: <point> → <what> (one line each)
 - New extension points: <id> (kind, who contributes, why it can't be plain code)
@@ -100,6 +111,12 @@ search it before inventing anything.
 - Product code in `apps/*` or the kernel naming a plugin.
 - A special case for one feature inside a host surface.
 - React context, shared storage or a mirrored copy of state across plugins.
+- A domain object you wouldn't draw on the whiteboard, or one named after
+  where it runs (`window`) rather than its concept.
+- One domain object covering several concepts, or one concept spread over
+  several domain objects.
+- A domain object with no state, methods or events: a real concept should at
+  least show what it is doing; plumbing shouldn't be a domain object.
 - An extension point only its owner contributes to, with no third party in
   mind.
 - A plugin requiring a higher layer.

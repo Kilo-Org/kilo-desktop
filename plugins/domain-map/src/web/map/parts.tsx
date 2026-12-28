@@ -65,11 +65,11 @@ function LineSample({
 	);
 }
 
-/** A contribution node as the scene draws it: a small violet square. */
-function ContributionSample() {
+/** A contribution as the scene draws it: a small violet square. */
+function ContributionSample({ color }: { readonly color: string }) {
 	return (
 		<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
-			<rect x="2.5" y="2.5" width="9" height="9" rx="1.5" fill={MAP_COLORS.contribution} />
+			<rect x="2.5" y="2.5" width="9" height="9" rx="1.5" fill={color} />
 		</svg>
 	);
 }
@@ -98,13 +98,11 @@ export function MapCounts({
 	showDomains = true,
 	showSubscriptions = true,
 	showPlugins = true,
-	showFeeds = false,
 }: {
 	readonly map: DomainMap;
 	readonly showDomains?: boolean;
 	readonly showSubscriptions?: boolean;
 	readonly showPlugins?: boolean;
-	readonly showFeeds?: boolean;
 }) {
 	const parts: string[] = [];
 	if (!showSubscriptions && showPlugins && map.plugins.length > 0) {
@@ -116,7 +114,12 @@ export function MapCounts({
 	}
 	if (map.points.length > 0) {
 		parts.push(`${map.points.length} extension points`);
-		if (!showSubscriptions && showFeeds) parts.push(`${map.feeds.length} contributions`);
+	}
+	if (map.contributions.length > 0) {
+		const hidden = map.hiddenContributions;
+		parts.push(
+			`${map.contributions.length} contributions${hidden > 0 ? ` (and ${hidden} to the kernel, not drawn)` : ""}`,
+		);
 	}
 	return (
 		<div
@@ -135,7 +138,6 @@ export function Legend({
 	showEventUses,
 	showStateUses,
 	showCopies,
-	showFeeds,
 	showEvents = true,
 	showState = true,
 }: {
@@ -144,7 +146,6 @@ export function Legend({
 	readonly showEventUses: boolean;
 	readonly showStateUses: boolean;
 	readonly showCopies: boolean;
-	readonly showFeeds: boolean;
 	readonly showEvents?: boolean;
 	readonly showState?: boolean;
 }) {
@@ -160,9 +161,6 @@ export function Legend({
 						<Key sample={<SphereSample color={MAP_COLORS.unprovided} />}>
 							inactive domain object
 						</Key>
-					) : null}
-					{map.contributions.length > 0 ? (
-						<Key sample={<ContributionSample />}>contribution</Key>
 					) : null}
 					{map.mirrors.length > 0 ? (
 						<>
@@ -185,10 +183,18 @@ export function Legend({
 					) : null}
 				</>
 			) : null}
+			{map.contributions.some((contribution) => !contribution.listening) ? (
+				<Key sample={<ContributionSample color={MAP_COLORS.contribution} />}>contribution</Key>
+			) : null}
+			{map.contributions.some((contribution) => contribution.listening) ? (
+				<Key sample={<ContributionSample color={MAP_COLORS.listeningContribution} />}>
+					listening contribution
+				</Key>
+			) : null}
 			{map.points.length > 0 ? (
 				<>
 					<Key sample={<PointSample />}>extension point</Key>
-					{showFeeds ? (
+					{map.feeds.length > 0 ? (
 						<Key sample={<LineSample color={MAP_COLORS.point} width={1.2} />}>contributes</Key>
 					) : null}
 				</>

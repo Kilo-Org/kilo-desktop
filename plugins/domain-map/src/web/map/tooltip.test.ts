@@ -22,7 +22,9 @@ const map = buildDomainMap({
 		{ id: "kilo.git/status", owner: "kilo.git", home: "main", events: [] },
 	],
 	points: [{ id: "kilo.shell/main", owner: "kilo.shell", process: "renderer" }],
-	contributions: [{ pointId: "kilo.shell/main", pluginId: "kilo.workbench" }],
+	contributions: [
+		{ id: "kilo.workbench/main", pointId: "kilo.shell/main", pluginId: "kilo.workbench" },
+	],
 	subscriptions: [
 		{
 			process: "main",
@@ -91,7 +93,7 @@ describe("describePicked", () => {
 		});
 	});
 
-	it("tells who offers a point and who contributes to it, from the point or a feed", () => {
+	it("tells who offers a point and who contributes to it, and which contribution a line comes from", () => {
 		const fromPoint = describePicked(map, { kind: "point", point: map.points[0]! });
 		const fromFeed = describePicked(map, { kind: "feed", feed: map.feeds[0]! });
 
@@ -103,7 +105,18 @@ describe("describePicked", () => {
 				In: "this window",
 			},
 		});
-		expect(fromFeed).toEqual(fromPoint);
+		expect(fromFeed).toEqual(
+			describePicked(map, { kind: "contribution", contribution: map.contributions[0]! }),
+		);
+	});
+
+	it("tells who contributes to a point even while contributions are hidden", () => {
+		const point = { ...map.points[0]!, contributors: ["kilo.workbench"] };
+		const hidden = { ...map, contributions: [], feeds: [] };
+
+		expect(describePicked(hidden, { kind: "point", point })?.rows).toMatchObject({
+			"Contributed to by": "kilo.workbench",
+		});
 	});
 
 	it("counts a plugin's domain objects and live subscriptions, and the mirrors the window's kernel holds", () => {
@@ -153,7 +166,7 @@ describe("describePicked", () => {
 		});
 	});
 
-	it("says nothing about a feed whose point is gone", () => {
+	it("says nothing about a line whose contribution is gone", () => {
 		expect(
 			describePicked(map, { kind: "feed", feed: { key: "x", from: "window:a", point: "none" } }),
 		).toBeNull();

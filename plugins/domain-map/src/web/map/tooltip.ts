@@ -56,8 +56,12 @@ export function describePicked(map: DomainMap, picked: Pickable): Description | 
 			},
 		};
 	}
-	if (picked.kind === "contribution") {
-		const { contribution } = picked;
+	if (picked.kind === "contribution" || picked.kind === "feed") {
+		const contribution =
+			picked.kind === "contribution"
+				? picked.contribution
+				: map.contributions.find((candidate) => candidate.key === picked.feed.from);
+		if (!contribution) return null;
 		const listening = [
 			...new Set(
 				map.uses
@@ -75,20 +79,13 @@ export function describePicked(map: DomainMap, picked: Pickable): Description | 
 			},
 		};
 	}
-	if (picked.kind === "point" || picked.kind === "feed") {
-		const point =
-			picked.kind === "point"
-				? picked.point
-				: map.points.find((candidate) => candidate.key === picked.feed.point);
-		if (!point) return null;
-		const from = map.feeds
-			.filter((feed) => feed.point === point.key)
-			.map((feed) => feed.from.slice(feed.from.indexOf(":") + 1));
+	if (picked.kind === "point") {
+		const { point } = picked;
 		return {
 			title: `${point.pointId} (extension point)`,
 			rows: {
 				"Offered by": point.owner,
-				"Contributed to by": from.join(", ") || "nobody",
+				"Contributed to by": point.contributors.join(", ") || "nobody",
 				In: where(point.process),
 			},
 		};

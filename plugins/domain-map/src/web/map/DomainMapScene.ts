@@ -18,7 +18,13 @@ import {
 
 import type { Activity } from "./activity";
 import { layoutDomainMap as layoutOf } from "./layout";
-import { deliveryOf, type DomainMap, type MapDomain, type MapUse } from "./model";
+import {
+	deliveryOf,
+	type DomainMap,
+	type MapContribution,
+	type MapDomain,
+	type MapUse,
+} from "./model";
 import { describePicked, type Pickable } from "./tooltip";
 import { Traffic } from "./traffic";
 
@@ -30,18 +36,21 @@ export const MAP_COLORS = {
 	unprovided: "#4a5068",
 	mainPlatform: "#2b3a67",
 	windowPlatform: "#24564a",
-	/** A contribution node on a plugin platform. */
-	contribution: "#a78bfa",
+	/** A contribution on its plugin's platform, brighter while it listens to a domain object. */
+	contribution: "#7566b5",
+	listeningContribution: "#b79dff",
 	/** A plugin-level listener (code subscribed directly on the plugin's sdk) — red to flag the smell. */
 	pluginUse: "#ef4444",
 	mirror: "#f5a8e0",
-	/** An extension point, and the plugins contributing to it. */
+	/** An extension point, and the lines of what's contributed to it. */
 	point: "#ffd27a",
 	plane: "#8090c0",
 } as const;
 
 const PULSE_CAPACITY = 400;
 const LINK_OPACITY = 0.35;
+/** Fainter than subscriptions: there is one per contribution, a couple of hundred in all. */
+const FEED_OPACITY = 0.15;
 const DIMMED_LINK_OPACITY = 0.05;
 const FRAME_PADDING = 0.05;
 /** Lower than phoria2's "perspective" preset, so the process planes read as stacked layers. */
@@ -104,7 +113,6 @@ export class DomainMapScene {
 	#showEventUses = false;
 	#showStateUses = false;
 	#showCopies = false;
-	#showFeeds = false;
 	#nodes = new Map<string, MapNode>();
 	#wasFlashing = new Set<string>();
 	#selected: string | null = null;
@@ -213,12 +221,6 @@ export class DomainMapScene {
 		this.#paintLines();
 	}
 
-	/** Lines from plugins to the extension points they contribute to (when extension points are shown). */
-	setShowFeeds(on: boolean): void {
-		this.#showFeeds = on;
-		this.#paintLines();
-	}
-
 	#paintLines(): void {
 		const selected = this.#selected && this.#nodes.has(this.#selected) ? this.#selected : null;
 		const lit = this.#traffic.litLinks();
@@ -234,7 +236,6 @@ export class DomainMapScene {
 				showEventUses: this.#showEventUses,
 				showStateUses: this.#showStateUses,
 				showCopies: this.#showCopies,
-				showFeeds: this.#showFeeds,
 				litStrength: litLink?.strength ?? 0,
 			});
 			line.visible = opacity > 0;
@@ -390,14 +391,15 @@ export class DomainMapScene {
 						row.kind === "contribution" ? shortName(row.contribution.id) : null,
 					place: "above",
 					className: this.#options.labelClassName,
-					minScale: 28,
-					priority: 2,
+					// Packed closer than anything else on the map, so only named from close by.
+					minScale: 70,
+					priority: 0,
 				},
 			});
 			for (const [index, contribution] of map.contributions.entries()) {
 				contributions.setInstance(index, {
 					position: [...layout.contributions.get(contribution.key)!],
-					color: MAP_COLORS.contribution,
+					color: contributionColor(contribution),
 				});
 			}
 			content.add(contributions);
@@ -477,6 +479,10 @@ export class DomainMapScene {
 			content.add(points);
 		}
 
+		const listensTo = new Map<string, string[]>();
+		for (const use of map.uses) {
+			listensTo.set(use.targetKey, [...(listensTo.get(use.targetKey) ?? []), use.domainId]);
+		}
 		for (const feed of map.feeds) {
 			const path = layout.links.get(feed.key);
 			if (!path) continue;
@@ -485,11 +491,17 @@ export class DomainMapScene {
 					path.map((point) => [...point]),
 					{ tension: 0 },
 				).line({ segments: 24 }),
-				material: { color: MAP_COLORS.point, opacity: LINK_OPACITY, width: 1.2 },
+				material: { color: MAP_COLORS.point, opacity: FEED_OPACITY, width: 1.2 },
 				arrows: "end",
 				data: { kind: "feed", feed } satisfies Pickable,
 			});
-			this.#lines.set(feed.key, { line, involves: [], kind: "feed", baseColor: MAP_COLORS.point });
+			// Selecting a domain object follows it through its listeners to the points they plug into.
+			this.#lines.set(feed.key, {
+				line,
+				involves: listensTo.get(feed.from) ?? [],
+				kind: "feed",
+				baseColor: MAP_COLORS.point,
+			});
 			content.add(line);
 		}
 
@@ -551,7 +563,7 @@ function shapeOf(map: DomainMap): string {
 	return JSON.stringify([
 		map.domains.map((d) => [d.id, d.provided]),
 		map.plugins.map((p) => p.key),
-		map.contributions.map((c) => c.key),
+		map.contributions.map((c) => [c.key, c.listening]),
 		map.uses.map((u) => [u.key, u.signal, u.events]),
 		map.mirrors.map((m) => m.key),
 		map.points.map((p) => p.key),
@@ -563,6 +575,9 @@ const shortName = (id: string) => id.slice(id.indexOf("/") + 1);
 
 const domainColor = (domain: MapDomain) =>
 	domain.provided ? MAP_COLORS.domain : MAP_COLORS.unprovided;
+
+const contributionColor = (contribution: MapContribution) =>
+	contribution.listening ? MAP_COLORS.listeningContribution : MAP_COLORS.contribution;
 
 export function subscriptionColor(use: Pick<MapUse, "targetKind" | "signal">): string {
 	if (use.targetKind === "plugin") return MAP_COLORS.pluginUse;
@@ -577,7 +592,6 @@ export function linkOpacity({
 	showEventUses,
 	showStateUses,
 	showCopies,
-	showFeeds,
 	litStrength,
 }: {
 	readonly kind: "mirror" | "use" | "feed";
@@ -587,14 +601,13 @@ export function linkOpacity({
 	readonly showEventUses: boolean;
 	readonly showStateUses: boolean;
 	readonly showCopies: boolean;
-	readonly showFeeds: boolean;
 	readonly litStrength: number;
 }): number {
 	const litOpacity = litStrength * 0.9;
 	if (kind === "mirror" && !showCopies) return litOpacity;
-	if (kind === "feed" && !showFeeds) return 0;
 	const useShown = signal === "state" ? showStateUses : showEventUses;
 	if (kind === "use" && !useShown && !(selected && involved)) return litOpacity;
-	const resting = involved ? (selected ? 0.9 : LINK_OPACITY) : DIMMED_LINK_OPACITY;
+	const unselected = kind === "feed" ? FEED_OPACITY : LINK_OPACITY;
+	const resting = involved ? (selected ? 0.9 : unselected) : DIMMED_LINK_OPACITY;
 	return Math.max(resting, litOpacity);
 }

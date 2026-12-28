@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
@@ -16,6 +16,7 @@ import {
 	WorkspaceCondaCoordinator,
 	type WorkspaceCondaCoordinatorOptions,
 } from "./workspace-conda-coordinator";
+import { hostManagedEnvName } from "./workspace-environment";
 
 const NOTEBOOK_ID = "2c7f2b1e-7e0a-4c1f-9d57-6a8b2f0c9e11";
 const OTHER_NOTEBOOK_ID = "7b0d0d29-91d4-4b5f-9f3c-2b0e3f4a5c6d";
@@ -255,5 +256,94 @@ describe("WorkspaceCondaCoordinator", () => {
 		});
 
 		expect(inspected).toEqual({ status: "unavailable", workingDirectory: workspace });
+	});
+
+	it("derives and builds an unnamed environment.yml under runtimed's hostManagedEnvName", async () => {
+		const ymlPath = path.join(workspace, "environment.yml");
+		await writeFile(ymlPath, "dependencies:\n  - python=3.12\n  - pandas\n");
+		const expectedName = await hostManagedEnvName(ymlPath);
+
+		let builtEnvs: CondaEnv[] = [];
+		const h = harness({
+			home,
+			methods: {
+				listEnvironments: vi.fn(async () => builtEnvs),
+				listPackages: vi.fn(async () => ({
+					envName: expectedName,
+					packages: [{ name: "ipykernel", version: "6.29.0", build: "0", channel: "defaults" }],
+				})),
+				buildFromEnvironmentYml: vi.fn(async (input: { name?: string }) => {
+					const name = input.name ?? "unexpected";
+					const env = { name, prefix: `/conda/envs/${name}` };
+					builtEnvs = [env];
+					return { jobId: "job-build", environment: env };
+				}),
+			},
+		});
+
+		const inspected = await h.coordinator.inspectEnvironment({
+			notebookId: NOTEBOOK_ID,
+			workingDirectory: workspace,
+		});
+		expect(inspected).toMatchObject({
+			status: "needs-build-yml",
+			ymlPath,
+			envName: expectedName,
+		});
+
+		const built = await h.coordinator.setupEnvironment({
+			notebookId: NOTEBOOK_ID,
+			workingDirectory: workspace,
+			action: "build-yml",
+		});
+		expect(h.methods.buildFromEnvironmentYml).toHaveBeenCalledWith(
+			expect.objectContaining({
+				file: ymlPath,
+				name: expectedName,
+				ensureIpykernel: true,
+			}),
+		);
+		expect(built).toMatchObject({
+			status: "ready",
+			envName: expectedName,
+		});
+
+		const reinspected = await h.coordinator.inspectEnvironment({
+			notebookId: NOTEBOOK_ID,
+			workingDirectory: workspace,
+		});
+		expect(reinspected).toMatchObject({
+			status: "ready",
+			envName: expectedName,
+		});
+	});
+
+	it("returns accepted=false from handleHostSetupRequest when dismissed or conda is unavailable", async () => {
+		const h = harness({ home });
+		expect(
+			await h.coordinator.handleHostSetupRequest({
+				notebookId: NOTEBOOK_ID,
+				reason: "HostCondaSetupRequired",
+				workingDirectory: workspace,
+			}),
+		).toBe(true);
+
+		h.coordinator.dismiss(NOTEBOOK_ID);
+		expect(
+			await h.coordinator.handleHostSetupRequest({
+				notebookId: NOTEBOOK_ID,
+				reason: "HostCondaSetupRequired",
+				workingDirectory: workspace,
+			}),
+		).toBe(false);
+
+		const unavailable = harness({ home, withoutConda: true });
+		expect(
+			await unavailable.coordinator.handleHostSetupRequest({
+				notebookId: NOTEBOOK_ID,
+				reason: "HostCondaSetupRequired",
+				workingDirectory: workspace,
+			}),
+		).toBe(false);
 	});
 });

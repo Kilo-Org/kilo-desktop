@@ -89,6 +89,7 @@ export interface NotebookEnvSetupRequest {
 	readonly prefix?: string;
 	readonly channels?: readonly string[];
 	readonly dependencies?: readonly string[];
+	readonly python?: string;
 }
 
 export interface ElectronNotebookHostServiceOptions {
@@ -115,7 +116,9 @@ export interface ElectronNotebookHostServiceOptions {
 		readonly untitled: boolean;
 	}) => void;
 	readonly onNotebookDisconnected?: (notebookId: string) => void;
-	readonly onEnvironmentSetupRequested?: (request: NotebookEnvSetupRequest) => void;
+	readonly onEnvironmentSetupRequested?: (
+		request: NotebookEnvSetupRequest,
+	) => boolean | void | Promise<boolean | void>;
 	/** Called whenever the daemon becomes ready again, including its own restarts. */
 	readonly onDaemonReady?: () => void;
 }
@@ -749,8 +752,8 @@ export class ElectronNotebookHostService {
 					return randomUUID();
 				default: {
 					if ((method as string) === "conda.requestEnvironmentSetup") {
-						this.#handleEnvironmentSetupRequest(session, params);
-						return { accepted: true };
+						const accepted = await this.#handleEnvironmentSetupRequest(session, params);
+						return { accepted };
 					}
 					const unsupported: never = method;
 					throw new Error(`Unsupported Electron notebook host method: ${String(unsupported)}`);
@@ -761,7 +764,7 @@ export class ElectronNotebookHostService {
 			invoke: invoke as ElectronNotebookHostHandler["invoke"],
 			notify: ({ method, params }) => {
 				if ((method as string) === "conda.requestEnvironmentSetup") {
-					this.#handleEnvironmentSetupRequest(session, params);
+					void this.#handleEnvironmentSetupRequest(session, params);
 					return;
 				}
 				const level = method.slice("log.".length) as "debug" | "info" | "warn" | "error";
@@ -770,7 +773,10 @@ export class ElectronNotebookHostService {
 		};
 	}
 
-	#handleEnvironmentSetupRequest(session: NotebookHostSession, params: unknown): void {
+	async #handleEnvironmentSetupRequest(
+		session: NotebookHostSession,
+		params: unknown,
+	): Promise<boolean> {
 		const record = params && typeof params === "object" ? (params as Record<string, unknown>) : {};
 		const workingDirectory =
 			typeof record.workingDirectory === "string"
@@ -782,7 +788,8 @@ export class ElectronNotebookHostService {
 				: undefined;
 		const channels = stringArray(record.channels);
 		const dependencies = stringArray(record.dependencies);
-		this.#onEnvironmentSetupRequested?.({
+		if (!this.#onEnvironmentSetupRequested) return false;
+		const result = await this.#onEnvironmentSetupRequested({
 			notebookId: session.notebookId,
 			reason:
 				typeof record.reason === "string" && record.reason.length > 0
@@ -794,7 +801,11 @@ export class ElectronNotebookHostService {
 			...(typeof record.prefix === "string" ? { prefix: record.prefix } : {}),
 			...(channels ? { channels } : {}),
 			...(dependencies ? { dependencies } : {}),
+			...(typeof record.python === "string" && record.python.length > 0
+				? { python: record.python }
+				: {}),
 		});
+		return result !== false;
 	}
 
 	#emitDirty(session: NotebookHostSession): void {

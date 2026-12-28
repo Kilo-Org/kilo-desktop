@@ -423,9 +423,7 @@ export function createNotebookMainEntry(options: NotebookMainOptions): PluginEnt
 						});
 						void telemetry.setNotebookActive(notebookId, false).catch(reportTelemetryError);
 					},
-					onEnvironmentSetupRequested: (request) => {
-						void coordinator.handleHostSetupRequest(request);
-					},
+					onEnvironmentSetupRequested: (request) => coordinator.handleHostSetupRequest(request),
 					onDaemonReady: () => {
 						// A restarted daemon has forgotten the lease; re-open it so it keeps
 						// deferring conda work to Kilo Desktop.

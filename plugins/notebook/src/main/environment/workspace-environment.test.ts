@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
 	findProjectFile,
+	hostManagedEnvName,
 	inspectWorkspaceEnvironment,
 	linkWorkspaceEnvironmentFile,
 	parseEnvironmentYml,
@@ -188,5 +189,32 @@ describe("workspaceEnvironmentFileContents", () => {
 		expect(parsed.name).toBe(injected);
 		expect(parsed.channels).toEqual([]);
 		expect(parsed.dependencies).toEqual(["ipykernel"]);
+	});
+});
+
+describe("hostManagedEnvName", () => {
+	it("derives a stable, location-specific name matching runtimed's host_managed_env_name", async () => {
+		const first = path.join(home, "a", "My Notebooks");
+		const second = path.join(home, "b", "My Notebooks");
+		for (const dir of [first, second]) {
+			await mkdir(dir, { recursive: true });
+			await writeFile(path.join(dir, "environment.yml"), "dependencies: [numpy]\n");
+		}
+
+		const firstYml = path.join(first, "environment.yml");
+		const name = await hostManagedEnvName(firstYml);
+		expect(name).toMatch(/^my-notebooks-[0-9a-f]{8}$/);
+		expect(name).not.toBe(await hostManagedEnvName(path.join(second, "environment.yml")));
+
+		// Editing file contents does not change the location-derived name.
+		await writeFile(firstYml, "dependencies: [pandas]\n");
+		expect(await hostManagedEnvName(firstYml)).toBe(name);
+
+		// Directories with no ASCII alphanumerics fall back to "notebook".
+		const symbols = path.join(home, "---");
+		await mkdir(symbols, { recursive: true });
+		const symbolsYml = path.join(symbols, "environment.yml");
+		await writeFile(symbolsYml, "dependencies: [python]\n");
+		expect(await hostManagedEnvName(symbolsYml)).toMatch(/^notebook-[0-9a-f]{8}$/);
 	});
 });

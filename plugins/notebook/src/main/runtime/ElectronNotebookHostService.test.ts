@@ -1337,11 +1337,15 @@ describe("ElectronNotebookHostService", () => {
 	});
 
 	it("handles conda.requestEnvironmentSetup and emits kernel.start command on triggerKernelStart", async () => {
+		let acceptSetup: boolean | void = true;
 		const requested: unknown[] = [];
 		const service = new ElectronNotebookHostService({
 			platform: fakePlatform(),
 			socketPath: "/tmp/nightly.sock",
-			onEnvironmentSetupRequested: (request) => requested.push(request),
+			onEnvironmentSetupRequested: (request) => {
+				requested.push(request);
+				return acceptSetup;
+			},
 		});
 		await service.connect(
 			port(),
@@ -1362,6 +1366,7 @@ describe("ElectronNotebookHostService", () => {
 					reason: "CondaEnvYmlMissing",
 					ymlPath: "/work/proj/environment.yml",
 					envName: "proj",
+					python: ">=3.11,<3.13",
 				},
 			),
 		).resolves.toEqual({ accepted: true });
@@ -1372,8 +1377,19 @@ describe("ElectronNotebookHostService", () => {
 				workingDirectory: "/work/proj",
 				ymlPath: "/work/proj/environment.yml",
 				envName: "proj",
+				python: ">=3.11,<3.13",
 			},
 		]);
+
+		acceptSetup = false;
+		await expect(
+			(handler.invoke as (method: string, params: unknown) => Promise<unknown>)(
+				"conda.requestEnvironmentSetup",
+				{
+					reason: "HostCondaSetupRequired",
+				},
+			),
+		).resolves.toEqual({ accepted: false });
 
 		expect(service.triggerKernelStart("669d39ec-39d6-4160-815c-b46e170cde8d")).toBe(true);
 		expect(server.emit).toHaveBeenCalledWith("command", {

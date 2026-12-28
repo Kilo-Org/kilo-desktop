@@ -12,6 +12,7 @@ import {
 import type { NotebookEnvHandoverState, NotebookEnvSetupAction } from "../../contracts/index.js";
 import type { NotebookEnvSetupRequest } from "../runtime/ElectronNotebookHostService.js";
 import {
+	hostManagedEnvName,
 	inspectWorkspaceEnvironment,
 	linkWorkspaceEnvironmentFile,
 	pickUniqueEnvName,
@@ -220,17 +221,21 @@ export class WorkspaceCondaCoordinator {
 		await conda?.methods.cancelJob({ jobId: input.jobId }).catch(() => undefined);
 	}
 
-	async handleHostSetupRequest(request: NotebookEnvSetupRequest): Promise<void> {
-		if (!request.workingDirectory) return;
+	async handleHostSetupRequest(request: NotebookEnvSetupRequest): Promise<boolean> {
+		if (!request.workingDirectory) return false;
 		const current = this.#options.getState(request.notebookId);
-		if (current?.status === "running") return;
-		// A dismissed prompt stays dismissed: the person already declined Kilo's setup.
-		if (this.#dismissed.has(request.notebookId)) return;
+		if (current?.status === "running") return true;
+		// A dismissed prompt stays dismissed: returning false lets nteract restore its
+		// own launch error banner instead of leaving the notebook silently stuck.
+		if (this.#dismissed.has(request.notebookId)) return false;
 
-		await this.inspectEnvironment({
+		const next = await this.inspectEnvironment({
 			notebookId: request.notebookId,
 			workingDirectory: request.workingDirectory,
 		});
+		return (
+			next.status !== "unavailable" && next.status !== "non-conda" && next.status !== "dismissed"
+		);
 	}
 
 	async #resolveInspectionState(
@@ -280,7 +285,13 @@ export class WorkspaceCondaCoordinator {
 		if (inspected.kind === "conda") {
 			const { ymlPath, parsed, alternatives } = inspected;
 			const channels = parsed.channels.length > 0 ? parsed.channels : summary.channels;
-			const matched = matchEnvironment(environments, parsed);
+			const effectiveName = parsed.prefix
+				? parsed.name
+				: (parsed.name ?? (await hostManagedEnvName(ymlPath)));
+			const matched = matchEnvironment(environments, {
+				...(effectiveName ? { name: effectiveName } : {}),
+				...(parsed.prefix ? { prefix: parsed.prefix } : {}),
+			});
 			const prefixExists = matched
 				? true
 				: parsed.prefix
@@ -293,7 +304,7 @@ export class WorkspaceCondaCoordinator {
 						status: "needs-channel",
 						workingDirectory,
 						ymlPath,
-						...(parsed.name ? { envName: parsed.name } : {}),
+						...(effectiveName ? { envName: effectiveName } : {}),
 						...(parsed.prefix ? { prefix: parsed.prefix } : {}),
 						channels: [],
 						dependencies: [...parsed.dependencies],
@@ -304,7 +315,7 @@ export class WorkspaceCondaCoordinator {
 					status: "needs-build-yml",
 					workingDirectory,
 					ymlPath,
-					...(parsed.name ? { envName: parsed.name } : {}),
+					...(effectiveName ? { envName: effectiveName } : {}),
 					...(parsed.prefix ? { prefix: parsed.prefix } : {}),
 					channels: [...channels],
 					dependencies: [...parsed.dependencies],
@@ -316,7 +327,7 @@ export class WorkspaceCondaCoordinator {
 				? { prefix: matched.prefix }
 				: parsed.prefix
 					? { prefix: parsed.prefix }
-					: { name: parsed.name! };
+					: { name: effectiveName! };
 			const pkgResult = await conda.methods
 				.listPackages(target)
 				.catch(() => ({ envName: "", packages: [] }));
@@ -326,7 +337,7 @@ export class WorkspaceCondaCoordinator {
 					status: "needs-ipykernel",
 					workingDirectory,
 					ymlPath,
-					...((matched?.name ?? parsed.name) ? { envName: matched?.name ?? parsed.name } : {}),
+					...((matched?.name ?? effectiveName) ? { envName: matched?.name ?? effectiveName } : {}),
 					...((matched?.prefix ?? parsed.prefix)
 						? { prefix: matched?.prefix ?? parsed.prefix }
 						: {}),
@@ -340,7 +351,7 @@ export class WorkspaceCondaCoordinator {
 				status: "ready",
 				workingDirectory,
 				ymlPath,
-				...((matched?.name ?? parsed.name) ? { envName: matched?.name ?? parsed.name } : {}),
+				...((matched?.name ?? effectiveName) ? { envName: matched?.name ?? effectiveName } : {}),
 				...((matched?.prefix ?? parsed.prefix) ? { prefix: matched?.prefix ?? parsed.prefix } : {}),
 				channels: [...channels],
 				dependencies: [...parsed.dependencies],
@@ -494,9 +505,15 @@ export class WorkspaceCondaCoordinator {
 						: inspected.parsed.channels.length > 0
 							? inspected.parsed.channels
 							: previous?.channels;
+				const buildName = inspected.parsed.prefix
+					? undefined
+					: (inspected.parsed.name ??
+						input.envName ??
+						previous?.envName ??
+						(await hostManagedEnvName(inspected.ymlPath)));
 				const { environment } = await conda.methods.buildFromEnvironmentYml({
 					file: inspected.ymlPath,
-					...(inspected.parsed.name ? { name: inspected.parsed.name } : {}),
+					...(buildName ? { name: buildName } : {}),
 					...(inspected.parsed.prefix ? { prefix: inspected.parsed.prefix } : {}),
 					ensureIpykernel: true,
 					...(channels && channels.length > 0 ? { channels: [...channels] } : {}),
@@ -522,7 +539,10 @@ export class WorkspaceCondaCoordinator {
 			const name =
 				input.envName ??
 				previous?.envName ??
-				(inspected.kind === "conda" ? inspected.parsed.name : undefined);
+				(inspected.kind === "conda"
+					? (inspected.parsed.name ??
+						(!inspected.parsed.prefix ? await hostManagedEnvName(inspected.ymlPath) : undefined))
+					: undefined);
 			const channels =
 				input.channels && input.channels.length > 0
 					? input.channels

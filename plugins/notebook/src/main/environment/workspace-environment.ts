@@ -16,8 +16,9 @@
  *   on an explicit click for a notebook opened from disk. Installing into an
  *   environment that already exists is always an explicit action.
  */
+import { createHash } from "node:crypto";
 import { constants } from "node:fs";
-import { access, readFile, stat, writeFile } from "node:fs/promises";
+import { access, readFile, realpath, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
@@ -225,6 +226,31 @@ export async function inspectWorkspaceEnvironment(
 		directory,
 		suggestedEnvName: suggestWorkspaceEnvName(directory),
 	};
+}
+
+/**
+ * Derives the deterministic Conda environment name for an `environment.yml`
+ * that declares neither `name:` nor `prefix:`.
+ *
+ * Matches `runtimed`'s `project_file::host_managed_env_name` byte-for-byte so
+ * `runtimed` locates the built environment by name on the next kernel launch.
+ */
+export async function hostManagedEnvName(ymlPath: string): Promise<string> {
+	let canonical: string;
+	try {
+		canonical = await realpath(ymlPath);
+	} catch {
+		canonical = path.resolve(ymlPath);
+	}
+	const directory = path.basename(path.dirname(canonical)).toLowerCase();
+	const slug =
+		Array.from(directory)
+			.slice(0, 48)
+			.map((ch) => ((ch >= "a" && ch <= "z") || (ch >= "0" && ch <= "9") ? ch : "-"))
+			.join("")
+			.replace(/^-+|-+$/g, "") || "notebook";
+	const hash = createHash("sha256").update(canonical, "utf8").digest("hex").slice(0, 8);
+	return `${slug}-${hash}`;
 }
 
 /** Derives a valid, readable conda environment name from a workspace directory. */

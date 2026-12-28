@@ -80,7 +80,9 @@ export function describePicked(map: DomainMap, picked: Pickable): Description | 
 		};
 	}
 	if (picked.kind === "point") {
-		const { point } = picked;
+		// The scene keeps the point it drew; its contributors can change without a redraw.
+		const point = map.points.find((candidate) => candidate.key === picked.point.key);
+		if (!point) return null;
 		return {
 			title: `${point.pointId} (extension point)`,
 			rows: {

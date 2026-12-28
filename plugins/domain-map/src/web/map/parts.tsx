@@ -115,8 +115,8 @@ export function MapCounts({
 	if (map.points.length > 0) {
 		parts.push(`${map.points.length} extension points`);
 	}
-	if (map.contributions.length > 0) {
-		const hidden = map.hiddenContributions;
+	const hidden = map.hiddenContributions;
+	if (map.contributions.length > 0 || hidden > 0) {
 		parts.push(
 			`${map.contributions.length} contributions${hidden > 0 ? ` (and ${hidden} to the kernel, not drawn)` : ""}`,
 		);

@@ -119,6 +119,18 @@ describe("describePicked", () => {
 		});
 	});
 
+	it("tells who contributes to a point now, not when it was drawn", () => {
+		const drawn = map.points[0]!;
+		const later = {
+			...map,
+			points: [{ ...drawn, contributors: ["kilo.git", "kilo.workbench"] }],
+		};
+
+		expect(describePicked(later, { kind: "point", point: drawn })?.rows).toMatchObject({
+			"Contributed to by": "kilo.git, kilo.workbench",
+		});
+	});
+
 	it("counts a plugin's domain objects and live subscriptions, and the mirrors the window's kernel holds", () => {
 		const git = map.plugins.find((p) => p.key === "main:kilo.git")!;
 		const kernel = map.plugins.find((p) => p.key === "window:kernel")!;

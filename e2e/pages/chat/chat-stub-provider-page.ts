@@ -1,7 +1,7 @@
 import { expect } from "@playwright/test";
 import { click, fill, getLocatorByTestId, isElementVisible } from "@anaconda/playwright-utils";
 import { getPage } from "@anaconda/playwright-utils/page-utils";
-import { getRequest } from "@anaconda/playwright-utils/api-utils";
+import { getRequest, postRequest } from "@anaconda/playwright-utils/api-utils";
 
 import { AiProvidersPage } from "../shell/ai-providers-page.js";
 import {
@@ -84,12 +84,14 @@ export class ChatStubProviderPage {
 		marker: string,
 		isReady: (payload: {
 			request: CapturedCompletionRequest | null;
+			matchingRequestCount: number;
 			errors: readonly CapturedCompletionError[];
 		}) => boolean = (payload) => payload.request !== null,
 		waitError: (marker: string) => string = (value) =>
 			`Chat completions stub never received a request matching "${value}"`,
 	): Promise<{
 		request: CapturedCompletionRequest | null;
+		matchingRequestCount: number;
 		errors: readonly CapturedCompletionError[];
 	}> {
 		const url = `${this.stubUrl()}${CHAT_COMPLETIONS_STUB_INTROSPECTION_PATH}?marker=${encodeURIComponent(marker)}`;
@@ -98,6 +100,7 @@ export class ChatStubProviderPage {
 			const response = await getRequest(url);
 			const payload = (await response.json()) as {
 				request: CapturedCompletionRequest | null;
+				matchingRequestCount: number;
 				errors: readonly CapturedCompletionError[];
 			};
 			if (isReady(payload)) return payload;
@@ -106,6 +109,26 @@ export class ChatStubProviderPage {
 			}
 			await getPage().waitForTimeout(REQUEST_POLL_INTERVAL_MS);
 		}
+	}
+
+	/** The stub captured exactly `expected` requests carrying `promptMarker` in their newest user message. */
+	async verifyMatchingRequestCount(promptMarker: string, expected: number): Promise<void> {
+		const payload = await this.getCapturedRequestAndErrors(
+			promptMarker,
+			(response) => response.matchingRequestCount >= expected,
+			(value) => `Chat completions stub never received ${expected} request(s) matching "${value}"`,
+		);
+		expect(
+			payload.matchingRequestCount,
+			`The stub should have captured ${expected} request(s) carrying "${promptMarker}"`,
+		).toBe(expected);
+	}
+
+	/** Releases the gated reply waiting on `promptMarker`, letting its turn finish. */
+	async releaseGatedReply(promptMarker: string): Promise<void> {
+		const url = `${this.stubUrl()}${CHAT_COMPLETIONS_STUB_INTROSPECTION_PATH}?release=${encodeURIComponent(promptMarker)}`;
+		const response = await postRequest(url);
+		expect(response.ok(), `Releasing the gate for "${promptMarker}" should succeed`).toBe(true);
 	}
 
 	async waitForCapturedRequest(promptMarker: string): Promise<CapturedCompletionRequest> {

@@ -17,6 +17,7 @@ import {
 	getLocatorByRole,
 	getLocatorByTestId,
 	getPage,
+	isElementVisible,
 	pressLocatorKeyboard,
 	pressSequentially,
 	uploadFiles,
@@ -72,8 +73,8 @@ export class ChatComposerPage {
 	private readonly queueItems = () => this.composerRoot().getByTestId("kilo-composer-queue-item");
 	private readonly queuePaused = () =>
 		this.composerRoot().getByTestId("kilo-composer-queue-paused");
-	private readonly resumeQueueButton = () =>
-		this.composerRoot().getByRole("button", { name: "Resume queue" });
+	private readonly queuePauseButton = () =>
+		this.composerRoot().getByTestId("kilo-composer-queue-pause");
 	private readonly userMessage = (text: string) =>
 		this.thread().locator('[data-role="user"]').getByText(text, { exact: true });
 	private readonly addAttachmentButton = () =>
@@ -572,6 +573,12 @@ export class ChatComposerPage {
 		await expectElementToBeVisible(this.thread().getByTestId("kilo-turn-working"), {
 			message: "The running turn should be marked working",
 		});
+		await expectElementToBeVisible(
+			getLocatorByTestId("chat-pane-tabs", { onlyVisible: true }).getByRole("status", {
+				name: "Working",
+			}),
+			{ message: "The chat pane tab should report the chat working" },
+		);
 		await expectElementToBeHidden(this.sendButton(), {
 			message: "Send should hide while the assistant is working",
 		});
@@ -596,25 +603,33 @@ export class ChatComposerPage {
 		});
 	}
 
-	/** Stop paused the queue: its paused marker shows and Resume is offered. */
-	async verifyQueuePaused(): Promise<void> {
-		await expectElementToBeVisible(this.queuePaused(), {
-			message: "Stopping the turn should pause the queued follow-up",
-		});
-		await expectElementToBeVisible(this.resumeQueueButton(), {
-			message: "The paused queue should offer Resume queue",
-		});
+	/** Pauses through the queue control, proving the item reached main's queue before Stop. */
+	async pauseQueuedFollowUp(): Promise<void> {
+		await expect(async () => {
+			if (!(await isElementVisible(this.queuePaused()))) await click(this.queuePauseButton());
+			await expectElementToBeVisible(this.queuePaused(), {
+				message: "Pausing the queue should hold the queued follow-up",
+				timeout: 1_000,
+			});
+		}).toPass({ timeout: 15_000 });
 	}
 
-	/** Activates Stop and waits for the busy/Stop state to clear. */
+	/** Activates Stop, waits for idle, and confirms the queued follow-up was paused. */
 	async stopWorkingTurn(): Promise<void> {
 		await click(this.stopButton());
 		await this.verifyChatIdle();
+		await expectElementToBeVisible(this.queuePaused(), {
+			message: "Stopping the turn should pause the queued follow-up",
+		});
 	}
 
-	/** Resumes the paused queue and waits for its last item to leave the shelf. */
-	async resumeQueue(): Promise<void> {
-		await click(this.resumeQueueButton());
+	/** Resumes the paused queue; optionally waits for its item to leave the shelf once dispatched. */
+	async resumeQueue(expectDrained: boolean): Promise<void> {
+		await click(this.queuePauseButton());
+		await expectElementToBeHidden(this.queuePaused(), {
+			message: "Resuming the queue should clear its paused state",
+		});
+		if (!expectDrained) return;
 		await expectElementToHaveCount(this.queueToggle(), 0, {
 			message: "The queue toggle should disappear once the queued follow-up is dispatched",
 		});

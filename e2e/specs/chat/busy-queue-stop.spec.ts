@@ -10,7 +10,9 @@ test("queues a follow-up while busy, pauses on Stop, and resumes it @packaged", 
 	chatStubProviderPage,
 	chatComposerPage,
 	chatModelSelectorPage,
-}) => {
+}, testInfo) => {
+	const marker = `${data.followUp.marker}-${testInfo.repeatEachIndex}-${testInfo.retry}`;
+	const followUpPrompt = data.followUp.prompt.replace(data.followUp.marker, marker);
 	await appShellPage.verifyShellIsLoaded();
 	await appShellPage.openSettings();
 	await chatStubProviderPage.configureStubProvider();
@@ -26,21 +28,21 @@ test("queues a follow-up while busy, pauses on Stop, and resumes it @packaged", 
 	await chatComposerPage.verifySingleActiveChat();
 	await chatComposerPage.verifyChatBusy();
 
-	await chatComposerPage.queueFollowUpWhileBusy(data.followUp.prompt);
-	await chatComposerPage.verifyQueuedFollowUp(data.followUp.prompt);
-	await chatStubProviderPage.verifyCapturedRequestAbsent(data.followUp.marker);
+	await chatComposerPage.queueFollowUpWhileBusy(followUpPrompt);
+	await chatComposerPage.verifyQueuedFollowUp(followUpPrompt);
+	await chatStubProviderPage.verifyCapturedRequestAbsent(marker);
+	await chatComposerPage.pauseQueuedFollowUp();
+	await chatComposerPage.resumeQueue(false);
+	await chatComposerPage.verifyQueuedFollowUp(followUpPrompt);
 
 	await chatComposerPage.stopWorkingTurn();
-	await chatComposerPage.verifyQueuedFollowUp(data.followUp.prompt);
-	await chatComposerPage.verifyQueuePaused();
-	await chatComposerPage.resumeQueue();
+	await chatComposerPage.verifyQueuedFollowUp(followUpPrompt);
+	await chatComposerPage.resumeQueue(true);
 	await chatComposerPage.verifyAssistantReplyVisible(data.followUp.reply);
 	await chatComposerPage.verifyChatIdle();
 	await chatComposerPage.verifyUniqueTranscript(
-		[data.held.prompt, data.followUp.prompt],
+		[data.held.prompt, followUpPrompt],
 		data.followUp.reply,
 	);
-	await chatStubProviderPage.verifyCapturedTurn(data.followUp.marker, data.followUp.prompt, [
-		data.held.prompt,
-	]);
+	await chatStubProviderPage.verifyCapturedTurn(marker, followUpPrompt, [data.held.prompt]);
 });

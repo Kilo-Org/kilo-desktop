@@ -552,7 +552,7 @@ describe("kilo.git repository actions", () => {
 		execGit(repoDir, ["config", "commit.gpgsign", "false"]);
 		execGit(repoDir, ["remote", "add", "origin", remoteDir]);
 		execGit(repoDir, ["push", "-u", "origin", "main"]);
-		const { repository, addWorkspaceFolder } = await boot();
+		const { pullRequests, repository, addWorkspaceFolder } = await boot();
 		addWorkspaceFolder(repoDir);
 		fs.writeFileSync(path.join(repoDir, "one.txt"), "a\nb\n");
 
@@ -570,25 +570,8 @@ describe("kilo.git repository actions", () => {
 		await repository.methods.pull({ directory: repoDir });
 		await expect(repository.methods.originUrl({ directory: repoDir })).resolves.toBe(remoteDir);
 		await expect(
-			repository.methods.pullRequestContext({ directory: repoDir, baseBranch: "main" }),
+			pullRequests.methods.context({ directory: repoDir, baseBranch: "main" }),
 		).resolves.toMatchObject({ pullRequestTemplate: null });
-	});
-
-	it("answers pull request lookups for a non-GitHub origin without the GitHub CLI", async () => {
-		const repoDir = initRepo();
-		execGit(repoDir, ["remote", "add", "origin", "https://gitlab.example/team/app.git"]);
-		const { repository, addWorkspaceFolder } = await boot();
-		addWorkspaceFolder(repoDir);
-
-		await expect(repository.methods.pullRequest({ directory: repoDir })).resolves.toBeNull();
-		await expect(
-			repository.methods.pullRequestSnapshot({ directory: repoDir }),
-		).resolves.toMatchObject({ pullRequest: null, githubStatus: "unsupported" });
-		await expect(
-			repository.methods.pullRequestSnapshots({ directories: [repoDir] }),
-		).resolves.toEqual([
-			{ directory: repoDir, snapshot: expect.objectContaining({ githubStatus: "unsupported" }) },
-		]);
 	});
 });
 

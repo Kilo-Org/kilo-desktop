@@ -28,6 +28,7 @@ import {
 	sharesCheckout,
 	WorktreeCleanup,
 	type GithubCliStatus,
+	type PullRequest,
 	type PullRequestSnapshot,
 	type PullRequestsState,
 } from "../../contracts";
@@ -87,6 +88,8 @@ interface BranchTarget extends DirectoryBranch {
  *   window is visible (the short one pauses; archived-only directories wait),
  *   and becoming visible syncs every directory once. A closed
  *   window's report is dropped (`kernel/windows`).
+ * - `create` makes a draft and records it here at once, so a window closing
+ *   midway can't lose it.
  * - Lookups are silent: an unusable GitHub CLI only updates `githubStatus`
  *   and keeps the last snapshot ("unavailable", never backed off).
  * - Snapshots are kept in kv (`pull-requests`) and restored for a day, so rows
@@ -142,25 +145,17 @@ export function activatePullRequests(
 					refresh: ({ directory, settle }) => {
 						void scheduler.request(directory, settle ?? false);
 					},
-					recordCreated: ({ directory, branch, pullRequest, workSessionId }) => {
-						const { byDirectory, byBranch, sessionBranches } = ctx.state;
-						const workSession = workSessions
-							?.getState()
-							.workSessions.find(({ id }) => id === workSessionId);
-						const taken = workSession && takesCreatedBranch(workSession, directory, branch);
-						// A read still running predates the pull request.
-						if (taken) latestBranchRead.delete(workSession.id);
-						const seed = (entries: typeof byDirectory, key: string) =>
-							withCreatedPullRequest(entries, key, branch, pullRequest, now());
-						save({
-							byDirectory: seed(byDirectory, directory),
-							// Seeded too, so its own lookup gets the same grace; dropped again if no one is on it.
-							byBranch: seed(byBranch, branchEntryKey(directory, branch)),
-							...(taken
-								? { sessionBranches: { ...sessionBranches, [workSession.id]: branch } }
-								: {}),
+					context: ({ directory, baseBranch }) => options.source.context(directory, baseBranch),
+					create: async ({ workSessionId, ...input }) => {
+						const pullRequest = await options.source.create(input);
+						const { directory, headBranch } = input;
+						recordCreated(directory, headBranch, pullRequest, workSessionId);
+						ctx.emit("created", {
+							directory,
+							pullRequest,
+							...(workSessionId ? { workSessionId } : {}),
 						});
-						updateTargets();
+						return pullRequest;
 					},
 				},
 			};
@@ -198,6 +193,31 @@ export function activatePullRequests(
 		}
 		const field = branchTargets.has(key) ? "byBranch" : "byDirectory";
 		save({ [field]: withSnapshot(provider.state[field], key, snapshot, now()) });
+	}
+
+	/** Shows a pull request just created for `branch` before GitHub's search finds it. */
+	function recordCreated(
+		directory: string,
+		branch: string,
+		pullRequest: PullRequest,
+		workSessionId: string | undefined,
+	): void {
+		const { byDirectory, byBranch, sessionBranches } = prCtx!.state;
+		const workSession = workSessions
+			?.getState()
+			.workSessions.find(({ id }) => id === workSessionId);
+		const taken = workSession && takesCreatedBranch(workSession, directory, branch);
+		// A read still running predates the pull request.
+		if (taken) latestBranchRead.delete(workSession.id);
+		const seed = (entries: typeof byDirectory, key: string) =>
+			withCreatedPullRequest(entries, key, branch, pullRequest, now());
+		save({
+			byDirectory: seed(byDirectory, directory),
+			// Seeded too, so its own lookup gets the same grace; dropped again if no one is on it.
+			byBranch: seed(byBranch, branchEntryKey(directory, branch)),
+			...(taken ? { sessionBranches: { ...sessionBranches, [workSession.id]: branch } } : {}),
+		});
+		updateTargets();
 	}
 
 	function recordSessionBranch(workSessionId: string, branch: string | null): void {

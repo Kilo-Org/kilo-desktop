@@ -165,6 +165,12 @@ class StaticPullRequestSource implements PullRequestSource {
 	async branchSnapshots() {
 		return [];
 	}
+	async context(): Promise<never> {
+		throw new Error("No pull requests are created in this test.");
+	}
+	async create(): Promise<never> {
+		throw new Error("No pull requests are created in this test.");
+	}
 }
 
 function cleanupEntry(options: WorktreeCleanupOptions, beforeCleanup?: (sdk: PluginSdk) => void) {

@@ -63,6 +63,8 @@ import {
 	PullRequests,
 	Repository,
 	WorktreeCleanup,
+	type PullRequest,
+	type PullRequestContext,
 	type PullRequestsState,
 	type WorktreeCleanupState,
 } from "../contracts";
@@ -80,6 +82,14 @@ export type GithubRepositoriesFake = Partial<
 
 export const ROOT = "/workspace/project";
 export const WORK_SESSION_ID = "wses_1";
+
+const EMPTY_PULL_REQUEST_CONTEXT: PullRequestContext = {
+	commitSummary: "",
+	diffSummary: "",
+	diffPatch: "",
+	recentCommitSubjects: [],
+	pullRequestTemplate: null,
+};
 
 /** What `Panes.openObject` is asked to open. */
 export interface OpenObjectInput {
@@ -171,6 +181,8 @@ export interface GitHostOptions {
 	readonly theme?: ThemeState;
 	/** kilo.git's pull requests in main; its methods are recorded. */
 	readonly pullRequests?: Partial<PullRequestsState>;
+	/** What creating a pull request answers; NOT_FOUND by default. */
+	readonly createdPullRequest?: PullRequest;
 	/** A kilo.files stand-in contributing an opener for workspace files. */
 	readonly fileOpener?: boolean;
 	/**
@@ -314,7 +326,15 @@ export async function bootGitHost(options: GitHostOptions = {}) {
 				methods: {
 					setActive: (input) => void record("pullRequests.setActive", input),
 					refresh: (input) => void record("pullRequests.refresh", input),
-					recordCreated: (input) => void record("pullRequests.recordCreated", input),
+					context: (input) => {
+						record("pullRequests.context", input);
+						return EMPTY_PULL_REQUEST_CONTEXT;
+					},
+					create: (input) => {
+						record("pullRequests.create", input);
+						if (!options.createdPullRequest) return unused("create")();
+						return options.createdPullRequest;
+					},
 				},
 			}));
 			const fake = options.repository ?? {};

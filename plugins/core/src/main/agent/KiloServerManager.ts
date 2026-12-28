@@ -18,13 +18,11 @@ import { kiloInlineConfigContent } from "./kilo-inline-config.js";
 import { resolveUserConfigDirectory } from "./user-config-directory.js";
 import { listManagedKiloPluginFiles } from "./managed-kilo-plugins.js";
 import { WEBMCP_ENDPOINT_TOKEN_ENV, WEBMCP_ENDPOINT_URL_ENV } from "./webmcp-relay-config.js";
+import { sanitizeContributedEnv, scrubInheritedServerEnv } from "../server-env-policy";
 
 const execFile = promisify(execFileCallback);
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost"]);
 const GENERIC_STARTUP_ERROR = "Kilo server failed to start.";
-
-// Dropped from the inherited env so the host shell can't hand the CLI a Kilo credential.
-const INHERITED_KILO_CREDENTIAL_ENV = new Set(["KILO_API_KEY"]);
 
 // The CLI's own default gateway origin, used when nothing injects KILO_API_URL.
 const DEFAULT_KILO_GATEWAY_ORIGIN = "https://api.kilo.ai";
@@ -724,58 +722,17 @@ export class KiloServerManager {
 	}
 
 	/**
-	 * Reserved env keys contributors cannot override. Compared case-insensitively
-	 * (Windows treats env var names case-insensitively at the CreateProcess /
-	 * libuv layer, and macOS/Linux tools sometimes ship UPPER-and lower- variants
-	 * in the same environment — sanitize both).
-	 *
-	 * The list is split into exact-match and prefix-match tiers:
-	 *
-	 * - **Exact:** individual keys with security or protocol semantics. Includes
-	 *   process-search hijacks (`PATH`), dynamic-linker shim variables
-	 *   (`LD_LIBRARY_PATH`, `LD_PRELOAD`, `DYLD_INSERT_LIBRARIES`) that could
-	 *   inject arbitrary code into the child, proxy bypasses (`NO_PROXY`), Node
-	 *   runtime hooks (`NODE_OPTIONS`), Electron-as-Node (`ELECTRON_RUN_AS_NODE`),
-	 *   and Kilo's per-launch identity (`KILO_SERVER_PASSWORD`, `KILO_PARENT_PID`)
-	 *   plus its resource pointers (`KILO_TREE_SITTER_WASM_DIR`).
-	 *
-	 * - **Prefix:** whole namespaces we reserve to Kilo (`KILO_`) and the XDG
-	 *   spec (`XDG_`), plus the macOS dynamic linker family (`DYLD_`) and Linux
-	 *   loader-preload family (`LD_`). Reserving prefixes prevents a contributor
-	 *   from shipping a future variant we haven't enumerated (e.g.
-	 *   `DYLD_FALLBACK_LIBRARY_PATH`, a new `KILO_*` knob).
-	 */
-	static readonly #RESERVED_EXACT_UPPER = new Set([
-		"PATH",
-		"NO_PROXY",
-		"NODE_OPTIONS",
-		"ELECTRON_RUN_AS_NODE",
-	]);
-
-	static readonly #RESERVED_PREFIXES_UPPER = ["KILO_", "XDG_", "DYLD_", "LD_"] as const;
-
-	static #isReservedEnvKey(key: string): boolean {
-		const upper = key.toUpperCase();
-		if (KiloServerManager.#RESERVED_EXACT_UPPER.has(upper)) return true;
-		return KiloServerManager.#RESERVED_PREFIXES_UPPER.some((prefix) => upper.startsWith(prefix));
-	}
-
-	/**
 	 * Filter contributed env by reserved keys (case-insensitive because Windows
 	 * treats env var names case-insensitively at the CreateProcess/libuv layer).
 	 * Also used by `contributedEnvChangedSinceSpawn` to compare against the
 	 * snapshot taken at spawn time.
 	 */
 	#sanitizeContributedEnv(contributed: Record<string, string>): Record<string, string> {
-		const sanitized: Record<string, string> = {};
-		for (const [key, value] of Object.entries(contributed)) {
-			if (KiloServerManager.#isReservedEnvKey(key)) {
-				this.#options.logger.warn(`Contributed env key "${key}" is reserved and will be ignored.`);
-				continue;
-			}
-			sanitized[key] = value;
+		const { env, ignored } = sanitizeContributedEnv(contributed);
+		for (const key of ignored) {
+			this.#options.logger.warn(`Contributed env key "${key}" is reserved and will be ignored.`);
 		}
-		return sanitized;
+		return env;
 	}
 
 	// Mirrors the CLI's default; an injected KILO_API_URL (the e2e stub) steers it.
@@ -806,7 +763,7 @@ export class KiloServerManager {
 		this.#lastSpawnedContributedEnv = { ...sanitizedContributed };
 
 		const environment: NodeJS.ProcessEnv = {
-			...this.#options.environment,
+			...scrubInheritedServerEnv(this.#options.environment, this.#options.platform),
 			...sanitizedContributed,
 			KILO_SERVER_PASSWORD: password,
 			KILO_PARENT_PID: String(process.pid),
@@ -845,54 +802,6 @@ export class KiloServerManager {
 		};
 		const webMcpEndpoint = this.#options.webMcpEndpoint?.();
 		this.#lastSpawnedWebMcpEndpoint = webMcpEndpoint;
-		// Case-insensitive scrub of dangerous keys, in case any case-variant
-		// survived the spread from process.env. KILO_MACHINE_ID is deleted
-		// outright when this app has no installation id to stamp, so an
-		// inherited value can never leak through to the CLI.
-		for (const name of Object.keys(environment)) {
-			const upper = name.toUpperCase();
-			if (
-				(upper === "KILO_TELEMETRY_LEVEL" && name !== "KILO_TELEMETRY_LEVEL") ||
-				(upper === "KILO_MACHINE_ID" &&
-					(name !== "KILO_MACHINE_ID" || this.#options.installationId === undefined))
-			) {
-				delete environment[name];
-				continue;
-			}
-			if (upper === "KILO_CONFIG_CONTENT") {
-				delete environment[name];
-				continue;
-			}
-			if (upper === "KILO_CONFIG_DIR") {
-				// Keep our explicitly-set KILO_CONFIG_DIR; remove any inherited or
-				// case-variant entry that leaked through the process.env spread.
-				if (name !== "KILO_CONFIG_DIR") delete environment[name];
-				continue;
-			}
-			if (upper === "XDG_CONFIG_HOME" && name !== "XDG_CONFIG_HOME") {
-				delete environment[name];
-				continue;
-			}
-			if (upper === "NODE_OPTIONS" || upper === "ELECTRON_RUN_AS_NODE") {
-				delete environment[name];
-				continue;
-			}
-			if (upper === "KILO_CLI_TOKEN_ISSUER") {
-				// The bundled CLI decides its own account issuer; a host shell must
-				// not hand it one, whichever case the inherited name uses.
-				delete environment[name];
-				continue;
-			}
-			if (INHERITED_KILO_CREDENTIAL_ENV.has(upper)) {
-				delete environment[name];
-				continue;
-			}
-			// Only Desktop's own endpoint may be named here; an inherited value
-			// would point Kilo's `mcp.desktop` entry somewhere else.
-			if (upper === WEBMCP_ENDPOINT_URL_ENV || upper === WEBMCP_ENDPOINT_TOKEN_ENV) {
-				delete environment[name];
-			}
-		}
 		if (webMcpEndpoint) {
 			environment[WEBMCP_ENDPOINT_URL_ENV] = webMcpEndpoint.url;
 			environment[WEBMCP_ENDPOINT_TOKEN_ENV] = webMcpEndpoint.token;
@@ -900,16 +809,6 @@ export class KiloServerManager {
 		// Desktop's inline config replaces any inherited value, so the only
 		// inline layer Kilo sees is the one Desktop owns.
 		if (configContent) environment.KILO_CONFIG_CONTENT = configContent;
-		if (this.#options.platform === "linux") {
-			for (const name of Object.keys(environment)) {
-				if (name.toUpperCase() === "LD_PRELOAD") delete environment[name];
-			}
-		}
-		if (this.#options.platform === "darwin") {
-			for (const name of Object.keys(environment)) {
-				if (name.toUpperCase().startsWith("DYLD_")) delete environment[name];
-			}
-		}
 		return environment;
 	}
 

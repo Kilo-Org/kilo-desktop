@@ -33,7 +33,11 @@ const readInput = z.object({
 
 export interface TerminalToolDeps {
 	readonly panes: () => DomainObjectHandle<typeof Panes> | null;
-	readonly list: (workSessionId: string) => TerminalSummary[];
+	readonly list: (workSessionId: string) => Promise<TerminalSummary[]>;
+	readonly find: (
+		workSessionId: string,
+		terminalId: string,
+	) => { readonly title: string } | undefined;
 	readonly read: (
 		workSessionId: string,
 		terminalId: string,
@@ -47,11 +51,11 @@ function callerWorkSession(context: ToolCallContext): string {
 	return context.workSessionId;
 }
 
-function processDetails(readout: TerminalReadout) {
+function processDetails({ status, label, cwd }: Pick<TerminalSummary, "status" | "label" | "cwd">) {
 	return {
-		status: readout.status,
-		...(readout.label ? { runningProcess: readout.label } : {}),
-		...(readout.cwd ? { cwd: readout.cwd } : {}),
+		...(status ? { status } : {}),
+		...(label ? { runningProcess: label } : {}),
+		...(cwd ? { cwd } : {}),
 	};
 }
 
@@ -97,23 +101,12 @@ export function implementTerminalTools(sdk: PluginSdk, deps: TerminalToolDeps): 
 			input: noInput,
 			run: async (_input, context) => {
 				const workSessionId = callerWorkSession(context);
-				const terminals = await Promise.all(
-					deps.list(workSessionId).map(async (terminal) => {
-						const readout = await deps
-							.read(workSessionId, terminal.terminalId, 0)
-							.catch(() => null);
-						return {
-							terminalId: terminal.terminalId,
-							title: terminal.title,
-							...(readout
-								? {
-										...processDetails(readout),
-										...(readout.exitCode !== null ? { exitCode: readout.exitCode } : {}),
-									}
-								: {}),
-						};
-					}),
-				);
+				const terminals = (await deps.list(workSessionId)).map((terminal) => ({
+					terminalId: terminal.terminalId,
+					title: terminal.title,
+					...processDetails(terminal),
+					...(typeof terminal.exitCode === "number" ? { exitCode: terminal.exitCode } : {}),
+				}));
 				return { workSessionId, terminals };
 			},
 		}),
@@ -131,7 +124,7 @@ export function implementTerminalTools(sdk: PluginSdk, deps: TerminalToolDeps): 
 			input: readInput,
 			run: async ({ terminalId, lines }, context) => {
 				const workSessionId = callerWorkSession(context);
-				const terminal = deps.list(workSessionId).find((entry) => entry.terminalId === terminalId);
+				const terminal = deps.find(workSessionId, terminalId);
 				if (!terminal) {
 					throw new Error(`No terminal "${terminalId}" in this chat. Call terminal_list first.`);
 				}

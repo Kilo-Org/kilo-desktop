@@ -1,6 +1,7 @@
 import { definePlugin, type PluginEntry } from "@kilo-desktop/kernel";
 
 import { activateBranchNamer } from "./branch-namer";
+import { activateChanges } from "./changes";
 import { activateChangesTool } from "./changes-tool";
 import { activateClone } from "./clone";
 import { activatePullRequests } from "./pull-requests";
@@ -25,7 +26,8 @@ export interface GitMainOptions extends RepositoryOptions {
  * (`kilo.git/clone` and `kilo.git/github-repositories`), the pull request of
  * each work session's directory and the session cleanup rules built on
  * it, the branch namer that renames a new copy's
- * branch once its chat's task is clear, and the agent's `changes_open` tool.
+ * branch once its chat's task is clear, and the Changes pane
+ * (`kilo.git/changes`) with the agent's `changes_open` tool over it.
  * The entry makes the one git client the repository and clone areas share.
  * Every area works without kilo.work-sessions and kilo.core, following them
  * as they come and go.
@@ -48,6 +50,7 @@ export function createGitMainEntry(options: GitMainOptions = {}): PluginEntry {
 				...(options.now ? { now: options.now } : {}),
 			});
 			activateBranchNamer(sdk, { vcs: repository.vcs });
+			activateChanges(sdk);
 			activateChangesTool(sdk);
 		},
 		start() {

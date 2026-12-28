@@ -4,7 +4,6 @@ import path from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { testPlugin } from "@kilo-desktop/kernel/testing";
 import { Tool, type ToolCallContext } from "@kilo-desktop/plugin-core/contracts";
 
 import {
@@ -18,6 +17,7 @@ import {
 	chat,
 	FakeCore,
 	FakeVcs,
+	panesPlugin,
 	storageWithWorkspaces,
 	type BootOptions,
 } from "../test-boot";
@@ -38,41 +38,6 @@ beforeEach(async () => {
 });
 afterEach(async () => {
 	await rm(root, { recursive: true, force: true });
-});
-
-const panesPlugin = testPlugin("test.panes", {
-	manifest: {
-		contextKeys: [{ id: "ready", scope: "global" }],
-		contributes: {
-			extensions: {
-				"kilo.work-sessions/pane-kind": [
-					{ id: "terminal", title: "Terminal", launch: { newSession: true } },
-					{ id: "browser", title: "Browser", launch: { newSession: true } },
-					{ id: "files", title: "Files", launch: { newSession: true } },
-					{ id: "changes", title: "Changes" },
-					{
-						id: "gated",
-						title: "Gated",
-						launch: { newSession: true },
-						availableWhen: { all: ["test.panes/ready"] },
-						unavailableHint: "Sign in first.",
-					},
-				],
-				"kilo.work-sessions/opener": [
-					{
-						id: "url",
-						match: { type: "kilo.work-sessions/url" },
-						pane: "test.panes/browser",
-					},
-					{
-						id: "file",
-						match: { type: "kilo.work-sessions/file" },
-						pane: "test.panes/files",
-					},
-				],
-			},
-		},
-	},
 });
 
 async function boot(options: BootOptions & { readonly vcs?: FakeVcs } = {}) {

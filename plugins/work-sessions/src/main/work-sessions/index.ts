@@ -20,6 +20,7 @@ import {
 	placeWorkSession,
 	removeWorkSessionCopy,
 } from "./isolation";
+import { NewSessionPanes } from "./new-session-panes";
 import { importOriginWorkSessions, reopenOriginArchives } from "./origin";
 import { readStoredWorkSessions, WorkSessionRegistry } from "./registry";
 
@@ -48,7 +49,9 @@ const errorText = (error: unknown) => (error instanceof Error ? error.message : 
  * directory and branch whatever its chats report. Its first chat is linked
  * for the VS Code Agent Manager. Deleting with `removeCopy` removes a copy no
  * other work session shares, after kilo.core releases the directory's Kilo
- * instance. `hasVcs` follows the `vcs` point.
+ * instance. `hasVcs` follows the `vcs` point. Panes asked for at creation are
+ * checked before the copy is made and their files before the work session
+ * exists (`NewSessionPanes`), so only a pane failing to open removes it again.
  */
 export function activateWorkSessions(sdk: PluginSdk, options: WorkSessionsOptions = {}): void {
 	const createId = options.createId ?? (() => `wses_${randomUUID()}`);
@@ -64,8 +67,19 @@ export function activateWorkSessions(sdk: PluginSdk, options: WorkSessionsOption
 		return {
 			initialState: { workSessions: initial.workSessions },
 			methods: {
-				create: async ({ workspaceId, title, isolation, createdByChatId }) => {
+				create: async ({ workspaceId, title, isolation, createdByChatId, panes = [] }) => {
+					const newPanes = new NewSessionPanes(ctx, workspaceId ?? null, panes);
+					const inCopy = isolation !== undefined && isolation.kind !== "local";
+					let readyPanes = inCopy ? [] : await newPanes.place(undefined);
 					const placement = await placeWorkSession(ctx, workspaceId ?? null, isolation);
+					if (inCopy) {
+						try {
+							readyPanes = await newPanes.place(placement?.directory);
+						} catch (error) {
+							if (placement) await discardPlacement(ctx, placement);
+							throw error;
+						}
+					}
 					const timestamp = now();
 					const trimmed = title?.trim();
 					const workSession: WorkSession = {
@@ -91,6 +105,12 @@ export function activateWorkSessions(sdk: PluginSdk, options: WorkSessionsOption
 					} catch (error) {
 						if (placement) await discardPlacement(ctx, placement);
 						throw new KernelError("INTERNAL", `Could not save the session: ${errorText(error)}`);
+					}
+					try {
+						await newPanes.open(workSession.id, readyPanes);
+					} catch (error) {
+						await discardWorkSession(workSession);
+						throw error;
 					}
 					return workSession;
 				},
@@ -162,28 +182,7 @@ export function activateWorkSessions(sdk: PluginSdk, options: WorkSessionsOption
 					}
 					return after;
 				},
-				remove: async ({ id, removeCopy, keepCopy }) => {
-					const workSession = registry.find(id);
-					if (!workSession) return { deleted: false };
-					const orphaned = isOrphanedCopySession(registry.list(), id);
-					chats.forget(workSession);
-					registry.remove(workSession);
-					const deletes = workSession.chatIds.map((chatId) =>
-						chats.write("delete chat", (handle) => handle.methods.delete({ id: chatId })),
-					);
-					await Promise.all(deletes);
-					registry.announceDeleted(workSession, {
-						removeCopy: Boolean(removeCopy),
-						keepCopy: Boolean(keepCopy),
-					});
-					if (!removeCopy || !orphaned || !workSession.directory) return { deleted: true };
-					try {
-						await removeWorkSessionCopy(ctx, workSession.directory);
-						return { deleted: true, copyRemoved: true };
-					} catch (error) {
-						return { deleted: true, copyRemoved: false, copyError: errorText(error) };
-					}
-				},
+				remove: removeWorkSession,
 				isolationOptions: ({ workspaceId }) => isolationOptions(ctx, workspaceId),
 			},
 		};
@@ -194,6 +193,45 @@ export function activateWorkSessions(sdk: PluginSdk, options: WorkSessionsOption
 		const workSession = registry.find(id);
 		if (!workSession) throw new KernelError("NOT_FOUND", "Session not found.");
 		return workSession;
+	}
+	async function removeWorkSession({
+		id,
+		removeCopy,
+		keepCopy,
+	}: {
+		readonly id: string;
+		readonly removeCopy?: boolean | undefined;
+		readonly keepCopy?: boolean | undefined;
+	}) {
+		const workSession = registry.find(id);
+		if (!workSession) return { deleted: false };
+		const orphaned = isOrphanedCopySession(registry.list(), id);
+		chats.forget(workSession);
+		registry.remove(workSession);
+		const deletes = workSession.chatIds.map((chatId) =>
+			chats.write("delete chat", (handle) => handle.methods.delete({ id: chatId })),
+		);
+		await Promise.all(deletes);
+		registry.announceDeleted(workSession, {
+			removeCopy: Boolean(removeCopy),
+			keepCopy: Boolean(keepCopy),
+		});
+		if (!removeCopy || !orphaned || !workSession.directory) return { deleted: true };
+		try {
+			await removeWorkSessionCopy(wsCtx!, workSession.directory);
+			return { deleted: true, copyRemoved: true };
+		} catch (error) {
+			return { deleted: true, copyRemoved: false, copyError: errorText(error) };
+		}
+	}
+	/** Removes a work session whose panes couldn't open, with its copy; never throws over that failure. */
+	async function discardWorkSession({ id, copyCreated }: WorkSession) {
+		const warn = (error: unknown) =>
+			sdk.logger.warn(`Could not remove session ${id} after its panes failed to open`, error);
+		await removeWorkSession({ id, removeCopy: copyCreated === true }).then(
+			({ copyError }) => (copyError ? warn(copyError) : undefined),
+			warn,
+		);
 	}
 	/** Marks a new chat as agent-started, or deletes it: unmarked, it could start more agents. */
 	async function recordAgentStarted(id: string, chatId: string, startedByChatId: string) {

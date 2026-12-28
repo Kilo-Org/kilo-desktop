@@ -85,6 +85,21 @@ export const workSessionIsolationSchema = z.discriminatedUnion("kind", [
 ]);
 export type WorkSessionIsolation = z.output<typeof workSessionIsolationSchema>;
 
+/**
+ * A pane a new work session starts with: a pane kind by its contribution key,
+ * a web page, or a file. A file is named by its path in one of the
+ * workspace's folders, `folder` (default: the primary one), and opened in the
+ * new work session's own copy of it.
+ */
+export const newSessionPaneSchema = z.union([
+	z.strictObject({ kind: z.string().min(1) }),
+	z.strictObject({ url: z.string().min(1) }),
+	z.strictObject({
+		file: z.object({ folder: z.string().min(1).optional(), path: z.string().min(1) }),
+	}),
+]);
+export type NewSessionPane = z.output<typeof newSessionPaneSchema>;
+
 /** True when another chat's agent started the chat, in any work session. */
 export function isAgentStartedChat(workSessions: readonly WorkSession[], chatId: string): boolean {
 	return workSessions.some(({ agentStartedChats }) =>
@@ -145,7 +160,8 @@ export const WorkSessions = defineDomainObject({
 		 * Creates a work session. With `isolation` it is placed now: a copy is
 		 * created or resolved in the workspace's repository by the `vcs`
 		 * contribution (one it created is removed again when the work session
-		 * can't be created).
+		 * can't be created). `panes` open in it in order, the first active; it
+		 * is created with all of them or not at all.
 		 */
 		create: method(
 			z.object({
@@ -154,6 +170,7 @@ export const WorkSessions = defineDomainObject({
 				isolation: workSessionIsolationSchema.optional(),
 				/** The chat whose agent asks for it. */
 				createdByChatId: z.string().min(1).optional(),
+				panes: z.array(newSessionPaneSchema).optional(),
 			}),
 			workSessionSchema,
 		),

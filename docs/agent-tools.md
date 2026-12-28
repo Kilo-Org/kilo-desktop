@@ -114,6 +114,10 @@ can start neither, also after a restart. Subagents are refused. Main can't navig
 `WorkSessions.requestOpen`, whose `open-requested` event the main window follows; so does
 `start_agent`'s `activate` when the agent starts in another work session.
 
+Both are thin: `WorkSessions.create` (with `panes`) and `ChatPanes.startAgent` do the work and undo it
+when a step fails, for any caller. The caller checks, limits and loose input are the tools' own
+([What goes in the tool](./plugins/chat-and-tools.md#what-goes-in-the-tool)).
+
 ---
 
 ## 3. Exposure and trust

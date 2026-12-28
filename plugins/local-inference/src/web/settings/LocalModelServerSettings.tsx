@@ -374,7 +374,9 @@ function LocalModelServerSettingsContent() {
 			catalogMetadata.isPending) ||
 		otherCatalogMetadata.some((query) => query.isPending);
 	const modelManagementLoading =
-		models.isPending || (catalogEnabled && hasCatalogModels && installedMetadataPending);
+		models.isPending ||
+		catalogDownloads.isPending ||
+		(catalogEnabled && hasCatalogModels && installedMetadataPending);
 	const [modelListRendered, setModelListRendered] = useState(false);
 	if (!modelManagementLoading && !modelListRendered) setModelListRendered(true);
 	const modelManagementPending = modelManagementLoading && !modelListRendered;
@@ -649,9 +651,19 @@ function LocalModelServerSettingsContent() {
 					{modelManagementPending ? (
 						<ModelListSkeleton />
 					) : modelRows.length === 0 && downloadRows.length === 0 ? (
-						<NoModelsEmptyState failed={models.isError} catalogEnabled={showCatalogMenu} />
+						<NoModelsEmptyState
+							failed={models.isError || catalogDownloads.isError}
+							catalogEnabled={showCatalogMenu}
+						/>
 					) : (
 						<div className="flex min-w-0 flex-col gap-3">
+							{catalogDownloads.isError ? (
+								<Field data-invalid>
+									<FieldError>
+										{catalogDownloads.error.message || "Could not load model downloads."}
+									</FieldError>
+								</Field>
+							) : null}
 							<div className="flex items-center gap-2" data-qa-id="local-model-list-controls">
 								<InputGroup size="sm" variant="filled" className="min-w-0 flex-1">
 									<InputGroupInput

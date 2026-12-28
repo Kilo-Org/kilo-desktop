@@ -42,15 +42,15 @@ function offeredSteps(
 	);
 }
 
-/** Steps ahead of the current one that came to apply after onboarding opened. */
+/** Steps ahead of the furthest visited step that came to apply after onboarding opened. */
 function lateSteps(
 	implemented: readonly Step[],
 	applicable: ReadonlySet<string>,
 	offered: ReadonlySet<string>,
-	current: Step,
+	furthest: Step,
 ): readonly string[] {
 	return implemented
-		.slice(implemented.indexOf(current) + 1)
+		.slice(implemented.indexOf(furthest) + 1)
 		.map((step) => step.key)
 		.filter((key) => applicable.has(key) && !offered.has(key));
 }
@@ -112,7 +112,7 @@ export function OnboardingHost() {
 	// onboarding opens), and then stays offered.
 	const [offered, setOffered] = useState<ReadonlySet<string> | null>(null);
 	const [chosen, setChosen] = useState<string | null>(null);
-	const [furthest, setFurthest] = useState(0);
+	const [furthestKey, setFurthestKey] = useState<string | null>(null);
 	const shown = useRef(false);
 	const steps = offeredSteps(implemented, applicable, offered, required);
 	// The current step's footer state and primary action, reported by the step
@@ -128,11 +128,20 @@ export function OnboardingHost() {
 	const current =
 		required ?? (tourVisible ? (steps.find((step) => step.key === chosen) ?? steps[0]) : undefined);
 	const index = current ? steps.indexOf(current) : -1;
+	const currentOrder = current ? implemented.indexOf(current) : -1;
+	const furthestStep = furthestKey
+		? implemented.find((step) => step.key === furthestKey)
+		: undefined;
+	const furthestOrder = furthestStep ? implemented.indexOf(furthestStep) : -1;
+	const currentIsTour = tourVisible && current !== undefined && current !== required;
+	const highWater =
+		currentIsTour && currentOrder > furthestOrder ? current : (furthestStep ?? current);
+	const highWaterOrder = highWater ? implemented.indexOf(highWater) : -1;
 
-	if (index > furthest) setFurthest(index);
-	if (tourVisible && current) {
+	if (currentIsTour && currentOrder > furthestOrder) setFurthestKey(current.key);
+	if (tourVisible && current && highWater) {
 		const added = offered
-			? lateSteps(implemented, applicable, offered, current)
+			? lateSteps(implemented, applicable, offered, highWater)
 			: steps.map((step) => step.key);
 		if (added.length > 0) setOffered(new Set([...(offered ?? []), ...added]));
 	}
@@ -195,7 +204,10 @@ export function OnboardingHost() {
 			progress={steps
 				.filter((step) => step.metadata.layout === "card")
 				.map((step) => ({ id: step.key, label: step.metadata.label }))}
-			canJumpTo={(key) => steps.findIndex((step) => step.key === key) <= furthest}
+			canJumpTo={(key) => {
+				const order = implemented.findIndex((step) => step.key === key);
+				return order >= 0 && order <= highWaterOrder;
+			}}
 			dismissible={current !== required && current.metadata.layout !== "splash"}
 			showBack={previous !== undefined && previous.metadata.layout === "card" && !required}
 			onBack={() => goTo(previous)}

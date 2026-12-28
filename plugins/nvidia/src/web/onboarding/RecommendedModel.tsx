@@ -59,7 +59,12 @@ export function RecommendedModelCard({
 			</div>
 			<div className={FOOTER}>
 				{state.status === "downloading" ? (
-					<DownloadProgress name={model.name} download={state.download} onCancel={install.cancel} />
+					<DownloadProgress
+						name={model.name}
+						download={state.download}
+						error={state.error}
+						onCancel={install.cancel}
+					/>
 				) : (
 					<ModelFacts recommended={recommended} />
 				)}
@@ -137,10 +142,12 @@ const PROGRESS_LABELS = {
 function DownloadProgress({
 	name,
 	download,
+	error,
 	onCancel,
 }: {
 	readonly name: string;
 	readonly download: ModelDownload;
+	readonly error: string | null;
 	readonly onCancel: () => void;
 }) {
 	const cancelling = download.status === "cancelling";
@@ -167,6 +174,7 @@ function DownloadProgress({
 				</Button>
 			</div>
 			<Progress value={download.percentage} aria-label={`${name} download progress`} />
+			{error ? <FieldError>{error}</FieldError> : null}
 			<p className="text-muted-foreground pt-1 text-xs">
 				The model will download in the background. Track it in Settings → Local Model Server.
 			</p>

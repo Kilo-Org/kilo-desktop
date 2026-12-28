@@ -34,7 +34,11 @@ export function useRecommendedCodingModel() {
 export type ModelInstallState =
 	| { readonly status: "idle"; readonly error: string | null }
 	| { readonly status: "starting" }
-	| { readonly status: "downloading"; readonly download: ModelDownload }
+	| {
+			readonly status: "downloading";
+			readonly download: ModelDownload;
+			readonly error: string | null;
+	  }
 	| { readonly status: "installed" };
 
 export interface ModelInstall {
@@ -54,7 +58,7 @@ function installState(
 		case "downloading":
 		case "verifying":
 		case "cancelling":
-			return { status: "downloading", download };
+			return { status: "downloading", download, error: requestError };
 		default:
 			if (starting) return { status: "starting" };
 			return { status: "idle", error: requestError ?? download?.error ?? null };
@@ -103,6 +107,7 @@ export function useModelInstall(recommended: RecommendedModel | null): ModelInst
 	};
 	const cancel = async () => {
 		if (!server || !identity) return;
+		setRequestError(null);
 		try {
 			await server.methods.cancelDownload(identity);
 		} catch (error) {

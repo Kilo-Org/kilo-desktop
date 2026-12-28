@@ -149,7 +149,7 @@ export async function renderNvidiaOnboarding(options: NvidiaOnboardingOptions = 
 		},
 	};
 
-	await renderShell(
+	const { main } = await renderShell(
 		[
 			{
 				manifest: localInferenceManifest,
@@ -165,14 +165,19 @@ export async function renderNvidiaOnboarding(options: NvidiaOnboardingOptions = 
 			flags: { [NVIDIA_MODELS_FLAG]: true, [MODEL_CATALOG_FLAG]: options.catalog ?? true },
 		},
 	);
+	const apply = (mutate: () => void) =>
+		act(async () => {
+			mutate();
+			await main.flush();
+		});
 
 	return {
 		recommendedModels,
 		startDownload,
 		cancelDownload,
 		/** Hardware detection finished. */
-		setSupported: (supported: boolean) => act(() => nvidia!.context.set("supported", supported)),
-		setDownload: (download: ModelDownload) => act(() => setDownloads([download])),
-		setModels: (next: LocalModel[]) => act(() => models!.setState({ models: next })),
+		setSupported: (supported: boolean) => apply(() => nvidia!.context.set("supported", supported)),
+		setDownload: (download: ModelDownload) => apply(() => setDownloads([download])),
+		setModels: (next: LocalModel[]) => apply(() => models!.setState({ models: next })),
 	};
 }

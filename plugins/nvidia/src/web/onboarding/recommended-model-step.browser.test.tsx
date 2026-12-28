@@ -90,6 +90,20 @@ describe("the NVIDIA onboarding step", () => {
 		await expect.element(skip()).toBeVisible();
 	});
 
+	it("surfaces a failed cancel while downloading and clears it when cancel succeeds", async () => {
+		const { cancelDownload } = await openStep();
+		cancelDownload.mockRejectedValueOnce(new Error("busy"));
+		await install().click();
+		const cancel = page.getByRole("button", { name: "Cancel Best Coder 27B download" });
+
+		await cancel.click();
+		await expect.element(page.getByRole("alert")).toBeVisible();
+
+		await cancel.click();
+		await expect.element(install()).toBeEnabled();
+		await expect.element(page.getByRole("alert")).not.toBeInTheDocument();
+	});
+
 	it("says why a download failed and tries it again", async () => {
 		const { startDownload, setDownload } = await openStep();
 		await install().click();

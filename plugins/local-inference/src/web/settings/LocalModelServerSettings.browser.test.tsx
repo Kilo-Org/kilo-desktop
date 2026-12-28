@@ -760,7 +760,9 @@ describe("LocalModelServerSettings", () => {
 				host,
 				screen,
 				list: screen.getByRole("list", { name: "Available models" }),
-				progress: screen.getByRole("progressbar", { name: "Catalog Model download progress" }),
+				progress: screen.getByRole("progressbar", {
+					name: "Catalog Model (Q4_K_M) download progress",
+				}),
 			};
 		};
 
@@ -806,11 +808,11 @@ describe("LocalModelServerSettings", () => {
 				"catalog.download.cancel": cancelDownload,
 			});
 
-			await screen.getByRole("button", { name: "Cancel Catalog Model download" }).click();
+			await screen.getByRole("button", { name: "Cancel Catalog Model (Q4_K_M) download" }).click();
 
 			await expect.poll(() => cancelDownload).toHaveBeenCalledWith(identity);
 			await expect
-				.element(screen.getByRole("button", { name: "Cancelling Catalog Model download" }))
+				.element(screen.getByRole("button", { name: "Cancelling Catalog Model (Q4_K_M) download" }))
 				.toBeDisabled();
 			await host.emitDownload({ ...download, status: "cancelled" });
 			await expect.element(progress).not.toBeInTheDocument();
@@ -829,7 +831,9 @@ describe("LocalModelServerSettings", () => {
 			});
 			await expect.element(screen.getByText("There is not enough disk space.")).toBeVisible();
 			await expect.element(progress).not.toBeInTheDocument();
-			const retry = screen.getByRole("button", { name: "Try downloading Catalog Model again" });
+			const retry = screen.getByRole("button", {
+				name: "Try downloading Catalog Model (Q4_K_M) again",
+			});
 
 			await retry.click();
 			await expect.element(page.getByText("The catalog is unavailable.")).toBeVisible();
@@ -849,12 +853,31 @@ describe("LocalModelServerSettings", () => {
 			await search.fill("catalog");
 			await expect.element(importedRow).not.toBeInTheDocument();
 			await expect.element(progress).toBeVisible();
+			await search.fill("Q4_K_M");
+			await expect.element(importedRow).not.toBeInTheDocument();
+			await expect.element(progress).toBeVisible();
 			await search.fill("");
 
 			await screen.getByRole("button", { name: "Filter models: All models" }).click();
 			await page.getByRole("menuitemradio", { name: "Imported models" }).click();
 			await expect.element(progress).not.toBeInTheDocument();
 			await expect.element(importedRow).toBeVisible();
+		});
+
+		it("waits for active downloads before showing the empty state and surfaces download query errors", async () => {
+			let rejectDownloads!: (error: Error) => void;
+			const pendingDownloads = new Promise<ModelDownload[]>((_resolve, reject) => {
+				rejectDownloads = reject;
+			});
+			const { screen } = await renderDownloads({
+				"catalog.downloads.list": () => pendingDownloads,
+			});
+
+			await expect.element(screen.getByTestId("local-model-list-skeleton")).toBeVisible();
+			await expect.element(screen.getByText("No models added")).not.toBeInTheDocument();
+
+			rejectDownloads(new Error("downloads unavailable"));
+			await expect.element(screen.getByText("Models could not be loaded")).toBeVisible();
 		});
 	});
 

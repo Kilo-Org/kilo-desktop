@@ -28,7 +28,12 @@ export function filterDownloads(
 ): ModelDownload[] {
 	if (source === "imported") return [];
 	return downloads.filter((download) =>
-		matchesSearch(search, [download.name, download.modelId, download.publisher]),
+		matchesSearch(search, [
+			download.name,
+			download.modelId,
+			download.publisher,
+			download.quantization,
+		]),
 	);
 }
 

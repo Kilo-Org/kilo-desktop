@@ -46,6 +46,8 @@ export default defineConfig({
 				// re-optimization that swaps module instances between the runner
 				// and the test files ("Vitest failed to find the current suite").
 				optimizeDeps: {
+					entries: ["src/web/**/*.browser.test.tsx", "src/test/setup.ts"],
+					holdUntilCrawlEnd: true,
 					include: [
 						"react",
 						"react-dom",
@@ -58,6 +60,7 @@ export default defineConfig({
 						"@base-ui/react/dialog",
 						"@base-ui/react/input",
 						"@base-ui/react/merge-props",
+						"@base-ui/react/progress",
 						"@base-ui/react/radio",
 						"@base-ui/react/radio-group",
 						"@base-ui/react/select",
@@ -66,6 +69,7 @@ export default defineConfig({
 						"@base-ui/react/switch",
 						"@base-ui/react/tooltip",
 						"@base-ui/react/use-render",
+						"@lobehub/icons",
 						"class-variance-authority",
 						"clsx",
 						"cmdk",
@@ -92,6 +96,8 @@ export default defineConfig({
 					// the unit project; Vitest requires unique groupOrders when
 					// two projects in the same config have different maxWorkers.
 					...(process.env.CI ? { maxWorkers: 2, sequence: { groupOrder: 1 } } : {}),
+					// Interaction-heavy tests outlast the default when every package runs at once (pre-push).
+					testTimeout: 30_000,
 					browser: {
 						enabled: true,
 						headless: true,

@@ -276,6 +276,25 @@ describe("onboarding", () => {
 		expect(page.getByTestId("onboarding-progress-label").element().textContent).toBe("Step 2 of 2");
 	});
 
+	it("doesn't insert a conditional step behind the furthest visited step after navigating back", async () => {
+		const connect = connectStep(450);
+		await renderOnboarding([connect, tourSteps()], {
+			beforeRender: () => connect.setConnected(true),
+		});
+		await expect.element(page.getByRole("heading", { name: "Connect your account" })).toBeVisible();
+		await page.getByTestId("onboarding-continue").click();
+		await expect.element(page.getByRole("heading", { name: "Almost there" })).toBeVisible();
+
+		await page.getByTestId("onboarding-back").click();
+		await expect.element(page.getByRole("heading", { name: "Connect your account" })).toBeVisible();
+
+		connect.setConnected(false);
+
+		expect(page.getByTestId("onboarding-progress-label").element().textContent).toBe("Step 1 of 2");
+		await page.getByTestId("onboarding-progress-acme.tour/finish").click();
+		await expect.element(page.getByRole("heading", { name: "Almost there" })).toBeVisible();
+	});
+
 	it("is not shown in browser mode", async () => {
 		await renderOnboarding([tourSteps()], { desktop: false });
 

@@ -47,6 +47,7 @@ export function ModelDownloadRow({
 }: ModelDownloadActions & { readonly download: ModelDownload }) {
 	const [requesting, setRequesting] = useState(false);
 	const name = download.name ?? download.modelId;
+	const accessibleName = download.quantization ? `${name} (${download.quantization})` : name;
 	const failed = download.status === "failed";
 	const cancelling = download.status === "cancelling";
 	const request = async (
@@ -88,7 +89,7 @@ export function ModelDownloadRow({
 				{failed ? null : (
 					<Progress
 						value={download.percentage}
-						aria-label={`${name} download progress`}
+						aria-label={`${accessibleName} download progress`}
 						className="pt-1.5"
 					/>
 				)}
@@ -100,7 +101,7 @@ export function ModelDownloadRow({
 						variant="secondary"
 						size="sm"
 						disabled={requesting}
-						aria-label={`Try downloading ${name} again`}
+						aria-label={`Try downloading ${accessibleName} again`}
 						data-qa-id={`local-model-download-retry-${download.quantizationId}`}
 						onClick={() => void request(onRetryDownload, `Could not download ${name}`)}
 					>
@@ -113,7 +114,11 @@ export function ModelDownloadRow({
 						variant="ghost"
 						size="icon-sm"
 						disabled={requesting || cancelling}
-						aria-label={cancelling ? `Cancelling ${name} download` : `Cancel ${name} download`}
+						aria-label={
+							cancelling
+								? `Cancelling ${accessibleName} download`
+								: `Cancel ${accessibleName} download`
+						}
 						data-qa-id={`local-model-download-cancel-${download.quantizationId}`}
 						onClick={() => void request(onCancelDownload, `Could not cancel ${name}`)}
 					>

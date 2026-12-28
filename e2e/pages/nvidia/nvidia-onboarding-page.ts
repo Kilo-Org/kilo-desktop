@@ -11,16 +11,19 @@ export class NvidiaOnboardingPage {
 	private readonly heading = () =>
 		getLocatorByRole("heading", { name: "Run a coding model on your GPU" });
 	private readonly skipButton = () => getLocatorByTestId("onboarding-skip");
+	private readonly continueButton = () => getLocatorByTestId("onboarding-continue");
+	/** Skip while loading, offered, or errored; Continue if nothing fits this runner's memory. */
+	private readonly advanceButton = () => this.skipButton().or(this.continueButton());
 
-	/** Skips without waiting for the catalog, which is read from the internet. */
+	/** Moves past the step without relying on the internet catalog or runner GPU size. */
 	async skipRecommendedModel(): Promise<void> {
 		await expectElementToBeVisible(
 			this.heading(),
 			"Onboarding should offer a local model on an NVIDIA machine",
 		);
-		await click(this.skipButton());
+		await click(this.advanceButton());
 		await expectElementToBeHidden(this.heading(), {
-			message: "Skipping should move past the NVIDIA step",
+			message: "Moving past the NVIDIA step should advance onboarding",
 		});
 	}
 }

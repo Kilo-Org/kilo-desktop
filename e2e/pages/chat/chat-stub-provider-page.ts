@@ -168,10 +168,7 @@ export class ChatStubProviderPage {
 	/** The request whose newest user message carries `promptMarker` asked for `expectedModel`. */
 	async verifyCapturedRequestedModel(promptMarker: string, expectedModel: string): Promise<void> {
 		const captured = await this.waitForCapturedRequest(promptMarker);
-		expect(
-			captured.requestedModel,
-			`The model request for "${promptMarker}" should name model "${expectedModel}"`,
-		).toBe(expectedModel);
+		expect(captured.requestedModel, "The request's model").toBe(expectedModel);
 	}
 
 	async verifyCapturedErrorResponse(

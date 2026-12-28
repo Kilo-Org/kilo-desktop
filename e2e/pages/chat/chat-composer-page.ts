@@ -31,6 +31,7 @@ import {
 	kiloServerConnection,
 	openNewSession,
 	sessionListRow,
+	type KiloServerConnection,
 	waitForSessionStartedBySend,
 } from "./agent-session.js";
 
@@ -38,6 +39,26 @@ import {
 const ASSISTANT_REPLY_TIMEOUT_MS = 20_000;
 /** Kilo asks for the chat's title after the reply; kilo.work-sessions then takes the title over. */
 export const SESSION_TITLED_TIMEOUT_MS = 30_000;
+
+async function readRecordedTurnModels(connection: KiloServerConnection, title: string) {
+	return getPage().evaluate(
+		async ({ baseUrl, username, password, title }) => {
+			const headers = { Authorization: `Basic ${btoa(`${username}:${password}`)}` };
+			const get = async (path: string) =>
+				(await fetch(`${baseUrl}${path}`, { headers, cache: "no-store" })).json();
+			type S = { id: string; title?: string; directory: string; time?: { created?: number } };
+			type M = { info: { role: string; modelID?: string } };
+			const sessions = (await get("/experimental/session?roots=true&archived=true")) as S[];
+			sessions.sort((a, b) => (b.time?.created ?? 0) - (a.time?.created ?? 0));
+			const session = sessions.find((entry) => entry.title === title);
+			if (!session) return [];
+			const query = `?directory=${encodeURIComponent(session.directory)}`;
+			const messages = (await get(`/session/${session.id}/message${query}`)) as M[];
+			return messages.filter((m) => m.info.role === "assistant").map((m) => m.info.modelID);
+		},
+		{ ...connection, title },
+	);
+}
 
 /**
  * The chat composer: typing, sending, attachments, and the session a first
@@ -668,25 +689,13 @@ export class ChatComposerPage {
 		title: string,
 		expectedModelIds: readonly string[],
 	): Promise<void> {
-		const { baseUrl, username, password } = await kiloServerConnection();
-		const authorization = `Basic ${Buffer.from(`${username}:${password}`).toString("base64")}`;
-		const headers = { Authorization: authorization };
-		const sessionsUrl = `${baseUrl}/experimental/session?roots=true&archived=true`;
-		const list = await fetch(sessionsUrl, { headers });
-		if (!list.ok) throw new Error(`Session list failed with ${list.status}`);
-		type Session = { id: string; title?: string; directory?: string };
-		const sessions = (await list.json()) as Session[];
-		const session = sessions.find((entry) => entry.title === title);
-		if (!session) throw new Error(`No chat titled "${title}"`);
-		const query = session.directory ? `?directory=${encodeURIComponent(session.directory)}` : "";
-		const messagesUrl = `${baseUrl}/session/${session.id}/message${query}`;
-		const response = await fetch(messagesUrl, { headers });
-		if (!response.ok) throw new Error(`Session messages failed with ${response.status}`);
-		const messages = (await response.json()) as Array<{ info: { role: string; modelID?: string } }>;
-		const recorded = messages
-			.filter(({ info }) => info.role === "assistant")
-			.map(({ info }) => info.modelID);
-		expect(recorded, "Recorded turn models match their turns").toEqual(expectedModelIds);
+		const connection = await kiloServerConnection();
+		await expect
+			.poll(() => readRecordedTurnModels(connection, title), {
+				timeout: 15_000,
+				message: `Chat "${title}" should record its turn models`,
+			})
+			.toEqual(expectedModelIds);
 	}
 
 	private readonly chatTab = (title: string) =>

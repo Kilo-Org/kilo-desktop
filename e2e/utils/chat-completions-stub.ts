@@ -25,6 +25,7 @@ const PROMPT_COUNT_LOG_LIMIT = 2000;
  * where both `url` and `file_data` are `data:<mime>;base64,<...>` strings.
  */
 type ChatCompletionsRequestBody = {
+	/** Top-level model id the provider request asks for. */
 	model?: string;
 	stream?: boolean;
 	messages?: ReadonlyArray<{
@@ -51,6 +52,7 @@ export type CapturedCompletionRequest = {
 	promptText: string;
 	/** The newest user message's text alone: the prompt the model is answering right now. */
 	lastUserPromptText: string;
+	/** The top-level `model` from the POST body, or null when absent. */
 	requestedModel: string | null;
 	/** Kilo asked for the chat's title, not a reply. */
 	isTitleRequest: boolean;

@@ -15,9 +15,9 @@ import { createGitQueryClient } from "./shared/repository-queries";
  * worktree branch renames: the Changes pane and Open Changes (`changes`), the
  * branch under a chat's composer and on the New Session page (`branches`),
  * the open work session's commit / push / pull request actions and their
- * commands (`actions`), and work sessions' pull requests — row badge, hover
- * details, the session list's filter facet — with the directories this window
- * shows reported to `kilo.git/pull-requests` (`pull-requests`), and the
+ * commands, with the directory this window shows reported to
+ * `kilo.git/pull-requests` (`actions`), work sessions' pull requests — row
+ * badge, hover details, the session list's filter facet (`pull-requests`) — and the
  * GitHub repository and Git URL sources of the New workspace dialog (`clone`).
  */
 export const gitWebEntry = definePlugin({

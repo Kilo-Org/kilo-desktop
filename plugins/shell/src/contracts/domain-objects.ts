@@ -288,6 +288,20 @@ export const Legal = defineDomainObject({
 	},
 });
 
+/** Restarts the Kilo server; the server alert's notice offers it. */
+export const RESTART_SERVER_COMMAND = "kilo.shell/restart-server";
+
+/** Tells the person when the Kilo server stops working, until it runs again. */
+export const ServerAlert = defineDomainObject({
+	id: "kilo.shell/server-alert",
+	home: "main",
+	description: "The alert that the Kilo server has stopped working.",
+	state: z.object({
+		/** From a failure until the server runs again, even if the person dismissed the notice. */
+		raised: z.boolean(),
+	}),
+});
+
 export const SHELL_DOMAIN_OBJECTS = [
 	Appearance,
 	Theme,
@@ -296,4 +310,5 @@ export const SHELL_DOMAIN_OBJECTS = [
 	Onboarding,
 	SurveyPrompt,
 	Legal,
+	ServerAlert,
 ];

@@ -165,6 +165,11 @@
 			"description": "The legal documents shipped with the app, shown in About → Legal."
 		},
 		{
+			"id": "server-alert",
+			"home": "main",
+			"description": "The alert that the Kilo server has stopped working."
+		},
+		{
 			"id": "reading",
 			"home": "main",
 			"description": "Reading preferences for long text: reading theme, text size, line spacing and Focus."

@@ -276,6 +276,7 @@ export function fakeWorkSessions(options: FakeWorkSessionsOptions = {}) {
 						});
 						return { deleted: true };
 					},
+					restoreCopy: unused,
 					isolationOptions: () => null,
 					requestOpen: () => undefined,
 					setBranch: ({ id, branch }) => {

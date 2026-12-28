@@ -110,6 +110,8 @@ export interface ChatHostOptions {
 	readonly declinedSignIns?: readonly string[];
 	/** Folder ids kilo.work-sessions reports it can't find. */
 	readonly unavailableFolderIds?: readonly string[];
+	/** `WorkSessions.restoreCopy`; by default every folder is there. */
+	readonly restoreCopy?: (workSessionId: string) => { restored: boolean };
 	readonly desktop?: boolean;
 	/** Renders the window (the shell's frame and take-overs) under React StrictMode, as the app does in development. */
 	readonly strictMode?: boolean;
@@ -166,6 +168,7 @@ export async function renderAgentPane(options: ChatHostOptions = {}) {
 	const others = options.otherPanes ?? [];
 	const initialPanes = options.withoutPane ? [...others] : [...others, pane];
 	const workSessions = fakeWorkSessionsMain({
+		...(options.restoreCopy ? { restoreCopy: options.restoreCopy } : {}),
 		workSessions: [initialWorkSession, ...(options.otherWorkSessions ?? [])],
 		panes: {
 			...options.otherSessionPanes,

@@ -1,3 +1,5 @@
+import { stat } from "node:fs/promises";
+
 import { KernelError, type DomainObjectAccess, type PluginSdk } from "@kilo-desktop/kernel";
 import { KiloServer, type ChatSummary } from "@kilo-desktop/plugin-core/contracts";
 
@@ -113,12 +115,45 @@ export async function discardPlacement(sdk: IsolationSdk, placement: Placement):
 export async function removeWorkSessionCopy(sdk: IsolationSdk, directory: string): Promise<void> {
 	const vcs = vcsOf(sdk);
 	if (!vcs) throw new KernelError("UNAVAILABLE", NO_VCS);
+	await releaseKiloInstance(sdk, directory);
+	await vcs.removeCopy({ directory });
+}
+
+async function releaseKiloInstance(sdk: IsolationSdk, directory: string): Promise<void> {
 	try {
 		await sdk.domainObjects.get(KiloServer)?.methods.disposeInstance({ directory });
 	} catch (error) {
 		sdk.logger.warn(`Could not release the Kilo instance for ${directory}: ${errorText(error)}`);
 	}
-	await vcs.removeCopy({ directory });
+}
+
+async function isMissing(directory: string): Promise<boolean> {
+	try {
+		await stat(directory);
+		return false;
+	} catch (error) {
+		return (error as NodeJS.ErrnoException).code === "ENOENT";
+	}
+}
+
+/**
+ * Recreates a work session's copy when its folder is gone; false when there
+ * was nothing to do. The directory's Kilo instance is released afterwards
+ * (best effort): one started while the folder was missing keeps failing.
+ */
+export async function restoreWorkSessionCopy(
+	sdk: IsolationSdk,
+	{ directory, branch }: Pick<WorkSession, "directory" | "branch">,
+): Promise<boolean> {
+	const vcs = vcsOf(sdk);
+	if (!directory || !branch) return false;
+	if (!vcs) {
+		if (await isMissing(directory)) throw new KernelError("UNAVAILABLE", NO_VCS);
+		return false;
+	}
+	const { restored } = await vcs.restoreCopy({ copy: directory, branch });
+	if (restored) await releaseKiloInstance(sdk, directory);
+	return restored;
 }
 
 /** The branches and copies a new work session in the workspace can choose from. */

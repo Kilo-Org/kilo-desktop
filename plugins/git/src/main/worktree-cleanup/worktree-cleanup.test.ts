@@ -155,6 +155,16 @@ class StaticPullRequestSource implements PullRequestSource {
 	async snapshots(directories: readonly string[]) {
 		return directories.map((directory) => ({ directory, snapshot: this.#snapshot(directory) }));
 	}
+	/** No session here shares a checkout's branch. */
+	async workBranch() {
+		return null;
+	}
+	async branchSnapshot(): Promise<PullRequestSnapshot> {
+		throw new Error("No branch lookups in this test.");
+	}
+	async branchSnapshots() {
+		return [];
+	}
 }
 
 function cleanupEntry(options: WorktreeCleanupOptions, beforeCleanup?: (sdk: PluginSdk) => void) {
@@ -240,6 +250,142 @@ describe("kilo.git worktree cleanup", () => {
 			WAIT,
 		);
 	});
+
+	it("keeps inactive worktrees whose pull request is open or not looked up yet", async () => {
+		const openDir = await makeTempDir();
+		const noPrDir = await makeTempDir();
+		const archivedOpenDir = await makeTempDir();
+		const { client } = makeClient({
+			status: (cwd) => cleanStatus(cwd === noPrDir ? "kilo/fix" : "kilo/open"),
+		});
+		const { vcs, removed } = makeVcs();
+		const openPr: PullRequest = {
+			number: 40,
+			url: "https://github.com/acme/app/pull/40",
+			title: "Open draft",
+			baseBranch: "main",
+			headBranch: "kilo/open",
+			state: "open",
+			isDraft: true,
+			headSha: HEAD_SHA,
+		};
+		const source = new StaticPullRequestSource({ [openDir]: openPr, [archivedOpenDir]: openPr });
+		const updatedAt = NOW - 10 * DAY_MS;
+
+		const host = await bootGitMain({
+			entry: cleanupEntry({ client, vcs, now: () => NOW }, (sdk) => {
+				activatePullRequests(sdk, { source, now: () => NOW });
+			}),
+			flags: { [SESSION_CLEANUP_FLAG]: true },
+			core: null,
+			workSessions: {
+				workSessions: [
+					workSession("open", { directory: openDir, branch: "kilo/open", updatedAt }),
+					workSession("no-pr", { directory: noPrDir, branch: "kilo/fix", updatedAt }),
+					workSession("archived", {
+						directory: archivedOpenDir,
+						branch: "kilo/open",
+						updatedAt,
+						archived: true,
+						archiveChangedAt: updatedAt,
+					}),
+				],
+			},
+		});
+		const cleanup = host.kernel.kernelSdk.domainObjects.get(WorktreeCleanup)!;
+		const pullRequests = host.kernel.kernelSdk.domainObjects.get(PullRequests)!;
+		const inactive = { deleteInactive: true, inactiveDays: 7 };
+
+		// No window has been visible, so no pull request is known yet.
+		await expect(cleanup.methods.preview(inactive)).resolves.toEqual({ matchCount: 0 });
+
+		await pullRequests.methods.setActive({ windowId: "main", directories: [], visible: true });
+		await vi.waitFor(
+			() => expect(Object.keys(pullRequests.getState().byDirectory)).toHaveLength(3),
+			WAIT,
+		);
+		await expect(cleanup.methods.preview(inactive)).resolves.toEqual({ matchCount: 1 });
+
+		// Archiving is explicit, so the archived rule still applies to an open pull request.
+		// It is last in the sweep, so its removal shows the open one was passed over.
+		await cleanup.methods.update({ ...inactive, deleteArchived: true, archivedDays: 0 });
+		await vi.waitFor(
+			() =>
+				expect(removed).toEqual([
+					{ directory: noPrDir, deleteBranch: false },
+					{ directory: archivedOpenDir, deleteBranch: false },
+				]),
+			WAIT,
+		);
+	});
+
+	it.each([
+		["first", 1],
+		["last", 2],
+	])(
+		"keeps an inactive worktree whose pull request opens during its %s git probe",
+		async (_, probe) => {
+			let probes = 0;
+			const racedDir = await makeTempDir();
+			const lastDir = await makeTempDir();
+			const { vcs, removed } = makeVcs();
+			const source = new StaticPullRequestSource({});
+			let openPullRequest = () => {};
+			const { client } = makeClient({
+				status: (cwd) => {
+					if (cwd === racedDir && ++probes === probe) openPullRequest();
+					return cleanStatus();
+				},
+			});
+			const updatedAt = NOW - 10 * DAY_MS;
+			const host = await bootGitMain({
+				entry: cleanupEntry({ client, vcs, now: () => NOW }, (sdk) => {
+					const provider = activatePullRequests(sdk, { source, now: () => NOW });
+					openPullRequest = () => {
+						const entry = provider.state.byDirectory[racedDir]!;
+						const pullRequest: PullRequest = {
+							number: 41,
+							url: "https://github.com/acme/app/pull/41",
+							title: "Just opened",
+							baseBranch: "main",
+							headBranch: "kilo/fix",
+							state: "open",
+							isDraft: false,
+							headSha: HEAD_SHA,
+						};
+						provider.setState({
+							...provider.state,
+							byDirectory: {
+								...provider.state.byDirectory,
+								[racedDir]: { ...entry, snapshot: { ...entry.snapshot, pullRequest } },
+							},
+						});
+					};
+				}),
+				flags: { [SESSION_CLEANUP_FLAG]: true },
+				core: null,
+				workSessions: {
+					workSessions: [
+						workSession("raced", { directory: racedDir, branch: "kilo/fix", updatedAt }),
+						workSession("last", { directory: lastDir, branch: "kilo/fix", updatedAt }),
+					],
+				},
+			});
+			const pullRequests = host.kernel.kernelSdk.domainObjects.get(PullRequests)!;
+			await pullRequests.methods.setActive({ windowId: "main", directories: [], visible: true });
+			await vi.waitFor(
+				() => expect(Object.keys(pullRequests.getState().byDirectory)).toHaveLength(2),
+				WAIT,
+			);
+
+			const cleanup = host.kernel.kernelSdk.domainObjects.get(WorktreeCleanup)!;
+			await cleanup.methods.update({ deleteInactive: true, inactiveDays: 7 });
+			await vi.waitFor(
+				() => expect(removed).toEqual([{ directory: lastDir, deleteBranch: false }]),
+				WAIT,
+			);
+		},
+	);
 
 	it("deletes archived sessions' worktrees after archivedDays while keeping live or busy ones", async () => {
 		const archivedDir = await makeTempDir();

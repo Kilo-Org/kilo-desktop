@@ -24,6 +24,8 @@ import {
 	WorktreeCleanup,
 	worktreeCleanupStateSchema,
 	type PullRequest,
+	type PullRequestEntry,
+	type PullRequestSnapshot,
 	type WorktreeCleanupPatch,
 	type WorktreeCleanupState,
 } from "../../contracts";
@@ -34,9 +36,11 @@ import {
 	evaluateTimeCleanupRules,
 	groupWorktreeSessions,
 	isGroupSafeForCleanup,
+	isInactiveWorktreeKept,
 	isPullRequestMergedIntoDefault,
 	isWorktreeCleanupEnabled,
 	normalizeDirectoryKey,
+	type WorktreeCleanupDecision,
 	type WorktreeSessionGroup,
 } from "./rules";
 
@@ -51,6 +55,12 @@ export interface WorktreeCleanupOptions {
 	readonly now?: () => number;
 	readonly checkIntervalMs?: number;
 }
+
+/** A worktree's last pull request lookup: undefined before the first, null when nothing looks them up. */
+type PullRequestLookup = (
+	directory: string,
+	canonicalDirectoryKey: string,
+) => Promise<PullRequestSnapshot | null | undefined>;
 
 export interface WorktreeCleanupLifecycle {
 	start(): void;
@@ -68,7 +78,10 @@ export interface WorktreeCleanupLifecycle {
  *   in the repository's default branch (via `merge-base --is-ancestor`, or an
  *   exact `headSha` + `baseBranch` match for squash/rebase merges).
  * - **Inactive**: every session sharing the worktree has been inactive longer
- *   than `inactiveDays`.
+ *   than `inactiveDays`, and its pull request is not open. A pull request not
+ *   looked up yet counts as open while lookups can still succeed, so a sweep at
+ *   launch never outruns them. Archiving is an explicit "done", so the archived
+ *   rule ignores pull requests.
  * - **Archived**: every session sharing the worktree is archived and the latest
  *   archive time is past `archivedDays`.
  * - **Session deleted**: a session is deleted and no other session still uses
@@ -188,10 +201,12 @@ export function activateWorktreeCleanup(
 						let matchCount = 0;
 						for (const group of groups) {
 							if (!isGroupSafeForCleanup(group, chats)) continue;
-							let matches = evaluateTimeCleanupRules(group, next, at) !== null;
+							let matches =
+								// react-doctor-disable-next-line react-doctor/async-await-in-loop
+								(await evaluateTimeRules(group, next, at, pullRequestFor)) !== null;
 							if (!matches && next.deleteMerged) {
 								// react-doctor-disable-next-line react-doctor/async-await-in-loop
-								const pr = await pullRequestFor(group.directory, group.key);
+								const pr = (await pullRequestFor(group.directory, group.key))?.pullRequest;
 								matches = pr?.state === "merged" && pr.headBranch === group.branch;
 							}
 							if (!matches) continue;
@@ -256,25 +271,15 @@ export function activateWorktreeCleanup(
 		return (directory: string) => cache.get(directory) ?? normalizeDirectoryKey(directory);
 	}
 
-	function createPullRequestLookup(): (
-		directory: string,
-		canonicalDirectoryKey: string,
-	) => Promise<PullRequest | null> {
-		let canonicalByKey: Map<string, PullRequest | null> | null = null;
-		let cachedByDirectory:
-			| Readonly<
-					Record<string, { readonly snapshot: { readonly pullRequest: PullRequest | null } }>
-			  >
-			| undefined;
+	function createPullRequestLookup(): PullRequestLookup {
+		let canonicalByKey: Map<string, PullRequestSnapshot> | null = null;
+		let cachedByDirectory: Readonly<Record<string, PullRequestEntry>> | undefined;
 
-		return async (
-			directory: string,
-			canonicalDirectoryKey: string,
-		): Promise<PullRequest | null> => {
+		return async (directory, canonicalDirectoryKey) => {
 			const byDirectory = sdk.domainObjects.get(PullRequests)?.getState().byDirectory;
 			if (!byDirectory) return null;
-			const direct = byDirectory[directory]?.snapshot.pullRequest;
-			if (direct !== undefined) return direct;
+			const direct = byDirectory[directory]?.snapshot;
+			if (direct) return direct;
 			if (canonicalByKey === null || cachedByDirectory !== byDirectory) {
 				cachedByDirectory = byDirectory;
 				canonicalByKey = new Map();
@@ -282,12 +287,26 @@ export function activateWorktreeCleanup(
 				if (entries.length > 0) {
 					const keyOf = await buildCanonicalLookup(entries.map(([entryDir]) => entryDir));
 					for (const [entryDir, entry] of entries) {
-						canonicalByKey.set(keyOf(entryDir), entry.snapshot.pullRequest);
+						canonicalByKey.set(keyOf(entryDir), entry.snapshot);
 					}
 				}
 			}
-			return canonicalByKey.get(canonicalDirectoryKey) ?? null;
+			return canonicalByKey.get(canonicalDirectoryKey);
 		};
+	}
+
+	/** The time-based rules, minus an inactive worktree its pull request keeps. */
+	async function evaluateTimeRules(
+		group: WorktreeSessionGroup,
+		state: WorktreeCleanupState,
+		at: number,
+		pullRequestFor: PullRequestLookup,
+	): Promise<WorktreeCleanupDecision | null> {
+		const decision = evaluateTimeCleanupRules(group, state, at);
+		if (decision?.rule !== "inactive") return decision;
+		const lookup = await pullRequestFor(group.directory, group.key);
+		const githubStatus = sdk.domainObjects.get(PullRequests)?.getState().githubStatus ?? null;
+		return isInactiveWorktreeKept(group, lookup, githubStatus) ? null : decision;
 	}
 
 	function repoDirectoryFor(group: WorktreeSessionGroup): string {
@@ -409,15 +428,12 @@ export function activateWorktreeCleanup(
 		state: WorktreeCleanupState,
 		at: number,
 		getDefaultBranch: (repoDir: string) => Promise<string | null>,
-		pullRequestFor: (
-			directory: string,
-			canonicalDirectoryKey: string,
-		) => Promise<PullRequest | null>,
+		pullRequestFor: PullRequestLookup,
 	): Promise<{ reason: string; headSha: string | null } | null> {
-		const timeDecision = evaluateTimeCleanupRules(group, state, at);
+		const timeDecision = await evaluateTimeRules(group, state, at, pullRequestFor);
 		const pullRequest =
 			timeDecision === null && state.deleteMerged
-				? await pullRequestFor(group.directory, group.key)
+				? (await pullRequestFor(group.directory, group.key))?.pullRequest
 				: null;
 		const mergedCandidate =
 			timeDecision === null &&
@@ -447,11 +463,11 @@ export function activateWorktreeCleanup(
 		return { reason: `merged:${pullRequest!.url}`, headSha };
 	}
 
-	/** Final TOCTOU check immediately before removing the worktree from disk. */
-	async function stillSafeToDelete(
+	/** Whether settings, sessions and pull requests, as they are now, still let `reason` remove the worktree. */
+	async function stillApplies(
 		group: WorktreeSessionGroup,
-		expectedHeadSha: string | null,
 		reason: string,
+		pullRequestFor: PullRequestLookup,
 	): Promise<boolean> {
 		const state = provider.state;
 		if (!isWorktreeCleanupEnabled(state)) return false;
@@ -466,15 +482,24 @@ export function activateWorktreeCleanup(
 		if (!latestGroup || latestGroup.branch !== group.branch) return false;
 		if (!isGroupSafeForCleanup(latestGroup, chats)) return false;
 
-		if (reason.startsWith("merged:")) {
-			if (!state.deleteMerged) return false;
-		} else {
-			if (evaluateTimeCleanupRules(latestGroup, state, now()) === null) return false;
-		}
+		if (reason.startsWith("merged:")) return state.deleteMerged;
+		return (await evaluateTimeRules(latestGroup, state, now(), pullRequestFor)) !== null;
+	}
 
-		return (
-			(await verifyCleanWorktree(group.directory, group.branch!, expectedHeadSha)) !== undefined
-		);
+	/**
+	 * Final TOCTOU check immediately before removing the worktree from disk.
+	 * Asks again after the git probe, which can take long enough for a pull
+	 * request to open or a chat to start.
+	 */
+	async function stillSafeToDelete(
+		group: WorktreeSessionGroup,
+		expectedHeadSha: string | null,
+		reason: string,
+		pullRequestFor: PullRequestLookup,
+	): Promise<boolean> {
+		if (!(await stillApplies(group, reason, pullRequestFor))) return false;
+		const headSha = await verifyCleanWorktree(group.directory, group.branch!, expectedHeadSha);
+		return headSha !== undefined && (await stillApplies(group, reason, pullRequestFor));
 	}
 
 	async function removeManagedWorktree(
@@ -541,14 +566,13 @@ export function activateWorktreeCleanup(
 		state: WorktreeCleanupState,
 		at: number,
 		getDefaultBranch: (repoDir: string) => Promise<string | null>,
-		pullRequestFor: (
-			directory: string,
-			canonicalDirectoryKey: string,
-		) => Promise<PullRequest | null>,
+		pullRequestFor: PullRequestLookup,
 	): Promise<void> {
 		const decision = await checkGroupReason(group, state, at, getDefaultBranch, pullRequestFor);
 		if (!decision) return;
-		if (!(await stillSafeToDelete(group, decision.headSha, decision.reason))) return;
+		if (!(await stillSafeToDelete(group, decision.headSha, decision.reason, pullRequestFor))) {
+			return;
+		}
 		await removeManagedWorktree(group.directory, group.branch!, decision.reason);
 	}
 

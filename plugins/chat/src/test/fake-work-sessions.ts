@@ -86,6 +86,8 @@ export interface FakeWorkSessionsMainOptions {
 	readonly unavailableFolderIds?: readonly string[];
 	/** What `authorize` answers; allowed by default. */
 	readonly authorize?: (path: string) => Authorization;
+	/** `WorkSessions.restoreCopy`; by default every folder is there. */
+	readonly restoreCopy?: (workSessionId: string) => { restored: boolean };
 }
 
 const unused = () => {
@@ -261,6 +263,7 @@ export function fakeWorkSessionsMain(options: FakeWorkSessionsMainOptions = {}) 
 					if (removed) workSessions.emit("deleted", { workSession: removed });
 					return { deleted: true };
 				},
+				restoreCopy: ({ id }) => options.restoreCopy?.(id) ?? { restored: false },
 				isolationOptions: () => null,
 			},
 		}));

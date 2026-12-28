@@ -7,6 +7,7 @@ import type {
 import type { ManagedAccountStatus, ManagedReconnectProjection } from "./managed-errors";
 import {
 	ManagedAccountMismatch,
+	ManagedAlreadySignedIn,
 	ManagedAttemptEnded,
 	ManagedInvalidAuthorizeResponse,
 	ManagedInvalidOrganizationStartResponse,
@@ -908,6 +909,39 @@ export class AccountService {
 				// The CLI only learns the legacy entry from auth status; publish it so the
 				// reconnect action is offered instead of another ordinary sign-in.
 				this.#set({ legacyAccount: true, deviceSignIn: IDLE });
+				return { signedIn: false };
+			}
+			if (error instanceof ManagedAlreadySignedIn) {
+				// Another Kilo host (such as the standalone CLI) already wrote an active grant
+				// to the shared store. Leave `initiating` before reading so a 401 from profile()
+				// marks the grant expired instead of adopting a refused sign-in.
+				this.#set({ deviceSignIn: { status: "finishing" } });
+				const reconciled = await this.#readAuthoritative(client, current);
+				if (!current()) return { signedIn: false };
+				if (reconciled.kind === "signed_in") {
+					this.#set({ deviceSignIn: IDLE });
+					const attributed = this.#state.signedIn === true && this.#state.signOutError === null;
+					if (attributed) this.#options.onSignedIn();
+					const requiredOrg = attributed
+						? singleRequiredOrganization(this.#state.profile)
+						: undefined;
+					this.#pendingAutoOrgStart = attributed && this.#state.profile === null;
+					if (requiredOrg) {
+						void this.selectOrganization(requiredOrg.id);
+					}
+					return { signedIn: attributed };
+				}
+				if (this.#inactive || this.#state.signInExpired || this.#state.signOutError !== null) {
+					this.#set({ deviceSignIn: IDLE });
+					return { signedIn: false };
+				}
+				this.#set({
+					deviceSignIn: {
+						status: "error",
+						error: "Could not verify the account status. Try again.",
+						...(reconnect ? { reconnect: true } : {}),
+					},
+				});
 				return { signedIn: false };
 			}
 			// A terminal attempt is dead; any other failure may leave the CLI holding

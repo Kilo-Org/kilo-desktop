@@ -41,6 +41,7 @@ import type { OrganizationStartResult } from "./account-service";
 import type { ManagedAccountStatus, ManagedReconnectProjection } from "./managed-errors";
 import {
 	ManagedAccountMismatch,
+	ManagedAlreadySignedIn,
 	ManagedAttemptEnded,
 	ManagedInvalidAuthorizeResponse,
 	ManagedInvalidOrganizationStartResponse,
@@ -489,6 +490,91 @@ describe("the Kilo account", () => {
 				signedIn: false,
 			}),
 		);
+	});
+
+	it("adopts an active shared CLI sign-in when authorize reports already_signed_in", async () => {
+		const account = new FakeKiloAccount();
+		account.authenticated = false;
+		const { kernel } = await boot({ account });
+		await vi.waitFor(() => expect(accountOf(kernel).getState().signedIn).toBe(false));
+
+		// Simulate standalone CLI signing in to the shared store while Desktop still shows signed out.
+		account.authenticated = true;
+		account.authorize = async () => {
+			throw new ManagedAlreadySignedIn();
+		};
+
+		await expect(accountOf(kernel).methods.signIn(undefined)).resolves.toEqual({
+			signedIn: true,
+		});
+		expect(accountOf(kernel).getState()).toMatchObject({
+			signedIn: true,
+			profile: PROFILE,
+			deviceSignIn: { status: "idle" },
+		});
+	});
+
+	it("clears the sign-in dialog to sign-out recovery when already_signed_in reconciles to an inactive grant", async () => {
+		const account = new FakeKiloAccount();
+		account.authenticated = false;
+		const { kernel } = await boot({ account });
+		await vi.waitFor(() => expect(accountOf(kernel).getState().signedIn).toBe(false));
+
+		account.managed = { state: "failed", reason: "inactive" };
+		account.authorize = async () => {
+			throw new ManagedAlreadySignedIn();
+		};
+
+		await expect(accountOf(kernel).methods.signIn(undefined)).resolves.toEqual({
+			signedIn: false,
+		});
+		expect(accountOf(kernel).getState()).toMatchObject({
+			signedIn: false,
+			signInExpired: true,
+			deviceSignIn: { status: "idle" },
+		});
+	});
+
+	it("marks the sign-in expired when already_signed_in reconciles to a 401 profile", async () => {
+		const account = new FakeKiloAccount();
+		account.authenticated = false;
+		const { kernel } = await boot({ account });
+		await vi.waitFor(() => expect(accountOf(kernel).getState().signedIn).toBe(false));
+
+		account.authenticated = true;
+		account.profileResult = new KiloUnauthorizedError("Unauthorized");
+		account.authorize = async () => {
+			throw new ManagedAlreadySignedIn();
+		};
+
+		await expect(accountOf(kernel).methods.signIn(undefined)).resolves.toEqual({
+			signedIn: false,
+		});
+		expect(accountOf(kernel).getState()).toMatchObject({
+			signedIn: false,
+			signInExpired: true,
+			deviceSignIn: { status: "idle" },
+		});
+	});
+
+	it("surfaces retry guidance instead of HTTP 400 when already_signed_in cannot verify status", async () => {
+		const account = new FakeKiloAccount();
+		account.authenticated = false;
+		const { kernel } = await boot({ account });
+		await vi.waitFor(() => expect(accountOf(kernel).getState().signedIn).toBe(false));
+
+		account.managed = { state: "failed", reason: "store_unavailable" };
+		account.authorize = async () => {
+			throw new ManagedAlreadySignedIn();
+		};
+
+		await expect(accountOf(kernel).methods.signIn(undefined)).resolves.toEqual({
+			signedIn: false,
+		});
+		expect(accountOf(kernel).getState().deviceSignIn).toEqual({
+			status: "error",
+			error: "Could not verify the account status. Try again.",
+		});
 	});
 
 	it("can't sign in while the server is unavailable", async () => {

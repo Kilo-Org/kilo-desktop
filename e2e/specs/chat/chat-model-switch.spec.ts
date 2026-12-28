@@ -48,7 +48,7 @@ test("sends the selected model on each turn and keeps earlier turns unchanged @p
 	await chatModelSelectorPage.selectCustomProviderRail(MODEL_SWITCH_PROVIDER_ID);
 	await chatModelSelectorPage.selectModel(MODEL_SWITCH_BETA_OPTION_ID);
 	await chatModelSelectorPage.verifyTriggerLabel(MODEL_SWITCH_BETA_DISPLAY_NAME);
-	await chatStubProviderPage.verifyMatchingRequestCount(secondMarker, 0);
+	await chatStubProviderPage.verifyMatchingRequestCount(firstMarker, 1);
 
 	await chatComposerPage.sendFollowUp(secondPrompt, data.second.reply);
 	await chatComposerPage.verifyChatIdle();

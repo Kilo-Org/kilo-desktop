@@ -18,7 +18,7 @@ import { READING_DIMMING_PERCENT } from "@kilo-desktop/ui/lib/reading/settings";
 import { readingTypography } from "@kilo-desktop/ui/lib/reading/typography";
 
 import { TurnWorkFoldContext } from "../tools/turn-work-fold-context";
-import { chatBlockIndex, chatTargetOf, replyBlocks, type ChatFocusTarget } from "./chat-focus";
+import { chatBlockIndex, chatTargetOf, type ChatFocusTarget } from "./chat-focus";
 import {
 	useChatReading,
 	useFocusSession,
@@ -60,16 +60,6 @@ export const PaneFocusRail: FC<{
 		/>
 	);
 };
-
-/** The reply target a rail click means: the hovered block within its reply. */
-export function replyTargetFromRail(target: FocusRailTarget): ChatFocusTarget | null {
-	const first = target.block.elements[0];
-	const message = first?.closest<HTMLElement>("[data-message-id]");
-	const messageId = message?.dataset.messageId;
-	if (!message || !messageId) return null;
-	const block = replyBlocks(message).findIndex((candidate) => candidate.elements[0] === first);
-	return { kind: "reply", messageId, block: Math.max(0, block) };
-}
 
 /**
  * The `kilo.chat/focus` take-over: full-window Reading Mode in Light, Sepia or

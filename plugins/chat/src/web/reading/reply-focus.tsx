@@ -30,7 +30,7 @@ import {
 	useFocusSession,
 	useFocusToastSlot,
 } from "./chat-reading";
-import { PaneFocusRail, TOGGLE_FOCUS, replyTargetFromRail } from "./reading-ui";
+import { TOGGLE_FOCUS } from "./reading-ui";
 import { useReplyHighlightPainter } from "./reply-highlights";
 import { useFocusSource } from "./use-focus-source";
 import { useShortcutLabel } from "./use-shortcut-label";
@@ -92,21 +92,6 @@ export function useTranscriptReading(column: HTMLElement | null) {
 }
 
 export type EnterTranscriptFocus = ReturnType<typeof useTranscriptReading>["enter"];
-
-/** "Read from here" beside the hovered block in the transcript column. */
-export const TranscriptFocusRail: FC<{
-	column: HTMLElement | null;
-	enter: EnterTranscriptFocus;
-}> = ({ column, enter }) => (
-	<PaneFocusRail
-		host={column}
-		placement="outside"
-		onFocusFrom={(target) => {
-			const reply = replyTargetFromRail(target);
-			if (reply) enter("rail", reply);
-		}}
-	/>
-);
 
 /**
  * Enters Reading Mode from the action bar below the very last assistant

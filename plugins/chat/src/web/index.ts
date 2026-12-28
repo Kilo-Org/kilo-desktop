@@ -15,6 +15,7 @@ import {
 	ComposerAction,
 	MessageAction,
 	OPEN_WORK_SESSION_RENDERER_ID,
+	ReadingRailAction,
 	SelectionAction,
 	paneChatId,
 	PermissionRenderer,
@@ -26,6 +27,7 @@ import { createCompactCommand } from "./compaction/compact-command";
 import { BUILTIN_COMPOSER_ACTIONS } from "./composer/builtin-actions";
 import { BUILTIN_MESSAGE_ACTIONS } from "./thread/builtin-message-actions";
 import { BUILTIN_SELECTION_ACTIONS } from "./saved/builtin-selection-actions";
+import { ReadFromHere } from "./reading/reading-rail-actions";
 import { activateComposerFocus, ComposerFocus } from "./composer-focus";
 import { openWorkSessionPermissionRenderer } from "./interactions/open-work-session-permission";
 import { startAgentPermissionRenderer } from "./interactions/peer-agent-permission";
@@ -114,6 +116,7 @@ export const chatWebEntry = definePlugin({
 		for (const [id, implementation] of Object.entries(BUILTIN_MESSAGE_ACTIONS)) {
 			sdk.extensions.implement(MessageAction, id, implementation);
 		}
+		sdk.extensions.implement(ReadingRailAction, "read-from-here", { Button: ReadFromHere });
 		for (const [id, implementation] of Object.entries(BUILTIN_SELECTION_ACTIONS)) {
 			sdk.extensions.implement(SelectionAction, id, implementation);
 		}

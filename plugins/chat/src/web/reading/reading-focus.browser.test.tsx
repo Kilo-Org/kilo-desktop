@@ -1,18 +1,21 @@
+import { StarIcon } from "lucide-react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import { definePlugin, KernelTelemetrySink, type TelemetryEnvelope } from "@kilo-desktop/kernel";
 import { testManifest } from "@kilo-desktop/kernel/testing";
+import { useSdk } from "@kilo-desktop/kernel/web";
 import { Reading, ReadingPresets } from "@kilo-desktop/plugin-shell/contracts";
 import { readingBackgroundStyle } from "@kilo-desktop/ui/lib/reading/reading-theme";
 
-import { chatPaneObject } from "../../contracts";
+import { chatPaneObject, ReadingRailAction, type ReadingRailActionContext } from "../../contracts";
 import { agentPane, chatSummary } from "../../test/chat-host";
 import { assistantMessage, FakeKiloServer, userMessage } from "../../test/fake-kilo-server";
 import { renderChat } from "../../test/render-chat";
 
 afterEach(() => {
 	vi.unstubAllGlobals();
+	vi.restoreAllMocks();
 });
 
 const reply = (text: string) => ({ type: "text", text, time: { start: 3_000, end: 44_000 } });
@@ -44,7 +47,12 @@ const EARLIER_ANSWER = "Login starts in the session middleware.";
 
 async function showReply(
 	envelopes: TelemetryEnvelope[] = [],
-	options: { strictMode?: boolean; earlierTurn?: boolean; withToolStep?: boolean } = {},
+	options: {
+		strictMode?: boolean;
+		earlierTurn?: boolean;
+		withToolStep?: boolean;
+		rail?: ReturnType<typeof railPlugin>;
+	} = {},
 ) {
 	const server = new FakeKiloServer();
 	const earlier = options.earlierTurn
@@ -86,7 +94,7 @@ async function showReply(
 		server,
 		pane: agentPane({ object: chatPaneObject("ses_a") }),
 		chats: [chatSummary("ses_a")],
-		plugins: [telemetrySink(envelopes)],
+		plugins: [telemetrySink(envelopes), ...(options.rail ? [options.rail] : [])],
 		...(options.strictMode ? { strictMode: true } : {}),
 	});
 	await expect
@@ -104,7 +112,121 @@ const REPLY_BLOCKS = [
 	"Finally we add a regression test.",
 ];
 
+function railPlugin(run: (context: ReadingRailActionContext) => void) {
+	return {
+		manifest: testManifest("acme.rail", {
+			requires: { "kilo.chat/reading-rail-action": "optional" },
+			contributes: {
+				extensions: {
+					"kilo.chat/reading-rail-action": [
+						{ id: "disabled", title: "Unavailable", priority: 10 },
+						{ id: "hidden", title: "Hidden" },
+						{ id: "star", title: "Star", priority: 2000 },
+						{ id: "quote", title: "Quote", priority: 100 },
+					],
+				},
+			},
+		}),
+		web: definePlugin({
+			register(sdk) {
+				sdk.extensions.implement(ReadingRailAction, "star", {
+					Button: function StarButton({ children }) {
+						return children({
+							icon: StarIcon,
+							iconOnly: true,
+							hidden: useSdk().pluginId !== "acme.rail",
+						});
+					},
+					run,
+				});
+				sdk.extensions.implement(ReadingRailAction, "quote", {
+					Button: ({ children, context }) => children({ icon: StarIcon, run: () => run(context) }),
+				});
+				sdk.extensions.implement(ReadingRailAction, "hidden", {
+					Button: ({ children }) => children({ hidden: true }),
+					run,
+				});
+				sdk.extensions.implement(ReadingRailAction, "disabled", {
+					Button: ({ children }) => children({ disabled: true }),
+					run,
+				});
+			},
+		}),
+	};
+}
+
 describe("Reading Mode in the chat", () => {
+	it("runs ordered hover actions on the hovered reply, not the last message or a later hover", async () => {
+		await page.viewport(1200, 800);
+		const calls: ReadingRailActionContext[] = [];
+		await showReply([], {
+			earlierTurn: true,
+			withToolStep: true,
+			rail: railPlugin((context) => void calls.push(context)),
+		});
+		const rail = page.getByTestId("chat-focus-rail");
+		const hover = async (text: string) => page.getByText(text, { exact: true }).first().hover();
+		await hover(REPLY_BLOCKS[2]!);
+		await expect
+			.poll(() =>
+				rail
+					.getByRole("button")
+					.elements()
+					.map((b) => b.getAttribute("aria-label")),
+			)
+			.toEqual(["Star", "Read from here", "Quote", "Unavailable"]);
+		const star = rail.getByRole("button", { name: "Star" });
+		await expect.poll(() => star.element().textContent).toBe("");
+		await expect.element(rail.getByRole("button", { name: "Unavailable" })).toBeDisabled();
+		await expect.element(rail.getByRole("button", { name: "Quote" })).toHaveTextContent("Quote");
+		(star.element() as HTMLElement).focus();
+		await userEvent.keyboard("{Enter}");
+		await expect.element(rail).not.toBeInTheDocument();
+		await hover(EARLIER_ANSWER);
+		await rail.getByRole("button", { name: "Quote" }).click();
+		expect(calls).toEqual([
+			{
+				workSessionId: expect.any(String),
+				chatId: "ses_a",
+				messageId: "msg_2",
+				surface: "chat",
+				blockIndex: 2,
+				blockText: REPLY_BLOCKS[2],
+				markdown: ANSWER,
+				renderedText: REPLY_BLOCKS.join("\n"),
+			},
+			expect.objectContaining({
+				messageId: "msg_00",
+				blockIndex: 0,
+				blockText: EARLIER_ANSWER,
+				markdown: EARLIER_ANSWER,
+			}),
+		]);
+		await hover(REPLY_BLOCKS[1]!);
+		await expect.element(star).toBeVisible();
+		await userEvent.keyboard("{Escape}");
+		await expect.element(rail).not.toBeInTheDocument();
+		await hover(REPLY_BLOCKS[2]!);
+		await rail.getByRole("button", { name: "Read from here" }).click();
+		await expect.element(inFocus()).toBeVisible();
+		await inFocus().getByText(REPLY_BLOCKS[2]!).hover();
+		await expect.element(star).not.toBeInTheDocument();
+	});
+
+	it("dismisses a failed action and keeps the reply rail usable", async () => {
+		const error = new Error("Action failed");
+		const host = await showReply([], { rail: railPlugin(() => Promise.reject(error)) });
+		const log = vi.spyOn(host.host.renderer.kernelSdk.logger, "error");
+		await page.getByText(REPLY_BLOCKS[1]!).first().hover();
+		await page.getByTestId("chat-focus-rail-acme.rail.star").click();
+		await vi.waitFor(() =>
+			expect(log).toHaveBeenCalledWith('Reading rail action "acme.rail/star" failed', error),
+		);
+		await expect.element(page.getByTestId("chat-focus-rail")).not.toBeInTheDocument();
+		await page.getByText(REPLY_BLOCKS[2]!).first().hover();
+		await expect.element(page.getByTestId("chat-focus-rail-button")).toBeVisible();
+	});
+
 	it("removes the floating Aa button from the chat and offers only the paragraph rail and last-message Read action", async () => {
 		await showReply([], { earlierTurn: true });
 

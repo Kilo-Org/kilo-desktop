@@ -20,11 +20,8 @@ import { ComposerFooter } from "../composer/composer-footer";
 import { MissingFolderNotice } from "../composer/missing-folder";
 import { OpenCodeComposerInteraction } from "../interactions/opencode-composer-interaction";
 import { useChatReading } from "../reading/chat-reading";
-import {
-	ReplyFocusPortal,
-	TranscriptFocusRail,
-	useTranscriptReading,
-} from "../reading/reply-focus";
+import { TranscriptFocusRail } from "../reading/reading-rail-actions";
+import { ReplyFocusPortal, useTranscriptReading } from "../reading/reply-focus";
 import {
 	replyHighlightMessageIds,
 	useReplyHighlightPainter,

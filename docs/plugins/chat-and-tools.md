@@ -180,6 +180,51 @@ sdk.extensions.implement(
 );
 ```
 
+### Reply hover actions (`kilo.chat/reading-rail-action`)
+
+Add a button beside **Read from here** when someone hovers over a block
+of an agent response. This popup belongs to the transcript only. It does
+not appear inside Reading Mode, on plans or in file previews.
+
+In a user plugin's `plugin.json`, add the requirement and contribution:
+
+```json
+{
+	"requires": { "kilo.chat/reading-rail-action": "optional" },
+	"contributes": {
+		"extensions": {
+			"kilo.chat/reading-rail-action": [
+				{ "id": "copy-block", "title": "Copy block", "priority": 100 }
+			]
+		}
+	}
+}
+```
+
+In the renderer entry's `register(sdk)`, reference the point by ID, without
+importing chat. A `run` alone gives you a button labeled with `title`:
+
+```js
+sdk.extensions.implement({ id: "kilo.chat/reading-rail-action" }, "copy-block", {
+	run: ({ blockText }) => navigator.clipboard.writeText(blockText),
+});
+```
+
+Actions appear in descending priority. Chat's `read-from-here` has priority 1000. Each action gets a frozen `ReadingRailActionContext` with `surface: "chat"`,
+`workSessionId` and `chatId` (each string or null), `messageId` (string),
+`blockIndex` (zero-based within that reply), `blockText` (rendered block text),
+`markdown` (final answer after the last tool call), and `renderedText` (the
+reply's rendered text, indexed as for selection actions). No DOM nodes are shared.
+
+For a stateful action, supply `Button({ context, children })` in the implementation.
+It can use your plugin's hooks and return `children({ icon: MyIcon, iconOnly: true })`.
+`icon` is a component accepting `className`. Omit `iconOnly` to show the label
+too. `label` overrides the title, tooltip and accessible name. `shortcut` adds a
+hint, not a key binding. Set `hidden` or `disabled` as needed. A button's own
+`run(context)` takes precedence over the implementation's `run(context)`.
+Either may return a promise. Chat dismisses the popup on activation and logs
+errors without interrupting the conversation.
+
 ### Selection actions (`kilo.chat/selection-action`)
 
 The floating toolbar next to selected reply text (in the transcript, or in the

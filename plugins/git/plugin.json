@@ -19,6 +19,7 @@
 		"kilo.work-sessions/window": "optional",
 		"kilo.work-sessions/vcs": "optional",
 		"kilo.work-sessions/pane-kind": "optional",
+		"kilo.work-sessions/work-sessions-view": "optional",
 		"kilo.work-sessions/work-session-decoration": "optional",
 		"kilo.work-sessions/work-session-facet": "optional",
 		"kilo.work-sessions/work-session-action": "optional",

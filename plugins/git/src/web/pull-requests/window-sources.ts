@@ -1,6 +1,7 @@
 import type { AnyDomainObject, DomainObjectHandle, PluginSdk } from "@kilo-desktop/kernel";
 import {
 	WorkSessions,
+	WorkSessionsView,
 	WorkSessionsWindow,
 	Workspaces,
 	type WorkSession,
@@ -139,8 +140,9 @@ export function reportShownDirectories(sdk: PluginSdk, windowId: string): void {
 
 	const report = () => {
 		const window = sources.window?.current()?.getState();
-		// A work sessions view replaces the open work session on screen.
-		const activeId = window?.view ? null : window?.activeWorkSessionId;
+		// A work sessions view replaces the open work session on screen, while its plugin is there.
+		const covered = sdk.extensions.list(WorkSessionsView).some(({ key }) => key === window?.view);
+		const activeId = covered ? null : window?.activeWorkSessionId;
 		const workSession = sources.workSessions
 			?.current()
 			?.getState()
@@ -163,6 +165,7 @@ export function reportShownDirectories(sdk: PluginSdk, windowId: string): void {
 	sources.workspaces = watch(sdk, Workspaces, report);
 	sources.repositories = watch(sdk, Repositories, report);
 	sources.pullRequests = watch(sdk, PullRequests, report);
+	sdk.extensions.subscribe(WorkSessionsView, report);
 	report();
 	globalThis.document?.addEventListener("visibilitychange", report);
 	sdk.onDispose(() => globalThis.document?.removeEventListener("visibilitychange", report));

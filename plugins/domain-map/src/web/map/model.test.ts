@@ -45,7 +45,9 @@ function input(overrides: Partial<DomainMapInput> = {}): DomainMapInput {
 		],
 		domains: [sessions, gitPrs, theme, idle],
 		points: [{ id: "kilo.shell/main", owner: "kilo.shell", process: "renderer" }],
-		contributions: [{ pointId: "kilo.shell/main", pluginId: "kilo.workbench" }],
+		contributions: [
+			{ id: "kilo.workbench/main", pointId: "kilo.shell/main", pluginId: "kilo.workbench" },
+		],
 		subscriptions: [
 			{
 				process: "main",
@@ -156,8 +158,67 @@ describe("buildDomainMap", () => {
 				pointId: "kilo.shell/main",
 				pluginId: "kilo.workbench",
 				process: "window",
+				listening: true,
 			},
 		]);
+	});
+
+	it("shows contributions that listen to nothing, on the plugin contributing them", () => {
+		const map = buildDomainMap(input({ subscriptions: [], includePoints: false }));
+
+		expect(map.contributions).toEqual([
+			{
+				key: "window:contrib:kilo.shell/main:kilo.workbench/main",
+				id: "kilo.workbench/main",
+				pointId: "kilo.shell/main",
+				pluginId: "kilo.workbench",
+				process: "window",
+				listening: false,
+			},
+		]);
+		expect(map.plugins.map((p) => p.key)).toContain("window:kilo.workbench");
+		expect(map.feeds).toEqual([]);
+	});
+
+	it("counts contributions to the kernel's points instead of showing them, unless they listen", () => {
+		const map = buildDomainMap(
+			input({
+				points: [{ id: "kernel/command", owner: "kernel", process: "any" }],
+				contributions: [
+					{ id: "kilo.chat/open", pointId: "kernel/command", pluginId: "kilo.chat" },
+					{ id: "kilo.git/sync", pointId: "kernel/command", pluginId: "kilo.git" },
+				],
+				subscriptions: [
+					{
+						process: "window",
+						domainId: theme.id,
+						subscriber: {
+							kind: "contribution",
+							id: "kilo.git/sync",
+							pointId: "kernel/command",
+							pluginId: "kilo.git",
+						},
+						state: true,
+						events: [],
+					},
+				],
+			}),
+		);
+
+		expect(map.contributions.map((c) => [c.id, c.process, c.listening])).toEqual([
+			["kilo.git/sync", "window", true],
+		]);
+		expect(map.hiddenContributions).toBe(1);
+		expect(map.points[0]?.contributors).toEqual(["kilo.chat", "kilo.git"]);
+	});
+
+	it("omits contribution nodes when not asked, keeping their subscriptions and platforms", () => {
+		const map = buildDomainMap(input({ includeContributions: false }));
+
+		expect(map.contributions).toEqual([]);
+		expect(map.feeds).toEqual([]);
+		expect(map.uses.map((use) => use.targetId)).toContain("kilo.workbench/main");
+		expect(map.plugins.map((p) => p.key)).toContain("window:kilo.workbench");
 	});
 
 	it("mirrors a main domain object into the window when a window actor subscribes to it", () => {
@@ -179,7 +240,7 @@ describe("buildDomainMap", () => {
 		]);
 	});
 
-	it("draws extension points on their owner, with a line from each contributor", () => {
+	it("draws extension points on their owner, with a line from each contribution", () => {
 		const map = buildDomainMap(input());
 
 		expect(map.points).toEqual([
@@ -188,12 +249,13 @@ describe("buildDomainMap", () => {
 				pointId: "kilo.shell/main",
 				owner: "kilo.shell",
 				process: "window",
+				contributors: ["kilo.workbench"],
 			},
 		]);
 		expect(map.feeds).toEqual([
 			{
-				key: "feed:window:kilo.workbench>window:point:kilo.shell/main",
-				from: "window:kilo.workbench",
+				key: "feed:window:contrib:kilo.shell/main:kilo.workbench/main>window:point:kilo.shell/main",
+				from: "window:contrib:kilo.shell/main:kilo.workbench/main",
 				point: "window:point:kilo.shell/main",
 			},
 		]);
@@ -207,8 +269,8 @@ describe("buildDomainMap", () => {
 					{ id: "kernel/root", owner: "kernel", process: "renderer" },
 				],
 				contributions: [
-					{ pointId: "kernel/command", pluginId: "kilo.chat" },
-					{ pointId: "kernel/root", pluginId: "kilo.shell" },
+					{ id: "kilo.chat/open", pointId: "kernel/command", pluginId: "kilo.chat" },
+					{ id: "kilo.shell/root", pointId: "kernel/root", pluginId: "kilo.shell" },
 				],
 			}),
 		);
@@ -218,24 +280,14 @@ describe("buildDomainMap", () => {
 				pointId: "kernel/command",
 				owner: "kernel",
 				process: "main",
+				contributors: ["kilo.chat"],
 			},
 			{
 				key: "window:point:kernel/root",
 				pointId: "kernel/root",
 				owner: "kernel",
 				process: "window",
-			},
-		]);
-		expect(withKernel.feeds).toEqual([
-			{
-				key: "feed:window:kilo.chat>main:point:kernel/command",
-				from: "window:kilo.chat",
-				point: "main:point:kernel/command",
-			},
-			{
-				key: "feed:window:kilo.shell>window:point:kernel/root",
-				from: "window:kilo.shell",
-				point: "window:point:kernel/root",
+				contributors: ["kilo.shell"],
 			},
 		]);
 		expect(withKernel.plugins.map((p) => p.key)).toContain("main:kernel");
@@ -244,7 +296,7 @@ describe("buildDomainMap", () => {
 		const withoutPoints = buildDomainMap(
 			input({
 				points: [{ id: "kernel/command", owner: "kernel", process: "any" }],
-				contributions: [{ pointId: "kernel/command", pluginId: "kilo.chat" }],
+				contributions: [{ id: "kilo.chat/open", pointId: "kernel/command", pluginId: "kilo.chat" }],
 				includePoints: false,
 			}),
 		);
@@ -274,7 +326,7 @@ describe("buildDomainMap", () => {
 		);
 		expect(map.uses).toEqual([]);
 		expect(map.mirrors).toEqual([]);
-		expect(map.contributions).toEqual([]);
+		expect(map.contributions.filter((c) => c.listening)).toEqual([]);
 	});
 
 	it("keeps owned domain objects while omitting runtime subscriptions and mirrors when includeSubscriptions is false", () => {
@@ -292,7 +344,7 @@ describe("buildDomainMap", () => {
 			"kilo.shell/theme",
 		]);
 		expect(map.mirrors).toEqual([]);
-		expect(map.contributions).toEqual([]);
+		expect(map.contributions.filter((c) => c.listening)).toEqual([]);
 		expect(map.uses).toEqual([]);
 		expect(map.points).toHaveLength(1);
 		expect(map.feeds).toHaveLength(1);
@@ -309,7 +361,7 @@ describe("buildDomainMap", () => {
 
 		expect(map.domains).toEqual([]);
 		expect(map.mirrors).toEqual([]);
-		expect(map.contributions).toEqual([]);
+		expect(map.contributions.map((c) => c.id)).toEqual(["kilo.workbench/main"]);
 		expect(map.uses).toEqual([]);
 		expect(map.points).toEqual([
 			{
@@ -317,12 +369,13 @@ describe("buildDomainMap", () => {
 				pointId: "kilo.shell/main",
 				owner: "kilo.shell",
 				process: "window",
+				contributors: ["kilo.workbench"],
 			},
 		]);
 		expect(map.feeds).toEqual([
 			{
-				key: "feed:window:kilo.workbench>window:point:kilo.shell/main",
-				from: "window:kilo.workbench",
+				key: "feed:window:contrib:kilo.shell/main:kilo.workbench/main>window:point:kilo.shell/main",
+				from: "window:contrib:kilo.shell/main:kilo.workbench/main",
 				point: "window:point:kilo.shell/main",
 			},
 		]);

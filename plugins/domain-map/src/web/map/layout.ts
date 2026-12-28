@@ -18,7 +18,7 @@ export interface MapLayout {
 	readonly plugins: ReadonlyMap<string, PlacedPlugin>;
 	/** Domain objects by id, and mirrors by mirror key. */
 	readonly domains: ReadonlyMap<string, Vec3>;
-	/** Active subscribed contributions, by contribution key, on their owner's platform. */
+	/** Contributions, by contribution key, on the contributing plugin's platform. */
 	readonly contributions: ReadonlyMap<string, Vec3>;
 	/** Extension points, by point key, on their owner's platform. */
 	readonly points: ReadonlyMap<string, Vec3>;
@@ -26,7 +26,7 @@ export interface MapLayout {
 	 * Three control points per line (start, raised middle, end), by key: each
 	 * subscription (domain object or mirror to its listening domain object,
 	 * contribution, or plugin), each mirror (domain object down to it), and
-	 * each feed (contributor to point).
+	 * each feed (contribution to point).
 	 */
 	readonly links: ReadonlyMap<string, readonly [Vec3, Vec3, Vec3]>;
 }
@@ -38,9 +38,9 @@ const MIN_PLATFORM_RADIUS = 0.55;
 const PLATFORM_GAP = 0.9;
 /** How high domain objects float above their platform. */
 export const DOMAIN_LIFT = 0.4;
-/** Active subscribed contributions sit between points and domain objects. */
+/** Contributions sit between points and domain objects, in as many rings as they need. */
 const CONTRIBUTION_LIFT = 0.25;
-const CONTRIBUTION_SPACING = 0.48;
+const CONTRIBUTION_SPACING = 0.34;
 /** Points sit low, just above their platform, round its edge. */
 const POINT_LIFT = 0.12;
 const POINT_SPACING = 0.4;
@@ -54,6 +54,23 @@ const onCircle = (radius: number, angle: number, y: number): Vec3 => [
 	y,
 	radius * Math.sin(angle),
 ];
+
+interface Ring {
+	readonly radius: number;
+	readonly count: number;
+}
+
+/** Fills rings outwards from `first`, so a plugin contributing a lot stays compact. */
+function packRings(count: number, first: number): Ring[] {
+	const rings: Ring[] = [];
+	let left = count;
+	for (let radius = first; left > 0; radius += CONTRIBUTION_SPACING) {
+		const room = Math.max(1, Math.floor((2 * Math.PI * radius) / CONTRIBUTION_SPACING));
+		rings.push({ radius, count: Math.min(room, left) });
+		left -= room;
+	}
+	return rings;
+}
 
 interface PlaneDraft {
 	readonly radius: number;
@@ -96,8 +113,8 @@ function draftPlane(plugins: readonly MapPlugin[], radiusOf: (plugin: MapPlugin)
 /**
  * Positions for the map: one horizontal plane per process (main above the
  * window), each plugin a platform on it (the kernel in the middle), its
- * domain objects floating in a ring over it and its extension points ringed
- * lower round its edge. Mirrors float over the window's kernel, which holds
+ * domain objects floating in a ring over it, its contributions in rings
+ * outside those, and its extension points ringed lower round its edge. Mirrors float over the window's kernel, which holds
  * them.
  */
 export function layoutDomainMap(map: DomainMap): MapLayout {
@@ -111,19 +128,18 @@ export function layoutDomainMap(map: DomainMap): MapLayout {
 		owned.set(holder, [...(owned.get(holder) ?? []), mirror.key]);
 	}
 	const innerRadius = (key: string) => ringRadius(owned.get(key)?.length ?? 0);
-	const subscribedContributions = new Map<string, string[]>();
+	const contributed = new Map<string, string[]>();
 	for (const contribution of map.contributions) {
 		const key = pluginKey(contribution.process, contribution.pluginId);
-		subscribedContributions.set(key, [
-			...(subscribedContributions.get(key) ?? []),
-			contribution.key,
-		]);
+		contributed.set(key, [...(contributed.get(key) ?? []), contribution.key]);
 	}
-	const contributionRadius = (key: string) => {
-		const count = subscribedContributions.get(key)?.length ?? 0;
-		if (count === 0) return 0;
-		return Math.max(innerRadius(key) + 0.3, (count * CONTRIBUTION_SPACING) / (2 * Math.PI));
-	};
+	const contributionRings = new Map(
+		[...contributed].map(([key, ids]) => [
+			key,
+			packRings(ids.length, owned.has(key) ? innerRadius(key) + 0.3 : 0),
+		]),
+	);
+	const contributionRadius = (key: string) => contributionRings.get(key)?.at(-1)?.radius ?? 0;
 	const offered = new Map<string, string[]>();
 	for (const point of map.points) {
 		const key = pluginKey(point.process, point.owner);
@@ -182,15 +198,18 @@ export function layoutDomainMap(map: DomainMap): MapLayout {
 	}
 
 	const contributions = new Map<string, Vec3>();
-	for (const [key, ids] of subscribedContributions) {
+	for (const [key, ids] of contributed) {
 		const platform = plugins.get(key);
 		if (!platform) continue;
 		const [x, y, z] = platform.position;
-		const radius =
-			ids.length === 1 && (owned.get(key)?.length ?? 0) === 0 ? 0 : contributionRadius(key);
-		for (const [index, id] of ids.entries()) {
-			const [dx, , dz] = onCircle(radius, (2 * Math.PI * (index + 0.25)) / ids.length, 0);
-			contributions.set(id, [x + dx, y + CONTRIBUTION_LIFT, z + dz]);
+		let placed = 0;
+		for (const ring of contributionRings.get(key) ?? []) {
+			for (const [index, id] of ids.slice(placed, placed + ring.count).entries()) {
+				const angle = (2 * Math.PI * (index + 0.25)) / ring.count;
+				const [dx, , dz] = onCircle(ring.radius, angle, 0);
+				contributions.set(id, [x + dx, y + CONTRIBUTION_LIFT, z + dz]);
+			}
+			placed += ring.count;
 		}
 	}
 
@@ -232,7 +251,7 @@ export function layoutDomainMap(map: DomainMap): MapLayout {
 		line(use.key, domains.get(use.source), target, arcOffset);
 	}
 	for (const feed of map.feeds) {
-		line(feed.key, plugins.get(feed.from)?.position, points.get(feed.point));
+		line(feed.key, contributions.get(feed.from), points.get(feed.point));
 	}
 
 	return { planes, plugins, domains, contributions, points, links };

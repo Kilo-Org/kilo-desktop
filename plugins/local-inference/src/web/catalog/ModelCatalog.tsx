@@ -15,7 +15,6 @@ import {
 	InputGroupAddon,
 	InputGroupInput,
 } from "@kilo-desktop/ui/components/input-group";
-import { SETTINGS_SEARCH_ICON } from "@kilo-desktop/ui/components/settings-page-header";
 import { Button } from "@kilo-desktop/ui/components/button";
 import {
 	DropdownMenu,
@@ -209,7 +208,7 @@ function ModelCatalogSearch({
 				data-qa-id="model-catalog-search"
 				onChange={(event) => onChange(event.currentTarget.value)}
 			/>
-			<InputGroupAddon className={SETTINGS_SEARCH_ICON}>
+			<InputGroupAddon>
 				<SearchIcon aria-hidden="true" />
 			</InputGroupAddon>
 		</InputGroup>

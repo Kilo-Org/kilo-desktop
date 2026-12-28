@@ -41,9 +41,8 @@ import { useSearchableSettings } from "./search";
 import { SettingsBreadcrumbs } from "./SettingsBreadcrumbs";
 import { SettingsSidebar } from "./SettingsSidebar";
 
-// Pages fill the width the modal leaves them. Capping or centering them here would
-// shift their content out of line with the modal header's title and actions.
-const COLUMN = "w-full min-w-0";
+// Every page shares one centered column.
+const COLUMN = "mx-auto w-full max-w-4xl min-w-0";
 
 const selectComponent = (implementation: SettingsSectionImplementation) => implementation.component;
 
@@ -197,7 +196,7 @@ export function SettingsLanding() {
 function SectionFrame({ children }: { readonly children: ReactNode }) {
 	// Sections that manage their own scrolling mark their root `data-settings-fill`.
 	return (
-		<div className="flex w-full min-w-0 flex-1 flex-col has-[[data-settings-fill]]:min-h-0">
+		<div className="mx-auto flex w-full max-w-3xl min-w-0 flex-1 flex-col has-[[data-settings-fill]]:min-h-0">
 			{children}
 		</div>
 	);

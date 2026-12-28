@@ -14,7 +14,10 @@
  * Usage:
  *   pnpm test:changed [base-ref]           (default base: merge base with origin/main)
  *   node scripts/test-changed.mjs <base-ref> [--shard i/n] [--concurrency n]
- *   node scripts/test-changed.mjs --all --task coverage [--shard i/n]
+ *   node scripts/test-changed.mjs --all --task coverage [--shard i/n] [--summarize]
+ *
+ * `--summarize` makes Turbo write the run's timings to .turbo/runs, which
+ * scripts/record-test-durations.mjs reads.
  */
 import { execFileSync, spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -110,6 +113,7 @@ function main() {
 			task: { type: "string", default: "test" },
 			shard: { type: "string" },
 			concurrency: { type: "string", default: "50%" },
+			summarize: { type: "boolean", default: false },
 		},
 	});
 	const log = (message) => console.log(`test:changed: ${message}`);
@@ -155,6 +159,7 @@ function main() {
 			...packages.map((name) => `--filter=${name}`),
 			`--concurrency=${values.concurrency}`,
 			"--output-logs=errors-only",
+			...(values.summarize ? ["--summarize"] : []),
 			...(vitestArgs.length ? ["--", ...vitestArgs] : []),
 		]),
 		{ stdio: "inherit", shell: SHELL, env },

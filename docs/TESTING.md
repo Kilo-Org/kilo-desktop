@@ -56,10 +56,16 @@ Dependency caches (the pnpm store, the notebook runtime and the Kilo CLI) are sa
 invisible to other PRs. The pnpm store and Kilo CLI caches fall back to the closest older entry, so a
 lockfile change downloads only what changed.
 
-Refresh the recorded durations when specs or packages change a lot:
-`node scripts/record-test-durations.mjs e2e <junit.xml>...` with the JUnit
-reports from the CI e2e artifacts, and `node scripts/record-test-durations.mjs
-coverage .turbo/runs/<id>.json` after `turbo run coverage --force --summarize`. E2E jobs do not download a Playwright browser — specs use
+Refresh the recorded durations when specs or packages change a lot, or when shards of one
+job finish far apart: `node scripts/record-test-durations.mjs refresh` averages the last five
+successful merge-queue runs (their `test-durations-*` artifacts, downloaded with `gh`) and rewrites
+both files; commit the result. The files are committed, not cached, so every shard of a run plans
+from the same record; shards that disagreed would skip tests. A shard cannot finish before its
+longest spec file, so look there first when one stays slow: to prove that something did _not_
+happen, wait for work queued after it (see `settleQueuedCondaWrites` in
+`e2e/pages/environments/environments-page.ts`), never for a fixed time to pass.
+
+E2E jobs do not download a Playwright browser — specs use
 `_electron.launch`; Linux only installs Chromium's system libraries for Electron.
 
 Specs that need their own app share a worker by `appIsolationKey`. A feature

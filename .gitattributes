@@ -1,1 +1,5 @@
+# LF on every platform. The CI cache keys hash checked-out files, so a workflow
+# that checks out CRLF on Windows (git's default there) saves under keys that
+# ci.yml, which turns core.autocrlf off, never looks up.
+* text=auto eol=lf
 *.patch text eol=lf

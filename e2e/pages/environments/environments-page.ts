@@ -27,7 +27,12 @@ import {
 } from "@anaconda/playwright-utils";
 import { expect, type ElectronApplication, type Locator } from "@playwright/test";
 
-import { type CondaSandbox, environmentsData } from "../../testdata/environments.js";
+import {
+	type CondaSandbox,
+	environmentsData,
+	uniqueEnvironmentName,
+} from "../../testdata/environments.js";
+import { callDomainObject } from "../../utils/kernel-bridge.js";
 
 /** Slack past the 2s budget granted to read the observer once it stops or shows the row. */
 const LOAD_RESULT_GRACE_MS = 5_000;
@@ -465,21 +470,37 @@ export class EnvironmentsPage {
 	}
 
 	/**
-	 * Closes the Clone dialog, but not only safely: nothing may start a clone. Absence on screen
-	 * proves nothing, since a copy started by mistake lands late (the bridge copies asynchronously),
-	 * so this watches the sandbox's environment registry on disk — where any clone would have to
-	 * appear — for the whole `cloneTimeoutMs` window. It fails the instant the name shows up, and
-	 * only succeeds once the full window has passed with it still absent; a read error fails too
-	 * rather than reading as "no clone".
+	 * Dismissing the Clone dialog started no clone. Absence alone proves nothing, since a copy
+	 * started by mistake lands late, so this first lets every conda write queued so far settle and
+	 * then checks the sandbox on disk, where any clone would have to appear.
 	 */
 	async verifyNoEnvironmentCloned(name: string): Promise<void> {
-		const deadline = Date.now() + environmentsData.cloneTimeoutMs;
-		await expect(async () => {
-			const names = await readdir(this.sandbox.envsDir);
-			if (names.includes(name)) throw new Error(`Dismissing the Clone dialog created "${name}"`);
-			// The window is only over once the whole budget has elapsed with the name still absent.
-			if (Date.now() < deadline) throw new Error("still watching the registry");
-		}).toPass({ intervals: [250, 500, 1_000], timeout: environmentsData.cloneTimeoutMs + 5_000 });
+		await this.settleQueuedCondaWrites();
+		expect(
+			await readdir(this.sandbox.envsDir),
+			`Dismissing the Clone dialog should not create "${name}"`,
+		).not.toContain(name);
+	}
+
+	/**
+	 * Resolves once every conda write started before this call has succeeded or failed. The app runs
+	 * all of them (clone, install, remove, …) through one first-in, first-out queue (`JobQueue` in
+	 * kilo.environments), so a clone queued now finishes last. It must land on disk, or it was no
+	 * barrier.
+	 */
+	private async settleQueuedCondaWrites(): Promise<void> {
+		const sourceName = environmentsData.packageActions.cloneEnvName;
+		const name = uniqueEnvironmentName("e2e-barrier");
+		await callDomainObject({
+			domainId: "kilo.environments/conda",
+			method: "cloneEnvironment",
+			input: { sourceName, sourcePrefix: path.join(this.sandbox.envsDir, sourceName), name },
+			caller: "kilo.environments",
+		});
+		expect(
+			await readdir(this.sandbox.envsDir),
+			`The clone queued behind earlier conda writes should create "${name}"`,
+		).toContain(name);
 	}
 
 	/** Reads the observer armed by `armEnvironmentListLoadObserver` once it stops or shows the row. */
@@ -849,25 +870,17 @@ export class EnvironmentsPage {
 	}
 
 	/**
-	 * Watches the sandbox's `conda-meta` records for the whole window a bridge
-	 * uninstall could take and fails the instant the package disappears. A row
-	 * that merely stays on screen proves nothing, since a wrongly submitted
-	 * removal lands asynchronously; the on-disk record is the settled outcome.
+	 * Cancelling the Remove dialog removed nothing. A row that stays on screen proves nothing, since
+	 * a removal started by mistake lands late, so this first lets every conda write queued so far
+	 * settle and then reads the sandbox's `conda-meta` records.
 	 */
 	async verifyPackageRemovalCancelled(environmentName: string, packageName: string): Promise<void> {
+		await this.settleQueuedCondaWrites();
 		const metaDir = path.join(this.sandbox.envsDir, environmentName, "conda-meta");
-		const deadline = Date.now() + environmentsData.removeCancelTimeoutMs;
-		await expect(async () => {
-			const names = await this.packageNamesInMeta(metaDir);
-			if (!names.includes(packageName)) {
-				throw new Error(`Cancelling the Remove dialog removed "${packageName}"`);
-			}
-			// The window is only over once the full budget has elapsed with the package present.
-			if (Date.now() < deadline) throw new Error("still watching the package registry");
-		}).toPass({
-			intervals: [250, 500, 1_000],
-			timeout: environmentsData.removeCancelTimeoutMs + 5_000,
-		});
+		expect(
+			await this.packageNamesInMeta(metaDir),
+			`Cancelling the Remove dialog should keep "${packageName}" installed`,
+		).toContain(packageName);
 	}
 
 	/** The `name` field of each conda-meta record in the given environment. */

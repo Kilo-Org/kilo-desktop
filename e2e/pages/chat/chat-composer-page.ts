@@ -17,7 +17,6 @@ import {
 	getLocatorByRole,
 	getLocatorByTestId,
 	getPage,
-	isElementVisible,
 	pressLocatorKeyboard,
 	pressSequentially,
 	uploadFiles,
@@ -606,7 +605,7 @@ export class ChatComposerPage {
 	/** Pauses through the queue control, proving the item reached main's queue before Stop. */
 	async pauseQueuedFollowUp(): Promise<void> {
 		await expect(async () => {
-			if (!(await isElementVisible(this.queuePaused()))) await click(this.queuePauseButton());
+			if (!(await this.queuePaused().isVisible())) await click(this.queuePauseButton());
 			await expectElementToBeVisible(this.queuePaused(), {
 				message: "Pausing the queue should hold the queued follow-up",
 				timeout: 1_000,

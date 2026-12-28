@@ -100,6 +100,8 @@ export interface PaneArrangementPaneInfo {
  * how groups are positioned, resized, stacked, or minimized on the canvas.
  */
 export interface PaneArrangementProps {
+	/** The work session drawn here; several stay mounted, so it may not be the open one. */
+	readonly workSessionId?: string;
 	readonly arrangement: string;
 	readonly layout: PaneLayout;
 	readonly dockedLayout: PaneLayout;

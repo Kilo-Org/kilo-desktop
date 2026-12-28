@@ -44,6 +44,7 @@ describe("kilo.work-session-desktop manifest", () => {
 			"background-dots",
 			"background-aurora",
 			"background-horizon",
+			"background-workspace",
 		]);
 		const arrangements = extensions["kilo.work-sessions/pane-arrangement"]!;
 		expect(arrangements).toHaveLength(1);

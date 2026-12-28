@@ -11,7 +11,12 @@ interface DesktopBackground {
 	readonly style: CSSProperties;
 }
 
-/** Drawn only from theme variables, so every background follows the theme, accent and light/dark mode. */
+/** Set on the desktop surface to the workspace's colour; unset leaves the workspace background neutral. */
+export const WORKSPACE_TINT_PROPERTY = "--workspace-tint";
+
+const WORKSPACE_TINT = `var(${WORKSPACE_TINT_PROPERTY}, var(--muted-foreground))`;
+
+/** Drawn from theme variables and the workspace's colour, so every background follows the theme and light/dark mode. */
 export const DESKTOP_BACKGROUNDS = {
 	dots: {
 		title: "Dots",
@@ -35,6 +40,15 @@ export const DESKTOP_BACKGROUNDS = {
 		style: {
 			backgroundImage:
 				"linear-gradient(to bottom, transparent 35%, color-mix(in srgb, var(--primary) 30%, transparent))",
+		},
+	},
+	workspace: {
+		title: "Workspace tint",
+		style: {
+			backgroundImage: [
+				`radial-gradient(ellipse 85% 75% at 12% 8%, color-mix(in srgb, ${WORKSPACE_TINT} 20%, transparent), transparent 65%)`,
+				`radial-gradient(ellipse 80% 75% at 92% 95%, color-mix(in srgb, ${WORKSPACE_TINT} 38%, transparent), transparent 65%)`,
+			].join(", "),
 		},
 	},
 } as const satisfies Record<string, DesktopBackground>;

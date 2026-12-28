@@ -212,6 +212,7 @@ export function SessionCanvas({ workSession }: { readonly workSession: WorkSessi
 			className="relative -mt-0.5 flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden p-1.5 pt-0"
 		>
 			<PaneCanvas
+				workSessionId={workSession.id}
 				layout={layout}
 				arrangement={effectiveArrangement}
 				{...(activeArrangement ? { activeArrangement } : {})}

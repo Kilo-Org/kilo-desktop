@@ -16,7 +16,11 @@ import {
 	type PaneLayout,
 } from "@kilo-desktop/plugin-work-sessions/contracts";
 
-import { DESKTOP_BACKGROUNDS, useDesktopBackground } from "./desktop-background";
+import {
+	DESKTOP_BACKGROUNDS,
+	useDesktopBackground,
+	WORKSPACE_TINT_PROPERTY,
+} from "./desktop-background";
 import {
 	DESKTOP_PINNED_Z_BASE,
 	detachPaneToWindow,
@@ -35,6 +39,7 @@ import {
 } from "./desktop-layout";
 import { DesktopBackgroundPicker } from "./DesktopBackgroundPicker";
 import { DesktopWindow } from "./DesktopWindow";
+import { useWorkspaceTint } from "./use-workspace-tint";
 
 const FALLBACK_VIEWPORT: DesktopViewport = { width: 960, height: 640 };
 
@@ -93,6 +98,7 @@ function suppressTrailingClick() {
 }
 
 export const DesktopCanvas: FC<PaneArrangementProps> = ({
+	workSessionId,
 	layout,
 	dockedLayout,
 	activeGroupId,
@@ -110,6 +116,7 @@ export const DesktopCanvas: FC<PaneArrangementProps> = ({
 }) => {
 	const surfaceRef = useRef<HTMLDivElement>(null);
 	const background = useDesktopBackground();
+	const workspaceTint = useWorkspaceTint(workSessionId);
 	const [viewport, setViewport] = useState<DesktopViewport>(FALLBACK_VIEWPORT);
 	const [interaction, setInteraction] = useState<ActiveInteraction | null>(null);
 
@@ -399,7 +406,10 @@ export const DesktopCanvas: FC<PaneArrangementProps> = ({
 		<div
 			ref={surfaceRef}
 			className="border-border/40 bg-muted/25 relative isolate min-h-0 min-w-0 flex-1 overflow-hidden rounded-lg border"
-			style={DESKTOP_BACKGROUNDS[background].style}
+			style={{
+				...DESKTOP_BACKGROUNDS[background].style,
+				...(workspaceTint ? { [WORKSPACE_TINT_PROPERTY]: workspaceTint } : {}),
+			}}
 			data-desktop-background={background}
 			data-qa-id="chat-pane-desktop-surface"
 			data-pane-arrangement-surface=""

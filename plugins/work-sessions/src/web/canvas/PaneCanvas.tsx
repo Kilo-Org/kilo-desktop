@@ -608,6 +608,8 @@ const PaneCanvasColumn: FC<{
 export interface PaneCanvasProps {
 	readonly layout: PaneLayout;
 	readonly arrangement: Arrangement;
+	/** The work session drawn, passed on to the arrangement. */
+	readonly workSessionId?: string;
 	/** Active `kilo.work-sessions/pane-arrangement` implementation, if contributed. */
 	readonly activeArrangement?: PaneArrangementImplementation;
 	readonly onLayoutChange: (layout: PaneLayout) => void;
@@ -641,6 +643,7 @@ export interface PaneCanvasProps {
 export const PaneCanvas: FC<PaneCanvasProps> = ({
 	layout,
 	arrangement,
+	workSessionId,
 	activeArrangement,
 	onLayoutChange,
 	onSelectPane,
@@ -1074,6 +1077,7 @@ export const PaneCanvas: FC<PaneCanvasProps> = ({
 				<ArrangementComponent
 					arrangement={arrangement}
 					layout={layout}
+					{...(workSessionId ? { workSessionId } : {})}
 					dockedLayout={dockedLayout}
 					activeGroupId={activeGroupId}
 					{...(paneExpand.expandedGroupId ? { expandedGroupId: paneExpand.expandedGroupId } : {})}

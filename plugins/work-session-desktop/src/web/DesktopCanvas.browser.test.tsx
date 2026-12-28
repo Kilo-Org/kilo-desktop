@@ -206,6 +206,54 @@ describe("kilo.work-session-desktop plugin", () => {
 		}
 	});
 
+	it("tints the desktop with the open work session's workspace colour", async () => {
+		const desktop = panesOf([paneRecord("a", "test.desktop/agent", { title: "Agent" })], {
+			activePaneId: "a",
+			arrangement: DESKTOP_ARRANGEMENT_ID,
+		});
+		const { host, window: win } = await renderWorkSessions({
+			flags: { [DESKTOP_LAYOUT_FLAG]: true },
+			workspaces: [
+				workspace("w-red", "Red", { color: "#F87171" }),
+				workspace("w-green", "Green", { color: "#34D399" }),
+			],
+			workSessions: [
+				workSession("wses_red", { workspaceId: "w-red" }),
+				workSession("wses_green", { workspaceId: "w-green" }),
+				workSession("wses_loose", { workspaceId: null }),
+			],
+			activeWorkspaceId: "w-red",
+			open: "wses_red",
+			panes: { wses_red: desktop, wses_green: desktop, wses_loose: desktop },
+			guests: [desktopPlugin, testPanesPlugin],
+		});
+		await host.renderer.commands.execute(`${manifest.id}/background-workspace`);
+		const surfaces = () =>
+			[...document.querySelectorAll("[data-qa-id='chat-pane-desktop-surface']")].map((surface) => ({
+				shown: surface.checkVisibility(),
+				image: getComputedStyle(surface).backgroundImage,
+			}));
+		const shown = () => surfaces().find((surface) => surface.shown)?.image;
+		const hidden = () => surfaces().find((surface) => !surface.shown)?.image;
+		const open = (workSessionId: string) => win().methods.openWorkSession({ workSessionId });
+
+		// #F87171 and #34D399, as the browser reports a colour mixed in sRGB.
+		const red = "0.972549 0.443137 0.443137";
+		const green = "0.203922 0.827451 0.6";
+		await vi.waitFor(() => expect(shown()).toContain(red));
+		await open("wses_green");
+		await vi.waitFor(() => expect(shown()).toContain(green));
+		// The session left behind stays mounted, in its own workspace's colour.
+		expect(hidden()).toContain(red);
+		await open("wses_loose");
+		await vi.waitFor(() => {
+			expect(shown()).toContain("radial-gradient");
+			expect(shown()).not.toContain(green);
+			expect(shown()).not.toContain(red);
+		});
+		await host.renderer.commands.execute(`${manifest.id}/background-dots`);
+	});
+
 	it("moves windows from titlebar or window controls, resizes with min bounds, and shows shield", async () => {
 		const initial = writeDesktopFrames(
 			createLayout([{ id: "a", kind: "agent", title: "Agent" }], "a"),

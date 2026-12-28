@@ -168,7 +168,7 @@ export function GitBranchSelector({
 					})
 				: Promise.reject(new Error("Git isn't available.")),
 		onSuccess: async () => {
-			await invalidateRepositoryQueries(queries, ["branches", "status", "worktrees"]);
+			await invalidateRepositoryQueries(queries, ["branches", "worktrees"]);
 			onChanged();
 		},
 	});

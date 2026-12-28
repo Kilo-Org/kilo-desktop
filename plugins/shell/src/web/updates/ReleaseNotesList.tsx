@@ -12,6 +12,9 @@ import {
 const MARKDOWN_NOTES_CLASS =
 	"text-foreground/90 space-y-1.5 text-[13px] leading-[1.5] [&_h1]:text-[13px] [&_h2]:text-[13px] [&_h3]:text-[13px] [&_li]:my-0.5 [&_p]:my-1 [&_ul]:my-1 [&_ul]:pl-4";
 
+/** Shown in place of a release's notes when every item was a dependency bump. */
+const MAINTENANCE_NOTE = "Dependency and maintenance updates.";
+
 interface ReleaseNotesListProps {
 	notes: readonly ReleaseNotes[];
 	/** Release whose version is already named by the surrounding heading. */
@@ -92,7 +95,10 @@ function GroupedItemsList({
 		},
 	].filter((group) => group.items.length > 0);
 
-	if (groups.length === 0) return null;
+	if (groups.length === 0) {
+		if (grouped.dependencyUpdates === 0) return null;
+		return <p className="text-muted-foreground text-[13px] leading-[1.5]">{MAINTENANCE_NOTE}</p>;
+	}
 
 	return (
 		<div className="space-y-3">
@@ -131,7 +137,8 @@ function GroupedItemsList({
 /**
  * Renders the release notes for the pending update (newest first). Each
  * release shows its grouped user-facing items when present, omitting
- * dependency bumps, or falls back to sanitized markdown prose.
+ * dependency bumps (summarized in one line when they are all a release has),
+ * or falls back to sanitized markdown prose.
  */
 export function ReleaseNotesList({
 	notes,
@@ -209,7 +216,8 @@ export function hasVisibleReleaseNotes(release: ReleaseNotes): boolean {
 			grouped.highlights.length > 0 ||
 			grouped.features.length > 0 ||
 			grouped.fixes.length > 0 ||
-			grouped.other.length > 0
+			grouped.other.length > 0 ||
+			grouped.dependencyUpdates > 0
 		);
 	}
 	return renderableBodyMarkdown(release.bodyMarkdown).length > 0;

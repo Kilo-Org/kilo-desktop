@@ -1180,6 +1180,8 @@ export class AccountService {
 				return latest.outcome;
 			}
 			beforeRead = this.#reads;
+			// Sequential retry: each attempt only runs if the prior read went stale.
+			// react-doctor-disable-next-line react-doctor/async-await-in-loop
 			observed = await this.#read(client);
 		}
 		return observed;

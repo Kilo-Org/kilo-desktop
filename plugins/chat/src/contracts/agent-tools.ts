@@ -9,7 +9,9 @@ import { z } from "zod";
  *   pane for the user — never starts an autonomous LLM turn.
  * - `start_agent` (`approval: "ask"`): creates a peer chat in the calling work
  *   session, opens its agent pane, and dispatches an initial prompt (optionally
- *   resolving an informal model, provider, or reasoning-effort request).
+ *   resolving an informal model, provider, or reasoning-effort request). With
+ *   `workSessionId`, it does so in a work session the caller opened with
+ *   kilo.work-sessions' `open_work_session` instead.
  */
 
 export const OPEN_AGENT_TOOL_ID = "open_agent";
@@ -20,6 +22,8 @@ export const START_AGENT_TOOL_NAME = "desktop_chat_start_agent";
 
 export const PEER_AGENT_TOOL_RENDERER_ID = "peer-agent";
 export const START_AGENT_PERMISSION_RENDERER_ID = "start-agent";
+/** Draws kilo.work-sessions' `open_work_session` calls and permission requests. */
+export const OPEN_WORK_SESSION_RENDERER_ID = "open-work-session";
 
 export const AGENT_TITLE_MAX_LENGTH = 200;
 export const AGENT_PROMPT_MAX_LENGTH = 50_000;
@@ -121,7 +125,16 @@ export const startAgentInput = z.object({
 		.boolean()
 		.optional()
 		.describe(
-			"Whether to move keyboard/tab focus to the newly opened agent pane (defaults to false so the current pane keeps focus).",
+			"Whether to move keyboard/tab focus to the newly opened agent pane (defaults to false so the current pane keeps focus). With workSessionId, also switches to that session.",
+		),
+	workSessionId: z
+		.string()
+		.trim()
+		.min(1)
+		.max(200)
+		.optional()
+		.describe(
+			"Start the agent in this session instead of the calling chat's: a workSessionId that desktop_work_sessions_open_work_session returned to you.",
 		),
 });
 export type StartAgentInput = z.output<typeof startAgentInput>;
@@ -151,6 +164,7 @@ export interface StartAgentArgsPreview {
 	readonly variant?: string;
 	readonly placement?: PeerAgentPlacement;
 	readonly activate?: boolean;
+	readonly workSessionId?: string;
 }
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {
@@ -202,6 +216,7 @@ export function readStartAgentArgs(args: unknown): StartAgentArgsPreview | undef
 	const variant = readTrimmedString(record.variant);
 	const placement = readPlacement(record.placement);
 	const activate = typeof record.activate === "boolean" ? record.activate : undefined;
+	const workSessionId = readTrimmedString(record.workSessionId);
 	if (
 		!prompt &&
 		!title &&
@@ -210,6 +225,7 @@ export function readStartAgentArgs(args: unknown): StartAgentArgsPreview | undef
 		!provider &&
 		!variant &&
 		!placement &&
+		!workSessionId &&
 		activate === undefined
 	) {
 		return undefined;
@@ -223,6 +239,7 @@ export function readStartAgentArgs(args: unknown): StartAgentArgsPreview | undef
 		...(variant ? { variant } : {}),
 		...(placement ? { placement } : {}),
 		...(activate !== undefined ? { activate } : {}),
+		...(workSessionId ? { workSessionId } : {}),
 	};
 }
 

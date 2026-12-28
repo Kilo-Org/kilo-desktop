@@ -219,6 +219,7 @@ export function fakeWorkSessionsMain(initial: WorkSessionsMainState = {}) {
 					createChat: () => {
 						throw new KernelError("UNAVAILABLE", "No chats in this test.");
 					},
+					requestOpen: ({ id }) => provider.emit("open-requested", { workSessionId: id }),
 					forkChat: () => {
 						throw new KernelError("UNAVAILABLE", "No chats in this test.");
 					},
@@ -241,6 +242,7 @@ export function fakeWorkSessionsMain(initial: WorkSessionsMainState = {}) {
 							? { deleted: true, copyRemoved: false, copyError: initial.copyError }
 							: { deleted: true, copyRemoved: true };
 					},
+					restoreCopy: () => ({ restored: false }),
 					isolationOptions: async ({ workspaceId }) => {
 						calls.isolationOptions(workspaceId);
 						if (heldIsolation?.workspaceId === workspaceId) await heldIsolation.until;

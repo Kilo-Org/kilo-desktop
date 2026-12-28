@@ -30,25 +30,46 @@ type Step = Contribution<typeof OnboardingStep>;
 
 const selectState = (state: OnboardingState) => state;
 
-function isOffered(
-	kernel: ReturnType<typeof useKernel>,
-	showWhen: Step["metadata"]["showWhen"],
-): boolean {
-	return showWhen === undefined || kernel.contextKeys.evaluate(showWhen as WhenExpression);
-}
-
-/** The steps this run shows: those offered when onboarding opened (or now, before it opens), plus a required step. */
+/** The steps this run shows: those offered so far (or applying now, before it opens), plus a required step. */
 function offeredSteps(
-	kernel: ReturnType<typeof useKernel>,
 	implemented: readonly Step[],
+	applicable: ReadonlySet<string>,
 	offered: ReadonlySet<string> | null,
 	required: Step | undefined,
 ): readonly Step[] {
 	return implemented.filter((step) =>
-		offered
-			? offered.has(step.key) || step === required
-			: isOffered(kernel, step.metadata.showWhen),
+		offered ? offered.has(step.key) || step === required : applicable.has(step.key),
 	);
+}
+
+/** Steps ahead of the furthest visited step that came to apply after onboarding opened. */
+function lateSteps(
+	implemented: readonly Step[],
+	applicable: ReadonlySet<string>,
+	offered: ReadonlySet<string>,
+	furthest: Step,
+): readonly string[] {
+	return implemented
+		.slice(implemented.indexOf(furthest) + 1)
+		.map((step) => step.key)
+		.filter((key) => applicable.has(key) && !offered.has(key));
+}
+
+/** The steps whose `showWhen` holds (or that have none), re-evaluated as context keys change. */
+function useApplicableSteps(steps: readonly Step[]): ReadonlySet<string> {
+	const kernel = useKernel();
+	const subscribe = (onChange: () => void) => kernel.contextKeys.subscribe(onChange);
+	// One string, so an unrelated key changing doesn't render the host again.
+	const read = () =>
+		steps
+			.filter(
+				({ metadata }) =>
+					metadata.showWhen === undefined ||
+					kernel.contextKeys.evaluate(metadata.showWhen as WhenExpression),
+			)
+			.map((step) => step.key)
+			.join("\n");
+	return new Set(useSyncExternalStore(subscribe, read, read).split("\n"));
 }
 
 /** The first step whose `required` condition holds, re-evaluated as context keys change. */
@@ -81,17 +102,19 @@ export function OnboardingHost() {
 	const forced = useContextKey(FORCE_ONBOARDING_KEY);
 	const onboarding = useDomainObject(Onboarding);
 	const state = useDomainObjectState(Onboarding, selectState);
-	const kernel = useKernel();
 	const contributed = useExtensions(OnboardingStep);
 	const implemented = contributed.filter((step) => step.implementation !== undefined);
 	const required = useRequiredStep(implemented);
+	const applicable = useApplicableSteps(implemented);
 	const [closed, setClosed] = useState(false);
-	// Which `showWhen` steps apply is decided once, when onboarding opens.
+	// A `showWhen` step is offered from when its condition holds, until the tour
+	// has passed its place (hardware detection and flags may settle after
+	// onboarding opens), and then stays offered.
 	const [offered, setOffered] = useState<ReadonlySet<string> | null>(null);
 	const [chosen, setChosen] = useState<string | null>(null);
-	const [furthest, setFurthest] = useState(0);
+	const [furthestKey, setFurthestKey] = useState<string | null>(null);
 	const shown = useRef(false);
-	const steps = offeredSteps(kernel, implemented, offered, required);
+	const steps = offeredSteps(implemented, applicable, offered, required);
 	// The current step's footer state and primary action, reported by the step
 	// as it renders (the frame stays mounted across steps, so steps animate).
 	const [chrome, setChrome] = useState<{ stepKey: string; chrome: StepChrome } | null>(null);
@@ -105,10 +128,22 @@ export function OnboardingHost() {
 	const current =
 		required ?? (tourVisible ? (steps.find((step) => step.key === chosen) ?? steps[0]) : undefined);
 	const index = current ? steps.indexOf(current) : -1;
+	const currentOrder = current ? implemented.indexOf(current) : -1;
+	const furthestStep = furthestKey
+		? implemented.find((step) => step.key === furthestKey)
+		: undefined;
+	const furthestOrder = furthestStep ? implemented.indexOf(furthestStep) : -1;
+	const currentIsTour = tourVisible && current !== undefined && current !== required;
+	const highWater =
+		currentIsTour && currentOrder > furthestOrder ? current : (furthestStep ?? current);
+	const highWaterOrder = highWater ? implemented.indexOf(highWater) : -1;
 
-	if (index > furthest) setFurthest(index);
-	if (offered === null && tourVisible && current) {
-		setOffered(new Set(steps.map((step) => step.key)));
+	if (currentIsTour && currentOrder > furthestOrder) setFurthestKey(current.key);
+	if (tourVisible && current && highWater) {
+		const added = offered
+			? lateSteps(implemented, applicable, offered, highWater)
+			: steps.map((step) => step.key);
+		if (added.length > 0) setOffered(new Set([...(offered ?? []), ...added]));
 	}
 
 	useEffect(() => {
@@ -169,7 +204,10 @@ export function OnboardingHost() {
 			progress={steps
 				.filter((step) => step.metadata.layout === "card")
 				.map((step) => ({ id: step.key, label: step.metadata.label }))}
-			canJumpTo={(key) => steps.findIndex((step) => step.key === key) <= furthest}
+			canJumpTo={(key) => {
+				const order = implemented.findIndex((step) => step.key === key);
+				return order >= 0 && order <= highWaterOrder;
+			}}
 			dismissible={current !== required && current.metadata.layout !== "splash"}
 			showBack={previous !== undefined && previous.metadata.layout === "card" && !required}
 			onBack={() => goTo(previous)}

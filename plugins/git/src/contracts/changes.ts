@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { defineDomainObject, method } from "@kilo-desktop/kernel";
+
 /** Which changes the Changes pane shows: working tree vs HEAD, or committed branch diff vs base. */
 export const diffModeSchema = z.enum(["uncommitted", "committed"]);
 export type DiffMode = z.output<typeof diffModeSchema>;
@@ -16,6 +18,33 @@ export const CHANGES_PANE_METADATA = {
 	/** Unique per open request, so opening again re-applies the folder and file. */
 	revealRequest: "revealRequest",
 } as const;
+
+/** The Changes pane of each work session, opened from main for whoever asks. */
+export const Changes = defineDomainObject({
+	id: "kilo.git/changes",
+	home: "main",
+	description: "Shows a work session's Changes pane, on a folder or changed file.",
+	state: z.object({}),
+	methods: {
+		/**
+		 * Shows the work session's one Changes pane. `path`, a folder of the
+		 * session or a file in one (absolute, or relative to the primary
+		 * folder), picks the folder and reveals the file; without it the pane
+		 * keeps the folder the person picked.
+		 */
+		open: method(
+			z.object({
+				workSessionId: z.string().min(1),
+				path: z.string().min(1).max(32_768).optional(),
+			}),
+			z.object({
+				paneId: z.string(),
+				workspaceDirectory: z.string().optional(),
+				relativePath: z.string().optional(),
+			}),
+		),
+	},
+});
 
 /** The agent tool that shows the calling chat's Changes pane (origin's id, kept for its wire name). */
 export const CHANGES_OPEN_TOOL_ID = "changes_open";

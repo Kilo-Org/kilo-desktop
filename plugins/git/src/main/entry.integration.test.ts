@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { WorktreeBranchRenamed } from "../contracts";
 import { APP_ORIGIN, bootGit as boot, stopBootedKernels } from "./repository/test-boot";
@@ -140,6 +140,8 @@ function cloneWithCheckoutHistory(): string {
 	execGit(cloneDir, ["checkout", "main"]);
 	return cloneDir;
 }
+
+const WAIT = { timeout: 5_000 };
 
 describe("kilo.git repository", () => {
 	it("registers the status channel and reports a clean repository", async () => {
@@ -544,6 +546,48 @@ describe("kilo.git repository defaultBranch", () => {
 	});
 });
 
+describe("kilo.git repositories", () => {
+	it("show what git says, and follow actions through kilo.git", async () => {
+		const repoDir = initRepo();
+		execGit(repoDir, ["config", "commit.gpgsign", "false"]);
+		execGit(repoDir, ["remote", "add", "origin", "https://github.com/acme/app.git"]);
+		const { repositories, repository, vcs, addWorkspaceFolder } = await boot();
+		addWorkspaceFolder(repoDir);
+		const worktree = await vcs.createCopy({ directory: repoDir });
+		const at = (directory: string) => repositories.getState().byDirectory[directory];
+		fs.writeFileSync(path.join(repoDir, "one.txt"), "a\nb\n");
+
+		await repositories.methods.setShown({
+			windowId: "main",
+			directories: [repoDir],
+			visible: true,
+		});
+		await repositories.methods.refresh({ directory: worktree.directory });
+
+		await expect
+			.poll(() => at(repoDir)?.workingTree?.lines, WAIT)
+			.toEqual({
+				additions: 2,
+				deletions: 0,
+			});
+		expect(at(repoDir)).toMatchObject({
+			kind: "regular",
+			branch: "main",
+			defaultBranch: "main",
+			originUrl: "https://github.com/acme/app.git",
+			workingTree: { filesChanged: 1, upstream: null },
+		});
+		await expect.poll(() => at(worktree.directory)?.branch, WAIT).toBe(worktree.branch);
+		expect(at(worktree.directory)?.mainDirectory).toBe(at(repoDir)?.mainDirectory);
+
+		await repository.methods.stageChanges({ directory: repoDir });
+		await repository.methods.commit({ directory: repoDir, message: "Add one" });
+		await expect.poll(() => at(repoDir)?.workingTree?.filesChanged, WAIT).toBe(0);
+		await repository.methods.checkout({ directory: repoDir, branch: "feature", create: true });
+		await expect.poll(() => at(repoDir)?.branch, WAIT).toBe("feature");
+	});
+});
+
 describe("kilo.git repository actions", () => {
 	it("stages, commits, pushes, fetches and pulls through the domain", async () => {
 		const remoteDir = createTempDir();
@@ -552,7 +596,7 @@ describe("kilo.git repository actions", () => {
 		execGit(repoDir, ["config", "commit.gpgsign", "false"]);
 		execGit(repoDir, ["remote", "add", "origin", remoteDir]);
 		execGit(repoDir, ["push", "-u", "origin", "main"]);
-		const { repository, addWorkspaceFolder } = await boot();
+		const { pullRequests, repository, addWorkspaceFolder } = await boot();
 		addWorkspaceFolder(repoDir);
 		fs.writeFileSync(path.join(repoDir, "one.txt"), "a\nb\n");
 
@@ -570,25 +614,8 @@ describe("kilo.git repository actions", () => {
 		await repository.methods.pull({ directory: repoDir });
 		await expect(repository.methods.originUrl({ directory: repoDir })).resolves.toBe(remoteDir);
 		await expect(
-			repository.methods.pullRequestContext({ directory: repoDir, baseBranch: "main" }),
+			pullRequests.methods.context({ directory: repoDir, baseBranch: "main" }),
 		).resolves.toMatchObject({ pullRequestTemplate: null });
-	});
-
-	it("answers pull request lookups for a non-GitHub origin without the GitHub CLI", async () => {
-		const repoDir = initRepo();
-		execGit(repoDir, ["remote", "add", "origin", "https://gitlab.example/team/app.git"]);
-		const { repository, addWorkspaceFolder } = await boot();
-		addWorkspaceFolder(repoDir);
-
-		await expect(repository.methods.pullRequest({ directory: repoDir })).resolves.toBeNull();
-		await expect(
-			repository.methods.pullRequestSnapshot({ directory: repoDir }),
-		).resolves.toMatchObject({ pullRequest: null, githubStatus: "unsupported" });
-		await expect(
-			repository.methods.pullRequestSnapshots({ directories: [repoDir] }),
-		).resolves.toEqual([
-			{ directory: repoDir, snapshot: expect.objectContaining({ githubStatus: "unsupported" }) },
-		]);
 	});
 });
 
@@ -743,6 +770,115 @@ describe("kilo.git vcs copies", () => {
 		expect(rename).toEqual({ branch: "kilo/fix-the-login-bug" });
 
 		await vcs.removeCopy({ directory: worktree.directory });
+	});
+
+	describe("recreating a worktree whose folder is gone", () => {
+		async function worktreeWithCommit() {
+			const repoDir = initRepo();
+			const booted = await boot();
+			booted.addWorkspaceFolder(repoDir);
+			const { directory, branch } = await booted.vcs.createCopy({ directory: repoDir });
+			commit(directory, "work");
+			const tip = execGitOutput(directory, ["rev-parse", "HEAD"]);
+			const restore = () => booted.vcs.restoreCopy({ copy: directory, branch });
+			return { ...booted, repoDir, directory, branch, tip, restore };
+		}
+		const removeFolder = (directory: string) =>
+			fs.rmSync(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+		const headOf = (directory: string) => execGitOutput(directory, ["rev-parse", "HEAD"]);
+
+		it("checks its local branch out at the same path, and announces it", async () => {
+			const { vcs, repository, directory, branch, tip, restore } = await worktreeWithCommit();
+			const announced: unknown[] = [];
+			repository.on("worktree-restored", (payload) => announced.push(payload));
+			await expect(restore()).resolves.toEqual({ restored: false });
+			await vcs.removeCopy({ directory, deleteBranch: false });
+
+			await expect(restore()).resolves.toEqual({ restored: true });
+
+			expect(execGitOutput(directory, ["branch", "--show-current"])).toBe(branch);
+			expect(headOf(directory)).toBe(tip);
+			await vi.waitFor(() => expect(announced).toEqual([{ directory }]));
+			await vcs.removeCopy({ directory });
+		});
+
+		it("recreates one deleted by hand, clearing only what an install left behind", async () => {
+			const { vcs, directory, tip, restore } = await worktreeWithCommit();
+			removeFolder(directory);
+			fs.mkdirSync(path.join(directory, "node_modules", "left-pad"), { recursive: true });
+
+			await expect(restore()).resolves.toEqual({ restored: true });
+			expect(headOf(directory)).toBe(tip);
+			expect(fs.existsSync(path.join(directory, "node_modules"))).toBe(false);
+
+			removeFolder(directory);
+			fs.mkdirSync(directory);
+			fs.writeFileSync(path.join(directory, "notes.txt"), "mine");
+			await expect(restore()).resolves.toEqual({ restored: false });
+			expect(fs.readFileSync(path.join(directory, "notes.txt"), "utf-8")).toBe("mine");
+			removeFolder(directory);
+			await vcs.removeCopy({ directory });
+		});
+
+		it("uses the pushed branch when the local one is gone", async () => {
+			const { vcs, repoDir, directory, branch, tip, restore } = await worktreeWithCommit();
+			const remoteDir = createTempDir();
+			execGit(os.tmpdir(), ["clone", "--bare", repoDir, remoteDir]);
+			execGit(repoDir, ["remote", "add", "origin", remoteDir]);
+			execGit(directory, ["push", "origin", branch]);
+			await vcs.removeCopy({ directory });
+
+			await expect(restore()).resolves.toEqual({ restored: true });
+
+			expect(headOf(directory)).toBe(tip);
+			expect(execGitOutput(directory, ["branch", "--show-current"])).toBe(branch);
+			await vcs.removeCopy({ directory });
+		});
+
+		it("starts the branch again from the main folder's when it is gone everywhere", async () => {
+			const { vcs, repoDir, directory, branch, restore } = await worktreeWithCommit();
+			await vcs.removeCopy({ directory });
+
+			await expect(restore()).resolves.toEqual({ restored: true });
+
+			expect(execGitOutput(directory, ["branch", "--show-current"])).toBe(branch);
+			expect(headOf(directory)).toBe(headOf(repoDir));
+			await vcs.removeCopy({ directory });
+		});
+
+		it("starts from the remote's default branch when none is checked out, recording it as the diff base", async () => {
+			const { vcs, repoDir, directory, branch, restore } = await worktreeWithCommit();
+			await vcs.removeCopy({ directory });
+			const remoteDir = createTempDir();
+			execGit(os.tmpdir(), ["clone", "--bare", repoDir, remoteDir]);
+			execGit(repoDir, ["remote", "add", "origin", remoteDir]);
+			execGit(repoDir, ["fetch", "origin"]);
+			execGit(repoDir, ["remote", "set-head", "origin", "--auto"]);
+			const remoteHead = execGitOutput(repoDir, ["symbolic-ref", "refs/remotes/origin/HEAD"]);
+			execGit(repoDir, ["checkout", "--detach"]);
+			commit(repoDir, "detached");
+
+			await expect(restore()).resolves.toEqual({ restored: true });
+
+			expect(headOf(directory)).toBe(execGitOutput(repoDir, ["rev-parse", remoteHead]));
+			expect(
+				execGitOutput(repoDir, ["config", "--get", `branch.${branch}.kilo-merge-base-ref`]),
+			).toBe(remoteHead);
+			await vcs.removeCopy({ directory });
+		});
+
+		it("says why when git refuses, or the folder isn't a managed worktree", async () => {
+			const { vcs, repoDir, directory, branch, restore } = await worktreeWithCommit();
+			await vcs.removeCopy({ directory, deleteBranch: false });
+			execGit(repoDir, ["checkout", branch]);
+
+			await expect(restore()).rejects.toThrow(
+				`Could not recreate the worktree for branch '${branch}' at ${directory}`,
+			);
+			await expect(
+				vcs.restoreCopy({ copy: path.join(createTempDir(), "gone"), branch }),
+			).rejects.toMatchObject({ code: "NOT_FOUND" });
+		});
 	});
 
 	it("announces worktree-branch-renamed and toasts when a rename succeeds", async () => {

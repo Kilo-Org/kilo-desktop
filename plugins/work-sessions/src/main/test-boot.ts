@@ -210,6 +210,10 @@ export class FakeVcs {
 	];
 	failCreate = false;
 	failRemove = false;
+	/** What `restoreCopy` answers, or the error it rejects with. */
+	restore: { restored: boolean } | KernelError = { restored: false };
+	/** Holds `restoreCopy` until it resolves. */
+	restoring: Promise<void> = Promise.resolve();
 	readonly links: { directory: string; chatId: string; baseRef?: string | undefined }[] = [];
 
 	constructor(readonly log: string[] = []) {}
@@ -234,6 +238,12 @@ export class FakeVcs {
 			const found = this.copyList.find((entry) => entry.path === copy && !entry.isMain);
 			if (!found) throw new KernelError("NOT_FOUND", "Copy not found.");
 			return { directory: found.path, branch: found.branch };
+		},
+		restoreCopy: async ({ copy, branch }) => {
+			await this.restoring;
+			if (this.restore instanceof KernelError) throw this.restore;
+			if (this.restore.restored) this.log.push(`restore ${copy} on ${branch}`);
+			return this.restore;
 		},
 		removeCopy: async ({ directory }) => {
 			this.log.push(`remove ${directory}`);
@@ -304,6 +314,42 @@ export function storageWithWorkspaces(
 	storage.saved.set("workspaces", { workspaces, activeId: null, importedFromOrigin: true });
 	return storage;
 }
+
+/** Pane kinds with openers for web pages and files, one not startable and one behind `ready`. */
+export const panesPlugin = testPlugin("test.panes", {
+	manifest: {
+		contextKeys: [{ id: "ready", scope: "global" }],
+		contributes: {
+			extensions: {
+				"kilo.work-sessions/pane-kind": [
+					{ id: "terminal", title: "Terminal", launch: { newSession: true } },
+					{ id: "browser", title: "Browser", launch: { newSession: true } },
+					{ id: "files", title: "Files", launch: { newSession: true } },
+					{ id: "changes", title: "Changes" },
+					{
+						id: "gated",
+						title: "Gated",
+						launch: { newSession: true },
+						availableWhen: { all: ["test.panes/ready"] },
+						unavailableHint: "Sign in first.",
+					},
+				],
+				"kilo.work-sessions/opener": [
+					{
+						id: "url",
+						match: { type: "kilo.work-sessions/url" },
+						pane: "test.panes/browser",
+					},
+					{
+						id: "file",
+						match: { type: "kilo.work-sessions/file" },
+						pane: "test.panes/files",
+					},
+				],
+			},
+		},
+	},
+});
 
 export interface BootOptions {
 	readonly storage?: MemoryStorage;

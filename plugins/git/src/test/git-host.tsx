@@ -2,7 +2,8 @@
 // with stand-ins (their real manifests and contracts) for kilo.work-sessions
 // (workspaces, file changes, the `hasVcs` key, work sessions, panes and each
 // window's `window` object), kilo.shell's theme and kilo.git's own main
-// (repository and pull requests), plus the host's `kernel/os` and
+// (repository and pull requests; its
+// repositories are real, over the faked repository), plus the host's `kernel/os` and
 // `kernel/clipboard` and, on request, kilo.files' file opener. Pieces of
 // kilo.git's UI render as the canvas renders pane kinds; patches come from a
 // stubbed fetch.
@@ -61,11 +62,22 @@ import {
 	GIT_DEFINITIONS,
 	GithubRepositories,
 	PullRequests,
+	Repositories,
 	Repository,
 	WorktreeCleanup,
+	type PullRequest,
+	type PullRequestContext,
 	type PullRequestsState,
+	type GitBranchesResult,
+	type GitRepositoryType,
+	type GitStatus,
 	type WorktreeCleanupState,
 } from "../contracts";
+import {
+	activateRepositories,
+	type RepositoriesArea,
+	type RepositorySource,
+} from "../main/repositories";
 
 export type ThemeState = DomainObjectState<typeof Theme>;
 /** Fakes for some of kilo.git's repository methods, by name. */
@@ -80,6 +92,14 @@ export type GithubRepositoriesFake = Partial<
 
 export const ROOT = "/workspace/project";
 export const WORK_SESSION_ID = "wses_1";
+
+const EMPTY_PULL_REQUEST_CONTEXT: PullRequestContext = {
+	commitSummary: "",
+	diffSummary: "",
+	diffPatch: "",
+	recentCommitSubjects: [],
+	pullRequestTemplate: null,
+};
 
 /** What `Panes.openObject` is asked to open. */
 export interface OpenObjectInput {
@@ -156,6 +176,29 @@ export function workSession(id: string, patch: Partial<WorkSession> = {}): WorkS
 	};
 }
 
+/** Actions after which kilo.git's main reads the repository again. */
+const ACTIONS = new Set(["checkout", "init", "fetch", "stageChanges", "commit", "push", "pull"]);
+
+/** The faked repository methods as `kilo.git/repositories` reads git; not recorded as calls. */
+function repositorySource(fake: RepositoryFake): RepositorySource {
+	const ask = async <Result,>(name: keyof RepositoryFake, directory: string): Promise<Result> => {
+		const method = fake[name] as ((input: { directory: string }) => unknown) | undefined;
+		if (!method) throw new KernelError("NOT_FOUND", `${name} is not faked here.`);
+		return (await method({ directory })) as Result;
+	};
+	const branches = (directory: string) => ask<GitBranchesResult | null>("branches", directory);
+	return {
+		type: (directory) => ask<GitRepositoryType>("repositoryType", directory),
+		branch: async (directory) => (await branches(directory))?.currentBranch ?? null,
+		details: async (directory) => ({
+			originUrl: await ask<string | null>("originUrl", directory).catch(() => null),
+			defaultBranch: (await branches(directory))?.defaultBranch ?? null,
+		}),
+		status: (directory) => ask<GitStatus | null>("status", directory),
+		lines: (directory) => ask("workingTreeStats", directory),
+	};
+}
+
 export interface GitHostOptions {
 	readonly folders?: { path: string; isPrimary: boolean }[];
 	readonly workSessions?: WorkSession[];
@@ -166,11 +209,15 @@ export interface GitHostOptions {
 	/** The `kilo.work-sessions/hasVcs` key (a version control contribution is present). */
 	readonly vcs?: boolean;
 	readonly activeWorkSessionId?: string | null;
+	/** The work sessions view shown over the open work session. */
+	readonly view?: string;
 	/** What `WorkSessionsWindow.openPane` does; by default it opens the pane in the open work session. */
 	readonly openPane?: (input: { kind: string; placement?: "tab" | "group" | undefined }) => void;
 	readonly theme?: ThemeState;
 	/** kilo.git's pull requests in main; its methods are recorded. */
 	readonly pullRequests?: Partial<PullRequestsState>;
+	/** What creating a pull request answers; NOT_FOUND by default. */
+	readonly createdPullRequest?: PullRequest;
 	/** A kilo.files stand-in contributing an opener for workspace files. */
 	readonly fileOpener?: boolean;
 	/**
@@ -261,8 +308,10 @@ export async function bootGitHost(options: GitHostOptions = {}) {
 						workSessions.setState({ workSessions: list });
 						return list.find((candidate) => candidate.id === id)!;
 					},
+					restoreCopy: () => ({ restored: false }),
 					remove: unused("remove"),
 					isolationOptions: () => null,
+					requestOpen: () => undefined,
 				},
 			}));
 			const panes: DomainObjectProvider<typeof Panes> = sdk.domainObjects.provide(Panes, () => ({
@@ -298,18 +347,34 @@ export async function bootGitHost(options: GitHostOptions = {}) {
 	const opens: string[] = [];
 	let pullRequests!: DomainObjectProvider<typeof PullRequests>;
 	let repository: DomainObjectProvider<typeof Repository> | undefined;
+	let repositories: RepositoriesArea | undefined;
 	let githubRepositories: DomainObjectProvider<typeof GithubRepositories> | undefined;
 	const gitMain: PluginEntry = definePlugin({
 		register(sdk) {
 			pullRequests = sdk.domainObjects.provide(PullRequests, () => ({
-				initialState: { byDirectory: {}, githubStatus: null, ...options.pullRequests },
+				initialState: {
+					byDirectory: {},
+					byBranch: {},
+					sessionBranches: {},
+					githubStatus: null,
+					...options.pullRequests,
+				},
 				methods: {
 					setActive: (input) => void record("pullRequests.setActive", input),
 					refresh: (input) => void record("pullRequests.refresh", input),
-					recordCreated: (input) => void record("pullRequests.recordCreated", input),
+					context: (input) => {
+						record("pullRequests.context", input);
+						return EMPTY_PULL_REQUEST_CONTEXT;
+					},
+					create: (input) => {
+						record("pullRequests.create", input);
+						if (!options.createdPullRequest) return unused("create")();
+						return options.createdPullRequest;
+					},
 				},
 			}));
 			const fake = options.repository ?? {};
+			repositories = activateRepositories(sdk, { source: repositorySource(fake) });
 			repository = sdk.domainObjects.provide(Repository, () => ({
 				initialState: {},
 				methods: new Proxy({} as Record<string, (input: unknown) => unknown>, {
@@ -317,7 +382,11 @@ export async function bootGitHost(options: GitHostOptions = {}) {
 						record(key, input);
 						const method = fake[key as keyof RepositoryFake];
 						if (!method) throw new KernelError("NOT_FOUND", `${key} is not faked here.`);
-						return method(input as never);
+						const answer = method(input as never);
+						if (!ACTIONS.has(key)) return answer;
+						return Promise.resolve(answer).finally(() =>
+							repositories?.refresh((input as { directory: string }).directory),
+						);
 					},
 				}) as never,
 			}));
@@ -388,7 +457,12 @@ export async function bootGitHost(options: GitHostOptions = {}) {
 	const workSessionsWeb: PluginEntry = definePlugin({
 		register(sdk) {
 			sdk.domainObjects.provide(WorkSessionsWindow, () => ({
-				initialState: { focus: null, activeWorkSessionId, view: null, detachedViews: [] },
+				initialState: {
+					focus: null,
+					activeWorkSessionId,
+					view: options.view ?? null,
+					detachedViews: [],
+				},
 				methods: {
 					setFocus: () => undefined,
 					openWorkSession: () => undefined,
@@ -485,6 +559,9 @@ export async function bootGitHost(options: GitHostOptions = {}) {
 		copied,
 		repositoryCalls,
 		calls: (method: string) => repositoryCalls.get(method) ?? [],
+		/** The directory's entry in `kilo.git/repositories`. */
+		repositoryAt: (directory: string) =>
+			main.kernelSdk.domainObjects.get(Repositories)?.getState().byDirectory[directory],
 		/** `WorkSessions.setBranch` calls. */
 		branchesSet,
 		/** URLs opened in the browser through kernel/os. */
@@ -509,6 +586,14 @@ export async function bootGitHost(options: GitHostOptions = {}) {
 		emitBranchRenamed: (directory: string, branch: string) =>
 			act(async () => {
 				repository?.emit("worktree-branch-renamed", { directory, branch });
+				repositories?.refresh(directory);
+				await main.flush();
+			}),
+		/** kilo.git's main announces a recreated worktree. */
+		emitWorktreeRestored: (directory: string) =>
+			act(async () => {
+				repository?.emit("worktree-restored", { directory });
+				repositories?.refresh(directory);
 				await main.flush();
 			}),
 		/** One `kilo.work-sessions/file-watcher` change batch, delivered to the window. */

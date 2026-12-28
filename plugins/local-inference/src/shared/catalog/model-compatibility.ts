@@ -2,6 +2,7 @@ import type {
 	LocalInferenceHardwareProfile,
 	ModelCatalogEntry,
 	ModelCatalogQuantization,
+	ModelFit,
 } from "../../contracts/index";
 
 // Keep the fit and Best Picks equations aligned with canirun.ai's website at
@@ -14,7 +15,6 @@ const SYSTEM_MEMORY_BANDWIDTH_GBPS = 50;
 
 export type ModelStatus = "can-run" | "tight" | "can-run-slow";
 export type ModelGrade = "S" | "A" | "B" | "C" | "D" | "F";
-export type ModelFit = "runs-great" | "runs-well" | "tight-fit" | "runs-slowly";
 
 export interface ModelCompatibility {
 	readonly fit: ModelFit;

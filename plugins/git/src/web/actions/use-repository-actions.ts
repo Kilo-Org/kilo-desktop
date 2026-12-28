@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from "react";
 
 import { KernelOs, KernelTelemetry } from "@kilo-desktop/kernel";
@@ -12,22 +12,15 @@ import {
 	Repository,
 	type GithubCliStatus,
 } from "../../contracts";
-import { usePullRequestEntry } from "../pull-requests/use-pull-request";
+import { useCheckedOutBranch, usePullRequestEntry } from "../pull-requests/use-pull-request";
 import { branchAwaitingLookup, visiblePullRequest } from "../pull-requests/select";
 import {
-	normalizeDefaultBranch,
 	repositoryActions,
 	type RepositoryActionModel,
 	type RepositoryMenuAction,
 } from "./repository-actions";
-import {
-	branchesQuery,
-	invalidateRepositoryQueries,
-	originUrlQuery,
-	repositoryTypeQuery,
-	statusQuery,
-	workingTreeStatsQuery,
-} from "../shared/repository-queries";
+import { invalidateRepositoryQueries } from "../shared/repository-queries";
+import { useRepository } from "../shared/use-repository";
 import type { ActionProgress, GitActionKind } from "./action-progress";
 import { createSourceControlWriter, type SourceControlWriter } from "./source-control-writer";
 
@@ -126,6 +119,7 @@ function useWriter(): SourceControlWriter | null {
 /** One subscription for the header control: repository reads, its pull request and runners. */
 export function useRepositoryActions(
 	directory: string,
+	workSessionId: string,
 	progressStore: ActionProgress,
 ): RepositoryActions | null {
 	const repository = useDomainObject(Repository);
@@ -136,26 +130,27 @@ export function useRepositoryActions(
 	const queries = useQueryClient();
 	const [operationError, setOperationError] = useState<OperationError | null>(null);
 
-	const statusRead = useQuery(statusQuery(repository, directory));
-	const typeRead = useQuery(repositoryTypeQuery(repository, directory));
-	const branchesRead = useQuery({
-		...branchesQuery(repository, directory),
-		enabled: repository !== null && typeRead.data?.kind === "regular",
-	});
-	const originRead = useQuery(originUrlQuery(repository, directory));
-	const statsRead = useQuery(workingTreeStatsQuery(repository, directory));
-	const status = statusRead.data;
-	const checkedOut = status
-		? { branch: status.currentBranch, observedAt: statusRead.dataUpdatedAt }
-		: undefined;
+	const shown = useRepository(directory);
+	const workingTree = shown?.workingTree ?? null;
+	const checkedOut = useCheckedOutBranch(directory);
 	const entry = usePullRequestEntry(directory);
 	const pullRequest = visiblePullRequest(entry, checkedOut);
 	const progress = useSyncExternalStore(progressStore.subscribe, progressStore.get)[directory];
-	const defaultBranch = normalizeDefaultBranch(branchesRead.data?.defaultBranch);
+	const defaultBranch = shown?.defaultBranch ?? null;
 	const model =
-		status == null
-			? null
-			: repositoryActions({ status, origin: originRead.data ?? null, defaultBranch, pullRequest });
+		shown && workingTree
+			? repositoryActions({
+					status: {
+						currentBranch: shown.branch ?? undefined,
+						currentUpstreamBranch: workingTree.upstream ?? undefined,
+						branchAheadBehind: workingTree,
+						filesChanged: workingTree.filesChanged,
+					},
+					origin: shown.originUrl,
+					defaultBranch,
+					pullRequest,
+				})
+			: null;
 
 	const refreshPullRequest = (settle = false) =>
 		void pullRequests?.methods.refresh({ directory, settle }).catch(() => undefined);
@@ -180,8 +175,7 @@ export function useRepositoryActions(
 	const dismissOperationError = () =>
 		setOperationError((current) => (current ? { ...current, open: false } : null));
 
-	const invalidate = () =>
-		invalidateRepositoryQueries(queries, ["status", "branches", "originUrl", "workingTreeStats"]);
+	const invalidate = () => invalidateRepositoryQueries(queries, ["branches"]);
 
 	/** Remote refresh: main coalesces and throttles the fetch. */
 	const fetchRemote = (repo: NonNullable<typeof repository>, repoDirectory: string) => {
@@ -231,6 +225,11 @@ export function useRepositoryActions(
 	function requireRepository() {
 		if (!repository) throw new Error("Git isn't available.");
 		return repository;
+	}
+
+	function requirePullRequests() {
+		if (!pullRequests) throw new Error("Git isn't available.");
+		return pullRequests;
 	}
 
 	function requireWriter() {
@@ -285,7 +284,7 @@ export function useRepositoryActions(
 		step("Generating PR content...", "generate pull request content");
 		const headBranch = await readCheckedOutBranch();
 		const baseBranch = defaultBranch!;
-		const context = await requireRepository().methods.pullRequestContext({
+		const context = await requirePullRequests().methods.context({
 			directory,
 			baseBranch,
 		});
@@ -297,16 +296,14 @@ export function useRepositoryActions(
 		});
 		track(GIT_TELEMETRY_EVENTS.pullRequestContentGenerated);
 		step("Creating draft PR...", "create pull request");
-		const created = await requireRepository().methods.createPullRequest({
+		const created = await requirePullRequests().methods.create({
 			directory,
 			baseBranch,
 			headBranch,
 			title: generated.title,
 			body: generated.body,
+			workSessionId,
 		});
-		void pullRequests?.methods
-			.recordCreated({ directory, branch: headBranch, pullRequest: created })
-			.catch(() => undefined);
 		if (!(await openExternal(created.url))) {
 			toast.success(`Draft PR #${created.number} created`, { description: created.url });
 		}
@@ -353,7 +350,7 @@ export function useRepositoryActions(
 	if (!model) return null;
 	return {
 		...model,
-		stats: statsRead.data,
+		stats: workingTree?.lines ?? undefined,
 		busy: progress !== undefined,
 		progressLabel: progress?.label ?? null,
 		operationError,

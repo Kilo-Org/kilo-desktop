@@ -4,6 +4,7 @@ import type { PluginSdk } from "@kilo-desktop/kernel";
 import { Composer } from "@kilo-desktop/plugin-chat/contracts";
 import { Notifications } from "@kilo-desktop/plugin-shell/contracts";
 import {
+	foldersOfWorkSession,
 	resolvePathInFolders,
 	ResourceAction,
 	singleResource,
@@ -13,7 +14,6 @@ import {
 import { Documents } from "../contracts/index.js";
 import { externalEditorIdSchema } from "../contracts/models.js";
 import { basename, FILE_ENTITY } from "../contracts/panes.js";
-import { foldersOfWorkSession } from "../shared/session-folders.js";
 import {
 	cachedInstalledEditors,
 	externalEditorLabel,

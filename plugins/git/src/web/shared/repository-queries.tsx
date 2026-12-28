@@ -15,14 +15,8 @@ import { Repository } from "../../contracts";
 
 export type RepositoryHandle = DomainObjectHandle<typeof Repository>;
 
-/** Repository reads cached in a window, keyed `["git", method, {directory}]`. */
-export type RepositoryQueryMethod =
-	| "repositoryType"
-	| "branches"
-	| "worktrees"
-	| "status"
-	| "originUrl"
-	| "workingTreeStats";
+/** Repository reads too big for `kilo.git/repositories`, cached in a window and keyed `["git", method, {directory}]`. */
+export type RepositoryQueryMethod = "repositoryType" | "branches" | "worktrees";
 
 /** TTL for the worktree list; freshness beyond it comes from refetching on window focus. */
 export const WORKTREES_STALE_TIME_MS = 60_000;
@@ -51,30 +45,6 @@ export function branchesQuery(repository: RepositoryHandle | null, directory: st
 	return queryOptions({
 		queryKey: repositoryQueryKey("branches", directory),
 		queryFn: () => repository?.methods.branches({ directory }) ?? unavailable(),
-		enabled: repository !== null && directory !== "",
-	});
-}
-
-export function statusQuery(repository: RepositoryHandle | null, directory: string) {
-	return queryOptions({
-		queryKey: repositoryQueryKey("status", directory),
-		queryFn: () => repository?.methods.status({ directory }) ?? unavailable(),
-		enabled: repository !== null && directory !== "",
-	});
-}
-
-export function originUrlQuery(repository: RepositoryHandle | null, directory: string) {
-	return queryOptions({
-		queryKey: repositoryQueryKey("originUrl", directory),
-		queryFn: () => repository?.methods.originUrl({ directory }) ?? unavailable(),
-		enabled: repository !== null && directory !== "",
-	});
-}
-
-export function workingTreeStatsQuery(repository: RepositoryHandle | null, directory: string) {
-	return queryOptions({
-		queryKey: repositoryQueryKey("workingTreeStats", directory),
-		queryFn: () => repository?.methods.workingTreeStats({ directory }) ?? unavailable(),
 		enabled: repository !== null && directory !== "",
 	});
 }
@@ -115,7 +85,7 @@ export function useInitRepository(): InitRepository {
 	const queries = useQueryClient();
 	const mutation = useMutation({
 		mutationFn: (directory: string) => repository?.methods.init({ directory }) ?? unavailable(),
-		onSuccess: () => invalidateRepositoryQueries(queries, ["repositoryType", "branches", "status"]),
+		onSuccess: () => invalidateRepositoryQueries(queries, ["repositoryType", "branches"]),
 	});
 	return {
 		isPending: mutation.isPending,

@@ -10,6 +10,7 @@ import type { ReactNode } from "react";
 
 import {
 	definePlugin,
+	KernelError,
 	type DomainObjectProvider,
 	type PluginEntry,
 	type PluginRegistration,
@@ -230,6 +231,13 @@ export async function bootNotebookHost(options: NotebookHostOptions = {}) {
 					prepareEnvironment: async (input) => {
 						calls.prepare.push(input);
 						return (await fake.prepareEnvironment?.(input)) ?? { outcome: "skipped" };
+					},
+					list: () => [],
+					open: () => {
+						throw new KernelError("UNAVAILABLE", "Not in this test.");
+					},
+					openFile: () => {
+						throw new KernelError("UNAVAILABLE", "Not in this test.");
 					},
 					resolvePane: async (input) => {
 						calls.resolve.push(input);

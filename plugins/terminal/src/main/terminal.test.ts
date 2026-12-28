@@ -196,6 +196,27 @@ describe("kilo.terminal in main", () => {
 		fake.read.mockResolvedValue(readout);
 
 		await expect(terminals.methods.list({ workSessionId: SESSION.id })).resolves.toEqual([
+			{
+				terminalId: "a",
+				title: "vite",
+				running: true,
+				status: "running",
+				label: "vite",
+				cwd: "/workspace",
+				exitCode: null,
+			},
+			{
+				terminalId: "b",
+				title: "Terminal",
+				running: false,
+				status: "running",
+				label: "vite",
+				cwd: "/workspace",
+				exitCode: null,
+			},
+		]);
+		fake.read.mockResolvedValueOnce(null).mockRejectedValueOnce(new Error("gone"));
+		await expect(terminals.methods.list({ workSessionId: SESSION.id })).resolves.toEqual([
 			{ terminalId: "a", title: "vite", running: true },
 			{ terminalId: "b", title: "Terminal", running: false },
 		]);

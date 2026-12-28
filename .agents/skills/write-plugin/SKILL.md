@@ -72,6 +72,9 @@ Start from [examples/hello-plugin](../../../examples/hello-plugin). Read
 
 ## Rules
 
+- Agent tools are thin adapters: caller context, agent-only rules, loose input
+  and the result shape. Everything else is a domain method that throws
+  `KernelError` ([What goes in the tool](../../../docs/plugins/chat-and-tools.md#what-goes-in-the-tool)).
 - Import another plugin only through `@kilo-desktop/plugin-<x>/contracts`
   (and `/plugin.json`; `/testing` in tests). Never import `apps/*` or
   Electron.

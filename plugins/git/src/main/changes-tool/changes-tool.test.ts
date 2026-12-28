@@ -6,6 +6,7 @@ import type { Workspace } from "@kilo-desktop/plugin-work-sessions/contracts";
 
 import { CHANGES_PANE_KIND } from "../../contracts";
 import { bootGitMain, stopGitMains, workSession } from "../test-boot";
+import { activateChanges } from "../changes";
 import { activateChangesTool } from ".";
 
 afterEach(stopGitMains);
@@ -43,7 +44,12 @@ function context(workSessionId: string | null): ToolCallContext {
 
 async function boot(options: { withoutPanes?: boolean } = {}) {
 	const host = await bootGitMain({
-		entry: definePlugin({ register: (sdk) => activateChangesTool(sdk) }),
+		entry: definePlugin({
+			register: (sdk) => {
+				activateChanges(sdk);
+				activateChangesTool(sdk);
+			},
+		}),
 		workSessions: {
 			workSessions: WORK_SESSIONS,
 			workspaces: [WORKSPACE],
@@ -130,7 +136,12 @@ describe("the changes_open agent tool", () => {
 
 	it("is not offered without kilo.core's tool point, and activates quietly", async () => {
 		const host = await bootGitMain({
-			entry: definePlugin({ register: (sdk) => activateChangesTool(sdk) }),
+			entry: definePlugin({
+				register: (sdk) => {
+					activateChanges(sdk);
+					activateChangesTool(sdk);
+				},
+			}),
 			core: null,
 			workSessions: null,
 		});

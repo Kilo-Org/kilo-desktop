@@ -67,6 +67,13 @@ export class ChatComposerPage {
 		this.triggerMenu().locator('[role="option"][aria-selected="true"]');
 	private readonly sendButton = () => getLocatorByTestId("kilo-composer-send");
 	private readonly stopButton = () => getLocatorByTestId("kilo-composer-stop");
+	private readonly queueToggle = () =>
+		this.composerRoot().getByTestId("kilo-composer-queue-toggle");
+	private readonly queueItems = () => this.composerRoot().getByTestId("kilo-composer-queue-item");
+	private readonly queuePaused = () =>
+		this.composerRoot().getByTestId("kilo-composer-queue-paused");
+	private readonly resumeQueueButton = () =>
+		this.composerRoot().getByRole("button", { name: "Resume queue" });
 	private readonly userMessage = (text: string) =>
 		this.thread().locator('[data-role="user"]').getByText(text, { exact: true });
 	private readonly addAttachmentButton = () =>
@@ -555,6 +562,74 @@ export class ChatComposerPage {
 			`"${prompt}" should be in the transcript`,
 		);
 		await this.verifyAssistantReplyVisible(reply);
+	}
+
+	/** The busy composer shows Stop and the running turn's working marker while Send is hidden. */
+	async verifyChatBusy(): Promise<void> {
+		await expectElementToBeVisible(this.stopButton(), {
+			message: "Stop generating should appear while the assistant is working",
+		});
+		await expectElementToBeVisible(this.thread().getByTestId("kilo-turn-working"), {
+			message: "The running turn should be marked working",
+		});
+		await expectElementToBeHidden(this.sendButton(), {
+			message: "Send should hide while the assistant is working",
+		});
+	}
+
+	/** Types a follow-up into the busy composer and submits it with Enter once. */
+	async queueFollowUpWhileBusy(prompt: string): Promise<void> {
+		await this.typeMessage(prompt);
+		await this.pressKey("Enter");
+	}
+
+	/** The queue holds exactly one item carrying `prompt`. */
+	async verifyQueuedFollowUp(prompt: string): Promise<void> {
+		await expectElementToContainText(this.queueToggle(), "1 queued", {
+			message: "The queue toggle should report one queued item",
+		});
+		await expectElementToHaveCount(this.queueItems(), 1, {
+			message: "The queue should hold exactly one item",
+		});
+		await expectElementToContainText(this.queueItems(), prompt, {
+			message: `The queued item should carry "${prompt}"`,
+		});
+	}
+
+	/** Stop paused the queue: its paused marker shows and Resume is offered. */
+	async verifyQueuePaused(): Promise<void> {
+		await expectElementToBeVisible(this.queuePaused(), {
+			message: "Stopping the turn should pause the queued follow-up",
+		});
+		await expectElementToBeVisible(this.resumeQueueButton(), {
+			message: "The paused queue should offer Resume queue",
+		});
+	}
+
+	/** Activates Stop and waits for the busy/Stop state to clear. */
+	async stopWorkingTurn(): Promise<void> {
+		await click(this.stopButton());
+		await this.verifyChatIdle();
+	}
+
+	/** Resumes the paused queue and waits for its last item to leave the shelf. */
+	async resumeQueue(): Promise<void> {
+		await click(this.resumeQueueButton());
+		await expectElementToHaveCount(this.queueToggle(), 0, {
+			message: "The queue toggle should disappear once the queued follow-up is dispatched",
+		});
+	}
+
+	/** Each prompt appears as a user message once and `reply` appears as one assistant reply. */
+	async verifyUniqueTranscript(prompts: readonly string[], reply: string): Promise<void> {
+		for (const prompt of prompts) {
+			await expectElementToHaveCount(this.userMessage(prompt), 1, {
+				message: `"${prompt}" should appear once as a user message`,
+			});
+		}
+		await expectElementToHaveCount(this.assistantMessage().filter({ hasText: reply }), 1, {
+			message: `The assistant reply "${reply}" should appear exactly once`,
+		});
 	}
 
 	/** One user message and one assistant reply per turn, in the order they were sent. */

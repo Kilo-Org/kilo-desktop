@@ -150,7 +150,8 @@ export async function startChatCompletionsStub(
 				captured.isFirstTurn &&
 				approvals.some((marker) => captured.promptText.includes(marker)),
 			isHeld: (captured) =>
-				!captured.isTitleRequest && holds.some((marker) => captured.promptText.includes(marker)),
+				!captured.isTitleRequest &&
+				holds.some((marker) => captured.lastUserPromptText.includes(marker)),
 		}).catch((error: unknown) => {
 			logger.warn(
 				`Chat completions stub failed ${request.method} ${request.url}: ${String(error)}`,

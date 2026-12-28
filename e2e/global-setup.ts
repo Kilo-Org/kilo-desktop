@@ -16,6 +16,11 @@ import {
 	chatActiveLayoutStubTitles,
 } from "./testdata/chat/active-chat-layout.js";
 import { chatAttachmentStubReplies } from "./testdata/chat/attachments.js";
+import {
+	chatBusyQueueStubHolds,
+	chatBusyQueueStubReplies,
+	chatBusyQueueStubTitles,
+} from "./testdata/chat/busy-queue.js";
 import { chatChromeStubReplies, chatChromeStubTitles } from "./testdata/chat/chrome-controls.js";
 import { chatFileMentionStubReplies } from "./testdata/chat/file-mentions.js";
 import { chatFirstSendFailureStubErrors } from "./testdata/chat/first-send-failures.js";
@@ -60,6 +65,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
 		{
 			...chatActiveLayoutStubReplies,
 			...chatAttachmentStubReplies,
+			...chatBusyQueueStubReplies,
 			...chatChromeStubReplies,
 			...chatSendKeysStubReplies,
 			...chatSmokeStubReplies,
@@ -71,10 +77,11 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
 			...chatSmokeStubTitles,
 			...chatChromeStubTitles,
 			...chatActiveLayoutStubTitles,
+			...chatBusyQueueStubTitles,
 			...chatMultiTurnStubTitles,
 		},
 		CHAT_COMPLETION_ERRORS,
-		sessionNegativeStubHolds,
+		[...sessionNegativeStubHolds, ...chatBusyQueueStubHolds],
 		sessionEdgeStubApprovals,
 	);
 	process.env[CHAT_COMPLETIONS_STUB_URL_ENV] = chatCompletions.url;

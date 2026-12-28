@@ -59,6 +59,11 @@ export const COMPLETION_CLAIM_PATTERNS: readonly RegExp[] = [
 		String.raw`\b(?:feature|function|method|bug|fix|change|changes|tests?|file|files|component|code|implementation|endpoint|support|readme|docs)\s+(?:is\s+|are\s+|now\s+)?(?:${DONE_VERBS}|done)\b`,
 		"gi",
 	),
+	// "File kilo.txt created", but not "the file kilo.txt created by the build script"
+	new RegExp(
+		String.raw`\bfile\s+(?:named\s+|called\s+)?["'“‘]?[\w./\\~-]*\.\w+["'”’]?\s+(?:is\s+)?(?:now\s+)?(?:successfully\s+)?(?:${DONE_VERBS})\b(?!\s+by\s+(?:the|an?)\b)`,
+		"gi",
+	),
 	// A result line: "Added a retry option", "Fixed the parser"
 	new RegExp(String.raw`^(?:${DONE_VERBS})\b`, "gi"),
 	// "All tests pass", "tests are passing", "Tests passed"

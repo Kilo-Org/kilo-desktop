@@ -307,6 +307,22 @@ describe("a model with coding tools", () => {
 	it.each([
 		{ turn: "did no work", tools: [], didWork: false },
 		{
+			turn: "had its only command blocked",
+			tools: [
+				{
+					...completedTool("bash", { command: "echo hello > kilo.txt" }),
+					state: {
+						status: "error",
+						input: { command: "echo hello > kilo.txt" },
+						error:
+							"The user has specified a rule which prevents you from using this specific tool call.",
+						time: { start: 1, end: 2 },
+					},
+				},
+			],
+			didWork: false,
+		},
+		{
 			turn: "edited a file",
 			tools: [completedTool("write", { filePath: "/projects/app/a.ts", content: "x" })],
 			didWork: true,

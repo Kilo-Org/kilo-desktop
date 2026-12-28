@@ -2,7 +2,8 @@
 // with stand-ins (their real manifests and contracts) for kilo.work-sessions
 // (workspaces, file changes, the `hasVcs` key, work sessions, panes and each
 // window's `window` object), kilo.shell's theme and kilo.git's own main
-// (repository and pull requests), plus the host's `kernel/os` and
+// (repository and pull requests; its
+// repositories are real, over the faked repository), plus the host's `kernel/os` and
 // `kernel/clipboard` and, on request, kilo.files' file opener. Pieces of
 // kilo.git's UI render as the canvas renders pane kinds; patches come from a
 // stubbed fetch.
@@ -61,13 +62,22 @@ import {
 	GIT_DEFINITIONS,
 	GithubRepositories,
 	PullRequests,
+	Repositories,
 	Repository,
 	WorktreeCleanup,
 	type PullRequest,
 	type PullRequestContext,
 	type PullRequestsState,
+	type GitBranchesResult,
+	type GitRepositoryType,
+	type GitStatus,
 	type WorktreeCleanupState,
 } from "../contracts";
+import {
+	activateRepositories,
+	type RepositoriesArea,
+	type RepositorySource,
+} from "../main/repositories";
 
 export type ThemeState = DomainObjectState<typeof Theme>;
 /** Fakes for some of kilo.git's repository methods, by name. */
@@ -163,6 +173,29 @@ export function workSession(id: string, patch: Partial<WorkSession> = {}): WorkS
 		createdAt: 0,
 		updatedAt: 0,
 		...patch,
+	};
+}
+
+/** Actions after which kilo.git's main reads the repository again. */
+const ACTIONS = new Set(["checkout", "init", "fetch", "stageChanges", "commit", "push", "pull"]);
+
+/** The faked repository methods as `kilo.git/repositories` reads git; not recorded as calls. */
+function repositorySource(fake: RepositoryFake): RepositorySource {
+	const ask = async <Result,>(name: keyof RepositoryFake, directory: string): Promise<Result> => {
+		const method = fake[name] as ((input: { directory: string }) => unknown) | undefined;
+		if (!method) throw new KernelError("NOT_FOUND", `${name} is not faked here.`);
+		return (await method({ directory })) as Result;
+	};
+	const branches = (directory: string) => ask<GitBranchesResult | null>("branches", directory);
+	return {
+		type: (directory) => ask<GitRepositoryType>("repositoryType", directory),
+		branch: async (directory) => (await branches(directory))?.currentBranch ?? null,
+		details: async (directory) => ({
+			originUrl: await ask<string | null>("originUrl", directory).catch(() => null),
+			defaultBranch: (await branches(directory))?.defaultBranch ?? null,
+		}),
+		status: (directory) => ask<GitStatus | null>("status", directory),
+		lines: (directory) => ask("workingTreeStats", directory),
 	};
 }
 
@@ -312,6 +345,7 @@ export async function bootGitHost(options: GitHostOptions = {}) {
 	const opens: string[] = [];
 	let pullRequests!: DomainObjectProvider<typeof PullRequests>;
 	let repository: DomainObjectProvider<typeof Repository> | undefined;
+	let repositories: RepositoriesArea | undefined;
 	let githubRepositories: DomainObjectProvider<typeof GithubRepositories> | undefined;
 	const gitMain: PluginEntry = definePlugin({
 		register(sdk) {
@@ -338,6 +372,7 @@ export async function bootGitHost(options: GitHostOptions = {}) {
 				},
 			}));
 			const fake = options.repository ?? {};
+			repositories = activateRepositories(sdk, { source: repositorySource(fake) });
 			repository = sdk.domainObjects.provide(Repository, () => ({
 				initialState: {},
 				methods: new Proxy({} as Record<string, (input: unknown) => unknown>, {
@@ -345,7 +380,11 @@ export async function bootGitHost(options: GitHostOptions = {}) {
 						record(key, input);
 						const method = fake[key as keyof RepositoryFake];
 						if (!method) throw new KernelError("NOT_FOUND", `${key} is not faked here.`);
-						return method(input as never);
+						const answer = method(input as never);
+						if (!ACTIONS.has(key)) return answer;
+						return Promise.resolve(answer).finally(() =>
+							repositories?.refresh((input as { directory: string }).directory),
+						);
 					},
 				}) as never,
 			}));
@@ -513,6 +552,9 @@ export async function bootGitHost(options: GitHostOptions = {}) {
 		copied,
 		repositoryCalls,
 		calls: (method: string) => repositoryCalls.get(method) ?? [],
+		/** The directory's entry in `kilo.git/repositories`. */
+		repositoryAt: (directory: string) =>
+			main.kernelSdk.domainObjects.get(Repositories)?.getState().byDirectory[directory],
 		/** `WorkSessions.setBranch` calls. */
 		branchesSet,
 		/** URLs opened in the browser through kernel/os. */
@@ -537,12 +579,14 @@ export async function bootGitHost(options: GitHostOptions = {}) {
 		emitBranchRenamed: (directory: string, branch: string) =>
 			act(async () => {
 				repository?.emit("worktree-branch-renamed", { directory, branch });
+				repositories?.refresh(directory);
 				await main.flush();
 			}),
 		/** kilo.git's main announces a recreated worktree. */
 		emitWorktreeRestored: (directory: string) =>
 			act(async () => {
 				repository?.emit("worktree-restored", { directory });
+				repositories?.refresh(directory);
 				await main.flush();
 			}),
 		/** One `kilo.work-sessions/file-watcher` change batch, delivered to the window. */

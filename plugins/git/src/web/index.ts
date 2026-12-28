@@ -32,17 +32,10 @@ function keepRepositoryReadsCurrent(sdk: PluginSdk, { queries }: GitWindow): voi
 			added: (repository) => {
 				const stops = [
 					repository.on("worktree-branch-renamed", () => {
-						void invalidateRepositoryQueries(queries, ["branches", "status"]);
+						void invalidateRepositoryQueries(queries, ["branches"]);
 					}),
 					repository.on("worktree-restored", () => {
-						void invalidateRepositoryQueries(queries, [
-							"repositoryType",
-							"branches",
-							"status",
-							"worktrees",
-							"originUrl",
-							"workingTreeStats",
-						]);
+						void invalidateRepositoryQueries(queries, ["repositoryType", "branches", "worktrees"]);
 					}),
 				];
 				stopRepositoryEvents = () => {

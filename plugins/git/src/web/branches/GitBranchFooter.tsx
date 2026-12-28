@@ -1,12 +1,10 @@
-import { useQuery } from "@tanstack/react-query";
 import { GitBranchIcon } from "lucide-react";
 
-import { useDomainObject, useDomainObjectState } from "@kilo-desktop/kernel/web";
+import { useDomainObjectState } from "@kilo-desktop/kernel/web";
 import type { ComposerContext } from "@kilo-desktop/plugin-chat/contracts";
 import { WorkSessions } from "@kilo-desktop/plugin-work-sessions/contracts";
 
-import { Repository } from "../../contracts";
-import { branchesQuery, repositoryTypeQuery } from "../shared/repository-queries";
+import { useRepository } from "../shared/use-repository";
 import { InitializeGitButton } from "./InitializeGitButton";
 
 type Probe =
@@ -14,28 +12,13 @@ type Probe =
 	| { readonly kind: "branch"; readonly branch: string }
 	| { readonly kind: "other" };
 
-/**
- * What the footer shows for a directory: its repository's branch ("Detached
- * HEAD" without one), or that there is no repository. Read from the window's
- * repository cache, which the repository watcher refreshes when HEAD or the
- * refs change (a checkout anywhere), a worktree's branch is renamed, `init`
- * runs or the window regains focus.
- */
+/** What the footer shows for a directory: its repository's branch, or that there is no repository. */
 function useBranchProbe(directory: string): Probe | null {
-	const repository = useDomainObject(Repository);
-	const type = useQuery(repositoryTypeQuery(repository, directory));
-	const regular = type.data?.kind === "regular";
-	const branches = useQuery({
-		...branchesQuery(repository, directory),
-		enabled: repository !== null && regular,
-	});
-	if (type.isError) return { kind: "other" };
-	if (!type.data) return null;
-	if (type.data.kind === "missing") return { kind: "missing" };
-	if (!regular || branches.isError) return { kind: "other" };
-	if (branches.data === undefined) return null;
-	if (!branches.data) return { kind: "other" };
-	return { kind: "branch", branch: branches.data.currentBranch ?? "Detached HEAD" };
+	const repository = useRepository(directory);
+	if (!repository) return null;
+	if (repository.kind === "missing") return { kind: "missing" };
+	if (repository.kind !== "regular") return { kind: "other" };
+	return { kind: "branch", branch: repository.branch ?? "Detached HEAD" };
 }
 
 /** The branch of the worktree at `directory`, as its work session records it. */
@@ -84,7 +67,7 @@ function BranchLabel({ directory }: { directory: string }) {
  * The branch of the folder a chat works in (its worktree when it has one),
  * under the composer; "Initialize Git" when the folder is not a repository.
  * Hidden until the branch is known. Rendered over the window's repository
- * cache (`withRepositoryQueries`).
+ * cache (`withRepositoryQueries`), which Initialize Git refreshes.
  */
 export function GitBranchFooter({ directory }: ComposerContext) {
 	if (!directory) return null;

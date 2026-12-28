@@ -25,6 +25,7 @@ import {
 	branchPullRequestEntry,
 	MAX_BATCHED_DIRECTORIES,
 	PullRequests,
+	Repositories,
 	sharesCheckout,
 	WorktreeCleanup,
 	type GithubCliStatus,
@@ -451,8 +452,10 @@ export function activatePullRequests(
 	let stopWorkspaces = () => {};
 	let stopWindows = () => {};
 	let stopChats = () => {};
+	let stopRepositories = () => {};
 	prCtx!.onDispose(() => {
 		stopChats();
+		stopRepositories();
 		stopWorkSessions();
 		stopWorkspaces();
 		stopWindows();
@@ -489,6 +492,17 @@ export function activatePullRequests(
 			stopChats = () => stops.forEach((stop) => stop());
 		},
 		removed: () => stopChats(),
+	});
+	// Rows hide a pull request whose branch is no longer checked out, so don't wait for the next poll.
+	prCtx!.domainObjects.track(Repositories, {
+		added: (handle) => {
+			stopRepositories = handle.on("branch-changed", ({ directory }) => {
+				if (started && targets.some((target) => target.directory === directory)) {
+					void scheduler.request(directory, false);
+				}
+			});
+		},
+		removed: () => stopRepositories(),
 	});
 	prCtx!.domainObjects.track(KernelWindows, {
 		added: (windows) => {

@@ -50,6 +50,11 @@
 	],
 	"domainObjects": [
 		{
+			"id": "repositories",
+			"home": "main",
+			"description": "The git repositories in open folders, and the state each one is in."
+		},
+		{
 			"id": "repository",
 			"home": "main",
 			"description": "Git in workspace folders: status, branches, diffs, commits and pushes."

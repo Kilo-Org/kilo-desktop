@@ -5,6 +5,7 @@ import { activateChanges } from "./changes";
 import { activateChangesTool } from "./changes-tool";
 import { activateClone } from "./clone";
 import { activatePullRequests } from "./pull-requests";
+import { activateRepositories } from "./repositories";
 import { activateRepository, type RepositoryOptions } from "./repository";
 import { activateSessionCleanupRules } from "./session-cleanup";
 import { createDefaultGitClient } from "./shared/git-client";
@@ -22,7 +23,8 @@ export interface GitMainOptions extends RepositoryOptions {
  * kilo.git in main, composed from areas that meet only through kilo.git's
  * own contracts and the plugins below it: the repository (one git service
  * behind `kilo.git/repository`, the `kilo.work-sessions/vcs` contribution and
- * the `kilo-git` patch protocol), cloning a repository into a new workspace
+ * the `kilo-git` patch protocol), the state of the repositories people work
+ * in (`kilo.git/repositories`), cloning a repository into a new workspace
  * (`kilo.git/clone` and `kilo.git/github-repositories`), the pull request of
  * each work session's directory and the session cleanup rules built on
  * it, the branch namer that renames a new copy's
@@ -37,7 +39,14 @@ export function createGitMainEntry(options: GitMainOptions = {}): PluginEntry {
 	return definePlugin({
 		register(sdk) {
 			const client = options.createClient?.() ?? createDefaultGitClient(sdk.logger);
-			const repository = activateRepository(sdk, { createClient: () => client });
+			const repository = activateRepository(sdk, {
+				createClient: () => client,
+				onActed: (directory) => repositories.refresh(directory),
+			});
+			const repositories = activateRepositories(sdk, {
+				source: repository.repositorySource,
+				...(options.now ? { now: options.now } : {}),
+			});
 			activateClone(sdk, { client });
 			activatePullRequests(sdk, {
 				source: options.pullRequestSource ?? repository.pullRequestSource,

@@ -2115,6 +2115,16 @@ export class GitService {
 		}
 	}
 
+	/** The branch checked out (an unborn one too); null on a detached HEAD. */
+	async currentBranch(workingDirectory: string): Promise<string | null> {
+		await this.#assertWithinWorkspaceFolders(workingDirectory);
+		try {
+			return (await this.#client.headBranch({ cwd: workingDirectory }))?.name ?? null;
+		} catch (error) {
+			throw gitUnavailableToKernelError(error);
+		}
+	}
+
 	/**
 	 * The branch work in this checkout belongs to: the checked-out one, or
 	 * null on the default branch or a detached HEAD, which belong to no task.

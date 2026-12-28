@@ -1,6 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
-
-import { useDomainObject, useDomainObjectState } from "@kilo-desktop/kernel/web";
+import { useDomainObjectState } from "@kilo-desktop/kernel/web";
 import {
 	Workspaces,
 	type WorkSession,
@@ -9,14 +7,13 @@ import {
 
 import {
 	PullRequests,
-	Repository,
 	sharesCheckout,
 	workSessionPullRequestEntry,
 	type PullRequest,
 	type PullRequestEntry,
 	type PullRequestsState,
 } from "../../contracts";
-import { statusQuery } from "../shared/repository-queries";
+import { useKnownRepository } from "../shared/use-repository";
 import { visiblePullRequest, workSessionDirectory, type CheckedOutBranch } from "./select";
 
 const NO_WORKSPACES: readonly Workspace[] = [];
@@ -35,18 +32,11 @@ export function usePullRequestEntry(directory: string | null): PullRequestEntry 
 	return useDomainObjectState(PullRequests, select);
 }
 
-/**
- * The checked-out branch as the window's cached `status` of the directory
- * last saw it. Reads, but never fetches: one `git status` per work session row
- * would be wasteful, and only the open work session's header keeps it current.
- */
-export function useCachedCheckedOutBranch(directory: string | null): CheckedOutBranch | undefined {
-	const repository = useDomainObject(Repository);
-	const { data, dataUpdatedAt } = useQuery({
-		...statusQuery(repository, directory ?? ""),
-		enabled: false,
-	});
-	return data ? { branch: data.currentBranch, observedAt: dataUpdatedAt } : undefined;
+/** The branch checked out in `directory`, and when it was read. */
+export function useCheckedOutBranch(directory: string | null): CheckedOutBranch | undefined {
+	const repository = useKnownRepository(directory);
+	if (repository?.kind !== "regular") return undefined;
+	return { branch: repository.branch ?? undefined, observedAt: repository.observedAt };
 }
 
 /**
@@ -59,7 +49,7 @@ export function useWorkSessionPullRequest(workSession: WorkSession): PullRequest
 	const select = (state: PullRequestsState) =>
 		workSessionPullRequestEntry(state, workSession, directory);
 	const entry = useDomainObjectState(PullRequests, select);
-	const checkedOut = useCachedCheckedOutBranch(directory);
+	const checkedOut = useCheckedOutBranch(directory);
 	return visiblePullRequest(entry, sharesCheckout(workSession) ? undefined : checkedOut);
 }
 

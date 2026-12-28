@@ -175,7 +175,8 @@ export async function startChatCompletionsStub(
 				captured.isFirstTurn &&
 				approvals.some((marker) => captured.promptText.includes(marker)),
 			isHeld: (captured) =>
-				!captured.isTitleRequest && holds.some((marker) => captured.promptText.includes(marker)),
+				!captured.isTitleRequest &&
+				holds.some((marker) => captured.lastUserPromptText.includes(marker)),
 			gateFor: (captured) =>
 				!captured.isTitleRequest &&
 				gates.some((marker) => captured.lastUserPromptText.includes(marker)),

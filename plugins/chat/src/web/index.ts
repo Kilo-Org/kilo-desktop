@@ -15,6 +15,7 @@ import {
 	ComposerAction,
 	MessageAction,
 	OPEN_WORK_SESSION_RENDERER_ID,
+	SelectionAction,
 	paneChatId,
 	PermissionRenderer,
 	START_AGENT_PERMISSION_RENDERER_ID,
@@ -24,6 +25,7 @@ import { AgentIcon, createAgentPane } from "./AgentPane";
 import { createCompactCommand } from "./compaction/compact-command";
 import { BUILTIN_COMPOSER_ACTIONS } from "./composer/builtin-actions";
 import { BUILTIN_MESSAGE_ACTIONS } from "./thread/builtin-message-actions";
+import { BUILTIN_SELECTION_ACTIONS } from "./saved/builtin-selection-actions";
 import { activateComposerFocus, ComposerFocus } from "./composer-focus";
 import { openWorkSessionPermissionRenderer } from "./interactions/open-work-session-permission";
 import { startAgentPermissionRenderer } from "./interactions/peer-agent-permission";
@@ -111,6 +113,9 @@ export const chatWebEntry = definePlugin({
 		}
 		for (const [id, implementation] of Object.entries(BUILTIN_MESSAGE_ACTIONS)) {
 			sdk.extensions.implement(MessageAction, id, implementation);
+		}
+		for (const [id, implementation] of Object.entries(BUILTIN_SELECTION_ACTIONS)) {
+			sdk.extensions.implement(SelectionAction, id, implementation);
 		}
 		sdk.extensions.implement(KernelCommand, "compact", createCompactCommand(chat));
 		for (const [id, implementation] of Object.entries(BUILTIN_TOOL_RENDERERS)) {

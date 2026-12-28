@@ -1,13 +1,13 @@
 import { KernelError, type PluginSdk } from "@kilo-desktop/kernel";
-import { WorkSessions } from "@kilo-desktop/plugin-work-sessions/contracts";
+import { Panes, WorkSessions } from "@kilo-desktop/plugin-work-sessions/contracts";
 
 import { CHAT_PLUGIN_ID, Drafts, type WorkSessionDrafts } from "../../contracts";
 
 /**
  * The `drafts` domain object: unsent composer text by work session and agent
  * pane, plus the New Session page's own draft, in main so the composer starts
- * from it in any window. In memory only, as before. A removed work session
- * takes its drafts with it.
+ * from it in any window. In memory only, as before. A removed work session or
+ * closed pane takes its drafts with it.
  */
 export function activateDrafts(sdk: PluginSdk): void {
 	sdk.domainObjects.provide(Drafts, (ctx) => ({
@@ -34,7 +34,7 @@ export function activateDrafts(sdk: PluginSdk): void {
 			},
 		},
 		start() {
-			let stop = () => {};
+			let stopWorkSessions = () => {};
 			ctx.domainObjects.track(WorkSessions, {
 				added: (workSessions) => {
 					const prune = () => {
@@ -48,9 +48,25 @@ export function activateDrafts(sdk: PluginSdk): void {
 							drafts: Object.fromEntries(Object.entries(drafts).filter(([id]) => live.has(id))),
 						});
 					};
-					stop = workSessions.subscribe(prune);
+					stopWorkSessions = workSessions.subscribe(prune);
 				},
-				removed: () => stop(),
+				removed: () => stopWorkSessions(),
+			});
+			let stopPanes = () => {};
+			ctx.domainObjects.track(Panes, {
+				added: (panes) => {
+					stopPanes = panes.on("closed", ({ workSessionId, pane }) => {
+						const previous = ctx.state.drafts[workSessionId];
+						if (!previous?.panes?.[pane.id]) return;
+						const { [workSessionId]: _dropped, ...others } = ctx.state.drafts;
+						const next = withDraft(previous, pane.id, "");
+						ctx.setState({
+							...ctx.state,
+							drafts: next ? { ...others, [workSessionId]: next } : others,
+						});
+					});
+				},
+				removed: () => stopPanes(),
 			});
 		},
 	}));

@@ -264,6 +264,7 @@ export async function bootGitHost(options: GitHostOptions = {}) {
 					restoreCopy: () => ({ restored: false }),
 					remove: unused("remove"),
 					isolationOptions: () => null,
+					requestOpen: () => undefined,
 				},
 			}));
 			const panes: DomainObjectProvider<typeof Panes> = sdk.domainObjects.provide(Panes, () => ({

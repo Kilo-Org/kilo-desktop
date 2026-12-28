@@ -4,6 +4,9 @@ import type {
 	ChatPromptParams,
 	CreateChatParams,
 	KiloChatClient,
+	RawAgentCatalog,
+	SessionDetail,
+	SessionMessageEntry,
 	StructuredPromptParams,
 } from "../../main/agent/conversations/kilo-chat-client";
 import type { PendingRequest } from "../../main/agent/conversations/store";
@@ -42,6 +45,17 @@ export class FakeKiloChats implements KiloChatClient {
 	/** Effective config returned by `getConfig` (default and per-directory). */
 	config: Record<string, unknown> = {};
 	configByDirectory: Record<string, Record<string, unknown>> = {};
+	/** Per-session detailed records overriding `this.chats` for `sessionSummary`. */
+	sessionDetailsById: Record<string, SessionDetail> = {};
+	/** Per-session message entries returned by `sessionMessages`. */
+	sessionMessagesById: Record<string, readonly SessionMessageEntry[]> = {};
+	/** Per-session child lists overriding parentId lookup for `sessionChildren`. */
+	sessionChildrenById: Record<string, readonly SessionDetail[]> = {};
+	/** Session ids simulated as deleted (404) on the server even if listed in `Chats`. */
+	readonly deletedSessionIds = new Set<string>();
+	/** Default and per-directory raw catalog fixtures for `catalog`. */
+	catalogData: RawAgentCatalog = { skills: [], commands: [], agents: [], mcp: {} };
+	catalogByDirectory: Record<string, RawAgentCatalog> = {};
 	readonly writes: Write[] = [];
 	readonly reads: string[] = [];
 	/** Settle HTTP separately from push(session.drained), including failures arriving after abort. */
@@ -162,6 +176,72 @@ export class FakeKiloChats implements KiloChatClient {
 		const cfg = directory ? (this.configByDirectory[directory] ?? this.config) : this.config;
 		return structuredClone(cfg);
 	}
+	async sessionSummary(sessionID: string, directory?: string): Promise<SessionDetail | undefined> {
+		this.reads.push(`sessionSummary ${sessionID} ${directory ?? "-"}`);
+		await this.#gates.get("sessionSummary");
+		if (this.failing.has("sessionSummary")) throw new Error("offline");
+		if (this.deletedSessionIds.has(sessionID)) return undefined;
+		const override = this.sessionDetailsById[sessionID];
+		if (override) return structuredClone(override);
+		const chat = this.chats.find((entry) => entry.id === sessionID);
+		if (!chat) return undefined;
+		return chatInfoToSessionDetail(chat);
+	}
+	async sessionMessages(
+		sessionID: string,
+		directory?: string,
+	): Promise<readonly SessionMessageEntry[] | undefined> {
+		this.reads.push(`sessionMessages ${sessionID} ${directory ?? "-"}`);
+		await this.#gates.get("sessionMessages");
+		if (this.failing.has("sessionMessages")) throw new Error("offline");
+		if (this.deletedSessionIds.has(sessionID)) return undefined;
+		if (sessionID in this.sessionMessagesById) {
+			return structuredClone(this.sessionMessagesById[sessionID]!);
+		}
+		if (
+			sessionID in this.sessionDetailsById ||
+			this.chats.some((entry) => entry.id === sessionID)
+		) {
+			return [];
+		}
+		return undefined;
+	}
+	async sessionChildren(
+		sessionID: string,
+		directory?: string,
+	): Promise<readonly SessionDetail[] | undefined> {
+		this.reads.push(`sessionChildren ${sessionID} ${directory ?? "-"}`);
+		await this.#gates.get("sessionChildren");
+		if (this.failing.has("sessionChildren")) throw new Error("offline");
+		if (this.deletedSessionIds.has(sessionID)) return undefined;
+		if (sessionID in this.sessionChildrenById) {
+			return structuredClone(
+				this.sessionChildrenById[sessionID]!.filter(
+					(child) => !this.deletedSessionIds.has(child.id),
+				),
+			);
+		}
+		const fromDetails = Object.values(this.sessionDetailsById).filter(
+			(detail) => detail.parentID === sessionID && !this.deletedSessionIds.has(detail.id),
+		);
+		const seen = new Set(fromDetails.map((detail) => detail.id));
+		const fromChats = this.chats
+			.filter(
+				(chat) =>
+					chat.parentId === sessionID && !seen.has(chat.id) && !this.deletedSessionIds.has(chat.id),
+			)
+			.map(chatInfoToSessionDetail);
+		return structuredClone([...fromDetails, ...fromChats]);
+	}
+	async catalog(directory?: string): Promise<RawAgentCatalog> {
+		this.reads.push(`catalog ${directory ?? "-"}`);
+		await this.#gates.get("catalog");
+		if (this.failing.has("catalog")) throw new Error("offline");
+		const data = directory
+			? (this.catalogByDirectory[directory] ?? this.catalogData)
+			: this.catalogData;
+		return structuredClone(data);
+	}
 	/** Holds `call` (`fork`, `update`, `handoff`) after it is recorded until the returned release runs. */
 	hold(call: string): () => void {
 		let release = () => {};
@@ -245,6 +325,21 @@ export class FakeKiloChats implements KiloChatClient {
 		if (this.failWrites || this.failing.has(call)) throw new Error("offline");
 		this.writes.push({ call, directory, args });
 	}
+}
+
+function chatInfoToSessionDetail(chat: ChatInfo): SessionDetail {
+	return {
+		id: chat.id,
+		title: chat.title,
+		directory: chat.directory,
+		parentID: chat.parentId,
+		metadata: chat.metadata,
+		time: {
+			created: chat.createdAt,
+			updated: chat.updatedAt,
+			...(chat.archivedAt !== undefined ? { archived: chat.archivedAt } : {}),
+		},
+	};
 }
 
 /** A chat this app created, as the server lists it. */

@@ -111,7 +111,7 @@ describe("Reading Mode in the chat", () => {
 		await expect.element(page.getByTestId("chat-reading-corner")).not.toBeInTheDocument();
 		await expect.element(page.getByTestId("chat-reading-chat-trigger")).not.toBeInTheDocument();
 
-		const readButtons = page.getByTestId("chat-message-read");
+		const readButtons = page.getByTestId("chat-message-action-read");
 		expect(readButtons.elements()).toHaveLength(1);
 		const lastMsgId = readButtons.element().closest<HTMLElement>("[data-message-id]")
 			?.dataset.messageId;
@@ -168,7 +168,7 @@ describe("Reading Mode in the chat", () => {
 		const opacity = (text: string) =>
 			(inFocus().getByText(text, { exact: true }).element() as HTMLElement).style.opacity;
 
-		await page.getByTestId("chat-message-read").click();
+		await page.getByTestId("chat-message-action-read").click();
 
 		await expect.element(page.getByTestId("shell-takeover")).toBeVisible();
 		// Starts at block 0 ("Plan") of the last reply ("msg_2") once painted
@@ -216,7 +216,7 @@ describe("Reading Mode in the chat", () => {
 		expect(thread().style.getPropertyValue("--background")).toBe("");
 		expect(getComputedStyle(normalParagraph()).fontSize).toBe(initialChatSize);
 
-		await page.getByTestId("chat-message-read").click();
+		await page.getByTestId("chat-message-action-read").click();
 		await expect.element(page.getByTestId("shell-takeover")).toBeVisible();
 
 		const triggerBox = page
@@ -243,7 +243,7 @@ describe("Reading Mode in the chat", () => {
 		const host = await showReply(envelopes);
 		const changed = () => envelopes.filter(({ name }) => name === "Reading Setting Changed");
 
-		await page.getByTestId("chat-message-read").click();
+		await page.getByTestId("chat-message-action-read").click();
 		await page.getByTestId("chat-reading-focus-trigger").click();
 
 		// Save initial configuration as preset "test"

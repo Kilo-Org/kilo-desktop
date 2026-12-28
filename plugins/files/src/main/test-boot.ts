@@ -175,6 +175,7 @@ function fakeWorkSessions(
 					remove: unused,
 					restoreCopy: unused,
 					isolationOptions: () => null,
+					requestOpen: () => undefined,
 				},
 			}));
 			if (options.withoutPanes) return;

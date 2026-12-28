@@ -143,6 +143,7 @@ function fakeWorkSessionsMain(
 					},
 					restoreCopy: ({ id }) => restoreCopy(id),
 					isolationOptions: () => null,
+					requestOpen: () => undefined,
 				},
 			}));
 			panes = sdk.domainObjects.provide(Panes, () => ({

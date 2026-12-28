@@ -157,6 +157,7 @@ export function createSessionsHost(initialPanes: readonly Pane[] = []): Sessions
 					remove: unused,
 					restoreCopy: unused,
 					isolationOptions: () => null,
+					requestOpen: () => undefined,
 				},
 			}));
 			panes = sdk.domainObjects.provide(Panes, () => ({

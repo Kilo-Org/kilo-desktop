@@ -5,7 +5,7 @@ import {
 	DESKTOP_CONTEXT_START,
 	HTML_RENDER_SYSTEM_PROMPT,
 	VERIFY_BEFORE_CLAIMING_SYSTEM_PROMPT,
-} from "../../contracts";
+} from "../contracts";
 import { chatSystemPrompt, sessionFolders, workspaceSystemPrompt } from "./system-prompt";
 
 const FOLDERS = [

@@ -175,8 +175,8 @@ test.describe("UTS managed sign-out and account surfaces", () => {
 		await utsAuthPage.verifyAccountSectionVisible();
 		await utsAuth.verifyBody(
 			"authorize",
-			{ method: 0, flow: "device", reconnect: true },
-			"The sidebar reconnect should ask for the managed reconnect",
+			{ method: 0, flow: "loopback", reconnect: true },
+			"The sidebar reconnect should ask for the managed reconnect over loopback",
 		);
 		const reconnectGate = await reconnectCallback;
 		await utsAuthPage.clickCancel();
@@ -215,8 +215,8 @@ test.describe("UTS managed sign-out and account surfaces", () => {
 		await utsAuthPage.clickGatewayReconnect();
 		await utsAuth.verifyBody(
 			"authorize",
-			{ method: 0, flow: "device", reconnect: true },
-			"The provider card's reconnect should ask for the managed reconnect",
+			{ method: 0, flow: "loopback", reconnect: true },
+			"The provider card's reconnect should ask for the managed reconnect over loopback",
 		);
 		const providerGate = await providerCallback;
 		await utsAuthPage.clickCancel();

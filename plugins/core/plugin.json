@@ -58,6 +58,16 @@
 			"entity": "kilo.core/chat"
 		},
 		{
+			"id": "session-info",
+			"home": "main",
+			"description": "Derived per-session and per-work-session usage, context, speed, compaction, tool-call and error statistics."
+		},
+		{
+			"id": "agent-catalog",
+			"home": "main",
+			"description": "Read-only catalog of skills, commands, agents and live MCP server status for a directory."
+		},
+		{
 			"id": "generation",
 			"home": "main",
 			"description": "One-shot structured calls: commit messages, PR text, branch names."

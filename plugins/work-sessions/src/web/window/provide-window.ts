@@ -45,7 +45,8 @@ export interface WindowOptions {
  * window back to the home view. Opening a work session the list's workspace
  * focus hides (one started in another workspace from the New Session page, or
  * found by search) moves the focus to its workspace, so the open work session
- * is always in the list. An open work session deleted elsewhere is let go;
+ * is always in the list. Main asks for a work session to be opened with
+ * `WorkSessions`' `open-requested`. An open work session deleted elsewhere is let go;
  * `detachedViews` follows the work sessions view windows open on
  * `kernel/windows`; `workSessionActive` / `workSessionsViewShown` /
  * `workspaceActive` / `paneTargetActive` follow what the window shows (a work
@@ -69,10 +70,7 @@ export function provideWorkSessionsWindow(sdk: PluginSdk, options: WindowOptions
 				},
 				methods: {
 					setFocus: ({ focus }) => update({ focus }),
-					openWorkSession: ({ workSessionId }) => {
-						update({ activeWorkSessionId: workSessionId, view: null, ...revealing(workSessionId) });
-						goHome();
-					},
+					openWorkSession: ({ workSessionId }) => openWorkSession(workSessionId),
 					closeWorkSession: () => {
 						update({ activeWorkSessionId: null, view: null });
 						goHome();
@@ -111,6 +109,9 @@ export function provideWorkSessionsWindow(sdk: PluginSdk, options: WindowOptions
 							};
 							forgetMissing(workSessions.getState());
 							workSessions.subscribe(forgetMissing);
+							workSessions.on("open-requested", ({ workSessionId }) =>
+								openWorkSession(workSessionId),
+							);
 						},
 						removed() {},
 					});
@@ -140,6 +141,11 @@ export function provideWorkSessionsWindow(sdk: PluginSdk, options: WindowOptions
 			};
 		},
 	);
+
+	function openWorkSession(workSessionId: string): void {
+		update({ activeWorkSessionId: workSessionId, view: null, ...revealing(workSessionId) });
+		goHome();
+	}
 
 	/** The focus that shows `workSessionId` in the list, when the current one hides it. */
 	function revealing(workSessionId: string): Partial<WorkSessionsWindowState> {

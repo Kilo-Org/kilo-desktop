@@ -219,6 +219,7 @@ export function fakeWorkSessionsMain(initial: WorkSessionsMainState = {}) {
 					createChat: () => {
 						throw new KernelError("UNAVAILABLE", "No chats in this test.");
 					},
+					requestOpen: ({ id }) => provider.emit("open-requested", { workSessionId: id }),
 					forkChat: () => {
 						throw new KernelError("UNAVAILABLE", "No chats in this test.");
 					},

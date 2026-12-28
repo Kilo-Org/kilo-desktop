@@ -121,11 +121,12 @@ function GreetCard(props: ToolRendererProps) {
 
 ### Other transcript points
 
-| Extension point                 | Use it to                                                                                                                                                                                                                 |
-| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `kilo.chat/mcp-app`             | Show an interactive MCP App widget (`resourceUri: "ui://…"`) for a tool's calls, matched like `tool-renderer`; `loadHtml` serves it from your plugin, else it is read from the tool's MCP server (`serverId`)             |
-| `kilo.chat/markdown-extension`  | Add remark plugins and component decorators to the agent's replies (file paths as links); made once per transcript from `{ workSessionId, workspaceFolders }`                                                             |
-| `kilo.chat/permission-renderer` | Add details and policies to permission and question cards: `permissionTitle`, a `PermissionDetail` view, `allowAlways` / `showPatterns` (return false to hide "Always allow" or the patterns), a question `optionWarning` |
+| Extension point                 | Use it to                                                                                                                                                                                                                                                                |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `kilo.chat/mcp-app`             | Show an interactive MCP App widget (`resourceUri: "ui://…"`) for a tool's calls, matched like `tool-renderer`; `loadHtml` serves it from your plugin, else it is read from the tool's MCP server (`serverId`)                                                            |
+| `kilo.chat/markdown-extension`  | Add remark plugins and component decorators to the agent's replies (file paths as links); made once per transcript from `{ workSessionId, workspaceFolders }`                                                                                                            |
+| `kilo.chat/permission-renderer` | Add details and policies to permission and question cards: `permissionTitle`, a `PermissionDetail` view, `allowAlways` / `showPatterns` (return false to hide "Always allow" or the patterns), a question `optionWarning`                                                |
+| `kilo.chat/reply-highlight`     | Highlight a passage in an agent reply; made once per transcript from `{ workSessionId, chatId }`, returns `{ current, subscribe }` with the active `{ messageId, exact, prefix?, suffix?, startHint? }` or null; kilo.chat anchors and paints it over the rendered reply |
 
 A `permission-renderer` with `tools` (contribution keys) applies its
 permission parts only to requests from those desktop tools — matched on
@@ -133,6 +134,30 @@ kilo.core's `PermissionRequest.toolKey`, never on wire names. `permissions`
 limits them to requests for those Kilo permissions, for ones no desktop tool
 raises (a Kilo plugin's `context.ask`). A request matching either applies;
 with neither, they apply to every request.
+
+A `reply-highlight` implementation supplies only the reply target and quote:
+`exact` plus optional `prefix` and `suffix` (short context, around 32
+characters) and `startHint` (a best-effort offset in the reply's rendered
+text). kilo.chat finds it in the rendered `[data-reading-surface="reply"]`
+text, paints it with the CSS Custom Highlight API under
+`kilo-reply-highlight` (priority `-2`, below saved highlights and find),
+clears it when `current()` returns null, and keeps the highlighted reply
+mounted while it is active even when the transcript window would otherwise
+replace it with a placeholder. `subscribe` notifies when the source may have
+changed. An external user plugin declares the contribution in its manifest
+and binds its source with:
+
+```jsonc
+"kilo.chat/reply-highlight": [{ "id": "active-passage" }]
+```
+
+```js
+sdk.extensions.implement(
+	{ id: "kilo.chat/reply-highlight" },
+	"active-passage",
+	(context) => source,
+);
+```
 
 ## The composer
 

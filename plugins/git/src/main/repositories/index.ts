@@ -232,7 +232,9 @@ function createFollower(
 		if (parts.has("branch") || !entryOf(directory)) {
 			const type = await source.type(directory);
 			if (type.kind !== "regular") {
-				publish(directory, withoutRepository(type.kind, now()));
+				if (entryOf(directory)?.kind !== type.kind) {
+					publish(directory, withoutRepository(type.kind, now()));
+				}
 				return;
 			}
 			main = mainDirectoryOf(type);
@@ -355,8 +357,9 @@ function createFollower(
 		);
 		for (const directory of followed) {
 			if (onScreen.has(directory)) continue;
-			// Not read yet, or not readable then: any of these could be its HEAD.
-			const unplaced = !entryOf(directory)?.mainDirectory;
+			// Not read yet, not readable then, or a removed worktree coming back: this could be its HEAD.
+			const kind = entryOf(directory)?.kind ?? "unavailable";
+			const unplaced = kind === "unavailable" || kind === "missing";
 			if (unplaced || mains.has(mainOf(directory))) read(directory, BRANCH);
 		}
 	}

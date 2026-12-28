@@ -138,7 +138,9 @@ export function reportShownDirectories(sdk: PluginSdk, windowId: string): void {
 	>((handle, input) => handle.methods.setActive(input));
 
 	const report = () => {
-		const activeId = sources.window?.current()?.getState().activeWorkSessionId;
+		const window = sources.window?.current()?.getState();
+		// A work sessions view replaces the open work session on screen.
+		const activeId = window?.view ? null : window?.activeWorkSessionId;
 		const workSession = sources.workSessions
 			?.current()
 			?.getState()

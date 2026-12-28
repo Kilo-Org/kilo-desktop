@@ -316,8 +316,14 @@ describe("the window's shown directory", () => {
 		);
 	});
 
-	it("is none while no work session is open", async () => {
-		const host = await bootGitHost({ activeWorkSessionId: null });
+	it.each([
+		["no work session is open", { activeWorkSessionId: null }],
+		[
+			"a work sessions view covers it",
+			{ workSessions: [worktreeSession], view: "kilo.workspace-board/board" },
+		],
+	])("is none while %s", async (_, options: GitHostOptions) => {
+		const host = await bootGitHost(options);
 
 		await vi.waitFor(
 			() => expect(host.calls("pullRequests.setActive").at(-1)).toMatchObject({ directories: [] }),

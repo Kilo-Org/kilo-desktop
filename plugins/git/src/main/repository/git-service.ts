@@ -651,7 +651,7 @@ export class GitService {
 		string,
 		{ repository: string | null; parentRepository: string | null; expiresAt: number }
 	>();
-	readonly #fetches = new Map<string, { promise: Promise<void> | null; settledAt: number }>();
+	readonly #fetches = new Map<string, { promise: Promise<boolean> | null; settledAt: number }>();
 
 	constructor(options: GitServiceOptions) {
 		const client = options.createClient?.() ?? createDefaultGitClient(options.logger);
@@ -758,16 +758,17 @@ export class GitService {
 	 * `git fetch --prune`, coalesced per directory and throttled to one run
 	 * per {@link FETCH_THROTTLE_MS}: every chat header and menu open asks for
 	 * a fetch, and concurrent fetches contend for the same ref locks.
+	 * False when a recent run stood in for this one.
 	 */
-	async fetch(workingDirectory: string): Promise<void> {
+	async fetch(workingDirectory: string): Promise<boolean> {
 		await this.#assertWithinWorkspaceFolders(workingDirectory);
 		const entry = this.#fetches.get(workingDirectory);
 		if (entry?.promise) return entry.promise;
-		if (entry && Date.now() - entry.settledAt < FETCH_THROTTLE_MS) return;
+		if (entry && Date.now() - entry.settledAt < FETCH_THROTTLE_MS) return false;
 		const promise = this.#client
 			.exec(["fetch", "--prune"], "fetch", { cwd: workingDirectory })
 			.then(
-				() => undefined,
+				() => true,
 				(error: unknown) => {
 					throw gitActionErrorToKernelError(error);
 				},

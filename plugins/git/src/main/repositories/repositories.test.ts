@@ -26,6 +26,7 @@ class FakeGit implements RepositorySource {
 	failStatus = false;
 	/** The folder `type` fails for. */
 	failType: string | null = null;
+	bare: string | null = null;
 	/** Holds the next `status` until released. */
 	hold: Promise<void> | null = null;
 
@@ -39,6 +40,7 @@ class FakeGit implements RepositorySource {
 		this.#read("type", directory);
 		if (directory === "/outside" || directory === this.failType)
 			throw new Error("not in a workspace");
+		if (directory === this.bare) return { kind: "bare" };
 		if (!this.branches.has(directory)) return { kind: "missing" };
 		return {
 			kind: "regular",
@@ -255,6 +257,36 @@ describe("kilo.git/repositories", () => {
 		host.changeFiles("/app/.git/worktrees/fix/HEAD");
 
 		await vi.waitFor(() => expect(host.at(WORKTREE)?.branch).toBe("kilo/fix"), WAIT);
+	});
+
+	it("says nothing new about a folder that still isn't a repository", async () => {
+		const host = await boot();
+		host.git.branches.delete(WORKTREE);
+		await host.show([]);
+		await vi.waitFor(() => expect(host.at(WORKTREE)?.kind).toBe("missing"), WAIT);
+		const before = host.at(WORKTREE);
+
+		host.git.branches.set("/app", "feature");
+		host.changeFiles("/app/.git/HEAD");
+		await vi.waitFor(() => {
+			expect(host.at("/app")?.branch).toBe("feature");
+			expect(host.git.count(`type ${WORKTREE}`)).toBe(2);
+		}, WAIT);
+
+		expect(host.at(WORKTREE)).toEqual(before);
+	});
+
+	it("doesn't ask again about a bare repository when another's branch changes", async () => {
+		const host = await boot();
+		host.git.bare = WORKTREE;
+		await host.show([]);
+		await vi.waitFor(() => expect(host.at(WORKTREE)?.kind).toBe("bare"), WAIT);
+
+		host.git.branches.set("/app", "feature");
+		host.changeFiles("/app/.git/HEAD");
+		await vi.waitFor(() => expect(host.at("/app")?.branch).toBe("feature"), WAIT);
+
+		expect(host.git.count(`type ${WORKTREE}`)).toBe(1);
 	});
 
 	it("reads a folder again after a git action in it", async () => {

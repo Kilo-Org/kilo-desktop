@@ -209,6 +209,8 @@ export interface GitHostOptions {
 	/** The `kilo.work-sessions/hasVcs` key (a version control contribution is present). */
 	readonly vcs?: boolean;
 	readonly activeWorkSessionId?: string | null;
+	/** The work sessions view shown over the open work session. */
+	readonly view?: string;
 	/** What `WorkSessionsWindow.openPane` does; by default it opens the pane in the open work session. */
 	readonly openPane?: (input: { kind: string; placement?: "tab" | "group" | undefined }) => void;
 	readonly theme?: ThemeState;
@@ -455,7 +457,12 @@ export async function bootGitHost(options: GitHostOptions = {}) {
 	const workSessionsWeb: PluginEntry = definePlugin({
 		register(sdk) {
 			sdk.domainObjects.provide(WorkSessionsWindow, () => ({
-				initialState: { focus: null, activeWorkSessionId, view: null, detachedViews: [] },
+				initialState: {
+					focus: null,
+					activeWorkSessionId,
+					view: options.view ?? null,
+					detachedViews: [],
+				},
 				methods: {
 					setFocus: () => undefined,
 					openWorkSession: () => undefined,

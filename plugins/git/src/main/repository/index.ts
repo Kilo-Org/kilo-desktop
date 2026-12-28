@@ -64,6 +64,7 @@ function provideRepository(
 	sdk: PluginSdk,
 	service: GitService,
 	acting: Acting,
+	fetching: (directory: string) => Promise<void>,
 ): DomainObjectProvider<typeof Repository> {
 	return sdk.domainObjects.provide(Repository, () => ({
 		initialState: {},
@@ -84,7 +85,7 @@ function provideRepository(
 					...(oldPath === undefined ? {} : { oldPath }),
 					...(mode === undefined ? {} : { mode }),
 				}),
-			fetch: ({ directory }) => acting(directory, service.fetch(directory)),
+			fetch: ({ directory }) => fetching(directory),
 			stageChanges: ({ directory }) => acting(directory, service.stageChanges(directory)),
 			commit: ({ directory, message }) => acting(directory, service.commit(directory, message)),
 			push: ({ directory }) => acting(directory, service.push(directory)),
@@ -180,7 +181,16 @@ export function activateRepository(sdk: PluginSdk, options: RepositoryOptions): 
 		...(options.createClient === undefined ? {} : { createClient: options.createClient }),
 	});
 	const acting: Acting = (directory, action) => action.finally(() => options.onActed?.(directory));
-	const repository = provideRepository(sdk, service, acting);
+	/** A throttled fetch changed nothing, so it isn't an action. */
+	const fetching = async (directory: string) => {
+		let ran = true;
+		try {
+			ran = await service.fetch(directory);
+		} finally {
+			if (ran) options.onActed?.(directory);
+		}
+	};
+	const repository = provideRepository(sdk, service, acting, fetching);
 	const vcs = vcsOf(sdk, service, repository, acting);
 	sdk.extensions.implement(Vcs, "git", vcs);
 

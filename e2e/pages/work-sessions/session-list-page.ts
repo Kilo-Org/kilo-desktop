@@ -446,8 +446,15 @@ export class SessionListPage {
 	 * hover rather than leaving the layer, so it can sit over the "…" trigger
 	 * and swallow the click; the trigger itself is visible and stable, so the
 	 * hit-target check is the only thing in the way.
+	 *
+	 * A menu closed a moment ago stays mounted while it animates out. Opening
+	 * over it finds the old menu's items, which then vanish under the click, so
+	 * its Delete item (every row menu has one) must be gone first.
 	 */
 	async openRowMenu(title: string): Promise<void> {
+		await expectElementToHaveCount(this.menuDelete(), 0, {
+			message: "A row menu closed earlier should be gone before another opens",
+		});
 		await hover(this.row(title));
 		await click(this.rowMore(title), { force: true });
 	}

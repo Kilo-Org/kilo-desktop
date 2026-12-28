@@ -28,6 +28,10 @@ env:
   GIT_CONFIG_KEY_5: init.defaultBranch
   GIT_CONFIG_VALUE_5: main
 
+# Each `timeout-minutes` below is a time budget, not only a hang guard: it sits
+# a little above the slowest healthy run of that job, so one that gets slower
+# fails here. Make the job faster, or raise its budget in a reviewed change.
+#
 # One job per runner type saves caches when a PR changes their key inputs:
 # lint-format saves the pnpm store and node_modules on Linux; each `test` leg
 # on Windows and macOS saves only its filtered node_modules (a filtered install
@@ -36,7 +40,7 @@ env:
 jobs:
   lint-format:
     runs-on: blacksmith-4vcpu-ubuntu-2404
-    timeout-minutes: 15
+    timeout-minutes: ${{ github.event_name == 'pull_request' && 2 || 3 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup-node-pnpm
@@ -50,8 +54,9 @@ jobs:
   # declared dependencies for every plugin, then each one is copied with
   # `pnpm deploy` into a temporary folder and type-checked there.
   plugin-isolation:
-    runs-on: blacksmith-2vcpu-ubuntu-2404
-    timeout-minutes: 20
+    # 8 vCPUs: the check builds one plugin per 2 vCPUs, up to 4 at once.
+    runs-on: blacksmith-8vcpu-ubuntu-2404
+    timeout-minutes: ${{ github.event_name == 'pull_request' && 3 || 5 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup-node-pnpm
@@ -64,7 +69,7 @@ jobs:
 
   typecheck:
     runs-on: blacksmith-4vcpu-ubuntu-2404
-    timeout-minutes: 15
+    timeout-minutes: ${{ github.event_name == 'pull_request' && 3 || 5 }}
     steps:
       # Depth 2: a PR checks out its merge commit, whose first parent (HEAD^1)
       # is the base it merges into. Without it turbo can't diff, and --affected
@@ -102,7 +107,7 @@ jobs:
       matrix:
         shard: [1, 2, 3]
     runs-on: blacksmith-4vcpu-ubuntu-2404
-    timeout-minutes: 25
+    timeout-minutes: ${{ github.event_name == 'pull_request' && 5 || 8 }}
     concurrency:
       group: test-linux-${{ matrix.shard }}-${{ github.ref }}
       cancel-in-progress: true
@@ -162,7 +167,7 @@ jobs:
       matrix:
         os: [blacksmith-8vcpu-windows-2025, blacksmith-6vcpu-macos-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: ${{ github.event_name == 'pull_request' && 5 || 6 }}
     concurrency:
       # Windows runners contend over native modules and SQLite files.
       group: test-${{ matrix.os }}-${{ github.ref }}
@@ -220,7 +225,7 @@ jobs:
   e2e-plan:
     if: github.event_name == 'pull_request'
     runs-on: blacksmith-2vcpu-ubuntu-2404
-    timeout-minutes: 5
+    timeout-minutes: 2
     outputs:
       grep: ${{ steps.plan.outputs.grep }}
       total: ${{ steps.plan.outputs.total }}
@@ -250,7 +255,7 @@ jobs:
       matrix:
         shard: ${{ fromJSON(needs.e2e-plan.outputs.shards) }}
     runs-on: blacksmith-8vcpu-ubuntu-2404
-    timeout-minutes: 60
+    timeout-minutes: 5
     env:
       PLAYWRIGHT_FAIL_ON_FLAKY_TESTS: "false"
     steps:
@@ -298,7 +303,7 @@ jobs:
             shard: 3/3
             shard-name: blacksmith-8vcpu-windows-2025-3
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 20
     concurrency:
       group: e2e-merge-${{ matrix.shard-name }}-${{ github.ref }}
       cancel-in-progress: true

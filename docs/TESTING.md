@@ -26,23 +26,28 @@ App-level tests cover the kernel boot with the bundled plugins. Plugin journeys 
 PR E2E runs the full specs of every area the PR touches, and nothing else
 (`e2e/scripts/select-pr-e2e.ts`): a change under `plugins/<id>/` runs
 `plugins/<id>/e2e/**`, plugins map to their specs under `e2e/specs/<area>`
-(kilo.core and kilo.shell run each other's too), and changes to the e2e harness, `packages/kernel`,
-`packages/bundled-plugins`, `packages/ui` or `apps/` run everything. Other shared inputs (root
-manifests, the lockfile, unmapped packages) run `@smoke`. Docs, markdown, unit test files and
+(kilo.core and kilo.shell run each other's too). A spec, page object, fixture or test data file
+under `e2e/` runs the specs that import it (`e2e/utils/spec-imports.ts`). Changes to
+`packages/kernel`, `packages/bundled-plugins`, `packages/ui`, `apps/` or the e2e harness (the global
+setup and what it loads, the Playwright config, the selection itself) run everything. Other shared
+inputs (manifests, including the ones in `apps/`, the lockfile, unmapped packages) run `@smoke`. Docs, markdown, unit test files and
 workflows outside the e2e harness run nothing, so a PR made only of those skips PR E2E. The merge
 queue and nightly run the full suite on their platform matrices; every E2E test launches an
 OS-matched packaged application.
 
 `e2e-plan` (`e2e/scripts/plan-pr-e2e.ts`) picks the specs and the number of Linux shards before
-any runner packages the app: about 75 s of recorded test time per shard, up to six. PR shards upload
+any runner packages the app: about 35 s of test time per shard, up to ten. PR shards upload
 only `junit.xml` and `results.json` on success (enough for `record-test-durations.mjs`) and the full
-report on failure.
+report, traces included, when a test failed, even if its retry passed.
+
+Every job in `ci.yml` has a time budget (`timeout-minutes`) a little above its slowest healthy run,
+so a job that gets slower fails its PR. Make it faster, or raise the budget in a reviewed change.
 
 Playwright runs two workers locally and one per 2 vCPUs in CI (4 on the
 8-vCPU Windows and Linux runners, 3 on macOS, 2 on 4-vCPU Linux), set by the `run-e2e` action
 (`E2E_WORKERS` overrides; set `1` to serialize while debugging). Each worker owns its app and profile and stops only its own
 process tree; orphaned app instances are swept once in global setup and
-teardown. PR E2E runs in up to six Linux shards (under xvfb), the macOS merge-queue leg in two and the Windows
+teardown. PR E2E runs in up to ten Linux shards (under xvfb), the macOS merge-queue leg in two and the Windows
 merge-queue leg in three (`E2E_SHARD=current/total`), so the merge queue is the first Windows E2E
 run a change gets; `e2e-merge-report` merges each platform's shard reports into one HTML report. Shards split spec files by recorded test time
 (`scripts/test-durations/e2e.json`, read by `e2e/utils/shard-specs.ts`) so the

@@ -213,6 +213,36 @@ describe("Reading Mode in the chat", () => {
 		await expect.element(star).not.toBeInTheDocument();
 	});
 
+	it("refreshes the hovered block after a streamed update without a layout change", async () => {
+		await page.viewport(1200, 800);
+		const calls: ReadingRailActionContext[] = [];
+		const host = await showReply([], { rail: railPlugin((context) => void calls.push(context)) });
+		const last = REPLY_BLOCKS[3]!;
+		const paragraph = page.getByText(last, { exact: true }).first();
+		await paragraph.hover();
+		const height = paragraph.element().getBoundingClientRect().height;
+		const quote = page.getByTestId("chat-focus-rail-acme.rail.quote");
+		await quote.hover();
+		const delta = " Run it.";
+		host.server.emit("message.part.delta", {
+			sessionID: "ses_a",
+			messageID: "msg_2",
+			partID: "msg_2_p0",
+			field: "text",
+			delta,
+		});
+		const updated = page.getByText(last + delta, { exact: true }).first();
+		await expect.element(updated).toBeVisible();
+		expect(updated.element().getBoundingClientRect().height).toBe(height);
+		await quote.click();
+		expect(calls[0]).toMatchObject({
+			blockIndex: 3,
+			blockText: last + delta,
+			markdown: ANSWER + delta,
+			renderedText: REPLY_BLOCKS.join("\n") + delta,
+		});
+	});
+
 	it("dismisses a failed action and keeps the reply rail usable", async () => {
 		const error = new Error("Action failed");
 		const host = await showReply([], { rail: railPlugin(() => Promise.reject(error)) });

@@ -1,3 +1,4 @@
+import { useAuiState } from "@assistant-ui/react";
 import { createContext, use, useEffect, useState, type FC, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
@@ -8,6 +9,7 @@ import {
 	type SavedItemsState,
 } from "@kilo-desktop/plugin-work-sessions/contracts";
 import { useLatestRef } from "@kilo-desktop/ui/hooks/use-latest-ref";
+import { useStableCallback } from "@kilo-desktop/ui/hooks/use-stable";
 import { SavedToast } from "@kilo-desktop/ui/components/reading/saved-toast";
 import { SelectionMenu } from "@kilo-desktop/ui/components/reading/selection-menu";
 import { rememberExcerpt } from "@kilo-desktop/ui/lib/reading/excerpts";
@@ -21,13 +23,25 @@ import {
 	type TextQuote,
 } from "@kilo-desktop/ui/lib/reading/text-anchor";
 
+import type {
+	SelectionActionContext,
+	SelectionActionSurface,
+	SelectionRemoveActionContext,
+	SelectionSaveActionContext,
+} from "../../contracts";
+import { finalAnswerText } from "../thread/answer-text";
 import type { ChatSaved, SavedSurface } from "./chat-saved";
 import { kindOf } from "./chat-saved";
 import { CHAT_TEXT_SOURCE, parseTextAnchor, replySurfaces } from "./saved-anchor";
+import { SelectionActionItems } from "./selection-actions";
 
 const NO_ITEMS: readonly SavedItem[] = [];
 const selectItems = (state: SavedItemsState) => state.items;
 const MESSAGE = "[data-message-id]";
+
+function snapshotItem(item: SavedItem): SavedItem {
+	return { ...item, ref: { ...item.ref } };
+}
 
 /** The saved items of one chat, live. */
 export function useChatSavedItems(chatId: string | null): readonly SavedItem[] {
@@ -47,6 +61,9 @@ interface SavedLayerValue {
 	readonly workSessionId: string;
 	readonly chatId: string;
 	readonly showToast: (toast: Omit<ToastState, "id">) => void;
+	readonly saveSelection: (context: SelectionSaveActionContext) => Promise<void>;
+	readonly removeSelection: (context: SelectionRemoveActionContext) => Promise<void>;
+	readonly copySelection: (context: SelectionActionContext) => Promise<void>;
 }
 
 const SavedLayerContext = createContext<SavedLayerValue | null>(null);
@@ -59,10 +76,11 @@ export function useSavedLayer(): SavedLayerValue | null {
 /**
  * Saved in a reply view (the transcript, or the reply in Focus): paints the
  * chat's saved text where it is shown, offers Save (or Remove over saved
- * text) and Copy next to a selection in reply text, and confirms with a
- * toast offering View and Undo. `root` is the element holding the replies;
- * the toast portals into `toastSlot`, the host's (the pane's bottom centre,
- * or the Focus reader's), which hides what it replaces while it is filled.
+ * text) and Copy next to a selection in reply text through
+ * `kilo.chat/selection-action` contributions, and confirms with a toast
+ * offering View and Undo. `root` is the element holding the replies; the
+ * toast portals into `toastSlot`, the host's (the pane's bottom centre, or
+ * the Focus reader's), which hides what it replaces while it is filled.
  */
 export const SavedLayer: FC<{
 	saved: ChatSaved | undefined;
@@ -81,10 +99,21 @@ export const SavedLayer: FC<{
 	// Each toast gets a new id, so its countdown and Undo belong to it alone.
 	const showToast = (next: Omit<ToastState, "id">) =>
 		setToast((current) => ({ ...next, id: (current?.id ?? 0) + 1 }));
-	const value = saved && chatId ? { saved, workSessionId, chatId, showToast } : null;
+	const messages = useAuiState((s) => s.thread.messages);
+	const answerOf = useStableCallback((messageId: string) => {
+		const message = messages.find((candidate) => candidate.id === messageId);
+		return message?.role === "assistant" ? finalAnswerText(message.content) : "";
+	});
 
 	useSavedPainter(root, items);
-	const { selection, showRemove } = useReplySelection(root, items);
+	const { selection, showRemove } = useReplySelection(
+		root,
+		items,
+		workSessionId,
+		chatId,
+		surface,
+		answerOf,
+	);
 
 	const close = (id: number) => setToast((current) => (current?.id === id ? null : current));
 	const toastNode = toast ? (
@@ -98,17 +127,30 @@ export const SavedLayer: FC<{
 		/>
 	) : null;
 
-	const save = async () => {
-		if (!value || !selection || selection.mode !== "save") return;
-		const { messageId, quote, rect } = selection;
+	const viewSaved = () => {
+		if (!saved) return;
+		saved.reading.track("saved-toast-action", { action: "view", kind: "text" });
+		void saved.viewSaved((command, args) => kernel.commands.execute(command, args));
+	};
+
+	const undoSave = async (item: SavedItem) => {
+		if (!saved) return;
+		if ((await saved.remove(item, "undo")) === "failed") {
+			showToast({ message: "Couldn't remove this from Saved" });
+		}
+	};
+
+	const saveSelection = async (context: SelectionSaveActionContext) => {
+		if (!saved || !chatId || selection?.mode !== "save") return;
+		const rect = selection.rect;
 		clearSelection();
-		const added = await value.saved.saveText(
-			{ workSessionId, chatId: value.chatId },
-			messageId,
-			quote,
-			surface,
+		const added = await saved.saveText(
+			{ workSessionId, chatId },
+			context.messageId,
+			context.quote,
+			context.surface,
 		);
-		value.saved.reading.track("selection-menu-used", { action: "save", surface });
+		saved.reading.track("selection-menu-used", { action: "save", surface: context.surface });
 		if (added === "too-long" || !added) {
 			selection.dismiss();
 			showToast({
@@ -120,7 +162,12 @@ export const SavedLayer: FC<{
 			return;
 		}
 		const { item } = added;
-		showRemove(item, rect);
+		showRemove(item, rect, {
+			workSessionId: context.workSessionId,
+			chatId: context.chatId,
+			messageId: context.messageId,
+			surface: context.surface,
+		});
 		// It was saved before: no Undo, which would take out the earlier save.
 		if (!added.created) {
 			showToast({ message: "Already in Saved", onView: viewSaved });
@@ -130,30 +177,18 @@ export const SavedLayer: FC<{
 			message: "Added to Saved",
 			onView: viewSaved,
 			onUndo: () => {
-				value.saved.reading.track("saved-toast-action", { action: "undo", kind: "text" });
+				saved.reading.track("saved-toast-action", { action: "undo", kind: "text" });
 				void undoSave(item);
 			},
 		});
 	};
 
-	const viewSaved = () => {
-		if (!value) return;
-		value.saved.reading.track("saved-toast-action", { action: "view", kind: "text" });
-		void value.saved.viewSaved((command, args) => kernel.commands.execute(command, args));
-	};
-
-	const undoSave = async (item: SavedItem) => {
-		if ((await value?.saved.remove(item, "undo")) === "failed") {
-			showToast({ message: "Couldn't remove this from Saved" });
-		}
-	};
-
-	const remove = async () => {
-		if (!value || !selection || selection.mode !== "remove") return;
-		const item = selection.item;
+	const removeSelection = async (context: SelectionRemoveActionContext) => {
+		if (!saved) return;
+		const item = context.item;
 		clearSelection();
-		value.saved.reading.track("selection-menu-used", { action: "remove", surface });
-		const removed = await value.saved.remove(item, "highlight-menu");
+		saved.reading.track("selection-menu-used", { action: "remove", surface: context.surface });
+		const removed = await saved.remove(item, "highlight-menu");
 		if (removed === "failed") {
 			showToast({ message: "Couldn't remove this from Saved" });
 			return;
@@ -162,22 +197,26 @@ export const SavedLayer: FC<{
 		showToast({
 			message: "Removed from Saved",
 			onUndo: () => {
-				value.saved.reading.track("saved-toast-action", { action: "undo", kind: kindOf(item) });
-				void value.saved.restore(removed).then((restored) => {
+				saved.reading.track("saved-toast-action", { action: "undo", kind: kindOf(item) });
+				void saved.restore(removed).then((restored) => {
 					if (!restored) showToast({ message: "Couldn't put this back in Saved" });
 				});
 			},
 		});
 	};
 
-	const copy = async () => {
-		if (!selection) return;
-		const text = selection.mode === "save" ? selection.quote.exact : selection.item.text;
+	const copySelection = async (context: SelectionActionContext) => {
+		const text = context.mode === "save" ? context.quote.exact : context.item.text;
 		clearSelection();
 		await navigator.clipboard?.writeText(text).catch(() => undefined);
-		if (surface === "focus") rememberExcerpt(text, "reply");
-		saved?.reading.track("selection-menu-used", { action: "copy", surface });
+		if (context.surface === "focus") rememberExcerpt(text, "reply");
+		saved?.reading.track("selection-menu-used", { action: "copy", surface: context.surface });
 	};
+
+	const value: SavedLayerValue | null =
+		saved && chatId
+			? { saved, workSessionId, chatId, showToast, saveSelection, removeSelection, copySelection }
+			: null;
 
 	return (
 		<SavedLayerContext value={value}>
@@ -187,15 +226,18 @@ export const SavedLayer: FC<{
 					// Save and Remove differ in width: a new menu re-centres for the new mode.
 					key={selection.mode}
 					anchor={selection.rect}
-					mode={selection.mode}
-					onSave={() => void save()}
-					onRemove={() => void remove()}
-					onCopy={() => void copy()}
 					onDismiss={() => {
 						selection.dismiss();
 					}}
 					qaId="chat-selection-menu"
-				/>
+				>
+					<SelectionActionItems
+						context={selection.context}
+						onDismiss={() => {
+							selection.dismiss();
+						}}
+					/>
+				</SelectionMenu>
 			) : null}
 			{toastSlot === undefined ? (
 				<div className="pointer-events-none absolute inset-x-0 bottom-4 z-20 flex justify-center">
@@ -295,18 +337,27 @@ function useSavedPainter(root: HTMLElement | null, items: readonly SavedItem[]):
 	}, [items, root]);
 }
 
+interface SelectionBase {
+	readonly workSessionId: string | null;
+	readonly chatId: string | null;
+	readonly messageId: string;
+	readonly surface: SelectionActionSurface;
+}
+
 type Selection =
 	| {
 			readonly mode: "save";
 			readonly rect: DOMRect;
 			readonly messageId: string;
 			readonly quote: NonNullable<ReturnType<typeof quoteOf>>;
+			readonly context: SelectionSaveActionContext;
 			readonly dismiss: () => void;
 	  }
 	| {
 			readonly mode: "remove";
 			readonly rect: DOMRect;
 			readonly item: SavedItem;
+			readonly context: SelectionRemoveActionContext;
 			readonly dismiss: () => void;
 	  };
 
@@ -343,14 +394,27 @@ function trimToSurfaces(range: Range, surfaces: readonly HTMLElement[]): Range |
 function useReplySelection(
 	root: HTMLElement | null,
 	items: readonly SavedItem[],
+	workSessionId: string,
+	chatId: string | null,
+	surface: SavedSurface,
+	answerOf: (messageId: string) => string,
 ): {
 	selection: Selection | null;
-	showRemove: (item: SavedItem, rect: DOMRect) => void;
+	showRemove: (item: SavedItem, rect: DOMRect, base: SelectionBase) => void;
 } {
 	const [selection, setSelection] = useState<Selection | null>(null);
 	const latestItems = useLatestRef(items);
-	const showRemove = (item: SavedItem, rect: DOMRect) =>
-		setSelection({ mode: "remove", rect, item, dismiss: () => setSelection(null) });
+	const env = useLatestRef({ workSessionId, chatId, surface, answerOf });
+	const showRemove = (item: SavedItem, rect: DOMRect, base: SelectionBase) => {
+		const snapshot = snapshotItem(item);
+		setSelection({
+			mode: "remove",
+			rect,
+			item: snapshot,
+			context: { mode: "remove", ...base, item: snapshot },
+			dismiss: () => setSelection(null),
+		});
+	};
 	const shown =
 		selection?.mode === "remove" && !items.some((item) => item.id === selection.item.id)
 			? null
@@ -371,12 +435,28 @@ function useReplySelection(
 			if (!message || !root.contains(message)) return setSelection(null);
 			const surfaces = replySurfaces(message);
 			const messageId = message.dataset.messageId!;
+			const base = env.current;
 			if (current.isCollapsed) {
 				if (event?.type !== "pointerup") return setSelection(null);
 				const item = savedAt(surfaces, messageId, range, latestItems.current);
 				if (!item) return setSelection(null);
 				const box = rangeBoxOf(surfaces, item);
-				return setSelection(box ? { mode: "remove", rect: box, item, dismiss } : null);
+				if (!box) return setSelection(null);
+				const snapshot = snapshotItem(item);
+				return setSelection({
+					mode: "remove",
+					rect: box,
+					item: snapshot,
+					context: {
+						mode: "remove",
+						workSessionId: base.workSessionId,
+						chatId: base.chatId,
+						messageId,
+						surface: base.surface,
+						item: snapshot,
+					},
+					dismiss,
+				});
 			}
 			const trimmed = trimToSurfaces(range, surfaces);
 			if (!trimmed) return setSelection(null);
@@ -387,6 +467,16 @@ function useReplySelection(
 				rect: trimmed.getBoundingClientRect(),
 				messageId,
 				quote,
+				context: {
+					mode: "save",
+					workSessionId: base.workSessionId,
+					chatId: base.chatId,
+					messageId,
+					surface: base.surface,
+					quote,
+					markdown: base.answerOf(messageId),
+					renderedText: buildTextIndex(surfaces).text,
+				},
 				dismiss,
 			});
 		};
@@ -413,7 +503,7 @@ function useReplySelection(
 			root.removeEventListener("keyup", onKeyUp);
 			document.removeEventListener("scroll", onScroll, { capture: true });
 		};
-	}, [latestItems, root]);
+	}, [env, latestItems, root]);
 	return { selection: shown, showRemove };
 }
 

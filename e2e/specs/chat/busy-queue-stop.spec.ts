@@ -31,6 +31,8 @@ test("queues a follow-up while busy, pauses on Stop, and resumes it @packaged", 
 	await chatComposerPage.queueFollowUpWhileBusy(followUpPrompt);
 	await chatComposerPage.verifyQueuedFollowUp(followUpPrompt);
 	await chatStubProviderPage.verifyMatchingRequestCount(marker, 0);
+	// Pause and resume first: it proves the item reached main's queue before Stop, and it
+	// leaves the queue unpaused so the "Stop pauses it" check below is meaningful.
 	await chatComposerPage.pauseQueuedFollowUp();
 	await chatComposerPage.resumeQueue(false);
 	await chatComposerPage.verifyQueuedFollowUp(followUpPrompt);
@@ -44,5 +46,6 @@ test("queues a follow-up while busy, pauses on Stop, and resumes it @packaged", 
 		[data.held.prompt, followUpPrompt],
 		data.followUp.reply,
 	);
+	await chatStubProviderPage.verifyMatchingRequestCount(marker, 1);
 	await chatStubProviderPage.verifyCapturedTurn(marker, followUpPrompt, [data.held.prompt]);
 });

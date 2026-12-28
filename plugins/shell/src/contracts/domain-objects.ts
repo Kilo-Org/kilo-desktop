@@ -288,15 +288,28 @@ export const Legal = defineDomainObject({
 	},
 });
 
+/** Restarts the Kilo server; the server alert's notice offers it. */
+export const RESTART_SERVER_COMMAND = "kilo.shell/restart-server";
+
+/** Tells the person when the Kilo server stops working, until it runs again. */
+export const ServerAlert = defineDomainObject({
+	id: "kilo.shell/server-alert",
+	home: "main",
+	description: "The alert that the Kilo server has stopped working.",
+	state: z.object({
+		/** From a failure until the server runs again, even if the person dismissed the notice. */
+		raised: z.boolean(),
+	}),
+});
+
 /**
- * This window's shell runtime: binds the native app menu, routes navigation
- * requests and deep links into the window router, and posts server-failure notices.
+ * This window's shell runtime: binds the native app menu, and routes navigation
+ * requests and deep links into the window router.
  */
 export const ShellWindow = defineDomainObject({
 	id: "kilo.shell/window",
 	home: "renderer",
-	description:
-		"This window's shell runtime (menu, navigation, deep links, and server status notices).",
+	description: "This window's shell runtime (menu, navigation and deep links).",
 	state: z.object({}),
 });
 
@@ -308,5 +321,6 @@ export const SHELL_DOMAIN_OBJECTS = [
 	Onboarding,
 	SurveyPrompt,
 	Legal,
+	ServerAlert,
 	ShellWindow,
 ];

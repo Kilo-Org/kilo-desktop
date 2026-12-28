@@ -4,6 +4,7 @@ export type EditorialModelCategory = "text" | "small";
 // refreshed without changing the recommendation algorithm.
 const editorialModelPriorities: Readonly<Record<EditorialModelCategory, readonly string[]>> = {
 	text: [
+		"qwen4-35b-a3b",
 		"qwen3.6-35b-a3b",
 		"qwen3.8-27b",
 		"minimax-m3",

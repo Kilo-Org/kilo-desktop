@@ -251,7 +251,7 @@ export function GitBranchSelector({
 				triggerLabel={label}
 				triggerLoading={isTriggerLoading(state, pendingBranch)}
 				// The previous folder's list stays up while this one loads; not pickable meanwhile.
-				triggerDisabled={disabled || query.isPlaceholderData}
+				triggerDisabled={disabled || (isRegular && query.isPlaceholderData)}
 				triggerTestId="git-branch-selector-trigger"
 				branches={listData?.branches ?? EMPTY_BRANCHES}
 				defaultBranch={listData?.defaultBranch}

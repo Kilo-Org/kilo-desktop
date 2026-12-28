@@ -47,12 +47,14 @@ export function createChatBackend(options: ChatBackendOptions): OpenCodeRuntimeB
 	const { services } = options;
 	const directories = new Map<string, string>();
 	const sessionClients = new Map<string, KiloClient>();
-	const turns = new TurnLedger();
+	const ownedSessions = new Set<string>();
+	const turns = new TurnLedger(ownedSessions);
 	const markTurnStarted = (chatId: string) => {
 		turns.markStarted(chatId);
 	};
 
 	const remember = (ref: OpenCodeSessionRef) => {
+		ownedSessions.add(ref.id);
 		if (ref.directory) directories.set(ref.id, ref.directory);
 	};
 
@@ -159,33 +161,49 @@ function record(value: unknown): Record<string, unknown> | null {
 	return typeof value === "object" && value !== null ? (value as Record<string, unknown>) : null;
 }
 
-type TurnPhase = "active" | "finished" | "idle";
+type TurnPhase = "active" | "finished";
 
 /**
- * Which chats have a turn in flight and which already delivered an assistant
- * reply that ended it.
+ * Which chats owned by this backend have a turn in flight and whether that
+ * turn has already delivered its final assistant reply.
+ *
+ * Scoped to `owned` chats (opened/created on this backend plus any child
+ * sessions whose `parentID` is owned) so unrelated panes sharing the
+ * window-wide stream never churn `#phase` or trigger cross-pane resyncs.
+ * Entries exist only while a turn is in flight and are deleted on `idle`,
+ * `session.error`, `session.deleted`, and `dispose()`.
  *
  * A turn only ends on a final assistant message (`error`, or a non-empty
  * `finish` other than `tool-calls` and `unknown`, matching `endsAssistantRun`
- * in `plan-projection.ts`) or a terminal `session.error`. Parts arriving after
- * a finish or an explicit idle are cleanup output, not a new turn (matching
- * `activityFromPartEvent`).
+ * in `plan-projection.ts`) or a terminal `session.error`. Streamed parts
+ * (`message.part.*`) never arm a turn on their own, so late cleanup parts
+ * after `idle` cannot re-arm recovery.
  *
- * One ledger per backend: every subscriber on the shared stream receives the
- * same event object reference from `event-batcher`, so the verdict is computed
- * once per event (`#verdicts`) and shared across every thread without losing
- * per-subscriber subscription boundaries.
+ * Every subscriber on the shared stream receives the same event object
+ * reference from `event-batcher`, so the verdict is memoized once per event
+ * (`#verdicts`) and shared across threads without losing per-subscriber
+ * subscription boundaries.
  */
 class TurnLedger {
+	readonly #owned: Set<string>;
 	readonly #phase = new Map<string, TurnPhase>();
 	readonly #verdicts = new WeakMap<OpenCodeServerEvent, OpenCodeServerEvent | null>();
 
+	constructor(owned: Set<string>) {
+		this.#owned = owned;
+	}
+
 	markStarted(chatId: string): void {
+		this.#owned.add(chatId);
 		this.#phase.set(chatId, "active");
 	}
 
 	markNotStarted(chatId: string): void {
-		if (this.#phase.get(chatId) === "active") this.#phase.set(chatId, "idle");
+		if (this.#phase.get(chatId) === "active") this.#phase.delete(chatId);
+	}
+
+	clear(): void {
+		this.#phase.clear();
 	}
 
 	/**
@@ -209,29 +227,41 @@ class TurnLedger {
 	#apply(event: OpenCodeServerEvent): boolean {
 		const chatId = event.sessionId;
 		if (!chatId) return false;
-		switch (event.type) {
-			case "message.part.updated":
-			case "message.part.delta": {
-				const phase = this.#phase.get(chatId);
-				if (phase === undefined || phase === "active") this.#phase.set(chatId, "active");
-				return false;
+		if (event.type === "session.created" || event.type === "session.updated") {
+			const parentId = record(event.properties.info)?.parentID;
+			if (typeof parentId === "string" && this.#owned.has(parentId)) {
+				this.#owned.add(chatId);
 			}
+			return false;
+		}
+		if (event.type === "session.deleted") {
+			this.#phase.delete(chatId);
+			this.#owned.delete(chatId);
+			return false;
+		}
+		if (!this.#owned.has(chatId)) return false;
+
+		switch (event.type) {
 			case "message.updated": {
 				const info = record(event.properties.info);
 				if (info?.role !== "assistant") return false;
-				this.#phase.set(chatId, isFinalReply(info) ? "finished" : "active");
+				if (isFinalReply(info)) {
+					if (this.#phase.has(chatId)) this.#phase.set(chatId, "finished");
+				} else {
+					this.#phase.set(chatId, "active");
+				}
 				return false;
 			}
 			case "session.status": {
 				const status = record(event.properties.status)?.type;
 				if (status === "idle") return this.#end(chatId);
-				if (status === "busy" || status === "retry") this.markStarted(chatId);
+				if (status === "busy" || status === "retry") this.#phase.set(chatId, "active");
 				return false;
 			}
 			case "session.idle":
 				return this.#end(chatId);
 			case "session.error":
-				this.#phase.set(chatId, "idle");
+				this.#phase.delete(chatId);
 				return false;
 			default:
 				return false;
@@ -241,7 +271,7 @@ class TurnLedger {
 	/** Whether the turn that just ended never delivered its final reply. */
 	#end(chatId: string): boolean {
 		const missed = this.#phase.get(chatId) === "active";
-		this.#phase.set(chatId, "idle");
+		this.#phase.delete(chatId);
 		return missed;
 	}
 }
@@ -278,7 +308,10 @@ function withMissedTurnRecovery(
 	turns: TurnLedger,
 ): OpenCodeEventSourceLike {
 	return {
-		dispose: () => source.dispose(),
+		dispose: () => {
+			turns.clear();
+			source.dispose();
+		},
 		subscribe: (listener) => {
 			let active = true;
 			const unsubscribe = source.subscribe((event) => {

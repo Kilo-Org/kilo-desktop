@@ -221,9 +221,62 @@ describe("createChatBackend", () => {
 			unsubscribes.forEach((unsubscribe) => unsubscribe());
 		});
 
+		it("ignores unrelated sessions on the window-wide stream and tracks owned child sessions", async () => {
+			const { server, received, unsubscribes } = await promptedChat();
+
+			server.emit("session.status", { sessionID: "other", status: { type: "busy" } }, "/repo");
+			server.emit("session.status", { sessionID: "other", status: { type: "idle" } }, "/repo");
+			await vi.waitFor(() =>
+				expect(
+					received[0]?.some(
+						(event) =>
+							event.sessionId === "other" &&
+							event.type === "session.status" &&
+							(event.properties.status as { type?: unknown } | undefined)?.type === "idle",
+					),
+				).toBe(true),
+			);
+			expect(countResyncs(received[0] ?? [])).toBe(0);
+			received[0]!.length = 0;
+
+			server.emit(
+				"session.created",
+				{ info: { id: "s1-child", parentID: "s1", directory: "/repo" } },
+				"/repo",
+			);
+			server.emit("session.status", { sessionID: "s1-child", status: { type: "busy" } }, "/repo");
+			server.emit("session.status", { sessionID: "s1-child", status: { type: "idle" } }, "/repo");
+			await vi.waitFor(() => expect(countResyncs(received[0] ?? [])).toBe(1));
+			received[0]!.length = 0;
+
+			server.emit("session.deleted", { info: { id: "s1-child" } }, "/repo");
+			server.emit("session.status", { sessionID: "s1-child", status: { type: "busy" } }, "/repo");
+			server.emit("session.status", { sessionID: "s1-child", status: { type: "idle" } }, "/repo");
+			await vi.waitFor(() =>
+				expect(
+					received[0]?.some(
+						(event) =>
+							event.sessionId === "s1-child" &&
+							event.type === "session.status" &&
+							(event.properties.status as { type?: unknown } | undefined)?.type === "idle",
+					),
+				).toBe(true),
+			);
+			expect(countResyncs(received[0] ?? [])).toBe(0);
+			unsubscribes.forEach((unsubscribe) => unsubscribe());
+		});
+
 		it("preserves per-subscriber pending-prompt replay for later subscribers", async () => {
-			const { server, source, unsubscribes } = await promptedChat();
+			const { server, source, received, unsubscribes } = await promptedChat();
 			server.askPermission("s1", { id: "perm-1", permission: "bash" });
+			await vi.waitFor(() =>
+				expect(
+					received[0]?.some(
+						(event) => event.type === "permission.asked" && event.properties.id === "perm-1",
+					),
+				).toBe(true),
+			);
+			received[0]!.length = 0;
 
 			const second: OpenCodeServerEvent[] = [];
 			const unsubSecond = source.subscribe((event) => second.push(event));
@@ -235,6 +288,11 @@ describe("createChatBackend", () => {
 					),
 				).toBe(true),
 			);
+			expect(
+				received[0]?.some(
+					(event) => event.type === "permission.asked" && event.properties.id === "perm-1",
+				),
+			).toBe(false);
 			unsubSecond();
 			unsubscribes.forEach((unsubscribe) => unsubscribe());
 		});

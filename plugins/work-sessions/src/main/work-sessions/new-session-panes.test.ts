@@ -124,6 +124,20 @@ describe("creating a work session with panes", () => {
 		expect(announced).toEqual([]);
 	});
 
+	it("refuses another workspace's folder for a session without a workspace", async () => {
+		const { workSessions, list, announced } = await boot();
+
+		await expect(
+			workSessions.methods.create({
+				workspaceId: null,
+				panes: [{ file: { folder: docs, path: "guide.md" } }],
+			}),
+		).rejects.toMatchObject({ code: "VALIDATION" });
+
+		expect(list()).toEqual([]);
+		expect(announced).toEqual([]);
+	});
+
 	it("removes the worktree, and never announces a session, when it lacks a file", async () => {
 		const vcs = new FakeVcs();
 		const { workSessions, list, announced } = await boot({ vcs });

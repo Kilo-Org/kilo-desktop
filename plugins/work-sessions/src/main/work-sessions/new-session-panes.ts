@@ -87,7 +87,7 @@ export class NewSessionPanes {
 			if ("kind" in pane) return checkKind(sdk, pane.kind);
 			if ("url" in pane) return checkUrl(sdk, pane.url);
 			const { folder, path } = pane.file;
-			if (folder && workspaceId && !folders.some((candidate) => candidate.path === folder)) {
+			if (folder && !folders.some((candidate) => candidate.path === folder)) {
 				throw new KernelError("VALIDATION", `"${folder}" isn't a folder of the workspace.`);
 			}
 			if (!openerFor(sdk, { type: FileEntity.id, id: path })) {

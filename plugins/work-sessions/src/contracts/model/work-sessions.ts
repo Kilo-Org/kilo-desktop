@@ -160,8 +160,10 @@ export const WorkSessions = defineDomainObject({
 		 * Creates a work session. With `isolation` it is placed now: a copy is
 		 * created or resolved in the workspace's repository by the `vcs`
 		 * contribution (one it created is removed again when the work session
-		 * can't be created). `panes` open in it in order, the first active; it
-		 * is created with all of them or not at all.
+		 * can't be created). `panes` open in it in order, the first active.
+		 * One that can't open is refused before the work session exists where
+		 * that can be known; if opening fails after that, the work session is
+		 * removed again, so listeners may see `created` and then `deleted`.
 		 */
 		create: method(
 			z.object({

@@ -220,6 +220,34 @@ export type CustomAiProviderApiFormat = (typeof CUSTOM_AI_PROVIDER_API_FORMATS)[
 /** The most of a custom model's context its max output may take, leaving the rest to the conversation. */
 export const CUSTOM_MODEL_MAX_OUTPUT_SHARE = 0.5;
 
+/** Token limit bounds accepted for a custom AI provider's models (local and hosted). */
+export const CUSTOM_MODEL_LIMIT_RANGE = {
+	contextWindow: { min: 256, max: 100_000_000 },
+	maxOutputTokens: { min: 1, max: 100_000_000 },
+} as const;
+
+export type CustomModelLimitField = keyof typeof CUSTOM_MODEL_LIMIT_RANGE;
+
+/** Whether `value` is a whole token count within the custom-provider range for `field`. */
+export function isWithinCustomModelLimitRange(
+	value: unknown,
+	field: CustomModelLimitField,
+): value is number {
+	const { min, max } = CUSTOM_MODEL_LIMIT_RANGE[field];
+	return typeof value === "number" && Number.isInteger(value) && value >= min && value <= max;
+}
+
+const customModelContextWindowSchema = z
+	.number()
+	.int()
+	.min(CUSTOM_MODEL_LIMIT_RANGE.contextWindow.min)
+	.max(CUSTOM_MODEL_LIMIT_RANGE.contextWindow.max);
+const customModelMaxOutputTokensSchema = z
+	.number()
+	.int()
+	.min(CUSTOM_MODEL_LIMIT_RANGE.maxOutputTokens.min)
+	.max(CUSTOM_MODEL_LIMIT_RANGE.maxOutputTokens.max);
+
 export const customAiProviderSchema = z.object({
 	aiProviderId: aiProviderIdSchema,
 	name: z.string().trim().min(1).max(200),
@@ -242,14 +270,14 @@ export const customAiProviderSchema = z.object({
 				name: z.string().trim().min(1).max(200),
 				reasoning: z.boolean().optional(),
 				attachments: z.boolean().optional(),
-				contextWindow: z.number().int().positive().optional(),
-				maxOutputTokens: z.number().int().positive().optional(),
+				contextWindow: customModelContextWindowSchema.optional(),
+				maxOutputTokens: customModelMaxOutputTokensSchema.optional(),
 				/**
 				 * The context size last read from the provider's server. While
 				 * `contextWindow` equals it, kilo.core keeps following the server;
 				 * any other `contextWindow` is the person's and is left alone.
 				 */
-				detectedContextWindow: z.number().int().positive().optional(),
+				detectedContextWindow: customModelContextWindowSchema.optional(),
 			}),
 		)
 		.min(1),
@@ -362,7 +390,7 @@ export const Models = defineDomainObject({
 					aiProviderId: aiProviderIdSchema.optional(),
 					modelIds: z.array(z.string().trim().min(1)).max(1_000),
 				}),
-			z.object({ contextWindows: z.record(z.string(), z.number().int().positive()) }),
+			z.object({ contextWindows: z.record(z.string(), customModelContextWindowSchema) }),
 		),
 		/**
 		 * The ids of the models a custom provider's server offers. Credentials

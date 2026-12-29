@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import {
 	customAiProviderSchema,
+	isWithinCustomModelLimitRange,
 	type CustomAiProvider,
 	type CustomAiProviderApiFormat,
 } from "../../contracts";
@@ -293,7 +294,13 @@ export function fromKiloProviderEntry(
 		models: Object.entries(models).flatMap(([modelId, model]) => {
 			if (!isRecord(model)) return [];
 			const modalities = modelModalitiesSchema.safeParse(model.modalities);
-			const { context: contextWindow, output: maxOutputTokens } = savedLimits(model);
+			const { context, output } = savedLimits(model);
+			const contextWindow = isWithinCustomModelLimitRange(context, "contextWindow")
+				? context
+				: undefined;
+			const maxOutputTokens = isWithinCustomModelLimitRange(output, "maxOutputTokens")
+				? output
+				: undefined;
 			return [
 				{
 					modelId,

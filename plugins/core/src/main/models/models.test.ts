@@ -1378,7 +1378,50 @@ describe("custom AI providers' context limits", () => {
 		expect(savedLimit(fake)?.limit?.context).toBe(10_000);
 	});
 
-	it("holds back the reload when a chat starts while the limit is being written", async () => {
+	it("keeps detected limits and hidden reserved outputs when opened during a sync write", async () => {
+		const server = llamaServer(65_536);
+		const fake = fakeWith(entry());
+		const { asShell, models, readsSettled } = await bootModels({ fake, fetch: server.fetch });
+		await vi.waitFor(() => expect(savedLimit(fake)?.limit?.context).toBe(65_536));
+		await readsSettled(2);
+
+		let release!: () => void;
+		const gate = new Promise<void>((resolve) => (release = resolve));
+		let entered!: () => void;
+		const started = new Promise<void>((resolve) => (entered = resolve));
+		const list = fake.client.listAiProviders;
+		let holdNext = true;
+		fake.client.listAiProviders = async () => {
+			if (holdNext) {
+				holdNext = false;
+				entered();
+				await gate;
+			}
+			return list();
+		};
+
+		const editing = asShell.methods.customAiProvider({ aiProviderId: "llama" });
+		await started;
+
+		server.context = 32_768;
+		await models.methods.refresh(undefined);
+		await vi.waitFor(() => expect(server.fetch).toHaveBeenCalledTimes(2));
+		await new Promise((resolve) => setImmediate(resolve));
+
+		release();
+		const shown = await editing;
+		expect(shown?.models[0]).toMatchObject({
+			contextWindow: 65_536,
+			detectedContextWindow: 65_536,
+		});
+		expect(shown?.models[0]).not.toHaveProperty("maxOutputTokens");
+
+		await vi.waitFor(() =>
+			expect(savedLimit(fake)?.limit).toEqual({ context: 32_768, output: 6_553 }),
+		);
+	});
+
+	it("treats the config write as the reload and doesn't reload again when a chat starts mid-write", async () => {
 		const server = llamaServer(65_536);
 		const fake = fakeWith(entry());
 		let release!: () => void;
@@ -1400,15 +1443,16 @@ describe("custom AI providers' context limits", () => {
 
 		setChats(chatsState("busy"));
 		release();
-		await vi.waitFor(() => expect(fake.calls.update).toHaveLength(1));
-		await new Promise((resolve) => setImmediate(resolve));
-		expect(fake.calls.dispose).toBe(0);
+		await vi.waitFor(() => expect(fake.calls.list).toBe(2));
+		expect(fake.calls.update).toHaveLength(1);
+		expect(fake.calls.dispose).toBe(1);
 
 		setChats(chatsState("idle"));
-		await vi.waitFor(() => expect(fake.calls.dispose).toBe(1));
+		await new Promise((resolve) => setImmediate(resolve));
+		expect(fake.calls.dispose).toBe(1);
 	});
 
-	it("recomputes a change a busy run deferred, not only the pending reload, once idle", async () => {
+	it("recomputes a change a busy run deferred once chats go idle", async () => {
 		const server = llamaServer(65_536);
 		const fake = fakeWith(entry());
 		let release!: () => void;
@@ -1432,11 +1476,12 @@ describe("custom AI providers' context limits", () => {
 		});
 		await started;
 
-		// A chat starts while the first write is in flight: its reload is deferred.
+		// A chat starts while the first write is in flight: the write itself disposes once and rereads.
 		setChats(chatsState("busy"));
 		release();
-		await vi.waitFor(() => expect(savedLimit(fake)?.limit?.context).toBe(65_536));
-		expect(fake.calls.dispose).toBe(0);
+		await vi.waitFor(() => expect(fake.calls.list).toBe(2));
+		expect(savedLimit(fake)?.limit?.context).toBe(65_536);
+		expect(fake.calls.dispose).toBe(1);
 
 		// The server restarts smaller; a run while still busy finds the change but can't write.
 		server.context = 32_768;
@@ -1444,11 +1489,12 @@ describe("custom AI providers' context limits", () => {
 		await vi.waitFor(() => expect(server.fetch).toHaveBeenCalledTimes(2));
 		await new Promise((resolve) => setImmediate(resolve));
 		expect(savedLimit(fake)?.limit?.context).toBe(65_536);
+		expect(fake.calls.dispose).toBe(1);
 
-		// Going idle must reload for the first write and recompute the deferred change.
+		// Going idle recomputes and writes the deferred change.
 		setChats(chatsState("idle"));
 		await vi.waitFor(() => expect(savedLimit(fake)?.limit?.context).toBe(32_768));
-		expect(fake.calls.dispose).toBeGreaterThan(0);
+		expect(fake.calls.dispose).toBe(2);
 	});
 
 	it("never changes a limit a person set", async () => {
@@ -1565,6 +1611,59 @@ describe("custom AI providers' context limits", () => {
 		await vi.waitFor(() => expect(update).toHaveBeenCalledTimes(2));
 		await readsSettled(3);
 		expect(update).toHaveBeenCalledTimes(2);
+	});
+
+	it("skips a limit that another config file overrides, without recording it as derived, until a different limit is detected", async () => {
+		const server = llamaServer(65_536);
+		const fake = fakeWith(entry());
+		let effective = structuredClone(fake.config);
+		let overridden = true;
+		fake.client.readGlobalConfig = async () => (overridden ? effective : fake.config);
+		const { asShell, models, readsSettled } = await bootModels({ fake, fetch: server.fetch });
+
+		await vi.waitFor(() => expect(fake.calls.update).toHaveLength(1));
+		await readsSettled(2);
+		expect(fake.calls.dispose).toBe(1);
+
+		// A later checked read sees the same limit still overridden: no write, no reload.
+		await models.methods.refresh(undefined);
+		await vi.waitFor(() => expect(server.fetch).toHaveBeenCalledTimes(2));
+		await new Promise((resolve) => setImmediate(resolve));
+		expect(fake.calls.update).toHaveLength(1);
+		expect(fake.calls.dispose).toBe(1);
+
+		// The unapplied limit wasn't recorded in derived limits.
+		effective = { provider: { llama: entry({ context: 65_536, output: 13_107 }) } };
+		const shown = (await asShell.methods.customAiProvider({ aiProviderId: "llama" }))?.models[0];
+		expect(shown).not.toHaveProperty("detectedContextWindow");
+		expect(shown).toMatchObject({ contextWindow: 65_536, maxOutputTokens: 13_107 });
+		effective = { provider: { llama: entry() } };
+
+		// A different limit detected later may be tried again, and is skipped too if still overridden.
+		server.context = 32_768;
+		await models.methods.refresh(undefined);
+		await vi.waitFor(() => expect(fake.calls.update).toHaveLength(2));
+		await readsSettled(6);
+		expect(fake.calls.dispose).toBe(2);
+
+		await models.methods.refresh(undefined);
+		await vi.waitFor(() => expect(server.fetch).toHaveBeenCalledTimes(4));
+		await new Promise((resolve) => setImmediate(resolve));
+		expect(fake.calls.update).toHaveLength(2);
+		expect(fake.calls.dispose).toBe(2);
+
+		// Once the override is gone and a new limit is detected, it applies and is recorded as derived.
+		fake.config = { provider: { llama: entry() } };
+		overridden = false;
+		server.context = 16_384;
+		await models.methods.refresh(undefined);
+		await vi.waitFor(() => expect(fake.calls.update).toHaveLength(3));
+		await vi.waitFor(async () => {
+			const updated = (await asShell.methods.customAiProvider({ aiProviderId: "llama" }))
+				?.models[0];
+			expect(updated).toMatchObject({ contextWindow: 16_384, detectedContextWindow: 16_384 });
+			expect(updated).not.toHaveProperty("maxOutputTokens");
+		});
 	});
 
 	it("asks nothing of AI providers a plugin manages", async () => {

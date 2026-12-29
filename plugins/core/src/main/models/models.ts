@@ -324,8 +324,11 @@ export async function activateModels(sdk: PluginSdk, options: ModelsOptions): Pr
 				},
 				customAiProvider: async ({ aiProviderId }, caller) => {
 					assertCredentialCaller(caller);
-					const provider = await readCustomAiProvider(await connectClient(), aiProviderId);
-					return provider && withLimitOrigins(provider);
+					const client = await connectClient();
+					return exclusive(async () => {
+						const provider = await readCustomAiProvider(client, aiProviderId);
+						return provider && withLimitOrigins(provider);
+					});
 				},
 				detectCustomModelContext: async (input, caller) => {
 					assertCredentialCaller(caller);

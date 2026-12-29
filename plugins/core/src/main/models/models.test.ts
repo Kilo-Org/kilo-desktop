@@ -1666,6 +1666,82 @@ describe("custom AI providers' context limits", () => {
 		});
 	});
 
+	it("keeps following a model when the read after the write fails", async () => {
+		const server = llamaServer(65_536);
+		const fake = fakeWith(entry());
+		const update = fake.client.updateGlobalConfig;
+		const read = fake.client.readGlobalConfig;
+		let failNextRead = false;
+		let firstWrite = true;
+		fake.client.updateGlobalConfig = async (change) => {
+			await update(change);
+			if (firstWrite) {
+				firstWrite = false;
+				failNextRead = true;
+			}
+		};
+		fake.client.readGlobalConfig = async () => {
+			if (failNextRead) {
+				failNextRead = false;
+				throw new Error("connection dropped");
+			}
+			return read();
+		};
+
+		const { asShell, models, readsSettled } = await bootModels({ fake, fetch: server.fetch });
+		await vi.waitFor(() => expect(fake.calls.update).toHaveLength(1));
+		await readsSettled(2);
+
+		const shown = (await asShell.methods.customAiProvider({ aiProviderId: "llama" }))?.models[0];
+		expect(shown).toMatchObject({ contextWindow: 65_536, detectedContextWindow: 65_536 });
+		expect(shown).not.toHaveProperty("maxOutputTokens");
+
+		server.context = 32_768;
+		await models.methods.refresh(undefined);
+		await vi.waitFor(() =>
+			expect(savedLimit(fake)?.limit).toEqual({ context: 32_768, output: 6_553 }),
+		);
+		const updated = (await asShell.methods.customAiProvider({ aiProviderId: "llama" }))?.models[0];
+		expect(updated).toMatchObject({ contextWindow: 32_768, detectedContextWindow: 32_768 });
+		expect(updated).not.toHaveProperty("maxOutputTokens");
+	});
+
+	it("records a written limit as detected and doesn't skip it when the read after the write returns empty", async () => {
+		const server = llamaServer(65_536);
+		const fake = fakeWith(entry());
+		const update = fake.client.updateGlobalConfig;
+		const read = fake.client.readGlobalConfig;
+		let emptyNextRead = false;
+		let firstWrite = true;
+		fake.client.updateGlobalConfig = async (change) => {
+			await update(change);
+			if (firstWrite) {
+				firstWrite = false;
+				emptyNextRead = true;
+			}
+		};
+		fake.client.readGlobalConfig = async () => {
+			if (emptyNextRead) {
+				emptyNextRead = false;
+				return {};
+			}
+			return read();
+		};
+
+		const { asShell, models, readsSettled } = await bootModels({ fake, fetch: server.fetch });
+		await vi.waitFor(() => expect(fake.calls.update).toHaveLength(1));
+		await readsSettled(2);
+
+		const shown = (await asShell.methods.customAiProvider({ aiProviderId: "llama" }))?.models[0];
+		expect(shown).toMatchObject({ contextWindow: 65_536, detectedContextWindow: 65_536 });
+		expect(shown).not.toHaveProperty("maxOutputTokens");
+
+		// Not added to skipped: if the saved limit is missing again, the same 65_536 can still be written.
+		fake.config = { provider: { llama: entry() } };
+		await models.methods.refresh(undefined);
+		await vi.waitFor(() => expect(fake.calls.update).toHaveLength(2));
+	});
+
 	it("asks nothing of AI providers a plugin manages", async () => {
 		const server = llamaServer(65_536);
 		const fake = createFakeKiloClient({

@@ -34,9 +34,11 @@ import { readServerContextLimits, type ServerContextOptions } from "./server-con
  *   disconnects wait for the read and write to finish, and a change made while
  *   the servers were being asked makes this run give up for a fresh one.
  * - Only `limit` is written. The read after its own write starts no run, and
- *   after each write the effective config is read back so only limits that took
- *   effect are recorded as derived; any overridden by another config file are
- *   logged once and skipped for that provider, model and limit for the session.
+ *   after each write the effective config is read back to check whether another
+ *   config file overrode a model's limit: a model that still shows a different
+ *   limit is logged once and skipped for that provider, model and limit for the
+ *   session, while unverified writes (when the read fails or omits the provider
+ *   or model) are still recorded as derived so the sync keeps following them.
  */
 export interface ContextLimitSync {
 	/** Compares the saved limits with the servers'; returns at once. */
@@ -317,21 +319,28 @@ export function createContextLimitSync(options: ContextLimitSyncOptions): Contex
 			]),
 		);
 		await client.updateGlobalConfig({ provider });
-		const after = await client.readGlobalConfig();
+		const after = await client.readGlobalConfig().catch((error: unknown) => {
+			logger.warn("Could not verify the limits written for custom AI providers", error);
+			return undefined;
+		});
 		const appliedProvider: Record<
 			string,
 			{ models: Record<string, { limit: { context: number; output: number } }> }
 		> = {};
 		for (const [aiProviderId, models] of changes) {
-			const entry = after.provider?.[aiProviderId];
+			const entry = after?.provider?.[aiProviderId];
 			const afterModels = isRecord(entry) && isRecord(entry.models) ? entry.models : undefined;
 			const appliedDetected: [string, number][] = [];
 			const appliedReserved: [string, number][] = [];
 			const appliedModels: Record<string, { limit: { context: number; output: number } }> = {};
 			for (const [modelId, change] of models) {
 				const expected = limitEntry(change.context, change.output)!;
-				const effective = savedLimits(afterModels?.[modelId]);
-				if (effective.context === expected.context && effective.output === expected.output) {
+				const saved = afterModels?.[modelId];
+				const effective = savedLimits(saved);
+				const applied =
+					saved === undefined ||
+					(effective.context === expected.context && effective.output === expected.output);
+				if (applied) {
 					appliedModels[modelId] = { limit: expected };
 					if (change.detected) appliedDetected.push([modelId, change.context]);
 					if (change.output === undefined) appliedReserved.push([modelId, expected.output]);

@@ -265,7 +265,7 @@ describe("the reply-highlight point", () => {
 
 		await page.getByTestId("chat-message-action-read").click();
 		await expect.element(page.getByTestId("shell-takeover")).toBeVisible();
-		const focusContent = () => page.getByTestId("chat-focus-content").element();
+		const focusContent = () => page.getByTestId("reading-mode-content").element();
 		await expect
 			.poll(() =>
 				paintedRanges().some(

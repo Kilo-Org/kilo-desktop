@@ -570,7 +570,7 @@ describe("the selection-action point", () => {
 
 		await page.getByTestId("chat-message-action-read").click();
 		await expect.element(page.getByTestId("shell-takeover")).toBeVisible();
-		const focus = page.getByTestId("chat-focus-content");
+		const focus = page.getByTestId("reading-mode-content");
 		const paragraph = focus
 			.getByText("We should keep the return URL in the session.")
 			.first()

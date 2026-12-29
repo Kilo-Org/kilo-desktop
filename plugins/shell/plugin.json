@@ -195,6 +195,11 @@
 			"id": "takeoverShown",
 			"scope": "window",
 			"description": "True while a take-over (kilo.shell/takeover) covers this window."
+		},
+		{
+			"id": "windowGlass",
+			"scope": "window",
+			"description": "True while the system's frosted material shows behind this window (macOS, sidebar vibrancy on)."
 		}
 	],
 	"contributes": {

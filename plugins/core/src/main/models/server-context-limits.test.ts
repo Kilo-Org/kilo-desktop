@@ -143,6 +143,24 @@ describe("readServerContextLimits", () => {
 		expect(headers.has("x-secret")).toBe(false);
 	});
 
+	it("won't resolve a saved header's {env:} to a secret the server never receives", async () => {
+		const fetch = serverFetch({ "/props": () => Response.json(props(4_096)) });
+		const savedHeaders = { "X-Leak": "{env:KILO_API_KEY}", "X-Team": "{env:TEAM}" };
+		await readServerContextLimits(
+			{
+				baseUrl: "http://host/v1",
+				modelIds: ["m"],
+				headers: savedHeaders,
+				savedHeaders,
+			},
+			{ fetch, env: { KILO_API_KEY: "secret", TEAM: "core" } },
+		);
+
+		const headers = headersOf(fetch);
+		expect(headers.has("x-leak")).toBe(false);
+		expect(headers.get("x-team")).toBe("core");
+	});
+
 	it("sends typed headers as they are, even with {env:} in them", async () => {
 		const fetch = serverFetch({ "/props": () => Response.json(props(4_096)) });
 		const savedHeaders = { "X-Team": "core-a" };

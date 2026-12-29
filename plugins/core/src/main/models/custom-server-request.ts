@@ -1,5 +1,7 @@
 import type { CustomAiProviderApiFormat } from "../../contracts";
 
+import { scrubInheritedServerEnv } from "../server-env-policy";
+
 /** How kilo.core itself asks a custom AI provider's server something, as Kilo's chats would. */
 
 export interface CustomServer {
@@ -34,7 +36,12 @@ export function serverBase(baseUrl: string): string | undefined {
 	return url.origin + url.pathname.replace(/\/+$/, "");
 }
 
-/** The value with its `{env:NAME}`s filled in; undefined when one isn't set. */
+/**
+ * The value with its `{env:NAME}`s filled in; undefined when one isn't set.
+ * Resolved against the scrubbed server environment, so a saved header can't
+ * read a secret the Kilo server itself never receives (`KILO_API_KEY`,
+ * `KILO_CONFIG_CONTENT`, the WebMCP relay token, …).
+ */
 function withEnv(value: string, env: NodeJS.ProcessEnv): string | undefined {
 	let complete = true;
 	const filled = value.replace(/\{env:([^}]+)\}/g, (_, name: string) => {
@@ -93,7 +100,7 @@ export async function requestServer(
 		throw new Error("Refusing to send a provider's credentials to another origin");
 	}
 	const response = await fetch(url, {
-		headers: requestHeaders(server, env),
+		headers: requestHeaders(server, scrubInheritedServerEnv(env)),
 		// The key and headers are for this server, not wherever it points.
 		redirect: "error",
 		signal: AbortSignal.timeout(timeoutMs),

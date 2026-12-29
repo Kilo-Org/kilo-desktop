@@ -269,6 +269,8 @@ export function CustomProviderForm({
 	const [headerDraftError, setHeaderDraftError] = useState<string | null>(null);
 	const [localError, setLocalError] = useState<string | null>(null);
 	const [apiKeyChanged, setApiKeyChanged] = useState(false);
+	/** Whether saved headers were cleared for an origin change, so any headers now are the person's. */
+	const [headersEnteredForOrigin, setHeadersEnteredForOrigin] = useState(false);
 	const [advancedOpen, setAdvancedOpen] = useState(() =>
 		existing ? Object.keys(existing.headers ?? {}).length > 0 : false,
 	);
@@ -431,7 +433,11 @@ export function CustomProviderForm({
 		}
 		const provider = toCustomAiProvider(
 			{ ...form, models, headers },
-			{ aiProviderId, apiKey: apiKeyParam },
+			{
+				aiProviderId,
+				apiKey: apiKeyParam,
+				explicitHeaders: originChanged && headersEnteredForOrigin,
+			},
 		);
 		if ("error" in provider) {
 			setLocalError(provider.error);
@@ -588,6 +594,7 @@ export function CustomProviderForm({
 									urlOrigin(value) !== savedOrigin;
 								if (leavingOrigin) {
 									setApiKeyChanged(false);
+									setHeadersEnteredForOrigin(true);
 									setForm((current) =>
 										withoutStaleDetectedContexts({
 											...current,

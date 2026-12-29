@@ -323,7 +323,11 @@ export function serverConnection(
  */
 export function toCustomAiProvider(
 	form: CustomProviderFormState,
-	input: { readonly aiProviderId: string; readonly apiKey: string | undefined },
+	input: {
+		readonly aiProviderId: string;
+		readonly apiKey: string | undefined;
+		readonly explicitHeaders?: boolean;
+	},
 ): { value: CustomAiProvider } | { error: string } {
 	const name = form.name.trim();
 	if (!name) return { error: "Enter a provider name" };
@@ -341,6 +345,7 @@ export function toCustomAiProvider(
 		apiFormat: form.apiFormat,
 		...(input.apiKey !== undefined ? { apiKey: input.apiKey } : {}),
 		...(headers ? { headers } : {}),
+		...(headers && input.explicitHeaders ? { explicitHeaders: true } : {}),
 		models: models.map((model) => ({
 			modelId: model.id.trim(),
 			name: model.name ?? modelLabel(model.id.trim()),

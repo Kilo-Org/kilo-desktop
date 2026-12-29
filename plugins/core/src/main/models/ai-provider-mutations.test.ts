@@ -177,6 +177,33 @@ describe("saveCustomAiProvider", () => {
 		expect(fake.calls.update).toHaveLength(1);
 	});
 
+	it("accepts an identical header re-entered for a changed origin", async () => {
+		const fake = createFakeKiloClient({
+			config: {
+				provider: {
+					"my-provider": {
+						npm: "@ai-sdk/openai-compatible",
+						name: "My Provider",
+						options: { baseURL: "https://example.com/v1", headers: { "X-Team": "core" } },
+						models: { "model-1": { name: "Model One" } },
+					},
+				},
+			},
+		});
+		await saveCustomAiProvider(fake.client, {
+			...custom,
+			baseUrl: "https://other.example/v1",
+			apiKey: "new-key",
+			headers: { "X-Team": "core" },
+			explicitHeaders: true,
+		});
+		expect(fake.calls.set).toEqual([{ aiProviderId: "my-provider", key: "new-key" }]);
+		expect(fake.calls.update).toHaveLength(1);
+		const providers = fake.config.provider ?? {};
+		const options = (providers["my-provider"] as { options: Record<string, unknown> }).options;
+		expect(options.headers).toEqual({ "X-Team": "core" });
+	});
+
 	it("rejects preserving a key on an origin change even when provider.list omits the provider", async () => {
 		const fake = createFakeKiloClient({
 			config: {

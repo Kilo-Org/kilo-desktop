@@ -229,6 +229,12 @@ export const customAiProviderSchema = z.object({
 	/** Omit to keep the stored key; empty to remove it. */
 	apiKey: z.string().optional(),
 	headers: z.record(z.string().trim().min(1), z.string().trim().min(1)).optional(),
+	/**
+	 * The headers were entered for `baseUrl` itself, not carried over from a
+	 * saved provider: after an origin change, equal saved values are an explicit
+	 * re-entry.
+	 */
+	explicitHeaders: z.boolean().optional(),
 	models: z
 		.array(
 			z.object({

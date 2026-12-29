@@ -104,7 +104,12 @@ export async function saveCustomAiProvider(
 	const entry = toKiloProviderEntry(provider, existing);
 	if ("error" in entry) throw new KernelError("VALIDATION", entry.error);
 
-	assertChangedOriginIsExplicit(existing, entry.value, provider.apiKey);
+	assertChangedOriginIsExplicit(
+		existing,
+		entry.value,
+		provider.apiKey,
+		provider.explicitHeaders === true,
+	);
 
 	const key = resolveApiKeyChange(provider.apiKey);
 	if (key.mode === "set") await client.setApiKey(id, key.key);
@@ -190,6 +195,7 @@ function assertChangedOriginIsExplicit(
 		readonly options: { readonly baseURL: string; readonly headers?: Record<string, string> };
 	},
 	apiKey: string | undefined,
+	explicitHeaders: boolean,
 ): void {
 	const oldOptions =
 		isRecord(existing) && isRecord(existing.options)
@@ -213,6 +219,7 @@ function assertChangedOriginIsExplicit(
 			"The server's address changed. Enter the API key for the new server, or remove the stored key.",
 		);
 	}
+	if (explicitHeaders) return;
 	const oldHeaders = isRecord(oldOptions.headers) ? oldOptions.headers : {};
 	const carried = Object.entries(next.options.headers ?? {})
 		.filter(([name, value]) =>

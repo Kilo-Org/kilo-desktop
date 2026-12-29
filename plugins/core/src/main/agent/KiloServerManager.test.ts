@@ -72,7 +72,6 @@ function createHarness(overrides: Partial<KiloServerManagerOptions> = {}) {
 		configDirectory: "/tmp/kilo-test-runtime/config/kilo",
 		managedPluginDirectory: "/tmp/kilo-test-runtime/kilo-plugins",
 		stateDirectory: "/tmp/kilo-test-state",
-		environment: { PATH: "/bin", NODE_OPTIONS: "--inspect", LD_PRELOAD: "bad.so" },
 		platform: "linux",
 		spawn,
 		fetch,
@@ -87,6 +86,7 @@ function createHarness(overrides: Partial<KiloServerManagerOptions> = {}) {
 		healthRetryDelayMs: 1,
 		shutdownTimeoutMs: 2,
 		logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+		environment: { PATH: "/bin", NODE_OPTIONS: "--inspect", LD_PRELOAD: "bad.so" },
 		corsOrigins: ["kilo-desktop://app", "kilo-desktop-dev://app"],
 		...overrides,
 	});
@@ -1333,7 +1333,10 @@ describe("owned config environment", () => {
 	});
 
 	it("requires approval for archive commands and secret reads in Desktop's inline config", async () => {
-		const { manager, spawn } = createHarness({ environment: { PATH: "/bin" } });
+		// Isolate XDG so the host's real ~/.config/kilo can't add bash rules here.
+		const { manager, spawn } = createHarness({
+			environment: { PATH: "/bin", XDG_CONFIG_HOME: path.join(tmpdir(), "kilo-test-no-config") },
+		});
 		onTestFinished(() => manager.dispose());
 
 		await manager.ensureRunning();

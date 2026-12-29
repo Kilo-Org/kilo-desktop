@@ -24,6 +24,7 @@ describe("shell glass", () => {
 	afterEach(() => {
 		document.body.replaceChildren();
 		delete root.dataset.theme;
+		delete root.dataset.windowGlass;
 		root.removeAttribute("style");
 	});
 
@@ -31,6 +32,7 @@ describe("shell glass", () => {
 		"thins the tint behind glass content and nowhere else (%s)",
 		(theme) => {
 			if (theme === "dark") root.dataset.theme = "dark";
+			root.dataset.windowGlass = "";
 			const usual = windowTint();
 			const { page, content } = showGlassContent();
 
@@ -49,4 +51,20 @@ describe("shell glass", () => {
 			expect(cutOut().content).toBe("none");
 		},
 	);
+
+	it("leaves the tint alone in a window with no glass behind it", () => {
+		const usual = windowTint();
+		showGlassContent();
+		expect(windowTint()).toBe(usual);
+		expect(cutOut().content).toBe("none");
+	});
+
+	it("ignores glass content that is itself hidden", () => {
+		root.dataset.windowGlass = "";
+		const usual = windowTint();
+		const { content } = showGlassContent();
+		content.hidden = true;
+		expect(windowTint()).toBe(usual);
+		expect(cutOut().content).toBe("none");
+	});
 });

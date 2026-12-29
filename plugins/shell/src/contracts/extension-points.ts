@@ -36,7 +36,7 @@ export const SHELL_CANVAS_ATTRIBUTE = "data-shell-canvas";
 
 /**
  * Put on content that wants what is behind the window to show through it:
- * while it is in the page and not under a `hidden` element, the window's tint
+ * while it is in the page and not `hidden` or under a `hidden` element, the window's tint
  * thins behind it, and only there. One element at a time. Has no effect while
  * `WINDOW_GLASS_KEY` is false.
  */

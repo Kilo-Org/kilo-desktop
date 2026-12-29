@@ -61,6 +61,7 @@ export function startThemeRuntime(sdk: PluginSdk): void {
 				preferences.sidebarVibrancy &&
 				sdk.context.get("kernel/desktop") &&
 				sdk.context.get("kernel/mac");
+			document.documentElement.toggleAttribute("data-window-glass", next);
 			if (next === glass) return;
 			glass = next;
 			sdk.context.set("windowGlass", next);
@@ -156,10 +157,8 @@ function applyToDocument(preferences: AppearanceState, mode: ResolvedColorScheme
 	}
 	style.textContent = themeCss({ themeId: preferences.themeId, accentId: preferences.accentId });
 
-	for (const opacity of ["--shell-glass-opacity", "--shell-glass-content-opacity"]) {
-		if (preferences.sidebarVibrancy) root.style.removeProperty(opacity);
-		else root.style.setProperty(opacity, "100%");
-	}
+	if (preferences.sidebarVibrancy) root.style.removeProperty("--shell-glass-opacity");
+	else root.style.setProperty("--shell-glass-opacity", "100%");
 
 	const sizes = normalizeTextSizes(preferences.textSizes);
 	root.style.setProperty(TEXT_SIZE_CSS_VARS.ui, `${sizes.ui}px`);

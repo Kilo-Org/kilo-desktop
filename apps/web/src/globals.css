@@ -133,14 +133,15 @@ html {
 /* Content marked with SHELL_GLASS_ATTRIBUTE ([data-shell-glass]) gets a thinner tint than the
    rest of the window. The tint can't be lifted from inside the content, so `html` stops painting
    it and one box behind the page does: laid over the content by anchor, thin inside, with a
-   window-sized shadow as the usual tint around it. */
+   window-sized shadow as the usual tint around it. Only in windows with glass to show, which
+   the theme runtime marks with [data-window-glass]. */
 html {
 	--shell-glass-content-opacity: 35%;
 }
-[data-shell-glass]:not([hidden] *) {
+[data-shell-glass]:not([hidden], [hidden] *) {
 	anchor-name: --shell-glass;
 }
-html:has([data-shell-glass]:not([hidden] *)) {
+html[data-window-glass]:has([data-shell-glass]:not([hidden], [hidden] *)) {
 	background: transparent;
 
 	& body::after {

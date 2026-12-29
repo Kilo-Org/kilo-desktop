@@ -93,8 +93,23 @@ export function SidebarAccount() {
 
 	if (auth.signedIn === false) {
 		const fenced = Boolean(auth.signOutError);
-		const expired = auth.signInExpired;
+		const expired = auth.signInExpired || auth.storeError?.canSignOut === true;
+		const storeBlocked = Boolean(auth.storeError && !auth.storeError.canSignOut);
 		const finishSignOut = fenced || expired;
+		if (storeBlocked && !finishSignOut) {
+			return (
+				<Button
+					type="button"
+					variant="outline"
+					className="min-w-0 flex-1"
+					onClick={openAccountSettings}
+					data-qa-id="sidebar-kilo-store-error"
+				>
+					<CircleAlertIcon data-icon="inline-start" />
+					Account unavailable
+				</Button>
+			);
+		}
 		const reconnect = auth.legacyAccount && !finishSignOut;
 		return (
 			<Button

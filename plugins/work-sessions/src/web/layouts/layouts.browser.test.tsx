@@ -545,6 +545,41 @@ describe("layout presets menu", () => {
 		await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
 	});
 
+	it("keeps the manage dialog steady while the default changes", async () => {
+		await renderLayouts({
+			panes: withPanes([pane("a")]),
+			layouts: { presets: [coding], defaultPresetId: null },
+		});
+		await menu().click();
+		await page.getByTestId("chat-layout-manage").click();
+		const star = page.getByTestId("chat-layout-set-default-coding");
+		await expect.element(star).toBeVisible();
+
+		const dialog = page.getByRole("dialog").element() as HTMLElement;
+		const initialHeight = dialog.offsetHeight;
+		const heights = new Set<number>();
+		const disabledCounts = new Set<number>();
+		const observer = new MutationObserver(() => {
+			heights.add(dialog.offsetHeight);
+			disabledCounts.add(dialog.querySelectorAll(":disabled").length);
+		});
+		observer.observe(dialog, {
+			attributes: true,
+			characterData: true,
+			childList: true,
+			subtree: true,
+		});
+
+		await star.click();
+		await expect.element(star).toHaveAttribute("aria-pressed", "true");
+		await star.click();
+		await expect.element(star).toHaveAttribute("aria-pressed", "false");
+		observer.disconnect();
+
+		expect([...heights]).toEqual([initialHeight]);
+		expect([...disabledCounts]).toEqual([0]);
+	});
+
 	it("updates a preset from the current panes, keeping the default", async () => {
 		const { calls, layoutsState, sink } = await renderLayouts({
 			panes: withPanes([pane("a")]),

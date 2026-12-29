@@ -1,4 +1,5 @@
 import { execFileSync, spawnSync } from "node:child_process";
+import { mkdirSync } from "node:fs";
 import path from "node:path";
 
 import { logger } from "@anaconda/playwright-utils/custom-logger";
@@ -69,9 +70,14 @@ export function profileKiloLogDirectory(userDataDir: string): string {
  * only on first notebook use.
  *
  * The CLI reads `~/.kilo` / `~/.kilocode` config and rules from its home
- * directory, not XDG; `KILO_TEST_HOME` gives each profile its own. Its log
- * level (shared with Desktop's main-process logger) is DEBUG so the attached
- * `kilo-cli.log` records instance bootstrap steps with timestamps.
+ * directory, not XDG; `KILO_TEST_HOME` gives each profile its own. On Windows,
+ * Kilo CLI >= 7.11 also places the UTS account store at
+ * `<KILO_TEST_HOME>\kilo-uts` and only creates the leaf `kilo-uts` directory,
+ * refusing with `store_unavailable` (which also blocks anonymous Kilo Gateway
+ * catalog loading) when `KILO_TEST_HOME` itself does not yet exist — so the
+ * directory is pre-created here. Its log level (shared with Desktop's
+ * main-process logger) is DEBUG so the attached `kilo-cli.log` records
+ * instance bootstrap steps with timestamps.
  *
  * `HOME`/`USERPROFILE` stay intact: the app resolves `~/` for workspace
  * folder suggestions. These keys win over anything inherited or added to CI
@@ -82,6 +88,8 @@ export function packagedAppLaunchEnv(
 	env: NodeJS.ProcessEnv = process.env,
 ): Record<string, string> {
 	const xdg = profileXdgDirectories(userDataDir);
+	const kiloHome = path.join(userDataDir, "kilo-home");
+	mkdirSync(kiloHome, { recursive: true });
 	const gatewayUrl = env[KILO_GATEWAY_STUB_URL_ENV];
 	return {
 		...Object.fromEntries(
@@ -100,7 +108,7 @@ export function packagedAppLaunchEnv(
 		KILO_DISABLE_MODELS_FETCH: "1",
 		// Never inherit a gateway URL when setup has not started the stub.
 		KILO_API_URL: gatewayUrl || "http://127.0.0.1:1",
-		KILO_TEST_HOME: path.join(userDataDir, "kilo-home"),
+		KILO_TEST_HOME: kiloHome,
 		KILO_LOG_LEVEL: "DEBUG",
 		npm_config_offline: "true",
 		npm_config_cache: path.join(userDataDir, "npm-cache"),

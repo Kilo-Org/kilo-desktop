@@ -33,6 +33,7 @@ import {
 	type WorkSessionPanes,
 	type Workspace,
 } from "@kilo-desktop/plugin-work-sessions/contracts";
+import { activateReadingMode } from "@kilo-desktop/plugin-work-sessions/testing";
 
 import { AGENT_PANE_KIND } from "../contracts";
 
@@ -433,16 +434,19 @@ export type FakeWorkSessionsMain = ReturnType<typeof fakeWorkSessionsMain>;
  * kilo.work-sessions' per-window `window` object with `workSessionId` open
  * (or none), and the `workSessionActive` key; `openWorkSession`,
  * `openPane` and the `edit-workspace` command are recorded. A pop-out has
- * none, as in kilo.work-sessions.
+ * none, as in kilo.work-sessions. Reading Mode is the real one.
  */
 export function fakeWorkSessionsWindow(workSessionId: string | null) {
 	const calls = {
 		openWorkSession: vi.fn<(workSessionId: string) => void>(),
+		/** Work sessions `openWorkSession` was asked to lay out with the default layout. */
+		applyDefaultLayout: vi.fn<(workSessionId: string) => void>(),
 		openPane: vi.fn<(kind: string) => void>(),
 		editWorkspace: vi.fn<(input: unknown) => void>(),
 	};
 	const entry: PluginEntry = definePlugin({
 		register(sdk) {
+			activateReadingMode(sdk);
 			if (sdk.context.get("kernel/secondaryWindow")) return;
 			const window: DomainObjectProvider<typeof WorkSessionsWindow> = sdk.domainObjects.provide(
 				WorkSessionsWindow,
@@ -457,6 +461,7 @@ export function fakeWorkSessionsWindow(workSessionId: string | null) {
 						setFocus: ({ focus }) => window.setState({ ...window.state, focus }),
 						openWorkSession: (input) => {
 							calls.openWorkSession(input.workSessionId);
+							if (input.applyDefaultLayout) calls.applyDefaultLayout(input.workSessionId);
 							window.setState({ ...window.state, activeWorkSessionId: input.workSessionId });
 							sdk.context.set("workSessionActive", true);
 						},

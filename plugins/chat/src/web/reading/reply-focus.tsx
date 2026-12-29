@@ -8,8 +8,9 @@ import { BookOpenIcon } from "lucide-react";
 import { useEffect, useRef, useState, type FC } from "react";
 import { createPortal } from "react-dom";
 
-import { useContextKey } from "@kilo-desktop/kernel/web";
+import { TOGGLE_READING_MODE_COMMAND } from "@kilo-desktop/plugin-work-sessions/contracts";
 import { Kbd } from "@kilo-desktop/ui/components/kbd";
+import { usePaneReadingView, useReadablePane } from "@kilo-desktop/ui/lib/reading/pane-reading";
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
 import type { MessageActionStateProps, ReplyHighlightTarget } from "../../contracts";
@@ -19,20 +20,16 @@ import { MarkdownText } from "../thread/markdown-text";
 import { formatTurnDuration, useTurnStartedAt } from "../thread/working-indicator";
 import { createActivityGroupBy, createTurnWorkGroupBy } from "../tools/activity-grouping";
 import {
+	chatBlockIndex,
+	chatTargetOf,
 	replyBlocks,
 	replyTargetNearMiddle,
 	revealReplyBlock,
 	type ChatFocusTarget,
 } from "./chat-focus";
-import {
-	useChatReading,
-	useFocusContainer,
-	useFocusSession,
-	useFocusToastSlot,
-} from "./chat-reading";
-import { PaneFocusRail, TOGGLE_FOCUS, replyTargetFromRail } from "./reading-ui";
+import { useChatReading } from "./chat-reading";
+import { PaneFocusRail, replyTargetFromRail } from "./reading-ui";
 import { useReplyHighlightPainter } from "./reply-highlights";
-import { useFocusSource } from "./use-focus-source";
 import { useShortcutLabel } from "./use-shortcut-label";
 
 const VIEWPORT = '[data-slot="aui_thread-viewport"]';
@@ -73,22 +70,23 @@ export function useTranscriptReading(column: HTMLElement | null) {
 		return { blockCount: message ? replyBlocks(message).length : 0, streaming: isRunning };
 	};
 
-	useFocusSource({
-		kind: "reply",
+	useReadablePane<ChatFocusTarget>(context?.pane, {
 		available: hasReply,
 		targetNearMiddle: () => replyTargetNearMiddle(viewport()),
 		reveal: (target) => {
 			if (target.kind === "reply") revealReplyBlock(viewport(), target.messageId, target.block);
 		},
-		entryContext: (target) => entryContext(target),
+		entryContext,
+		blockOf: (target, blocks) =>
+			target.kind === "reply" ? chatBlockIndex(blocks, target) : target.block,
+		targetOf: chatTargetOf,
 	});
 
 	const enter = (source: "rail" | "action-bar", target = replyTargetNearMiddle(viewport())) => {
-		if (!context || !target || target.kind !== "reply") return;
-		void context.reading.enter(context, target, source, entryContext(target));
+		if (target?.kind === "reply") void context?.pane?.enter(target, source);
 	};
 
-	return { available: Boolean(context) && hasReply, enter };
+	return { available: Boolean(context?.pane) && hasReply, enter };
 }
 
 export type EnterTranscriptFocus = ReturnType<typeof useTranscriptReading>["enter"];
@@ -116,21 +114,11 @@ export const ReadReplyButton: FC<MessageActionStateProps> = ({ children }) => {
 	const lastReply = useAuiState(isLastReply);
 	const hasText = useAuiState(messageHasReplyText);
 	const messageId = useAuiState((state) => state.message.id);
-	const isRunning = useAuiState((state) => state.thread.isRunning);
-	const context = useChatReading();
-	const secondary = useContextKey("kernel/secondaryWindow");
-	const shortcut = useShortcutLabel(TOGGLE_FOCUS);
-	const hidden = !context || Boolean(secondary) || !lastReply || !hasText;
+	const pane = useChatReading()?.pane;
+	const shortcut = useShortcutLabel(TOGGLE_READING_MODE_COMMAND);
+	const hidden = !pane || !lastReply || !hasText;
 
-	const enter = () => {
-		if (!context) return;
-		const messageRoot = document.querySelector(`[data-message-id="${CSS.escape(messageId)}"]`);
-		const blockCount = messageRoot ? replyBlocks(messageRoot).length : 0;
-		void context.reading.enter(context, { kind: "reply", messageId, block: 0 }, "action-bar", {
-			blockCount,
-			streaming: isRunning,
-		});
-	};
+	const enter = () => void pane?.enter({ kind: "reply", messageId, block: 0 }, "action-bar");
 
 	return children({
 		icon: BookOpenIcon,
@@ -153,13 +141,10 @@ export const ReadReplyButton: FC<MessageActionStateProps> = ({ children }) => {
  */
 export const ReplyFocusPortal: FC<{ targets: readonly ReplyHighlightTarget[] }> = ({ targets }) => {
 	const context = useChatReading();
-	const session = useFocusSession(context?.reading);
-	const container = useFocusContainer(context?.reading);
-	const reading = context?.reading;
-	const toastSlot = useFocusToastSlot(reading);
-	const readingChat = session?.paneId === context?.paneId && session?.target.kind === "reply";
-	useReplyHighlightPainter(readingChat ? container : null, targets);
-	if (!context || !readingChat || !container) return null;
+	const view = usePaneReadingView(context?.pane);
+	const container = view?.container ?? null;
+	useReplyHighlightPainter(container, targets);
+	if (!context || !container) return null;
 	return createPortal(
 		<SavedLayer
 			saved={context.reading.saved}
@@ -167,7 +152,7 @@ export const ReplyFocusPortal: FC<{ targets: readonly ReplyHighlightTarget[] }> 
 			chatId={context.chatId}
 			root={container}
 			surface="focus"
-			toastSlot={toastSlot}
+			toastSlot={view?.toastSlot ?? null}
 			canView
 		>
 			<ThreadPrimitive.Messages>
@@ -277,7 +262,7 @@ const FocusReplyMessage: FC = () => {
 		: createTurnWorkGroupBy(parts, { hiddenPlanCallIds });
 	const wasRunning = useRef(running);
 	useEffect(() => {
-		if (wasRunning.current && !running) context?.reading.noteReplyFinished();
+		if (wasRunning.current && !running) context?.pane?.noteFinished();
 		wasRunning.current = running;
 	}, [context, running]);
 	return (

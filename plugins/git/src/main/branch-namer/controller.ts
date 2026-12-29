@@ -41,7 +41,15 @@ export interface BranchNamerDeps {
 	}): Promise<{ branch: string } | null>;
 	hasCopyWork(input: { directory: string; baseBranch?: string }): Promise<boolean>;
 	/** Records the new branch on the work session (and so its chats); failures are the caller's to log. */
-	renamed(input: { chatId: string; workSessionId: string; branch: string }): Promise<void>;
+	renamed(input: {
+		chatId: string;
+		workSessionId: string;
+		directory: string;
+		branch: string;
+		previous: string;
+	}): Promise<void>;
+	/** `namings` may answer differently now. */
+	changed?(): void;
 	readonly progress: {
 		load(): ArmedChats;
 		save(armed: ArmedChats): void;
@@ -55,6 +63,8 @@ export interface BranchNamer {
 	/** Every message sent to a chat: counts, dispatches, disarms. */
 	prompt(input: { chatId: string; text: string; model?: BranchNamerModel | undefined }): void;
 	turnEnded(chatId: string): void;
+	/** Armed chats, eligible or not, and whether each is being named now. */
+	namings(): readonly { readonly chatId: string; readonly naming: boolean }[];
 	/** Drops a chat for good (its session is gone). */
 	forget(chatId: string): void;
 	dispose(): void;
@@ -89,10 +99,18 @@ export function createBranchNamer(deps: BranchNamerDeps): BranchNamer {
 	const armed = new Map<string, ArmedProgress>(Object.entries(deps.progress.load()));
 	const requests = new Map<string, AbortController>();
 	const pending = new Map<string, string>();
+	/** Chats a name is being generated or applied for; a work probe is not that yet. */
+	const naming = new Set<string>();
 	let disposed = false;
 
 	const log = (message: string) => deps.log?.(message);
-	const save = () => deps.progress.save(Object.fromEntries(armed));
+	const changed = () => {
+		if (!disposed) deps.changed?.();
+	};
+	const save = () => {
+		deps.progress.save(Object.fromEntries(armed));
+		changed();
+	};
 
 	const update = (chatId: string, patch: Partial<ArmedProgress>) => {
 		const state = armed.get(chatId);
@@ -103,6 +121,7 @@ export function createBranchNamer(deps: BranchNamerDeps): BranchNamer {
 
 	const disarm = (chatId: string): void => {
 		pending.delete(chatId);
+		naming.delete(chatId);
 		requests.get(chatId)?.abort();
 		requests.delete(chatId);
 		if (armed.delete(chatId)) save();
@@ -119,12 +138,16 @@ export function createBranchNamer(deps: BranchNamerDeps): BranchNamer {
 		} catch (error) {
 			if (!request.signal.aborted) log(`Skipped automatic branch naming: ${error}`);
 		} finally {
-			if (requests.get(chatId) === request) requests.delete(chatId);
+			if (requests.get(chatId) === request) {
+				requests.delete(chatId);
+				if (naming.delete(chatId)) changed();
+			}
 		}
 	};
 
 	const applyRename = async (chatId: string, generated: string): Promise<void> => {
 		if (disposed || !armed.has(chatId)) return;
+		naming.add(chatId);
 		// Re-read: the generation ran async and the chat may have gained a sibling since.
 		const target = deps.target(chatId);
 		if (!target) {
@@ -140,13 +163,21 @@ export function createBranchNamer(deps: BranchNamerDeps): BranchNamer {
 		// Before recording: a failed record must never leave the chat renameable twice.
 		disarm(chatId);
 		await deps
-			.renamed({ chatId, workSessionId: target.workSessionId, branch: renamed.branch })
+			.renamed({
+				chatId,
+				workSessionId: target.workSessionId,
+				directory: target.directory,
+				branch: renamed.branch,
+				previous: target.currentBranch,
+			})
 			.catch((error: unknown) => {
 				log(`Renamed the branch to ${renamed.branch} but could not record it: ${error}`);
 			});
 	};
 
 	const generate = async (chatId: string, prompt: string, signal: AbortSignal): Promise<void> => {
+		naming.add(chatId);
+		changed();
 		const model = armed.get(chatId)?.model;
 		const branch = await deps.generate({ chatId, prompt, ...(model ? { model } : {}) });
 		if (!branch || signal.aborted || !armed.has(chatId)) return;
@@ -232,6 +263,12 @@ export function createBranchNamer(deps: BranchNamerDeps): BranchNamer {
 			generateOnIdle(chatId, state);
 		},
 
+		namings: () =>
+			[...armed.keys()].map((chatId) => ({
+				chatId,
+				naming: naming.has(chatId) || pending.has(chatId),
+			})),
+
 		forget: (chatId) => disarm(chatId),
 
 		dispose() {
@@ -239,6 +276,7 @@ export function createBranchNamer(deps: BranchNamerDeps): BranchNamer {
 			for (const request of requests.values()) request.abort();
 			requests.clear();
 			pending.clear();
+			naming.clear();
 		},
 	};
 }

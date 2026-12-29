@@ -22,6 +22,11 @@
 		"kilo.shell/menu-item": "optional",
 		"kilo.shell/navigation": "optional",
 		"kilo.shell/notifications": "optional",
+		"kilo.shell/takeover": "optional",
+		"kilo.shell/theme": "optional",
+		"kilo.shell/reading": "optional",
+		"kilo.shell/reading-presets": "optional",
+		"kilo.shell/reading-usage": "optional",
 		"kernel/windows": "optional",
 		"kernel/clipboard": "optional",
 		"kernel/notifications": "optional",
@@ -57,6 +62,11 @@
 			"id": "workspaceActive",
 			"scope": "window",
 			"description": "True while the session list is focused on one workspace."
+		},
+		{
+			"id": "readingAvailable",
+			"scope": "window",
+			"description": "True while the active pane in this window can be read in Reading Mode, or Reading Mode is open."
 		},
 		{
 			"id": "paneTargetActive",
@@ -114,6 +124,11 @@
 			"id": "window",
 			"home": "renderer",
 			"description": "This window's view of the work sessions: focused workspace, open work session or work sessions view, and opening panes."
+		},
+		{
+			"id": "reading-mode",
+			"home": "renderer",
+			"description": "What this window is reading full-window, and when that ends."
 		},
 		{
 			"id": "layout-presets",
@@ -305,6 +320,12 @@
 					"id": "work-sessions"
 				}
 			],
+			"kilo.shell/takeover": [
+				{
+					"id": "reading-mode",
+					"title": "Reading"
+				}
+			],
 			"kilo.shell/dialog": [
 				{
 					"id": "workspace-dialogs",
@@ -413,6 +434,38 @@
 				}
 			],
 			"kernel/command": [
+				{
+					"id": "toggle-reading-mode",
+					"title": "Read",
+					"category": "Reading",
+					"order": 0,
+					"keybinding": {
+						"mac": "Mod+Shift+F",
+						"default": "Ctrl+Shift+F"
+					},
+					"when": {
+						"all": ["kilo.work-sessions/readingAvailable"],
+						"none": ["kernel/secondaryWindow"]
+					}
+				},
+				{
+					"id": "exit-reading-mode",
+					"title": "Exit reading",
+					"category": "Reading",
+					"order": 1,
+					"keybinding": "Escape",
+					"handledLocally": true,
+					"palette": false
+				},
+				{
+					"id": "move-in-reading-mode",
+					"title": "Move between paragraphs in reading mode",
+					"category": "Reading",
+					"order": 2,
+					"keybinding": ["ArrowUp", "ArrowDown"],
+					"handledLocally": true,
+					"palette": false
+				},
 				{
 					"id": "new-work-session",
 					"title": "New session",
@@ -1035,6 +1088,26 @@
 				}
 			],
 			"kernel/telemetry-event": [
+				{
+					"id": "focus-entered",
+					"name": "Focus Entered"
+				},
+				{
+					"id": "focus-exited",
+					"name": "Focus Exited"
+				},
+				{
+					"id": "focus-entry-failed",
+					"name": "Focus Entry Failed"
+				},
+				{
+					"id": "reading-control-opened",
+					"name": "Reading Control Opened"
+				},
+				{
+					"id": "reading-setting-changed",
+					"name": "Reading Setting Changed"
+				},
 				{
 					"id": "workspace-created",
 					"name": "Workspace Created"

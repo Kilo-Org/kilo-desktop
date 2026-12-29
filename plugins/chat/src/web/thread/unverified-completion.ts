@@ -17,6 +17,7 @@ export interface TurnPart {
 	readonly type: string;
 	readonly text?: string | undefined;
 	readonly toolName?: string | undefined;
+	readonly args?: unknown;
 	readonly result?: unknown;
 	readonly isError?: boolean | undefined;
 }
@@ -132,7 +133,8 @@ function proseLines(text: string): string[] {
 	return lines;
 }
 
-function sentences(text: string): string[] {
+/** The reply's prose as sentences, without Markdown marks. */
+export function sentences(text: string): string[] {
 	return proseLines(text)
 		.flatMap((line) => line.split(/(?<=[.!?;])\s+/))
 		.map((sentence) => sentence.replace(MARKDOWN_LINE_PREFIX, "").replaceAll(/[*_`]/g, "").trim())
@@ -154,7 +156,7 @@ export function claimsCompletion(text: string): boolean {
 	return sentences(text).some(sentenceClaimsCompletion);
 }
 
-function isWorkTool(toolName: string): boolean {
+export function isWorkTool(toolName: string): boolean {
 	if (isDelegationTool(toolName)) return true;
 	const category = getToolCategory(toolName);
 	// Unknown and MCP tools count as work, to avoid false flags.
@@ -209,7 +211,8 @@ export function isActionRefusal(
 	return reply !== undefined && !turnDidWork(parts) && refusesAction(reply);
 }
 
-function lastReplyText(parts: readonly TurnPart[]): string | undefined {
+/** The turn's final text, which follows its work. */
+export function lastReplyText(parts: readonly TurnPart[]): string | undefined {
 	for (let index = parts.length - 1; index >= 0; index--) {
 		const part = parts[index]!;
 		if (part.type === "text" && part.text?.trim()) return part.text;

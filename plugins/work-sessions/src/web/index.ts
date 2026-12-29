@@ -7,6 +7,7 @@ import { activateHome } from "./home";
 import { activateList } from "./list";
 import { activateNotifications } from "./notifications";
 import { activatePanes } from "./panes";
+import { activateReadingMode } from "./reading-mode";
 import { activateResourceActions } from "./resource-actions";
 import { activateSaved } from "./saved";
 import { activateSessionCleanupSettings } from "./session-cleanup";
@@ -27,6 +28,7 @@ export const workSessionsWebEntry = definePlugin({
 			: sdk;
 		activateCanvas(sdk);
 		activatePanes(windowSdk);
+		activateReadingMode(sdk);
 		activateViews(sdk);
 		activateSaved(sdk);
 		activateAttention(windowSdk);

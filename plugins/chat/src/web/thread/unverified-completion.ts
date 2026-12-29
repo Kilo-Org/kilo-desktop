@@ -8,7 +8,8 @@ import { getToolCategory, isDelegationTool } from "../tools/tool-categories";
  * states facts about the turn, so a rare false match is harmless. The note is
  * only shown for a chat-only model (coding tools off), where it also follows
  * an honest refusal ("I can't create the README.md file."), see
- * {@link isActionRefusal}.
+ * {@link isActionRefusal}. A model with tools gets no note: its claims are only
+ * counted (`completion-claimed`), to learn how often one is false first.
  */
 
 /** Structural view of an assistant-ui message part, so the helpers stay pure. */
@@ -56,6 +57,11 @@ export const COMPLETION_CLAIM_PATTERNS: readonly RegExp[] = [
 	// "Feature added", "Bug fixed", "Tests updated"
 	new RegExp(
 		String.raw`\b(?:feature|function|method|bug|fix|change|changes|tests?|file|files|component|code|implementation|endpoint|support|readme|docs)\s+(?:is\s+|are\s+|now\s+)?(?:${DONE_VERBS}|done)\b`,
+		"gi",
+	),
+	// "File kilo.txt created", but not "the file kilo.txt created by the build script"
+	new RegExp(
+		String.raw`\bfile\s+(?:named\s+|called\s+)?["'“‘]?[\w./\\~-]*\.\w+["'”’]?\s+(?:is\s+)?(?:now\s+)?(?:successfully\s+)?(?:${DONE_VERBS})\b(?!\s+by\s+(?:the|an?)\b)`,
 		"gi",
 	),
 	// A result line: "Added a retry option", "Fixed the parser"
@@ -212,14 +218,22 @@ function lastReplyText(parts: readonly TurnPart[]): string | undefined {
 }
 
 /**
- * A finished turn whose last reply claims completion with no work behind it.
- * Running, stopped, failed or waiting turns never qualify.
+ * A finished turn whose last reply claims completion, whether or not work
+ * backs it. Running, stopped, failed or waiting turns never qualify.
  */
-export function isUnverifiedCompletion(
+export function isCompletionClaim(
 	parts: readonly TurnPart[],
 	status: TurnStatus | undefined,
 ): boolean {
 	if (status?.type !== "complete") return false;
 	const reply = lastReplyText(parts);
-	return reply !== undefined && !turnDidWork(parts) && claimsCompletion(reply);
+	return reply !== undefined && claimsCompletion(reply);
+}
+
+/** A completion claim ({@link isCompletionClaim}) with no work behind it. */
+export function isUnverifiedCompletion(
+	parts: readonly TurnPart[],
+	status: TurnStatus | undefined,
+): boolean {
+	return !turnDidWork(parts) && isCompletionClaim(parts, status);
 }

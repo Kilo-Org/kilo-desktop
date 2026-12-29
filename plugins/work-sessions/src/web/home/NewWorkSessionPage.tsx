@@ -24,7 +24,6 @@ import {
 	type WorkSessionStarterProps,
 	type WorkspacesState,
 } from "../../contracts";
-import { useDefaultLayout } from "../shared/default-layout";
 import { registerNewWorkSessionStart } from "../shared/new-work-session-start";
 import { launchPane } from "../shared/pane-actions";
 import { usePaneKinds, type CanvasPaneKind } from "../shared/pane-kinds";
@@ -237,7 +236,6 @@ export function NewWorkSessionPage() {
 	const panes = useDomainObject(Panes);
 	const navigator = useDomainObject(WorkSessionsWindow);
 	const kinds = usePaneKinds();
-	const applyDefaultLayout = useDefaultLayout();
 	const { activeWorkspaceId } = useWorkspacePickerSource();
 	const isolation = useLauncherIsolation(activeWorkspaceId);
 	const creation = useSessionCreation(isolation);
@@ -253,9 +251,9 @@ export function NewWorkSessionPage() {
 		if (creation.busy()) return;
 		setStartingKind(kind?.id ?? null);
 		const open = async (workSessionId: string) => {
-			await navigator?.methods.openWorkSession({ workSessionId });
+			// Picking a tool is choosing what the session starts with, in place of the default layout.
+			await navigator?.methods.openWorkSession({ workSessionId, applyDefaultLayout: !kind });
 			if (kind && panes) await launchPane(panes, workSessionId, kind.id, kinds.layoutKindOf);
-			else if (!kind) await applyDefaultLayout(workSessionId);
 		};
 		creation
 			.create()
@@ -416,7 +414,10 @@ function startedSession(
 		branch: session.branch,
 		open: async () => {
 			try {
-				await navigator?.methods.openWorkSession({ workSessionId: session.id });
+				await navigator?.methods.openWorkSession({
+					workSessionId: session.id,
+					applyDefaultLayout: true,
+				});
 			} finally {
 				release();
 			}

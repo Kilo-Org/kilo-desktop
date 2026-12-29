@@ -1,6 +1,7 @@
 import type { DomainObjectContext, PluginSdk } from "@kilo-desktop/kernel";
 
 import type { WorkSessionsWindow } from "../../contracts";
+import { applyDefaultLayout } from "../shared/default-layout";
 import { resetListState } from "../shared/list-state";
 import { startFromNewWorkSessionPage } from "../shared/new-work-session-start";
 import { bindFailureReports } from "../shared/report-failure";
@@ -22,6 +23,7 @@ export function activateWindow(
 	const { ctx, showInPlace } = provideWorkSessionsWindow(sdk, {
 		openPane: (workSessionId, kind, placement) =>
 			openOrShowPane(sdk, workSessionId, kind, placement),
+		applyDefaultLayout: (workSessionId) => applyDefaultLayout(sdk, workSessionId),
 		startWithPane: (kind) => void startFromNewWorkSessionPage(kind),
 	});
 	implementWorkSessionCommands(sdk, showInPlace);

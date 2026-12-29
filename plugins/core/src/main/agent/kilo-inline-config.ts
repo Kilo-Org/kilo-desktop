@@ -75,9 +75,13 @@ export function guardPermission(
 ): Record<string, Record<string, PermissionAction>> {
 	const rules: Record<string, PermissionAction> = {};
 	for (const pattern of GUARD_PATTERNS) rules[pattern] = "ask";
-	// The person's denials come last, so a denied command stays denied.
+	// The person's denials come last, so a denied command stays denied. Delete
+	// before re-inserting: overwriting a key keeps its original position, which
+	// would leave a deny that shares a guard's pattern ahead of a later guard.
 	for (const [pattern, action] of Object.entries(mergeUserBash(userBash))) {
-		if (action === "deny") rules[pattern] = "deny";
+		if (action !== "deny") continue;
+		delete rules[pattern];
+		rules[pattern] = "deny";
 	}
 	return { "bash*": rules };
 }

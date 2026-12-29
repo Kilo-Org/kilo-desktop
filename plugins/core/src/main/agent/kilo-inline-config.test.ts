@@ -176,6 +176,17 @@ describe("Kilo inline config", () => {
 			);
 		});
 
+		it("keeps a deny denying even when its pattern is also a guard pattern", () => {
+			// `type foo.env:bar` matches both `type *.env*` and the later `type *env:*`.
+			const userBash = [{ "type *.env*": "deny" }];
+			expect(effective(userBash, "type foo.env:bar")).toBe("deny");
+			const rules = bashStar(userBash);
+			// The re-stated deny must come after every guard, not keep the guard's slot.
+			expect(Object.keys(rules).indexOf("type *.env*")).toBeGreaterThan(
+				Object.keys(rules).indexOf("type *env:*"),
+			);
+		});
+
 		it("keeps a deny whatever the case, as win32 matches", () => {
 			expect(effective([{ "CP *": "deny" }], "cp .env leaked.txt", true)).toBe("deny");
 		});

@@ -291,10 +291,10 @@ describe("the plan pane", () => {
 		await planPane().getByText("Patch the session check").hover();
 		await planPane().getByRole("button", { name: "Read from here" }).click();
 
-		const content = page.getByTestId("chat-focus-content");
+		const content = page.getByTestId("reading-mode-content");
 		await expect.element(content.getByText("Patch the session check")).toBeVisible();
 		await expect.element(content.getByTestId("chat-focus-plan")).toBeInTheDocument();
-		await expect.element(page.getByTestId("chat-reading-focus-trigger")).toBeVisible();
+		await expect.element(page.getByTestId("reading-mode-trigger")).toBeVisible();
 		await userEvent.keyboard("{Escape}");
 		await expect.element(page.getByTestId("shell-takeover")).not.toBeInTheDocument();
 	});

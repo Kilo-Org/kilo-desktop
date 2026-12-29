@@ -7,9 +7,11 @@ import {
 	AccordionItem,
 	AccordionTrigger,
 } from "@kilo-desktop/ui/components/accordion";
+import { Avatar, AvatarFallback, AvatarGroup } from "@kilo-desktop/ui/components/avatar";
 import { Button } from "@kilo-desktop/ui/components/button";
+import { cn } from "@kilo-desktop/ui/lib/utils";
 
-import type { Card } from "../contracts";
+import type { Card, Source } from "../contracts";
 import { GithubItem } from "./GithubItem";
 import { JiraIssue } from "./JiraIssue";
 import { SlackMessage } from "./SlackMessage";
@@ -37,15 +39,51 @@ function moveFocus(event: KeyboardEvent<HTMLButtonElement>, index: number, count
 		[next]?.focus();
 }
 
-function TaskSummary({ card }: { readonly card: Card }) {
+function cardSources(card: Card): Source[] {
+	const sources = new Set<Source>();
+	if (card.message) sources.add("slack");
+	for (const item of card.evidence) sources.add(item.source);
+	return [...sources];
+}
+
+// Each small avatar is 24px (`size-6`) with `-space-x-2` (8px overlap), plus 12px trigger padding and 12px gap.
+const sourceSlotWidth = ["", "w-6", "w-10", "w-14"] as const;
+const detailIndent = ["", "@sm:pl-12", "@sm:pl-16", "@sm:pl-20"] as const;
+
+function TaskSources({
+	sources,
+	className,
+}: {
+	readonly sources: readonly Source[];
+	readonly className?: string | undefined;
+}) {
+	return (
+		<AvatarGroup aria-hidden className={cn("shrink-0 *:data-[slot=avatar]:ring-pane", className)}>
+			{sources.map((source) => (
+				<Avatar key={source} size="sm">
+					<AvatarFallback className="text-foreground">
+						<SourceMark source={source} className="size-3.5" />
+					</AvatarFallback>
+				</Avatar>
+			))}
+		</AvatarGroup>
+	);
+}
+
+function TaskSummary({
+	card,
+	sources,
+	slotClassName,
+}: {
+	readonly card: Card;
+	readonly sources: readonly Source[];
+	readonly slotClassName?: string | undefined;
+}) {
 	const { message, title, why } = card;
 	const preview = why || (message && `From ${message.author}`);
 	return (
 		<>
-			<SourceMark
-				source={message ? "slack" : card.evidence[0]!.source}
-				className="mt-0.5 size-4.5"
-			/>
+			<TaskSources sources={sources} className={slotClassName} />
 			<span className="flex min-w-0 flex-1 flex-col gap-1">
 				<span className="text-pretty">{title}</span>
 				{preview && (
@@ -96,6 +134,8 @@ export function TaskQueue({ cards: ranked }: { readonly cards: Card[] }) {
 		else selections.delete(kernel);
 		setSelected(id);
 	}
+	const rows = cards.map((card) => ({ card, sources: cardSources(card) }));
+	const maxSources = Math.max(1, ...rows.map(({ sources }) => sources.length));
 	return (
 		<>
 			<Accordion
@@ -107,7 +147,7 @@ export function TaskQueue({ cards: ranked }: { readonly cards: Card[] }) {
 				onFocus={holdOrder}
 				className="-mx-3 w-auto gap-1"
 			>
-				{cards.map((card, index) => (
+				{rows.map(({ card, sources }, index) => (
 					<AccordionItem
 						render={<li />}
 						key={card.id}
@@ -118,12 +158,16 @@ export function TaskQueue({ cards: ranked }: { readonly cards: Card[] }) {
 							data-qa-id={`activity-task-${card.id}`}
 							aria-label={card.title}
 							aria-description={card.why || undefined}
-							onKeyDown={(event) => moveFocus(event, index, cards.length)}
+							onKeyDown={(event) => moveFocus(event, index, rows.length)}
 							className="min-w-0 gap-3 rounded-xl p-3 transition-none hover:no-underline"
 						>
-							<TaskSummary card={card} />
+							<TaskSummary
+								card={card}
+								sources={sources}
+								slotClassName={sourceSlotWidth[maxSources]}
+							/>
 						</AccordionTrigger>
-						<AccordionContent className="px-3 pb-4 @sm:pr-4 @sm:pl-10.5">
+						<AccordionContent className={cn("px-3 pb-4 @sm:pr-4", detailIndent[maxSources])}>
 							<TaskDetails card={card} />
 						</AccordionContent>
 					</AccordionItem>

@@ -593,3 +593,58 @@ it.each(["github", "jira"] as const)(
 		await expect.poll(() => openExternal.mock.lastCall?.[0]).toBe("https://example.com/guide");
 	},
 );
+
+it("shows each unique source in an avatar group and aligns titles across mixed rows", async () => {
+	const githubOnly: Card = {
+		...handoff,
+		id: "github-only",
+		title: "Review both pull requests",
+		evidence: [
+			{ source: "github", url: "https://github.com/acme/app/pull/10" },
+			{ source: "github", url: "https://github.com/acme/app/pull/11" },
+		],
+	};
+	const allThree: Card = {
+		...handoff,
+		id: "all-three",
+		title: "Coordinate the release fix",
+		message,
+		evidence: [
+			{ source: "github", url: "https://github.com/acme/app/pull/12" },
+			{ source: "jira", url: "https://team.atlassian.net/browse/APP-12" },
+		],
+	};
+	const { command, update } = await renderActivity({
+		cards: [githubOnly, handoff, allThree],
+		sources: [workspace, site, { ...site, source: "github", label: "ada" }],
+		runs: [{ ...check, finishedAt: 2 }],
+	});
+	await command("show");
+	await expect.element(page.getByTestId("activity-task-github-only")).toBeVisible();
+	const sourcesFor = (id: string) => {
+		const row = page.getByTestId(`activity-task-${id}`).element();
+		const group = row.querySelector('[data-slot="avatar-group"]');
+		const avatars = group ? [...group.querySelectorAll('[data-slot="avatar"]')] : [];
+		return avatars.map((avatar) =>
+			avatar.querySelector("[data-source]")?.getAttribute("data-source"),
+		);
+	};
+	expect(sourcesFor("github-only")).toEqual(["github"]);
+	expect(sourcesFor("handoff")).toEqual(["slack", "jira"]);
+	expect(sourcesFor("all-three")).toEqual(["slack", "github", "jira"]);
+
+	const titleLeft = (title: string) =>
+		Math.round(page.getByText(title, { exact: true }).element().getBoundingClientRect().left);
+	expect(titleLeft(githubOnly.title)).toBe(titleLeft(handoff.title));
+	expect(titleLeft(handoff.title)).toBe(titleLeft(allThree.title));
+
+	await page.getByRole("button", { name: allThree.title }).click();
+	const detailsLeft = page
+		.getByRole("article", { name: allThree.title })
+		.element()
+		.getBoundingClientRect().left;
+	expect(Math.abs(detailsLeft - titleLeft(allThree.title))).toBeLessThanOrEqual(1);
+
+	update({ cards: [{ ...handoff, evidence: handoff.evidence.slice(1) }] });
+	await expect.poll(() => sourcesFor("handoff")).toEqual(["jira"]);
+});

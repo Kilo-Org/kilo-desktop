@@ -68,7 +68,12 @@ export function SourceMark({
 	readonly className?: string;
 }) {
 	return (
-		<svg aria-hidden viewBox="0 0 16 16" className={cn("size-4 shrink-0", className)}>
+		<svg
+			aria-hidden
+			data-source={source}
+			viewBox="0 0 16 16"
+			className={cn("size-4 shrink-0", className)}
+		>
 			{marks[source]}
 		</svg>
 	);

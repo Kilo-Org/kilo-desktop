@@ -1,4 +1,5 @@
 import {
+	MODEL_SWITCH_ALPHA_DISPLAY_NAME,
 	MODEL_SWITCH_ALPHA_MODEL_ID,
 	MODEL_SWITCH_ALPHA_OPTION_ID,
 	MODEL_SWITCH_BETA_DISPLAY_NAME,
@@ -21,6 +22,9 @@ test("sends the selected model on each turn and keeps earlier turns unchanged @p
 	const secondMarker = `${data.second.marker}-${testInfo.repeatEachIndex}-${testInfo.retry}`;
 	const firstPrompt = data.first.prompt.replace(data.first.marker, firstMarker);
 	const secondPrompt = data.second.prompt.replace(data.second.marker, secondMarker);
+	const firstTurn = { prompt: firstPrompt, reply: data.first.reply };
+	const secondTurn = { prompt: secondPrompt, reply: data.second.reply };
+	const turnModels = [MODEL_SWITCH_ALPHA_OPTION_ID, MODEL_SWITCH_BETA_OPTION_ID];
 
 	await appShellPage.verifyShellIsLoaded();
 	await appShellPage.openSettings();
@@ -31,13 +35,12 @@ test("sends the selected model on each turn and keeps earlier turns unchanged @p
 	await chatModelSelectorPage.openModelSelector();
 	await chatModelSelectorPage.selectCustomProviderRail(MODEL_SWITCH_PROVIDER_ID);
 	await chatModelSelectorPage.selectModel(MODEL_SWITCH_ALPHA_OPTION_ID);
+	await chatModelSelectorPage.verifyTriggerLabel(MODEL_SWITCH_ALPHA_DISPLAY_NAME);
 	await chatComposerPage.send(firstPrompt);
 	await chatComposerPage.verifyChatStarted(firstPrompt);
 	await chatComposerPage.verifyAssistantReplyVisible(data.first.reply);
 	await chatComposerPage.verifySessionTitled(data.title);
-	await chatComposerPage.verifyConversationOrder([
-		{ prompt: firstPrompt, reply: data.first.reply },
-	]);
+	await chatComposerPage.verifyConversationOrder([firstTurn]);
 	await chatStubProviderPage.verifyCapturedRequestedModel(firstMarker, MODEL_SWITCH_ALPHA_MODEL_ID);
 	await chatStubProviderPage.verifyMatchingRequestCount(firstMarker, 1);
 
@@ -48,10 +51,7 @@ test("sends the selected model on each turn and keeps earlier turns unchanged @p
 	await chatStubProviderPage.verifyMatchingRequestCount(firstMarker, 1);
 
 	await chatComposerPage.sendFollowUp(secondPrompt, data.second.reply);
-	await chatComposerPage.verifyConversationOrder([
-		{ prompt: firstPrompt, reply: data.first.reply },
-		{ prompt: secondPrompt, reply: data.second.reply },
-	]);
+	await chatComposerPage.verifyConversationOrder([firstTurn, secondTurn]);
 	await chatComposerPage.verifySessionListedOnce(data.title);
 	await chatComposerPage.verifySingleActiveChat();
 	await chatStubProviderPage.verifyCapturedRequestedModel(secondMarker, MODEL_SWITCH_BETA_MODEL_ID);
@@ -61,8 +61,5 @@ test("sends the selected model on each turn and keeps earlier turns unchanged @p
 		data.first.reply,
 	]);
 	await chatStubProviderPage.verifyCapturedRequestedModel(firstMarker, MODEL_SWITCH_ALPHA_MODEL_ID);
-	await chatComposerPage.verifyRecordedTurnModels(data.title, [
-		MODEL_SWITCH_ALPHA_MODEL_ID,
-		MODEL_SWITCH_BETA_MODEL_ID,
-	]);
+	await chatComposerPage.verifyRecordedTurnModels(data.title, turnModels);
 });

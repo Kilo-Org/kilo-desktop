@@ -1146,6 +1146,38 @@ describe("AiProviderList", () => {
 		expect(saved).not.toHaveProperty("headers");
 	});
 
+	it("keeps saved-origin header edits across a round trip to another origin", async () => {
+		const { screen, methods } = await renderList({
+			aiProviders: aiProviders([], [VLLM]),
+			saved: {
+				vllm: {
+					...SAVED_VLLM,
+					apiKey: "********",
+					headers: { "X-Team": "core" },
+					models: [{ modelId: "qwen", name: "Qwen", contextWindow: 32_768 }],
+				},
+			},
+		});
+		const editor = screen.getByTestId("kilo-providers-editor-vllm");
+		await screen.getByTestId("kilo-providers-toggle-vllm").click();
+
+		// Remove the saved header while still on the saved origin.
+		await editor.getByTestId("kilo-providers-header-remove-0").click();
+
+		// Leave the origin and come straight back before saving.
+		const url = editor.getByTestId("kilo-providers-custom-url");
+		await url.fill("http://127.0.0.1:9000/v1");
+		await url.fill("http://127.0.0.1:8000/v1");
+		await editor.getByTestId("kilo-providers-custom-save").click();
+
+		await vi.waitFor(() => expect(methods.saveCustomAiProvider).toHaveBeenCalledOnce());
+		const saved = methods.saveCustomAiProvider.mock.calls[0]?.[0];
+		// The removal is kept, not undone by resurrecting the saved header.
+		expect(saved).toMatchObject({ baseUrl: "http://127.0.0.1:8000/v1" });
+		expect(saved).not.toHaveProperty("headers");
+		expect(saved).not.toHaveProperty("apiKey");
+	});
+
 	it("keeps a header re-entered with the same value after the server origin changes", async () => {
 		const { screen, methods } = await renderList({
 			aiProviders: aiProviders([], [VLLM]),

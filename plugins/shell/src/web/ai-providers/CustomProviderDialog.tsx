@@ -277,6 +277,13 @@ export function CustomProviderForm({
 	 * the URL reaches a new origin after passing through an invalid value.
 	 */
 	const leftSavedOrigin = useRef(false);
+	/** The headers and key as they were just before leaving the saved origin, restored on return. */
+	const savedOriginCredentials = useRef<{
+		readonly headers: readonly HeaderRow[];
+		readonly apiKey: string;
+		readonly apiKeyChanged: boolean;
+		readonly headerDraft: HeaderRow;
+	} | null>(null);
 	const [advancedOpen, setAdvancedOpen] = useState(() =>
 		existing ? Object.keys(existing.headers ?? {}).length > 0 : false,
 	);
@@ -316,13 +323,6 @@ export function CustomProviderForm({
 			return changed ? withoutStaleDetectedContexts(next) : next;
 		});
 	};
-	/** The saved provider's headers as fresh rows, to restore when the URL returns to its origin. */
-	const savedHeaderRows = (): HeaderRow[] =>
-		Object.entries(existing?.headers ?? {}).map(([key, value]) => ({
-			rowID: crypto.randomUUID(),
-			key,
-			value,
-		}));
 
 	/** The limit field being typed in, which isn't judged until it is left. */
 	const [editingLimit, setEditingLimit] = useState<string | null>(null);
@@ -607,6 +607,13 @@ export function CustomProviderForm({
 									nextOrigin !== undefined &&
 									nextOrigin !== savedOrigin;
 								if (leavingOrigin) {
+									// Remember the edits made here, so returning restores them, not a stale snapshot.
+									savedOriginCredentials.current = {
+										headers: form.headers,
+										apiKey: form.apiKey,
+										apiKeyChanged,
+										headerDraft,
+									};
 									leftSavedOrigin.current = true;
 									headersEnteredForOrigin.current = true;
 									setApiKeyChanged(false);
@@ -623,20 +630,22 @@ export function CustomProviderForm({
 									);
 									return;
 								}
-								// Back at the saved origin before saving: restore its saved key and
-								// headers, so a round trip doesn't drop them, and re-arm the cleanup.
+								// Back at the saved origin before saving: restore the key and headers as
+								// they were when it was left, so a round trip keeps those edits.
 								if (leftSavedOrigin.current && nextOrigin === savedOrigin) {
+									const restored = savedOriginCredentials.current;
+									savedOriginCredentials.current = null;
 									leftSavedOrigin.current = false;
 									headersEnteredForOrigin.current = false;
-									setApiKeyChanged(false);
-									setHeaderDraft(emptyHeader());
+									setApiKeyChanged(restored?.apiKeyChanged ?? false);
+									setHeaderDraft(restored?.headerDraft ?? emptyHeader());
 									setHeaderDraftError(null);
 									setForm((current) =>
 										withoutStaleDetectedContexts({
 											...current,
 											baseURL: value,
-											headers: savedHeaderRows(),
-											apiKey: "",
+											headers: restored?.headers ?? [],
+											apiKey: restored?.apiKey ?? "",
 										}),
 									);
 									return;

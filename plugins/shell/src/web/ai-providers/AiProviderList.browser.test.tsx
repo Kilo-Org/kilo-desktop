@@ -1139,4 +1139,52 @@ describe("AiProviderList", () => {
 		await screen.getByTestId("kilo-providers-add-search").fill("Extra Provider 79");
 		await expect.element(screen.getByTestId("kilo-providers-add-extra-079")).toBeVisible();
 	});
+
+	it("keeps the Add AI Provider modal size constant while searching", async () => {
+		const many = Array.from({ length: 30 }, (_, index) =>
+			catalog(`extra-${String(index).padStart(3, "0")}`, `Extra Provider ${index}`, false),
+		);
+		const { screen } = await renderList({
+			aiProviders: aiProviders([], many),
+		});
+
+		await screen.getByTestId("kilo-providers-add-provider").click();
+		const dialogLocator = screen.getByTestId("kilo-providers-add-dialog");
+		await expect.element(dialogLocator).toBeVisible();
+		await expect.element(screen.getByTestId("kilo-providers-add-recommended")).toBeVisible();
+
+		const initialRect = dialogLocator.element().getBoundingClientRect();
+
+		const expectDialogHeightUnchanged = () => {
+			expect(dialogLocator.element().getBoundingClientRect().height).toBeCloseTo(
+				initialRect.height,
+				1,
+			);
+		};
+
+		const searchInput = screen.getByTestId("kilo-providers-add-search");
+		await searchInput.fill("Extra");
+		await expect
+			.element(screen.getByTestId("kilo-providers-add-recommended"))
+			.not.toBeInTheDocument();
+		expectDialogHeightUnchanged();
+
+		await searchInput.fill("Extra Provider 7");
+		await expect.element(screen.getByTestId("kilo-providers-add-extra-007")).toBeVisible();
+		expectDialogHeightUnchanged();
+
+		await searchInput.fill("no-such-provider-xyz");
+		await expect.element(screen.getByTestId("kilo-providers-add-empty")).toBeVisible();
+		expectDialogHeightUnchanged();
+
+		await screen.getByRole("button", { name: "Clear search" }).click();
+		await expect.element(screen.getByTestId("kilo-providers-add-recommended")).toBeVisible();
+		expectDialogHeightUnchanged();
+
+		await searchInput.fill("Extra");
+		await expect
+			.element(screen.getByTestId("kilo-providers-add-recommended"))
+			.not.toBeInTheDocument();
+		expectDialogHeightUnchanged();
+	});
 });

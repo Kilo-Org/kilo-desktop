@@ -3,6 +3,8 @@ import { z } from "zod";
 
 import { defineExtensionPoint, implementation } from "@kilo-desktop/kernel";
 
+import type { ComposerContext } from "./composer";
+
 /** Where a model source's server is, as the model picker shows it. */
 export type ModelSourceStatus =
 	| { readonly status: "idle" }
@@ -11,6 +13,68 @@ export type ModelSourceStatus =
 	| { readonly status: "ready"; readonly loadedModelId?: string }
 	| { readonly status: "loading-model"; readonly modelId: string }
 	| { readonly status: "error"; readonly message: string };
+
+export interface ModelSourceFact {
+	readonly label: string;
+	readonly value: string;
+}
+
+export interface ModelSourceQuantizationDownload {
+	readonly phase: "queued" | "downloading" | "verifying";
+	readonly downloadedBytes: number;
+	readonly totalBytes: number | null;
+}
+
+export interface ModelSourceQuantization {
+	readonly id: string;
+	readonly label: string;
+	readonly sizeBytes: number;
+	readonly recommended?: boolean;
+	/** The `modelId` under `aiProviderId` this quantization maps to. */
+	readonly targetModelId: string;
+	/** Present when this quantization is already installed locally. */
+	readonly installedModelId?: string;
+	/**
+	 * The `modelId` this quantization had while it was downloading. A composer
+	 * that selected it then now means `installedModelId`.
+	 */
+	readonly pendingModelId?: string;
+	/** Present while this quantization is queued, downloading, or verifying. */
+	readonly download?: ModelSourceQuantizationDownload;
+}
+
+export interface ModelSourceCatalogBadge {
+	readonly title: string;
+	readonly icon?: string;
+}
+
+export interface ModelSourceCatalogModel {
+	readonly id: string;
+	readonly name: string;
+	readonly description?: string;
+	readonly subtitle?: string;
+	/** Display name of the catalog provider (e.g. `"NVIDIA"`, `"Anaconda"`). */
+	readonly sourceTitle?: string;
+	/** Provider icon id for the catalog source (e.g. `"nvidia"`, `"anaconda"`). */
+	readonly sourceIcon?: string;
+	readonly facts?: readonly ModelSourceFact[];
+	readonly attachments?: boolean;
+	readonly reasoning?: boolean;
+	readonly chatOnly?: boolean;
+	readonly lockedChatOnly?: boolean;
+	readonly recommendedIndex?: number;
+	readonly defaultQuantizationId: string;
+	readonly quantizations: readonly ModelSourceQuantization[];
+}
+
+export interface ModelSourceCatalogNotice {
+	readonly id: string;
+	readonly title: string;
+	readonly description: string;
+	readonly actionLabel: string;
+	readonly busy?: boolean;
+	readonly onAction: () => void;
+}
 
 /** What a model source reports to the composer. */
 export interface ModelSourceState {
@@ -30,6 +94,14 @@ export interface ModelSourceState {
 	 * cannot be turned on: the composer offers no "Turn on coding tools" link.
 	 */
 	readonly lockedChatOnlyModelIds?: readonly string[];
+	/** Downloadable catalog models exposed in the model picker when available. */
+	readonly catalogModels?: readonly ModelSourceCatalogModel[];
+	/** Catalog source badges for already-installed models, keyed by `modelId`. */
+	readonly modelBadges?: Readonly<Record<string, ModelSourceCatalogBadge>>;
+	/** True while downloadable catalog models are loading for the first time. */
+	readonly catalogLoading?: boolean;
+	/** Notices shown in the source's rail (e.g. sign in to browse a catalog). */
+	readonly catalogNotices?: readonly ModelSourceCatalogNotice[];
 }
 
 /**
@@ -40,13 +112,34 @@ export interface ModelSourceStateProps {
 	readonly children: (state: ModelSourceState) => ReactNode;
 }
 
+export interface ModelSourcePrepareOptions {
+	readonly signal?: AbortSignal;
+}
+
+export interface ModelSourcePrepareResult {
+	/** When an uninstalled catalog token resolves to an installed `modelId`, the installed `modelId` to prompt with. */
+	readonly modelId?: string;
+}
+
 export interface ModelSourceImplementation {
 	/** Rendered in the composer to report the source's live state. */
 	readonly State: ComponentType<ModelSourceStateProps>;
 	/** Starts the source's server (choosing its rail in the model picker does this). */
 	readonly start?: () => Promise<void>;
-	/** Loads a model before a prompt that uses it is sent. */
-	readonly prepare?: (modelId: string) => Promise<void>;
+	/** Loads (and if needed, finishes downloading) a model before a prompt that uses it is sent. */
+	readonly prepare?: (
+		modelId: string,
+		options?: ModelSourcePrepareOptions,
+	) => Promise<ModelSourcePrepareResult | void>;
+	/**
+	 * Starts downloading (or selects) a catalog quantization from a composer,
+	 * returning the `modelId` under `aiProviderId` to select in that composer.
+	 */
+	readonly selectCatalogQuantization?: (
+		catalogModelId: string,
+		quantizationId: string,
+		context: ComposerContext,
+	) => Promise<{ readonly modelId: string }>;
 	/**
 	 * Opens the settings of one model, at its coding tools when it is chat-only
 	 * (the composer's "Turn on coding tools" link). Without it the composer

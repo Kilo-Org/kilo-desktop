@@ -8,6 +8,7 @@ import {
 	method,
 	type CommandHandler,
 } from "@kilo-desktop/kernel";
+import { modelRefSchema } from "@kilo-desktop/plugin-core/contracts";
 
 const nothing = z.undefined();
 
@@ -321,11 +322,77 @@ export const ComposerAction = defineExtensionPoint({
 	implementation: implementation<ComposerActionImplementation>("renderer", { required: false }),
 });
 
+// --- composer-banner ---
+
+/** Shared chrome for 1-line shelves/banners rendered directly above the composer input. */
+export const COMPOSER_BANNER_SHELF_CLASS =
+	"rounded-xl border border-foreground/8 bg-background/80 shadow-xs backdrop-blur-md";
+export const COMPOSER_BANNER_ROW_CLASS =
+	"flex h-8 items-center gap-2 px-3 text-xs text-muted-foreground";
+
+export interface ComposerBannerImplementation {
+	readonly Component: ComponentType<ComposerContext>;
+}
+
+/**
+ * A notice or progress strip rendered directly above the composer input
+ * (e.g. a background local model download for that chat). Return `null` when
+ * nothing should be shown.
+ */
+export const ComposerBanner = defineExtensionPoint({
+	id: "kilo.chat/composer-banner",
+	kind: "additive",
+	description: "A notice or progress strip shown directly above the composer input.",
+	implementation: implementation<ComposerBannerImplementation>("renderer"),
+});
+
+// --- transcript-item ---
+
+export interface TranscriptTimelineEntry {
+	readonly id: string;
+	/** Epoch milliseconds used to interleave this entry chronologically with chat messages. */
+	readonly createdAt: number;
+	readonly node: ReactNode;
+}
+
+export interface TranscriptItemStateProps {
+	readonly context: ComposerContext;
+	readonly children: (entries: readonly TranscriptTimelineEntry[]) => ReactNode;
+}
+
+export interface TranscriptItemImplementation {
+	readonly State: ComponentType<TranscriptItemStateProps>;
+}
+
+/**
+ * Chronological status or event entries shown inline in a chat's transcript
+ * (e.g. a local model download started in that chat, updating through
+ * completed or canceled and remaining in the conversation timeline).
+ */
+export const TranscriptItem = defineExtensionPoint({
+	id: "kilo.chat/transcript-item",
+	kind: "additive",
+	description: "Chronological status or event entries shown inline in a chat transcript.",
+	implementation: implementation<TranscriptItemImplementation>("renderer"),
+});
+
 // --- composer (per window) ---
+
+export const draftChatCreatedEventSchema = z.object({
+	workSessionId: z.string().min(1),
+	chatId: z.string().min(1),
+	/** True when the chat was created from the New Session page starter. */
+	fromNewSession: z.boolean(),
+});
+export type DraftChatCreatedEvent = z.output<typeof draftChatCreatedEventSchema>;
 
 export const composerStateSchema = z.object({
 	/** The work session whose composer has keyboard focus in this window. */
 	focusedWorkSessionId: z.string().nullable(),
+	/** Model currently selected in this window's active composer (open session or New Session). */
+	activeModel: modelRefSchema.nullable().default(null),
+	/** Model a prompt in this window is currently waiting on before sending. */
+	waitingOnModel: modelRefSchema.nullable().default(null),
 });
 export type ComposerState = z.output<typeof composerStateSchema>;
 
@@ -366,5 +433,13 @@ export const Composer = defineDomainObject({
 			z.object({ text: z.string(), workspaceId: z.string().min(1).nullable().optional() }),
 			z.object({ workSessionId: z.string() }),
 		),
+		/** Switches the selected model of the targeted (or active) composer in this window. */
+		selectModel: method(
+			workSessionTarget.extend({ model: modelRefSchema }),
+			z.object({ switched: z.boolean() }),
+		),
+	},
+	events: {
+		"draft-chat-created": draftChatCreatedEventSchema,
 	},
 });

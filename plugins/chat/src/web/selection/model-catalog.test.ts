@@ -6,6 +6,8 @@ import {
 	attachGatewayModelDetails,
 	buildCatalogFromModels,
 	isKiloGatewayProvider,
+	isSelectableModel,
+	mergeModelSourceCatalog,
 	modelRefToId,
 	parseModelId,
 	pickDefaultModel,
@@ -284,5 +286,115 @@ describe("model-catalog", () => {
 			),
 		).toEqual({ providerID: "anthropic", modelID: "claude-opus" });
 		expect(pickDefaultModel(undefined)).toBeUndefined();
+	});
+
+	it("merges uninstalled model-source catalog quantizations as selectable without making them automatic defaults", () => {
+		const emptyCatalog = buildCatalogFromModels(state([], []));
+		const merged = mergeModelSourceCatalog(emptyCatalog, {
+			providerId: "kilo-desktop-model-server",
+			title: "Local Model Server",
+			status: { status: "idle" },
+			hasModels: false,
+			pending: false,
+			chatOnlyModelIds: [],
+			lockedChatOnlyModelIds: [],
+			catalogModels: [
+				{
+					id: "anaconda:qwen3-8b",
+					name: "Qwen3 8B",
+					defaultQuantizationId: "q4_k_m",
+					quantizations: [
+						{
+							id: "q4_k_m",
+							label: "Q4_K_M",
+							sizeBytes: 5_000_000_000,
+							recommended: true,
+							targetModelId: "qwen3-8b-q4-k-m-12345678",
+						},
+					],
+				},
+			],
+		});
+
+		expect(merged?.providers).toEqual([
+			{ id: "kilo-desktop-model-server", name: "Local Model Server", connected: true },
+		]);
+		expect(
+			isSelectableModel(merged, {
+				providerID: "kilo-desktop-model-server",
+				modelID: "qwen3-8b-q4-k-m-12345678",
+			}),
+		).toBe(true);
+		expect(merged?.models[0]).toMatchObject({
+			id: "kilo-desktop-model-server/qwen3-8b-q4-k-m-12345678",
+			name: "Qwen3 8B (Q4_K_M)",
+			uninstalled: true,
+		});
+		expect(pickDefaultModel(merged)).toBeUndefined();
+	});
+
+	it("maps a downloaded quantization's pending id to its installed model, keeping the pending entry until Kilo lists it", () => {
+		const source = (installedListed: boolean) => ({
+			providerId: "kilo-desktop-model-server",
+			title: "Local Model Server",
+			status: { status: "idle" as const },
+			hasModels: true,
+			pending: false,
+			chatOnlyModelIds: [],
+			lockedChatOnlyModelIds: [],
+			catalogModels: [
+				{
+					id: "nvidia:lfm3",
+					name: "LFM3",
+					defaultQuantizationId: "q4_k_m",
+					quantizations: [
+						{
+							id: "q4_k_m",
+							label: "Q4_K_M",
+							sizeBytes: 1_000_000_000,
+							targetModelId: "lfm3-installed",
+							installedModelId: "lfm3-installed",
+							pendingModelId: "catalog:nvidia:lfm3:q4_k_m",
+						},
+					],
+				},
+			],
+			...(installedListed ? {} : {}),
+		});
+		const withoutInstalled = buildCatalogFromModels(state([], []));
+		const notYetListed = mergeModelSourceCatalog(withoutInstalled, source(false));
+		expect(
+			isSelectableModel(notYetListed, {
+				providerID: "kilo-desktop-model-server",
+				modelID: "catalog:nvidia:lfm3:q4_k_m",
+			}),
+		).toBe(true);
+
+		const withInstalled = {
+			...withoutInstalled,
+			providers: [{ id: "kilo-desktop-model-server", name: "Local Model Server", connected: true }],
+			connected: ["kilo-desktop-model-server"],
+			models: [
+				{
+					id: "kilo-desktop-model-server/lfm3-installed",
+					name: "LFM3 (Q4_K_M)",
+					description: "",
+					keywords: [],
+					providerID: "kilo-desktop-model-server",
+					modelID: "lfm3-installed",
+					disabled: false,
+				},
+			],
+		};
+		const listed = mergeModelSourceCatalog(withInstalled, source(true));
+		expect(listed?.models.map((model) => model.id)).toEqual([
+			"kilo-desktop-model-server/lfm3-installed",
+		]);
+		expect(listed?.aliases).toEqual({
+			"kilo-desktop-model-server/catalog:nvidia:lfm3:q4_k_m": {
+				providerID: "kilo-desktop-model-server",
+				modelID: "lfm3-installed",
+			},
+		});
 	});
 });

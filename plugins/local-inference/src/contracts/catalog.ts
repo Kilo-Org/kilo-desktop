@@ -99,6 +99,8 @@ export const modelDownloadSchema = z.object({
 	transferredBytes: z.number().int().nonnegative(),
 	totalBytes: z.number().int().positive(),
 	percentage: z.number().int().min(0).max(100),
+	/** Set when `status` is `"completed"`: the registered `LocalModel` id. */
+	localModelId: z.string().min(1).optional(),
 	error: z.string().min(1).optional(),
 });
 
@@ -111,6 +113,43 @@ export const modelDownloadIdentitySchema = modelDownloadSchema.pick({
 });
 
 export type ModelDownloadIdentity = z.infer<typeof modelDownloadIdentitySchema>;
+
+export const chatDownloadRecordSchema = z.object({
+	id: z.string().min(1),
+	chatId: z.string().min(1),
+	source: z.string().min(1).optional(),
+	sourceTitle: z.string().min(1).optional(),
+	sourceIcon: z.string().min(1).optional(),
+	modelId: z.string().min(1),
+	quantizationId: z.string().min(1),
+	label: z.string().min(1),
+	startedAt: z.number().int().nonnegative(),
+	status: modelDownloadStatusSchema,
+	percentage: z.number().int().min(0).max(100),
+	transferredBytes: z.number().int().nonnegative(),
+	totalBytes: z.number().int().positive().optional(),
+	localModelId: z.string().min(1).optional(),
+	error: z.string().min(1).optional(),
+});
+export type ChatDownloadRecord = z.infer<typeof chatDownloadRecordSchema>;
+
+export const startDownloadInputSchema = modelDownloadIdentitySchema.extend({
+	chatId: z.string().min(1).optional(),
+	label: z.string().min(1).optional(),
+	sourceTitle: z.string().min(1).optional(),
+	sourceIcon: z.string().min(1).optional(),
+	startedAt: z.number().int().nonnegative().optional(),
+});
+export type StartDownloadInput = z.infer<typeof startDownloadInputSchema>;
+
+export const attachDownloadToChatInputSchema = modelDownloadIdentitySchema.extend({
+	chatId: z.string().min(1),
+	label: z.string().min(1),
+	sourceTitle: z.string().min(1).optional(),
+	sourceIcon: z.string().min(1).optional(),
+	startedAt: z.number().int().nonnegative(),
+});
+export type AttachDownloadToChatInput = z.infer<typeof attachDownloadToChatInputSchema>;
 
 /** Every byte a quantization downloads: its main file and the files it needs. */
 export function quantizationDownloadBytes(quantization: ModelCatalogQuantization): number {

@@ -1,6 +1,12 @@
 import { createContext, useContext, type ReactNode } from "react";
 
-import type { ModelSourceStatus } from "../../contracts";
+import type {
+	ComposerContext,
+	ModelSourceCatalogBadge,
+	ModelSourceCatalogModel,
+	ModelSourceCatalogNotice,
+	ModelSourceStatus,
+} from "../../contracts";
 import type { ModelSelectorEffortOption } from "./model-selector";
 import type { KiloModelCatalog, KiloModelRef } from "./model-catalog";
 
@@ -18,7 +24,18 @@ export interface ActiveModelSource {
 	readonly chatOnlyModelIds: readonly string[];
 	/** The chat-only models that cannot call tools (see `ModelSourceState`). */
 	readonly lockedChatOnlyModelIds: readonly string[];
+	readonly catalogModels?: readonly ModelSourceCatalogModel[];
+	readonly modelBadges?: Readonly<Record<string, ModelSourceCatalogBadge>>;
+	readonly catalogLoading?: boolean;
+	readonly catalogNotices?: readonly ModelSourceCatalogNotice[];
 	readonly start?: (() => Promise<void>) | undefined;
+	readonly selectCatalogQuantization?:
+		| ((
+				catalogModelId: string,
+				quantizationId: string,
+				context: ComposerContext,
+		  ) => Promise<{ readonly modelId: string }>)
+		| undefined;
 	/** Opens one model's settings at its coding tools (see `ModelSourceImplementation`). */
 	readonly openModelSettings?: ((modelId: string) => Promise<void>) | undefined;
 }
@@ -27,13 +44,16 @@ function sourceLists(
 	source: ActiveModelSource | undefined,
 	model: KiloModelRef | undefined,
 	ids: (source: ActiveModelSource) => readonly string[],
+	catalogFlag?: (entry: ModelSourceCatalogModel) => boolean | undefined,
 ): boolean {
-	return (
-		source !== undefined &&
-		model !== undefined &&
-		model.providerID === source.providerId &&
-		ids(source).includes(model.modelID)
-	);
+	if (!source || !model || model.providerID !== source.providerId) return false;
+	if (ids(source).includes(model.modelID)) return true;
+	if (!catalogFlag || !source.catalogModels) return false;
+	for (const entry of source.catalogModels) {
+		if (!catalogFlag(entry)) continue;
+		if (entry.quantizations.some((quant) => quant.targetModelId === model.modelID)) return true;
+	}
+	return false;
 }
 
 /** True when `model` is one its model source serves without tools or Kilo instructions. */
@@ -41,7 +61,12 @@ export function isChatOnlyModel(
 	source: ActiveModelSource | undefined,
 	model: KiloModelRef | undefined,
 ): boolean {
-	return sourceLists(source, model, (active) => active.chatOnlyModelIds);
+	return sourceLists(
+		source,
+		model,
+		(active) => active.chatOnlyModelIds,
+		(entry) => entry.chatOnly,
+	);
 }
 
 /** True when `model` is chat-only because it cannot call tools, so it can't be changed. */
@@ -49,7 +74,12 @@ export function isLockedChatOnlyModel(
 	source: ActiveModelSource | undefined,
 	model: KiloModelRef | undefined,
 ): boolean {
-	return sourceLists(source, model, (active) => active.lockedChatOnlyModelIds);
+	return sourceLists(
+		source,
+		model,
+		(active) => active.lockedChatOnlyModelIds,
+		(entry) => entry.lockedChatOnly,
+	);
 }
 
 type ChatModelSelectionStatus = {

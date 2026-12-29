@@ -15,6 +15,7 @@ import {
 } from "@kilo-desktop/kernel";
 
 import {
+	Chats,
 	CORE_PLUGIN_ID,
 	KiloConfigInspection,
 	KiloServer,
@@ -187,6 +188,7 @@ export async function activateAgent(
 	const consent = () => sdk.domainObjects.get(KernelDataCollection)?.getState();
 	let disposed = false;
 	let configRestartRequested = false;
+	let deferredWhileBusy = false;
 	let daemonContext: DaemonContext | undefined;
 	let restartTimer: ReturnType<typeof setTimeout> | undefined;
 	/** Bumped when the server daemon stops: a restart decided before then is void. */
@@ -194,17 +196,37 @@ export async function activateAgent(
 	/** Set while the Kilo v1 CLI refuses to run because this computer has moved to Kilo v2. */
 	let movedToV2: KernelError | undefined;
 
+	const hasActiveChat = () => {
+		const chats = serverCtx?.domainObjects.get(Chats)?.getState().chats;
+		if (!chats) return false;
+		return Object.values(chats).some(
+			(chat) => chat.activity.status === "busy" || chat.activity.status === "retry",
+		);
+	};
+
 	const restartIfNeeded = async () => {
-		const force = configRestartRequested;
-		configRestartRequested = false;
 		const run = serverRun;
-		if (disposed || movedToV2 || (!server.isRunning && !server.isStarting)) return;
+		if (disposed || movedToV2 || (!server.isRunning && !server.isStarting)) {
+			configRestartRequested = false;
+			deferredWhileBusy = false;
+			return;
+		}
 		// A spawn in flight may have read the env before this change.
 		if (server.isStarting) await server.ensureRunning().catch(() => undefined);
 		if (disposed || movedToV2 || run !== serverRun) return;
+		const force = configRestartRequested;
 		const stale =
 			server.contributedEnvChangedSinceSpawn() || server.webMcpEndpointChangedSinceSpawn();
-		if (!force && !stale) return;
+		if (!force && !stale) {
+			deferredWhileBusy = false;
+			return;
+		}
+		if (hasActiveChat()) {
+			deferredWhileBusy = true;
+			return;
+		}
+		configRestartRequested = false;
+		deferredWhileBusy = false;
 		await server
 			.restart()
 			.catch((error) => sdk.logger.warn(`Could not restart Kilo: ${errorMessage(error)}`));
@@ -289,6 +311,9 @@ export async function activateAgent(
 					if (stopped || disposed) return;
 					// The user may have gone back to Kilo v1 since.
 					movedToV2 = undefined;
+					configRestartRequested = false;
+					deferredWhileBusy = false;
+					clearTimeout(restartTimer);
 					if (server.isRunning || server.isStarting) await server.restart();
 					else await daemons()?.methods.restart({ key: SERVER_DAEMON_KEY });
 				},
@@ -468,6 +493,7 @@ export async function activateAgent(
 			serverRun += 1;
 			clearTimeout(restartTimer);
 			configRestartRequested = false;
+			deferredWhileBusy = false;
 			await server.stop();
 		},
 	});
@@ -478,6 +504,12 @@ export async function activateAgent(
 		lastAllowed = next.allowed;
 		void applyConsent(next.allowed);
 	});
+	const stopChats = serverCtx!.domainObjects.get(Chats)?.subscribe(() => {
+		if (deferredWhileBusy && !hasActiveChat()) {
+			deferredWhileBusy = false;
+			scheduleRestart();
+		}
+	});
 
 	sdk.onDispose(() => {
 		disposed = true;
@@ -485,6 +517,7 @@ export async function activateAgent(
 		settleStartup();
 		clearTimeout(restartTimer);
 		stopConsent?.();
+		stopChats?.();
 		providers.dispose();
 		serverEnv.dispose();
 		mcpServers.dispose();

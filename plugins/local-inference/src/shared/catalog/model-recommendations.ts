@@ -98,7 +98,7 @@ function recommendationEligible(model: ModelCatalogEntry): boolean {
 	);
 }
 
-function isTextModel(model: ModelCatalogEntry): boolean {
+export function isTextModel(model: ModelCatalogEntry): boolean {
 	if (!recommendationEligible(model)) return false;
 	if (model.capabilities.chat || model.modelType.toLowerCase() === "text generation") return true;
 	return model.tags.some((tag) => TEXT_TAGS.has(tag.toLowerCase()));

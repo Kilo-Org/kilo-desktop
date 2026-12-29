@@ -4,7 +4,11 @@ import type { Contribution } from "@kilo-desktop/kernel";
 import { useExtensions } from "@kilo-desktop/kernel/web";
 import { useLatestRef } from "@kilo-desktop/ui/hooks/use-latest-ref";
 
-import { ModelSource, type ModelSourceState } from "../../contracts";
+import {
+	ModelSource,
+	type ModelSourcePrepareOptions,
+	type ModelSourceState,
+} from "../../contracts";
 import type { PromptModelRef } from "../runtime/prompt-options";
 import type { ActiveModelSource } from "./ChatModelSelectionContext";
 
@@ -14,9 +18,28 @@ type Source = Contribution<typeof ModelSource>;
 export async function prepareForPrompt(
 	model: PromptModelRef,
 	sources: readonly Source[],
-): Promise<void> {
+	options?: ModelSourcePrepareOptions,
+): Promise<{ readonly resolvedModel?: PromptModelRef } | void> {
 	const source = sources.find((candidate) => candidate.metadata.aiProviderId === model.providerID);
-	await source?.implementation?.prepare?.(model.modelID);
+	const result = await source?.implementation?.prepare?.(model.modelID, options);
+	if (result?.modelId && result.modelId !== model.modelID) {
+		return { resolvedModel: { providerID: model.providerID, modelID: result.modelId } };
+	}
+}
+
+/** True when `model` belongs to a model source's downloadable catalog and isn't installed yet. */
+export function isUninstalledSourceModel(
+	source: ActiveModelSource | undefined,
+	model: PromptModelRef | undefined,
+): boolean {
+	if (!source || !model || model.providerID !== source.providerId) return false;
+	if (!source.catalogModels) return false;
+	for (const entry of source.catalogModels) {
+		for (const quant of entry.quantizations) {
+			if (quant.targetModelId === model.modelID && !quant.installedModelId) return true;
+		}
+	}
+	return false;
 }
 
 /** The window's model sources, latest at call time (for prompts sent later). */
@@ -99,7 +122,12 @@ function ActiveSource({
 		pending: state.pending,
 		chatOnlyModelIds: state.chatOnlyModelIds ?? [],
 		lockedChatOnlyModelIds: state.lockedChatOnlyModelIds ?? [],
+		...(state.catalogModels === undefined ? {} : { catalogModels: state.catalogModels }),
+		...(state.modelBadges === undefined ? {} : { modelBadges: state.modelBadges }),
+		...(state.catalogLoading === undefined ? {} : { catalogLoading: state.catalogLoading }),
+		...(state.catalogNotices === undefined ? {} : { catalogNotices: state.catalogNotices }),
 		start: implementation.start,
+		selectCatalogQuantization: implementation.selectCatalogQuantization,
 		openModelSettings: implementation.openModelSettings,
 	});
 }

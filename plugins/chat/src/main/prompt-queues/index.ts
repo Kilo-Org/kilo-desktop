@@ -103,10 +103,11 @@ export function activatePromptQueues(sdk: PluginSdk): void {
 			initialState: { queues: {} },
 			methods: {
 				enqueue: on(
-					(queue, { id, prompt, steer, failed }) =>
+					(queue, { id, prompt, steer, failed, holdForModel }) =>
 						queue.enqueue(id, prompt, {
 							...(steer ? { steer } : {}),
 							...(failed ? { failed } : {}),
+							...(holdForModel ? { holdForModel } : {}),
 						}),
 					undefined,
 					true,
@@ -117,6 +118,11 @@ export function activatePromptQueues(sdk: PluginSdk): void {
 				clear: on((queue) => queue.clear(), undefined),
 				pause: on((queue) => queue.pause(), undefined),
 				resume: on((queue) => queue.resume(), undefined),
+				pauseModelHold: on((queue) => queue.pauseModelHold(), undefined),
+				releaseModelHold: on(
+					(queue, { model, variant }) => queue.releaseModelHold(model, variant),
+					undefined,
+				),
 				reorder: on((queue, { ids }) => queue.reorder(ids), undefined),
 				beginEdit: on((queue, { id }) => ({ draft: queue.beginEdit(id) }), { draft: null }),
 				setEditDraft: on((queue, { text }) => queue.setEditDraft(text), undefined),

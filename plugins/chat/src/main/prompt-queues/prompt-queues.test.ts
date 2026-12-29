@@ -394,4 +394,67 @@ describe("queued prompts", () => {
 				.methods.enqueue({ chatId: "ses_a", id: "p_1", prompt: prompt("Hi") }),
 		).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
 	});
+
+	it("holds prompts queued for a downloading model even while the chat is idle, then rewrites and sends on releaseModelHold", async () => {
+		const booted = await bootChatMain({ chats: [chat("ses_a")], workSessions: null });
+		const queue = booted.chatSdk.domainObjects.get(PromptQueues)!;
+		const pendingModel = {
+			aiProviderId: "kilo-desktop-model-server",
+			modelId: "catalog:nvidia:qwen:q4_k_m",
+		};
+		const installedModel = {
+			aiProviderId: "kilo-desktop-model-server",
+			modelId: "qwen-installed",
+		};
+
+		await queue.methods.enqueue({
+			chatId: "ses_a",
+			id: "p_1",
+			prompt: prompt("Hello local", { model: pendingModel }),
+			holdForModel: pendingModel,
+		});
+		await settle();
+
+		expect(booted.core.prompts).toEqual([]);
+		expect(queue.getState().queues.ses_a).toMatchObject({
+			paused: false,
+			heldForModel: pendingModel,
+			items: [expect.objectContaining({ id: "p_1", text: "Hello local" })],
+		});
+
+		// Send now and resume stay blocked while heldForModel is active.
+		await queue.methods.steer({ chatId: "ses_a", id: "p_1" });
+		await settle();
+		expect(booted.core.prompts).toEqual([]);
+
+		// Canceling pauses the queue while keeping heldForModel so a later model switch still rewrites it.
+		await queue.methods.pauseModelHold({ chatId: "ses_a" });
+		expect(queue.getState().queues.ses_a).toMatchObject({
+			paused: true,
+			heldForModel: pendingModel,
+		});
+		await queue.methods.resume({ chatId: "ses_a" });
+		await settle();
+		expect(booted.core.prompts).toEqual([]);
+
+		// Releasing with a ready model rewrites the prompt's model, unpauses, and dispatches immediately.
+		await queue.methods.releaseModelHold({
+			chatId: "ses_a",
+			model: installedModel,
+			variant: "high",
+		});
+		await settle();
+
+		expect(booted.core.prompts).toEqual([
+			{
+				chatId: "ses_a",
+				parts: [{ type: "text", text: "Hello local" }],
+				model: {
+					aiProviderId: "kilo-desktop-model-server",
+					modelId: "qwen-installed",
+					variant: "high",
+				},
+			},
+		]);
+	});
 });

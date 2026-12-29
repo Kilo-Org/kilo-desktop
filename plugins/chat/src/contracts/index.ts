@@ -1,7 +1,14 @@
 import type { PluginDefinitions } from "@kilo-desktop/kernel";
 
 import { AutoApprove } from "./auto-approve";
-import { ClientSlashCommand, Composer, ComposerAction, ComposerMention } from "./composer";
+import {
+	ClientSlashCommand,
+	Composer,
+	ComposerAction,
+	ComposerBanner,
+	ComposerMention,
+	TranscriptItem,
+} from "./composer";
 import { Drafts } from "./drafts";
 import { HtmlPages } from "./html-pages";
 import { MediaViewers } from "./media-viewers";
@@ -50,8 +57,10 @@ export const CHAT_PLUGIN_ID = "kilo.chat";
 export const CHAT_DEFINITIONS: PluginDefinitions = {
 	extensionPoints: [
 		ComposerAction,
+		ComposerBanner,
 		ComposerMention,
 		ClientSlashCommand,
+		TranscriptItem,
 		ToolRenderer,
 		McpApp,
 		MarkdownExtension,

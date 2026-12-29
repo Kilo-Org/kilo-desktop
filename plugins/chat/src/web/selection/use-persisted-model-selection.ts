@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import type { ModelPreferences } from "@kilo-desktop/plugin-core/contracts";
 
@@ -12,6 +12,7 @@ import {
 	AUTO_FREE_MODEL_ID,
 	modelRefToId,
 	pickDefaultModel,
+	resolveModelAlias,
 	toKiloModelRef,
 	type KiloModelCatalog,
 	type KiloModelRef,
@@ -132,9 +133,20 @@ function catalogEntry(catalog: KiloModelCatalog | undefined, ref: KiloModelRef |
 	return catalog.models.find((model) => model.id === modelRefToId(ref));
 }
 
+function resolveInstalledCatalogModel(
+	catalog: KiloModelCatalog | undefined,
+	model: KiloModelRef | undefined,
+): KiloModelRef | undefined {
+	const resolved = resolveCatalogModel(catalog, model);
+	if (!resolved) return undefined;
+	const entry = catalogEntry(catalog, resolved);
+	return entry?.uninstalled ? undefined : resolved;
+}
+
 function resolvePreference(
 	catalog: KiloModelCatalog | undefined,
 	model: KiloModelRef | undefined,
+	{ allowUninstalled = false }: { allowUninstalled?: boolean } = {},
 ): KiloModelRef | undefined {
 	if (catalog?.providerReady === false && model?.providerID === "kilo") return undefined;
 	// Kilo lists no models after starting with a refused sign-in: keep the chosen one
@@ -142,20 +154,24 @@ function resolvePreference(
 	if (catalog?.kiloSignInExpired && model?.providerID === "kilo" && !listsKiloModels(catalog)) {
 		return modelRef(model);
 	}
-	return resolveCatalogModel(catalog, model);
+	return allowUninstalled
+		? resolveCatalogModel(catalog, model)
+		: resolveInstalledCatalogModel(catalog, model);
 }
 
 const listsKiloModels = (catalog: KiloModelCatalog) =>
-	catalog.models.some((model) => model.providerID === "kilo");
+	catalog.models.some((model) => model.providerID === "kilo" && !model.uninstalled);
 
 /** A Kilo model for a new chat while the sign-in is expired: never another provider's. */
 function expiredSignInDefault(catalog: KiloModelCatalog): KiloModelRef {
 	const recommended = catalog.defaults.kilo
 		? { providerID: "kilo", modelID: catalog.defaults.kilo }
 		: undefined;
-	const firstKilo = catalog.models.find((model) => model.providerID === "kilo");
+	const firstKilo = catalog.models.find(
+		(model) => model.providerID === "kilo" && !model.uninstalled,
+	);
 	if (!firstKilo) return recommended ?? { providerID: "kilo", modelID: AUTO_FREE_MODEL_ID };
-	const listed = resolveCatalogModel(catalog, recommended) ?? firstKilo;
+	const listed = resolveInstalledCatalogModel(catalog, recommended) ?? firstKilo;
 	return { providerID: listed.providerID, modelID: listed.modelID };
 }
 
@@ -168,7 +184,7 @@ function automaticDefault(
 	if (catalog.providerReady === undefined) return pickDefaultModel(catalog);
 	if (catalog.providerReady === false) {
 		for (const recent of recentModels) {
-			const resolved = resolveCatalogModel(catalog, recent);
+			const resolved = resolveInstalledCatalogModel(catalog, recent);
 			if (resolved && resolved.providerID !== "kilo") return resolved;
 		}
 		for (const provider of catalog.providers) {
@@ -178,6 +194,7 @@ function automaticDefault(
 				(candidate) =>
 					candidate.providerID === provider.id &&
 					!candidate.disabled &&
+					!candidate.uninstalled &&
 					(defaultModelID ? candidate.modelID === defaultModelID : true),
 			);
 			if (model) return { providerID: model.providerID, modelID: model.modelID };
@@ -185,20 +202,22 @@ function automaticDefault(
 		return undefined;
 	}
 	if (catalog.organizationId) {
-		const recommended = resolveCatalogModel(
+		const recommended = resolveInstalledCatalogModel(
 			catalog,
 			catalog.defaults.kilo ? { providerID: "kilo", modelID: catalog.defaults.kilo } : undefined,
 		);
 		if (recommended) return recommended;
-		const firstKilo = catalog.models.find((model) => model.providerID === "kilo");
+		const firstKilo = catalog.models.find(
+			(model) => model.providerID === "kilo" && !model.uninstalled,
+		);
 		return firstKilo ? { providerID: firstKilo.providerID, modelID: firstKilo.modelID } : undefined;
 	}
 	for (const recent of recentModels) {
-		const resolved = resolveCatalogModel(catalog, recent);
+		const resolved = resolveInstalledCatalogModel(catalog, recent);
 		if (resolved) return resolved;
 	}
 	return (
-		resolveCatalogModel(catalog, { providerID: "kilo", modelID: AUTO_FREE_MODEL_ID }) ??
+		resolveInstalledCatalogModel(catalog, { providerID: "kilo", modelID: AUTO_FREE_MODEL_ID }) ??
 		pickDefaultModel(catalog)
 	);
 }
@@ -276,10 +295,13 @@ export function usePersistedModelSelection(
 
 	// Before the catalog loads, surface the session selection so the trigger can
 	// paint immediately. Once the catalog arrives, validate / fall back as usual.
+	// A model downloaded since it was picked is picked as its installed model.
+	const pickedModel = resolveModelAlias(catalog, selection.modelOverride);
 	const validatedModel =
 		catalog && !awaitingKilo
-			? (resolvePreference(catalog, selection.modelOverride) ??
-				automaticDefault(catalog, fallbackRecents))
+			? (resolvePreference(catalog, pickedModel, {
+					allowUninstalled: selection.dirty,
+				}) ?? automaticDefault(catalog, fallbackRecents))
 			: undefined;
 	const model = validatedModel ?? (catalog ? undefined : selection.modelOverride);
 
@@ -288,6 +310,41 @@ export function usePersistedModelSelection(
 	// Only fall back to sticky efforts while the catalog entry is unresolved;
 	// a resolved model with no efforts must clear the previous model's list.
 	const efforts = resolvedEntry ? normalizeEfforts(resolvedEntry.efforts) : selection.efforts;
+
+	const deferredPersistRef = useRef<{
+		agent: string;
+		model: KiloModelRef;
+		effort: string | undefined;
+		threadId: string | undefined;
+	} | null>(null);
+
+	// A model picked while downloading is remembered once installed, as its installed model.
+	useEffect(() => {
+		const deferred = deferredPersistRef.current;
+		if (!deferred || !resolvedEntry || resolvedEntry.uninstalled || !model) return;
+		deferredPersistRef.current = null;
+		const installed = resolveModelAlias(catalog, deferred.model);
+		if (!sameModel(installed, model)) return;
+		if (!sameModel(installed, deferred.model)) {
+			store.update((current) => {
+				const active = current[scope];
+				if (!active || !sameModel(active.modelOverride, deferred.model)) return current;
+				return {
+					...current,
+					[scope]: { ...active, modelOverride: installed, name: resolvedEntry.name },
+				};
+			});
+		}
+		// Saves to kilo.core's preferences once the download lands; nothing here feeds back into render.
+		if (deferred.threadId === undefined && deferred.agent) {
+			// react-doctor-disable-next-line react-doctor/no-pass-data-to-parent
+			onRemember?.(deferred.agent, installed, deferred.effort);
+		}
+		if (deferred.threadId !== undefined) {
+			// react-doctor-disable-next-line react-doctor/no-pass-data-to-parent
+			onRecent?.(installed);
+		}
+	}, [catalog, model, onRecent, onRemember, resolvedEntry, scope, store]);
 
 	const setModel = (next: KiloModelRef) => {
 		if (opensUnknownChat) return;
@@ -324,6 +381,11 @@ export function usePersistedModelSelection(
 				},
 			};
 		});
+		if (entry?.uninstalled) {
+			deferredPersistRef.current = { agent, model: next, effort: nextEffort, threadId };
+			return;
+		}
+		deferredPersistRef.current = null;
 		if (threadId === undefined && agent) onRemember?.(agent, next, nextEffort);
 		if (threadId !== undefined) onRecent?.(next);
 	};

@@ -9,6 +9,7 @@ import type {
 } from "@assistant-ui/react-opencode";
 
 import type { DomainObjectHandle } from "@kilo-desktop/kernel";
+import type { ModelRef } from "@kilo-desktop/plugin-core/contracts";
 
 import type { ChatQueue, PromptQueues, PromptQueueItem } from "../../contracts";
 import {
@@ -17,6 +18,7 @@ import {
 	queueItemOf,
 	type QueuePromptOptions,
 } from "./queued-prompt";
+import { PromptPrepareStoppedError } from "./prompt-options";
 
 type PromptQueueHandle = DomainObjectHandle<typeof PromptQueues>;
 
@@ -28,7 +30,15 @@ export interface MainPromptQueueOptions {
 	readonly chatWorking: () => boolean;
 	readonly prompt: () => QueuePromptOptions;
 	/** The thread handed a message over to be sent or queued. */
-	readonly onTaken?: () => void;
+	readonly onTaken?: (message: AppendMessage) => void;
+	/** Non-null when the selected model isn't installed yet, so prompts queue behind a model hold. */
+	readonly holdForModel?: () => ModelRef | null;
+	/** Creates the chat for a draft composer when its first prompt must queue behind a model hold. */
+	readonly ensureChatForQueue?: () => Promise<string>;
+	/** Called once a draft's held first prompt has been queued in `main` under `chatId`. */
+	readonly onQueuedFromDraft?: (chatId: string) => void;
+	/** Called when Stop cancels a prompt while its model is still being prepared. */
+	readonly onStoppedBeforeSend?: (message: AppendMessage) => void;
 	readonly onError: (error: unknown) => void;
 }
 
@@ -193,18 +203,36 @@ export function createMainPromptQueue(
 
 	function sendsDirectly(steer: boolean): boolean {
 		if (!driver) return false;
+		if (options.holdForModel?.()) return false;
 		if (!options.chatId()) return true;
-		if (steer || running || options.chatWorking()) return false;
+		if (steer || running || options.chatWorking() || Boolean(view.heldForModel)) return false;
 		return view.items.length === 0 && handovers.length === 0 && !view.sending && !view.editing;
 	}
 
 	async function enqueue(message: AppendMessage, steer: boolean): Promise<void> {
-		options.onTaken?.();
-		if (message.startRun === false || sendsDirectly(steer)) {
+		options.onTaken?.(message);
+		const holdModel = options.holdForModel?.() ?? null;
+		if (!holdModel && (message.startRun === false || sendsDirectly(steer))) {
 			await sendDirectly(message);
 			return;
 		}
-		await queueInMain(message, { steer });
+		const wasDraft = !options.chatId();
+		if (wasDraft && holdModel && options.ensureChatForQueue) {
+			try {
+				await options.ensureChatForQueue();
+			} catch (error) {
+				options.onStoppedBeforeSend?.(message);
+				options.onError(error);
+				return;
+			}
+		}
+		const queuedChatId = await queueInMain(message, {
+			steer: holdModel ? false : steer,
+			...(holdModel ? { holdForModel: holdModel } : {}),
+		});
+		if (queuedChatId) {
+			options.onQueuedFromDraft?.(queuedChatId);
+		}
 	}
 
 	async function sendDirectly(message: AppendMessage): Promise<void> {
@@ -212,6 +240,10 @@ export function createMainPromptQueue(
 			const outcome = await driver!.send(message);
 			if (outcome === "returned-to-composer") return;
 		} catch (error) {
+			if (error instanceof PromptPrepareStoppedError) {
+				options.onStoppedBeforeSend?.(message);
+				return;
+			}
 			options.onError(error);
 			await queueInMain(message, { failed: true });
 		}
@@ -219,13 +251,13 @@ export function createMainPromptQueue(
 
 	async function queueInMain(
 		message: AppendMessage,
-		flags: { steer?: boolean; failed?: boolean },
-	): Promise<void> {
+		flags: { steer?: boolean; failed?: boolean; holdForModel?: ModelRef },
+	): Promise<string | undefined> {
 		const queue = options.queue();
 		const chatId = options.chatId();
 		if (!queue || !chatId) {
 			options.onError(new Error("The prompt couldn't be queued."));
-			return;
+			return undefined;
 		}
 		const handover = handOver(message);
 		try {
@@ -233,20 +265,23 @@ export function createMainPromptQueue(
 			// while its prompt is being prepared.
 			// react-doctor-disable-next-line react-doctor/async-defer-await
 			const prompt = await prepareQueuedPrompt(message, chatId, options.prompt());
-			if (handover.removed) return;
+			if (handover.removed) return chatId;
 			await queue.methods.enqueue({
 				chatId,
 				id: handover.item.id,
 				prompt,
 				...(flags.steer ? { steer: true } : {}),
 				...(flags.failed ? { failed: true } : {}),
+				...(flags.holdForModel ? { holdForModel: flags.holdForModel } : {}),
 			});
 			handover.answered = readView();
 			for (const action of handover.held) call(action);
 			refresh();
+			return chatId;
 		} catch (error) {
 			dropHandover(handover);
 			options.onError(error);
+			return undefined;
 		}
 	}
 

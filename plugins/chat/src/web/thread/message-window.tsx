@@ -1,5 +1,6 @@
 import { ThreadPrimitive, useAuiState } from "@assistant-ui/react";
 import {
+	Fragment,
 	memo,
 	useLayoutEffect,
 	useRef,
@@ -7,7 +8,10 @@ import {
 	useSyncExternalStore,
 	type ComponentType,
 	type FC,
+	type ReactNode,
 } from "react";
+
+import type { TranscriptTimelineEntry } from "../../contracts";
 
 /*
  * Message windowing. A transcript mounts only the messages near what the
@@ -224,6 +228,16 @@ function viewportOf(elements: ReadonlyMap<string, Element>): Element | null {
 	return null;
 }
 
+/** Each message's epoch ms when timeline entries need chronological interleaving. */
+function useMessageCreatedAts(enabled: boolean): readonly number[] {
+	const serialized = useAuiState((s) =>
+		enabled
+			? s.thread.messages.map((message) => String(message.createdAt?.getTime() ?? 0)).join("\n")
+			: "",
+	);
+	return !enabled || serialized === "" ? [] : serialized.split("\n").map(Number);
+}
+
 /** The thread's message ids, keeping one array while the sequence is unchanged (a token changes none). */
 function useMessageIds(): readonly string[] {
 	const serialized = useAuiState((s) => s.thread.messages.map((message) => message.id).join("\n"));
@@ -294,12 +308,15 @@ const WindowedMessage = memo(function WindowedMessage({
  * The thread's messages, each rendered by `Message`, windowed to those near
  * the viewport (see the module comment); `disabled` mounts them all.
  */
-export const WindowedMessages: FC<{ Message: ComponentType; disabled?: boolean }> = ({
-	Message,
-	disabled = false,
-}) => {
+export const WindowedMessages: FC<{
+	Message: ComponentType;
+	disabled?: boolean;
+	timelineEntries?: readonly TranscriptTimelineEntry[];
+}> = ({ Message, disabled = false, timelineEntries }) => {
 	const [store] = useState(createMessageWindowStore);
 	const ids = useMessageIds();
+	const hasTimeline = Boolean(timelineEntries && timelineEntries.length > 0);
+	const createdAts = useMessageCreatedAts(hasTimeline);
 	// A message past the length of the transcript as last rendered extends it.
 	const sequence = ids.join("\n");
 	const [transcript, setTranscript] = useState({ sequence, length: ids.length, settledLength: 0 });
@@ -312,14 +329,47 @@ export const WindowedMessages: FC<{ Message: ComponentType; disabled?: boolean }
 	useLayoutEffect(() => store.disconnect, [store]);
 	const active = disabled ? null : store;
 	const tailStart = ids.length - ALWAYS_MOUNTED_TAIL;
-	return ids.map((id, index) => (
-		<WindowedMessage
-			key={id}
-			store={active}
-			id={id}
-			inTail={index >= tailStart}
-			extendsTranscript={index >= settledLength}
-			Message={Message}
-		/>
-	));
+
+	if (!hasTimeline || !timelineEntries) {
+		return ids.map((id, index) => (
+			<WindowedMessage
+				key={id}
+				store={active}
+				id={id}
+				inTail={index >= tailStart}
+				extendsTranscript={index >= settledLength}
+				Message={Message}
+			/>
+		));
+	}
+
+	const rendered: ReactNode[] = [];
+	let cursor = 0;
+	for (let index = 0; index < ids.length; index++) {
+		const id = ids[index]!;
+		const msgCreatedAt = createdAts[index] ?? 0;
+		while (
+			cursor < timelineEntries.length &&
+			msgCreatedAt > 0 &&
+			timelineEntries[cursor]!.createdAt <= msgCreatedAt
+		) {
+			const entry = timelineEntries[cursor++]!;
+			rendered.push(<Fragment key={`timeline:${entry.id}`}>{entry.node}</Fragment>);
+		}
+		rendered.push(
+			<WindowedMessage
+				key={id}
+				store={active}
+				id={id}
+				inTail={index >= tailStart}
+				extendsTranscript={index >= settledLength}
+				Message={Message}
+			/>,
+		);
+	}
+	while (cursor < timelineEntries.length) {
+		const entry = timelineEntries[cursor++]!;
+		rendered.push(<Fragment key={`timeline:${entry.id}`}>{entry.node}</Fragment>);
+	}
+	return rendered;
 };

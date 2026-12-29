@@ -19,9 +19,12 @@ import {
 } from "../shared/settings/model-settings";
 import { localServerSettingsSchema } from "../shared/settings/server-settings";
 import {
+	attachDownloadToChatInputSchema,
+	chatDownloadRecordSchema,
 	modelCatalogSchema,
 	modelDownloadIdentitySchema,
 	modelDownloadSchema,
+	startDownloadInputSchema,
 	type ModelCatalog,
 	type ModelCatalogFile,
 	type ModelDownloadIdentity,
@@ -108,6 +111,12 @@ export const OPEN_SETTINGS_TOOL = "settings.open";
 
 /** The status bar view that shows the "Loading model…" toast in every window. */
 export const MODEL_LOADING_STATUS_ITEM = "model-loading";
+
+/** The composer banner contribution that shows background download progress in the origin chat. */
+export const DOWNLOAD_PROGRESS_BANNER = "download-progress";
+
+/** The transcript-item contribution that shows persistent download status cards in a chat. */
+export const CHAT_DOWNLOADS_TRANSCRIPT_ITEM = "chat-downloads";
 
 /** The telemetry events kilo.local-inference declares (`kernel/telemetry-event` ids). */
 export const LOCAL_INFERENCE_TELEMETRY_EVENTS = {
@@ -313,6 +322,8 @@ export const modelServerStateSchema = z.object({
 	downloads: z.array(modelDownloadSchema),
 	/** Every contributed catalog, highest priority first. */
 	catalogs: z.array(modelCatalogSummarySchema).default([]),
+	/** Per-chat catalog download timeline records (active, completed, canceled, failed). */
+	chatDownloads: z.array(chatDownloadRecordSchema).optional(),
 });
 export type ModelServerState = z.output<typeof modelServerStateSchema>;
 
@@ -342,7 +353,8 @@ export const ModelServer = defineDomainObject({
 		signInToCatalog: method(modelCatalogSourceInputSchema, modelCatalogSignInResultSchema),
 		cancelCatalogSignIn: method(modelCatalogSourceInputSchema, z.undefined()),
 		listDownloads: method(z.undefined(), z.array(modelDownloadSchema)),
-		startDownload: method(modelDownloadIdentitySchema, modelDownloadSchema),
+		startDownload: method(startDownloadInputSchema, modelDownloadSchema),
+		attachDownloadToChat: method(attachDownloadToChatInputSchema, ok),
 		cancelDownload: method(modelDownloadIdentitySchema, modelDownloadSchema),
 	},
 });

@@ -1,3 +1,5 @@
+import type { ModelRef } from "@kilo-desktop/plugin-core/contracts";
+
 import {
 	queuePreview,
 	type ChatQueue,
@@ -40,6 +42,7 @@ export interface QueueHost {
 export class ChatPromptQueue {
 	#entries: Entry[] = [];
 	#paused = false;
+	#heldForModel: ModelRef | undefined;
 	#editing: { id: string; draft: string } | null = null;
 	#operation: "idle" | "sending" | "cancelling" = "idle";
 	#activeId: string | undefined;
@@ -68,24 +71,41 @@ export class ChatPromptQueue {
 			}));
 		const paused = this.#paused;
 		const sending = this.#operation === "sending" || this.#awaitingStart;
-		if (items.length === 0 && !paused && !this.#editing && !sending) return null;
-		return { items, paused, editing: this.#editing, sending };
+		if (items.length === 0 && !paused && !this.#editing && !sending && !this.#heldForModel) {
+			return null;
+		}
+		return {
+			items,
+			paused,
+			editing: this.#editing,
+			sending,
+			...(this.#heldForModel ? { heldForModel: this.#heldForModel } : {}),
+		};
 	}
 
-	enqueue(id: string, prompt: QueuedPrompt, options: { steer?: boolean; failed?: boolean }): void {
+	enqueue(
+		id: string,
+		prompt: QueuedPrompt,
+		options: { steer?: boolean; failed?: boolean; holdForModel?: ModelRef },
+	): void {
 		if (this.#entries.some((entry) => entry.id === id)) return;
+		if (options.holdForModel) this.#heldForModel = options.holdForModel;
 		const sendsFromIdle =
-			!options.steer && !options.failed && this.#idle() && this.#operation === "idle";
+			!options.steer &&
+			!options.failed &&
+			!this.#heldForModel &&
+			this.#idle() &&
+			this.#operation === "idle";
 		this.#entries = [...this.#entries, { id, prompt, visible: true }];
 		if (options.failed) this.#paused = true;
 		this.#notify();
-		if (options.steer) this.steer(id);
+		if (options.steer && !this.#heldForModel) this.steer(id);
 		else if (sendsFromIdle) this.#dispatch(id);
 		else this.#advance();
 	}
 
 	steer(id: string): void {
-		if (this.#operation !== "idle" || id === this.#editing?.id) return;
+		if (this.#heldForModel || this.#operation !== "idle" || id === this.#editing?.id) return;
 		if (!this.#entries.some((entry) => entry.id === id)) return;
 		if (this.#idle()) {
 			this.#dispatch(id);
@@ -134,6 +154,7 @@ export class ChatPromptQueue {
 		this.#pendingSteerId = undefined;
 		this.#editing = null;
 		this.#paused = false;
+		this.#heldForModel = undefined;
 		this.#notify();
 	}
 
@@ -144,7 +165,47 @@ export class ChatPromptQueue {
 	}
 
 	resume(): void {
-		if (!this.#paused) return;
+		if (!this.#paused || this.#heldForModel) return;
+		this.#paused = false;
+		this.#notify();
+		this.#advance();
+	}
+
+	pauseModelHold(): void {
+		if (!this.#heldForModel || this.#paused) return;
+		if (this.#entries.some((entry) => entry.visible)) {
+			this.#paused = true;
+		} else {
+			this.#heldForModel = undefined;
+		}
+		this.#notify();
+	}
+
+	releaseModelHold(model: ModelRef, variant?: string): void {
+		const held = this.#heldForModel;
+		if (!held && !this.#entries.some((e) => e.prompt.model?.modelId.startsWith("catalog:"))) {
+			return;
+		}
+		this.#entries = this.#entries.map((entry) => {
+			if (!entry.visible) return entry;
+			const entryModel = entry.prompt.model;
+			const matchesHeld =
+				(held &&
+					entryModel?.aiProviderId === held.aiProviderId &&
+					entryModel.modelId === held.modelId) ||
+				entryModel?.modelId.startsWith("catalog:");
+			if (!matchesHeld) return entry;
+			const { variant: _oldVariant, ...withoutVariant } = entry.prompt;
+			return {
+				...entry,
+				prompt: {
+					...withoutVariant,
+					model,
+					...(variant ? { variant } : {}),
+				},
+			};
+		});
+		this.#heldForModel = undefined;
 		this.#paused = false;
 		this.#notify();
 		this.#advance();
@@ -240,7 +301,7 @@ export class ChatPromptQueue {
 
 	#advance(): void {
 		if (this.#operation !== "idle" || !this.#idle()) return;
-		if (this.#paused || this.#editing) return;
+		if (this.#paused || this.#editing || this.#heldForModel) return;
 		const head = this.#entries[0];
 		if (head) this.#dispatch(head.id);
 	}
@@ -289,7 +350,10 @@ export class ChatPromptQueue {
 	}
 
 	#notify(): void {
-		if (this.#entries.length === 0) this.#paused = false;
+		if (this.#entries.length === 0) {
+			this.#paused = false;
+			this.#heldForModel = undefined;
+		}
 		this.host.changed();
 	}
 }

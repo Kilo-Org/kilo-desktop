@@ -15,6 +15,8 @@ import {
 	CHAT_DEFINITIONS,
 	CHAT_PLUGIN_ID,
 	CHAT_TELEMETRY_EVENTS,
+	Composer,
+	ComposerBanner,
 	COMPOSER_FOCUSED_KEY,
 	HTML_RENDER_TOOL_ID,
 	HTML_RENDER_TOOL_NAME,
@@ -27,6 +29,7 @@ import {
 	START_AGENT_TOOL_ID,
 	START_AGENT_TOOL_NAME,
 	SUBAGENT_PANE_KIND,
+	TranscriptItem,
 } from "./index";
 
 describe("kilo.chat manifest", () => {
@@ -134,5 +137,19 @@ describe("kilo.chat manifest", () => {
 				tools: [`${CHAT_PLUGIN_ID}/${START_AGENT_TOOL_ID}`],
 			}),
 		]);
+	});
+
+	it("declares composer-banner, transcript-item, and composer model-switching contracts", () => {
+		expect(ComposerBanner.id).toBe("kilo.chat/composer-banner");
+		expect(TranscriptItem.id).toBe("kilo.chat/transcript-item");
+		expect(manifest.extensionPoints.map((point) => point.id)).toContain("composer-banner");
+		expect(manifest.extensionPoints.map((point) => point.id)).toContain("transcript-item");
+		expect(Composer.state.parse({ focusedWorkSessionId: null })).toEqual({
+			focusedWorkSessionId: null,
+			activeModel: null,
+			waitingOnModel: null,
+		});
+		expect(Composer.methods.selectModel).toBeDefined();
+		expect(Composer.events?.["draft-chat-created"]).toBeDefined();
 	});
 });

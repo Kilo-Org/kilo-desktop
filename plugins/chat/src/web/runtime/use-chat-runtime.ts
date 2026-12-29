@@ -1,9 +1,14 @@
-import type { AssistantRuntime, Attachment, CompleteAttachment } from "@assistant-ui/react";
+import type {
+	AppendMessage,
+	AssistantRuntime,
+	Attachment,
+	CompleteAttachment,
+} from "@assistant-ui/react";
 import { useOpenCodeRuntime } from "@assistant-ui/react-opencode";
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 
 import { useDomainObject } from "@kilo-desktop/kernel/web";
-import { Chats } from "@kilo-desktop/plugin-core/contracts";
+import { Chats, type ModelRef } from "@kilo-desktop/plugin-core/contracts";
 import { useLatestRef } from "@kilo-desktop/ui/hooks/use-latest-ref";
 
 import { PromptQueues } from "../../contracts";
@@ -12,6 +17,7 @@ import { createChatBackend, type ChatBackendOptions } from "./chat-backend";
 import { handleFailedEdit } from "./failed-edit";
 import { createFirstPromptHandover, type UnsentMessage } from "./first-prompt-handover";
 import { createMainPromptQueue } from "./main-prompt-queue";
+import { PromptPrepareStoppedError } from "./prompt-options";
 import type { QueuePromptOptions } from "./queued-prompt";
 
 const isWorking = (status: string | undefined) => status === "busy" || status === "retry";
@@ -31,6 +37,12 @@ export interface ChatRuntimeOptions extends Omit<ChatBackendOptions, "getSystem"
 	readonly firstPromptHandover?: {
 		readonly keepDraft: (workSessionId: string, text: string) => void;
 	};
+	/** Called with each message handed to the runtime before it sends. */
+	readonly onMessageSending?: (message: AppendMessage) => void;
+	/** Non-null when the selected model isn't installed yet, queuing prompts behind a model hold. */
+	readonly holdForModel?: () => ModelRef | null;
+	/** Called once a draft's held first prompt is queued in `main`. */
+	readonly onQueuedFromDraft?: (chatId: string) => void;
 }
 
 function queuePromptOptions(current: ChatRuntimeOptions): QueuePromptOptions {
@@ -85,9 +97,8 @@ function chatRuntimeBackend(
 		getModel: () => latest.current.getModel?.(),
 		getVariant: () => latest.current.getVariant?.(),
 		getKnownCommandNames: () => latest.current.getKnownCommandNames?.() ?? [],
-		prepareModel: async (model) => {
-			await latest.current.prepareModel?.(model);
-		},
+		prepareModel: (model, options) =>
+			latest.current.prepareModel?.(model, options) ?? Promise.resolve(undefined),
 		resolveParts: async (parts) => (await latest.current.resolveParts?.(parts)) ?? parts,
 		onPrompted: (chatId) => latest.current.onPrompted?.(chatId),
 		onPromptFailed: (chatId) => latest.current.onPromptFailed?.(chatId),
@@ -137,6 +148,7 @@ export function useChatRuntime(options: ChatRuntimeOptions): AssistantRuntime {
 	const [adapters] = useState(() => ({ attachments: new KiloAttachmentAdapter() }));
 	const [initialChatId] = useState(options.chatId);
 	const threadChatId = useRef(initialChatId);
+	const runtimeRef = useRef<AssistantRuntime | null>(null);
 	const createQueue = () =>
 		createMainPromptQueue({
 			queue: () => domains.current.queue,
@@ -147,7 +159,31 @@ export function useChatRuntime(options: ChatRuntimeOptions): AssistantRuntime {
 				return !!chatId && isWorking(chats?.[chatId]?.activity.status);
 			},
 			prompt: () => queuePromptOptions(latest.current),
-			...(handover ? { onTaken: () => handover.taken() } : {}),
+			holdForModel: () => latest.current.holdForModel?.() ?? null,
+			ensureChatForQueue: async () => {
+				if (threadChatId.current) return threadChatId.current;
+				const create = () => latest.current.createChat();
+				const created = await (handover ? handover.createChat(create) : create());
+				threadChatId.current = created.id;
+				latest.current.onChatId?.(created.id);
+				return created.id;
+			},
+			onQueuedFromDraft: (chatId) => latest.current.onQueuedFromDraft?.(chatId),
+			onTaken: (message) => {
+				handover?.taken();
+				latest.current.onMessageSending?.(message);
+			},
+			onStoppedBeforeSend: (message: AppendMessage) => {
+				const composer = runtimeRef.current?.thread.composer;
+				if (!composer) return;
+				const text = message.content
+					.flatMap((part) => (part.type === "text" ? [part.text] : []))
+					.join("");
+				const currentText = composer.getState().text;
+				if (text && currentText !== text && !currentText.startsWith(`${text}\n`)) {
+					composer.setText(currentText ? `${text}\n${currentText}` : text);
+				}
+			},
 			onError: (error) => console.error("[kilo.chat] Queued prompt", error),
 		});
 	const runtime = useOpenCodeRuntime({
@@ -166,9 +202,13 @@ export function useChatRuntime(options: ChatRuntimeOptions): AssistantRuntime {
 		},
 		adapters,
 		onError: (error) => {
+			if (error instanceof PromptPrepareStoppedError) return;
 			handleFailedEdit(error);
 		},
 	});
+	useLayoutEffect(() => {
+		runtimeRef.current = runtime;
+	}, [runtime]);
 	useEffect(
 		() => (handover ? followDraft(runtime, (message) => handover.noteDraft(message)) : undefined),
 		[handover, runtime],

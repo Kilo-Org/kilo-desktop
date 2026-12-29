@@ -78,6 +78,7 @@ import {
 } from "../contracts";
 import { lacksToolCalling } from "../shared/catalog/tool-calling";
 import { isAppManagedLlamaFlag, type LocalModelSettings } from "../shared/settings/model-settings";
+import { ChatDownloadStore, type PersistedChatDownloads } from "./catalog/ChatDownloadStore";
 import { ModelCatalogService, type CatalogSourceEntry } from "./catalog/ModelCatalogService";
 import { ModelDownloadManager } from "./catalog/ModelDownloadManager";
 import { importOriginLocalInference, type OriginLocalInferenceStore } from "./import-origin";
@@ -311,6 +312,11 @@ export function createLocalInferenceMainEntry(
 			}
 			const now = options.now ?? Date.now;
 			const registry = new LocalModelRegistry(store, now);
+			const chatDownloadsKv = host.storage.kv<PersistedChatDownloads>({
+				namespace: "chat-downloads",
+				defaults: { records: [] },
+			});
+			const chatDownloads = new ChatDownloadStore(chatDownloadsKv, now);
 
 			let sync = () => {};
 			const ensureRouter = async () => {
@@ -538,11 +544,17 @@ export function createLocalInferenceMainEntry(
 			const listed = withLaunchRecipe;
 			const listModelsWithRecipes = (): LocalModel[] => service.list().map(listed);
 			const modelsSnapshot = (): LocalModelsState => ({ models: listModelsWithRecipes() });
-			const serverSnapshot = (): ModelServerState => ({
-				status: service.status,
-				downloads: downloads.list(),
-				catalogs: catalogSources.state(),
-			});
+			const serverSnapshot = (): ModelServerState => {
+				const currentDownloads = downloads.list();
+				const catalogs = catalogSources.state();
+				chatDownloads.syncDownloads(currentDownloads, catalogs[0]?.source);
+				return {
+					status: service.status,
+					downloads: currentDownloads,
+					catalogs,
+					chatDownloads: [...chatDownloads.list()],
+				};
+			};
 			const models = sdk.domainObjects.provide(LocalModels, () => ({
 				initialState: modelsSnapshot(),
 				methods: {
@@ -615,7 +627,42 @@ export function createLocalInferenceMainEntry(
 						await guarded(() => catalogFor(input)?.source.cancelSignIn?.());
 					},
 					listDownloads: () => downloads.list(),
-					startDownload: (input) => guarded(() => downloads.start(withSource(input))),
+					startDownload: (input) =>
+						guarded(async () => {
+							const resolved = withSource(input);
+							const started = await downloads.start({
+								...(resolved.source ? { source: resolved.source } : {}),
+								modelId: resolved.modelId,
+								quantizationId: resolved.quantizationId,
+							});
+							if (resolved.chatId) {
+								const defaultSource = catalogSources.state()[0]?.source;
+								chatDownloads.attach(
+									{
+										...(resolved.source ? { source: resolved.source } : {}),
+										chatId: resolved.chatId,
+										modelId: resolved.modelId,
+										quantizationId: resolved.quantizationId,
+										label: resolved.label ?? `${resolved.modelId} (${resolved.quantizationId})`,
+										...(resolved.sourceTitle ? { sourceTitle: resolved.sourceTitle } : {}),
+										...(resolved.sourceIcon ? { sourceIcon: resolved.sourceIcon } : {}),
+										startedAt: resolved.startedAt ?? now(),
+									},
+									downloads.list(),
+									defaultSource,
+								);
+								sync();
+							}
+							return started;
+						}),
+					attachDownloadToChat: (input) =>
+						guarded(async () => {
+							const resolved = withSource(input);
+							const defaultSource = catalogSources.state()[0]?.source;
+							chatDownloads.attach(resolved, downloads.list(), defaultSource);
+							sync();
+							return { ok: true as const };
+						}),
 					cancelDownload: (input) => guarded(() => downloads.cancel(withSource(input))),
 				},
 			}));
@@ -681,6 +728,7 @@ export function createLocalInferenceMainEntry(
 			await service.initialize().catch((error) => {
 				sdk.logger.error(`Local inference initialization failed: ${errorMessage(error)}`);
 			});
+			chatDownloads.reconcileOnBoot(service.list(), catalogSources.state()[0]?.source);
 			sync();
 			sdk.logger.info(`Local inference publishes the "${LOCAL_AI_PROVIDER_ID}" provider.`);
 		},

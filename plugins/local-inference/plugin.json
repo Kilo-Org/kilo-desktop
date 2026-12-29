@@ -8,8 +8,12 @@
 	"web": "./src/web/index.ts",
 	"requires": {
 		"kilo.core/ai-provider": "optional",
+		"kilo.core/models": "optional",
 		"kilo.core/tool": "optional",
+		"kilo.chat/composer": "optional",
+		"kilo.chat/composer-banner": "optional",
 		"kilo.chat/model-source": "optional",
+		"kilo.chat/transcript-item": "optional",
 		"kilo.shell/navigation": "optional",
 		"kilo.shell/settings-section": "optional",
 		"kilo.shell/deep-link": "optional",
@@ -87,6 +91,16 @@
 					"aiProviderId": "kilo-desktop-model-server",
 					"title": "Local Model Server",
 					"settingsSection": "local-model-server"
+				}
+			],
+			"kilo.chat/composer-banner": [
+				{
+					"id": "download-progress"
+				}
+			],
+			"kilo.chat/transcript-item": [
+				{
+					"id": "chat-downloads"
 				}
 			],
 			"kilo.shell/settings-section": [

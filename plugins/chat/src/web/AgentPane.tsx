@@ -13,7 +13,7 @@ import {
 
 import type { DomainObjectState } from "@kilo-desktop/kernel";
 import { useDomainObject, useDomainObjectState } from "@kilo-desktop/kernel/web";
-import { Chats } from "@kilo-desktop/plugin-core/contracts";
+import { Chats, type ModelRef } from "@kilo-desktop/plugin-core/contracts";
 import {
 	Panes,
 	WorkSessions,
@@ -30,6 +30,7 @@ import { useStableValue } from "@kilo-desktop/ui/hooks/use-stable";
 
 import {
 	paneChatId,
+	PromptQueues,
 	CHAT_TELEMETRY_EVENTS,
 	type ComposerContext,
 	type PromptPart as MentionPart,
@@ -43,11 +44,27 @@ import { ForkProvider, type ForkRequest, type ForkValue } from "./fork/fork-cont
 import type { CreatedChat } from "./runtime/chat-backend";
 import { ChatConnectionProvider } from "./runtime/chat-connection";
 import type { ChatServices } from "./runtime/chat-services";
-import type { PromptPart } from "./runtime/prompt-options";
+import {
+	PromptPrepareStoppedError,
+	type PromptModelRef,
+	type PromptPart,
+} from "./runtime/prompt-options";
+import {
+	modelRefToId,
+	resolveModelAlias,
+	toKiloModelRef,
+	toModelRef,
+} from "./selection/model-catalog";
+import { resolveModelEffort } from "./selection/model-selector";
 import { chatSystemPrompt, sessionFolders, type PromptFolder } from "../shared/system-prompt";
 import { useChatRuntime } from "./runtime/use-chat-runtime";
+import { useChatModelSelection } from "./selection/ChatModelSelectionContext";
 import { ComposerSelectionProvider, type PromptSelection } from "./selection/composer-selection";
-import { prepareForPrompt, useModelSourcesRef } from "./selection/model-source";
+import {
+	isUninstalledSourceModel,
+	prepareForPrompt,
+	useModelSourcesRef,
+} from "./selection/model-source";
 import {
 	ClientSlashSelectionProvider,
 	serverCommandNames,
@@ -160,6 +177,11 @@ function AgentPane({
 			throw error;
 		}
 		thread.created(chat.id);
+		services.focus.announceDraftChatCreated({
+			workSessionId: current.workSessionId,
+			chatId: chat.id,
+			fromNewSession: false,
+		});
 		// kilo.work-sessions lists the chat in the work session on its own
 		// (it is stamped with it), so retry transient pane-update failures here
 		// rather than losing the pane's pointer silently across restarts.
@@ -370,12 +392,14 @@ export interface ChatThreadProps {
 	readonly onChatId: (chatId: string | undefined) => void;
 	readonly onPrompted?: (chatId: string) => void;
 	readonly onPromptFailed?: (chatId: string) => void;
+	readonly onQueuedFromDraft?: (chatId: string) => void;
 	/**
 	 * The thread's unmount is final (the New Session page): a first message it
 	 * hadn't sent yet goes to main's prompt queue, or else to the work
 	 * session's draft. Not for a pane a hidden Activity keeps sending.
 	 */
 	readonly handOverFirstPrompt?: boolean;
+	readonly onPromoteDraftRef?: { current: ((chatId: string) => void) | null };
 	readonly focusRoot: () => void;
 	/** What shows the thread: the transcript and composer, or the New Session page's composer. */
 	readonly children: ReactNode;
@@ -386,16 +410,82 @@ export interface ChatThreadProps {
  * `children`. Keeps its unsent draft with the window's composer domain, and
  * registers the pane for focus/insert while it belongs to a work session.
  */
+async function prepareThreadModel({
+	model,
+	prepareOptions,
+	sources,
+	focus,
+	selectionListeners,
+}: {
+	readonly model: PromptModelRef;
+	readonly prepareOptions: { readonly signal?: AbortSignal } | undefined;
+	readonly sources: ReturnType<typeof useModelSourcesRef>["current"];
+	readonly focus: ComposerFocus;
+	readonly selectionListeners: Set<(next: PromptSelection) => void>;
+}): Promise<{ switchedTo?: PromptModelRef; resolvedModel?: PromptModelRef } | undefined> {
+	const hasSource = sources.some(
+		(candidate) =>
+			candidate.metadata.aiProviderId === model.providerID &&
+			Boolean(candidate.implementation?.prepare),
+	);
+	if (!hasSource) return undefined;
+	const doneWaiting = focus.beginWaitingOnModel(toModelRef(model));
+	const innerAbort = new AbortController();
+	const onOuterAbort = () =>
+		innerAbort.abort(prepareOptions?.signal?.reason ?? new PromptPrepareStoppedError());
+	if (prepareOptions?.signal) {
+		if (prepareOptions.signal.aborted) onOuterAbort();
+		else prepareOptions.signal.addEventListener("abort", onOuterAbort, { once: true });
+	}
+	let switchedTo: PromptModelRef | undefined;
+	let resolveSwitched = (_outcome: { switchedTo: PromptModelRef }) => {};
+	const switchedPromise = new Promise<{ switchedTo: PromptModelRef }>((resolve) => {
+		resolveSwitched = resolve;
+	});
+	const onSelectionChanged = (next: PromptSelection) => {
+		if (
+			next.model &&
+			(next.model.providerID !== model.providerID || next.model.modelID !== model.modelID)
+		) {
+			switchedTo = next.model;
+			innerAbort.abort();
+			resolveSwitched({ switchedTo: next.model });
+		}
+	};
+	selectionListeners.add(onSelectionChanged);
+	try {
+		const preparePromise = prepareForPrompt(model, sources, {
+			signal: innerAbort.signal,
+		});
+		preparePromise.catch(() => undefined);
+		const raceResult = await Promise.race([preparePromise, switchedPromise]);
+		if (switchedTo) return { switchedTo };
+		if (raceResult && "resolvedModel" in raceResult && raceResult.resolvedModel) {
+			return { resolvedModel: raceResult.resolvedModel };
+		}
+		return undefined;
+	} catch (error) {
+		if (switchedTo) return { switchedTo };
+		throw error;
+	} finally {
+		prepareOptions?.signal?.removeEventListener("abort", onOuterAbort);
+		selectionListeners.delete(onSelectionChanged);
+		doneWaiting();
+	}
+}
+
 export function ChatThread({
 	composer,
 	focus,
 	paneId,
 	focusRoot,
 	handOverFirstPrompt,
+	onPromoteDraftRef,
 	children,
 	...options
 }: ChatThreadProps) {
 	const selection = useRef<PromptSelection>({});
+	const selectionListeners = useRef(new Set<(next: PromptSelection) => void>());
 	const commandNames = useRef<readonly string[]>([]);
 	const sources = useLatestRef<readonly MentionSource[]>(useMentionSources());
 	const latestComposer = useLatestRef(composer);
@@ -407,7 +497,18 @@ export function ChatThread({
 		getModel: () => selection.current.model,
 		getVariant: () => selection.current.variant,
 		getKnownCommandNames: () => commandNames.current,
-		prepareModel: (model) => prepareForPrompt(model, modelSources.current),
+		holdForModel: () =>
+			selection.current.isUninstalledModel && selection.current.model
+				? toModelRef(selection.current.model)
+				: null,
+		prepareModel: (model, prepareOptions) =>
+			prepareThreadModel({
+				model,
+				prepareOptions,
+				sources: modelSources.current,
+				focus,
+				selectionListeners: selectionListeners.current,
+			}),
 		resolveParts: (parts: readonly PromptPart[]) => {
 			const { chatId: _chatId, ...context } = latestComposer.current;
 			// Only text parts are rewritten; the rest pass through as they came.
@@ -428,8 +529,12 @@ export function ChatThread({
 			<ComposerContextProvider composer={composer}>
 				<ComposerSelectionProvider
 					draft={options.chatId === null}
+					focus={focus}
+					paneId={paneId}
+					onPromoteDraftRef={onPromoteDraftRef}
 					onSelection={(next) => {
 						selection.current = next;
+						for (const listener of [...selectionListeners.current]) listener(next);
 					}}
 				>
 					<ClientSlashSelectionProvider getSelection={getSelection}>
@@ -446,6 +551,7 @@ export function ChatThread({
 							chatId={options.chatId}
 							focusRoot={focusRoot}
 						/>
+						<ModelHoldWatcher focus={focus} chatId={options.chatId} sourcesRef={modelSources} />
 						<FollowPlanApproval />
 						<ThreadPaneOpeners>
 							<TranscriptProviders
@@ -530,6 +636,208 @@ function ComposerRegistration({
 		(state) => chatId === null || state.threadListItem.remoteId === chatId,
 	);
 	return showsChat ? <ShownComposerRegistration {...props} /> : null;
+}
+
+async function watchHeldModelPreparation({
+	chatId,
+	heldForModel,
+	sourcesRef,
+	focus,
+	promptQueues,
+	signal,
+	onResolvedModel,
+	getVariant,
+}: {
+	readonly chatId: string;
+	readonly heldForModel: ModelRef;
+	readonly sourcesRef: ReturnType<typeof useModelSourcesRef>;
+	readonly focus: ComposerFocus;
+	readonly promptQueues: NonNullable<ReturnType<typeof useDomainObject<typeof PromptQueues>>>;
+	readonly signal: AbortSignal;
+	readonly onResolvedModel: (resolved: ModelRef) => void;
+	readonly getVariant: (resolved: ModelRef) => string | undefined;
+}): Promise<void> {
+	const doneWaiting = focus.beginWaitingOnModel(heldForModel);
+	try {
+		const outcome = await prepareForPrompt(
+			{ providerID: heldForModel.aiProviderId, modelID: heldForModel.modelId },
+			sourcesRef.current,
+			{ signal },
+		);
+		if (signal.aborted) return;
+		const resolved = outcome?.resolvedModel ? toModelRef(outcome.resolvedModel) : heldForModel;
+		onResolvedModel(resolved);
+		const variant = getVariant(resolved);
+		await promptQueues.methods.releaseModelHold({
+			chatId,
+			model: resolved,
+			...(variant ? { variant } : {}),
+		});
+	} catch {
+		if (signal.aborted) return;
+		await promptQueues.methods.pauseModelHold({ chatId }).catch(() => undefined);
+	} finally {
+		doneWaiting();
+	}
+}
+
+async function releaseHoldToSwitchedModel({
+	chatId,
+	targetModel,
+	variant,
+	sourcesRef,
+	promptQueues,
+	signal,
+}: {
+	readonly chatId: string;
+	readonly targetModel: PromptModelRef;
+	readonly variant: string | undefined;
+	readonly sourcesRef: ReturnType<typeof useModelSourcesRef>;
+	readonly promptQueues: NonNullable<ReturnType<typeof useDomainObject<typeof PromptQueues>>>;
+	readonly signal: AbortSignal;
+}): Promise<void> {
+	try {
+		const outcome = await prepareForPrompt(targetModel, sourcesRef.current, { signal });
+		if (signal.aborted) return;
+		const resolved = outcome?.resolvedModel
+			? toModelRef(outcome.resolvedModel)
+			: toModelRef(targetModel);
+		await promptQueues.methods.releaseModelHold({
+			chatId,
+			model: resolved,
+			...(variant ? { variant } : {}),
+		});
+	} catch {
+		// If switching to another local model fails preparation, leave the queue paused.
+		if (!signal.aborted) {
+			await promptQueues.methods.pauseModelHold({ chatId }).catch(() => undefined);
+		}
+	}
+}
+
+/**
+ * Watches a chat's `heldForModel` prompt queue: prepares the downloading model
+ * and releases the queue as soon as the model is truly loaded (pausing if the
+ * download is canceled), or immediately releases the queue onto a newly chosen
+ * ready model when the user switches models in the picker.
+ */
+function ModelHoldWatcher({
+	focus,
+	chatId: initialChatId,
+	sourcesRef,
+}: {
+	focus: ComposerFocus;
+	chatId: string | null;
+	sourcesRef: ReturnType<typeof useModelSourcesRef>;
+}) {
+	const remoteId = useAuiState((state) => state.threadListItem.remoteId) ?? null;
+	const chatId = remoteId ?? initialChatId;
+	const promptQueues = useDomainObject(PromptQueues);
+	const heldKey = useDomainObjectState(PromptQueues, (state) => {
+		const held = chatId ? state.queues[chatId]?.heldForModel : undefined;
+		return held ? `${held.aiProviderId}\u0000${held.modelId}` : null;
+	});
+	const queuePaused =
+		useDomainObjectState(PromptQueues, (state) =>
+			chatId ? (state.queues[chatId]?.paused ?? false) : false,
+		) ?? false;
+	const { model, setModel, effort, catalog, modelSource } = useChatModelSelection();
+	const selectedUninstalled = isUninstalledSourceModel(modelSource, model);
+	const latestSelection = useLatestRef({ model, setModel, effort, catalog });
+
+	const heldSep = heldKey?.indexOf("\u0000") ?? -1;
+	// The held model once downloaded: the same pick, not a switch to another model.
+	const heldInstalled =
+		typeof heldKey === "string" && heldSep > 0
+			? resolveModelAlias(catalog, {
+					providerID: heldKey.slice(0, heldSep),
+					modelID: heldKey.slice(heldSep + 1),
+				})
+			: undefined;
+	const switchedReadyModel =
+		heldKey !== null &&
+		model !== undefined &&
+		!selectedUninstalled &&
+		`${model.providerID}\u0000${model.modelID}` !== heldKey &&
+		!(
+			heldInstalled &&
+			heldInstalled.providerID === model.providerID &&
+			heldInstalled.modelID === model.modelID
+		)
+			? model
+			: undefined;
+
+	useEffect(() => {
+		if (!chatId || !promptQueues || !switchedReadyModel) return;
+		const controller = new AbortController();
+		const activeEffort = resolveModelEffort(
+			latestSelection.current.catalog?.models ?? [],
+			modelRefToId(switchedReadyModel),
+			latestSelection.current.effort,
+		);
+		void releaseHoldToSwitchedModel({
+			chatId,
+			targetModel: switchedReadyModel,
+			variant: activeEffort,
+			sourcesRef,
+			promptQueues,
+			signal: controller.signal,
+		});
+		return () => {
+			controller.abort();
+		};
+	}, [chatId, latestSelection, promptQueues, sourcesRef, switchedReadyModel]);
+
+	useEffect(() => {
+		if (!chatId || !promptQueues || !heldKey || queuePaused || switchedReadyModel) return;
+		const sep = heldKey.indexOf("\u0000");
+		if (sep <= 0) return;
+		const heldForModel: ModelRef = {
+			aiProviderId: heldKey.slice(0, sep),
+			modelId: heldKey.slice(sep + 1),
+		};
+		const controller = new AbortController();
+		void watchHeldModelPreparation({
+			chatId,
+			heldForModel,
+			sourcesRef,
+			focus,
+			promptQueues,
+			signal: controller.signal,
+			onResolvedModel: (resolved) => {
+				const current = latestSelection.current.model;
+				if (
+					current &&
+					current.providerID === heldForModel.aiProviderId &&
+					current.modelID === heldForModel.modelId &&
+					(resolved.aiProviderId !== heldForModel.aiProviderId ||
+						resolved.modelId !== heldForModel.modelId)
+				) {
+					latestSelection.current.setModel(toKiloModelRef(resolved));
+				}
+			},
+			getVariant: (resolved) =>
+				resolveModelEffort(
+					latestSelection.current.catalog?.models ?? [],
+					modelRefToId(toKiloModelRef(resolved)),
+					latestSelection.current.effort,
+				),
+		});
+		return () => {
+			controller.abort();
+		};
+	}, [
+		chatId,
+		focus,
+		heldKey,
+		latestSelection,
+		promptQueues,
+		queuePaused,
+		sourcesRef,
+		switchedReadyModel,
+	]);
+
+	return null;
 }
 
 function ShownComposerRegistration({

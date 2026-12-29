@@ -25,7 +25,7 @@ import { ComposerAttachments } from "../thread/attachment";
 import { ComposerTaskList } from "../tasks/ComposerTaskList";
 import { ComposerQueue } from "../thread/composer-queue";
 import { TooltipIconButton } from "../thread/tooltip-icon-button";
-import { ComposerActionSlotView } from "./composer-actions";
+import { ComposerActionSlotView, ComposerBannerSlotView } from "./composer-actions";
 import { useComposerDragResize } from "./composer-height/use-composer-drag-resize";
 import { ComposerResizeHandle } from "./composer-resize-handle";
 import { KiloLexicalComposerInput } from "./kilo-lexical-composer-input";
@@ -106,6 +106,7 @@ export const Composer: FC<{ isDraft: boolean }> = ({ isDraft }) => {
 				>
 					<ComposerSubagentStrip />
 					<ComposerTaskList />
+					<ComposerBannerSlotView />
 					<ComposerQueue steerOnEnter={hasMessageQueue && isComposerEmpty} />
 					<ComposerPrimitive.AttachmentDropzone
 						render={

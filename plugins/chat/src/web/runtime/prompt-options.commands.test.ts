@@ -26,10 +26,13 @@ describe("withPromptOptions", () => {
 		});
 		await Promise.resolve();
 
-		expect(prepareModel).toHaveBeenCalledWith({
-			providerID: "kilo-desktop-model-server",
-			modelID: "qwen-3",
-		});
+		expect(prepareModel).toHaveBeenCalledWith(
+			{
+				providerID: "kilo-desktop-model-server",
+				modelID: "qwen-3",
+			},
+			expect.objectContaining({ signal: expect.any(AbortSignal) }),
+		);
 		expect(promptAsync).not.toHaveBeenCalled();
 		release();
 		await pending;

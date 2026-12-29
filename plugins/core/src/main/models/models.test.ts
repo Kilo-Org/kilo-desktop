@@ -891,6 +891,21 @@ describe("AI provider mutations", () => {
 		expect(events).toHaveLength(2);
 	});
 
+	it("announces an AI provider whose id only Kilo's config would allow", async () => {
+		const { aiProviders, fake } = await bootModels({ serverStatus: "stopped" });
+		await aiProviders.methods.refresh(undefined);
+		const connected: string[] = [];
+		aiProviders.on("connected", ({ aiProviderId }) => connected.push(aiProviderId));
+
+		fake.list = {
+			all: [kilo, anthropic, { ...anthropic, id: "My Provider" }],
+			connected: ["kilo", "anthropic", "My Provider"],
+		};
+		await aiProviders.methods.refresh(undefined);
+
+		expect(connected).toEqual(["My Provider"]);
+	});
+
 	it("knows a model's AI provider before the model", async () => {
 		const { aiProviders, models } = await bootModels({ serverStatus: "stopped" });
 		const seen: boolean[] = [];

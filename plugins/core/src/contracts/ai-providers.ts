@@ -160,7 +160,8 @@ export const customAiProviderSchema = z.object({
 });
 export type CustomAiProvider = z.input<typeof customAiProviderSchema>;
 
-const aiProviderInput = z.object({ aiProviderId: aiProviderIdSchema });
+/** Any id Kilo lists, which its config allows more of than we do for a new one. */
+const aiProviderEvent = z.object({ aiProviderId: z.string() });
 
 export const aiProvidersStateSchema = z.object({
 	/** False until the AI providers were read from the running server. */
@@ -232,9 +233,9 @@ export const AiProviders = defineDomainObject({
 	},
 	events: {
 		/** An AI provider became usable: connected here, or found so by a later read. */
-		connected: aiProviderInput,
+		connected: aiProviderEvent,
 		/** An AI provider can no longer be used. */
-		disconnected: aiProviderInput,
+		disconnected: aiProviderEvent,
 	},
 });
 

@@ -1742,6 +1742,49 @@ describe("custom AI providers' context limits", () => {
 		await vi.waitFor(() => expect(fake.calls.update).toHaveLength(2));
 	});
 
+	it("records whichever limit field took effect when another config file overrides only one half", async () => {
+		const server = llamaServer(65_536);
+		const fake = fakeWith(entry());
+		// Simulate an opencode.json overriding only `limit.output` to 0 while `limit.context` takes effect.
+		const read = fake.client.readGlobalConfig;
+		fake.client.readGlobalConfig = async () => {
+			const current = await read();
+			const context = (
+				current.provider?.llama as
+					| { models?: { qwen?: { limit?: { context?: number } } } }
+					| undefined
+			)?.models?.qwen?.limit?.context;
+			if (context === undefined) return current;
+			return {
+				...current,
+				provider: {
+					...current.provider,
+					llama: entry({ context, output: 0 }),
+				},
+			};
+		};
+
+		const { asShell, models, readsSettled } = await bootModels({ fake, fetch: server.fetch });
+		await vi.waitFor(() => expect(fake.calls.update).toHaveLength(1));
+		await readsSettled(2);
+
+		// Context took effect and was recorded as detected, so the editor shows it as detected.
+		const shown = (await asShell.methods.customAiProvider({ aiProviderId: "llama" }))?.models[0];
+		expect(shown).toMatchObject({ contextWindow: 65_536, detectedContextWindow: 65_536 });
+
+		// Same limit on a later read is skipped (no extra write or reload).
+		await models.methods.refresh(undefined);
+		await vi.waitFor(() => expect(server.fetch).toHaveBeenCalledTimes(2));
+		await new Promise((resolve) => setImmediate(resolve));
+		expect(fake.calls.update).toHaveLength(1);
+
+		// Because context was recorded as derived, a new server context is still followed.
+		server.context = 32_768;
+		await models.methods.refresh(undefined);
+		await vi.waitFor(() => expect(fake.calls.update).toHaveLength(2));
+		expect(savedLimit(fake)?.limit?.context).toBe(32_768);
+	});
+
 	it("asks nothing of AI providers a plugin manages", async () => {
 		const server = llamaServer(65_536);
 		const fake = createFakeKiloClient({

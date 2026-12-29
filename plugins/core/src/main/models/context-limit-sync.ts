@@ -325,27 +325,35 @@ export function createContextLimitSync(options: ContextLimitSyncOptions): Contex
 		});
 		const appliedProvider: Record<
 			string,
-			{ models: Record<string, { limit: { context: number; output: number } }> }
+			{ models: Record<string, { limit: { context?: number; output?: number } }> }
 		> = {};
 		for (const [aiProviderId, models] of changes) {
 			const entry = after?.provider?.[aiProviderId];
 			const afterModels = isRecord(entry) && isRecord(entry.models) ? entry.models : undefined;
 			const appliedDetected: [string, number][] = [];
 			const appliedReserved: [string, number][] = [];
-			const appliedModels: Record<string, { limit: { context: number; output: number } }> = {};
+			const appliedModels: Record<string, { limit: { context?: number; output?: number } }> = {};
 			for (const [modelId, change] of models) {
 				const expected = limitEntry(change.context, change.output)!;
 				const saved = afterModels?.[modelId];
 				const effective = savedLimits(saved);
-				const applied =
-					saved === undefined ||
-					(effective.context === expected.context && effective.output === expected.output);
-				if (applied) {
-					appliedModels[modelId] = { limit: expected };
-					if (change.detected) appliedDetected.push([modelId, change.context]);
-					if (change.output === undefined) appliedReserved.push([modelId, expected.output]);
-					continue;
+				const contextApplied = saved === undefined || effective.context === expected.context;
+				const outputApplied = saved === undefined || effective.output === expected.output;
+				if (contextApplied && change.detected) {
+					appliedDetected.push([modelId, change.context]);
 				}
+				if (outputApplied && change.output === undefined) {
+					appliedReserved.push([modelId, expected.output]);
+				}
+				if (contextApplied || outputApplied) {
+					appliedModels[modelId] = {
+						limit: {
+							...(contextApplied ? { context: expected.context } : {}),
+							...(outputApplied ? { output: expected.output } : {}),
+						},
+					};
+				}
+				if (contextApplied && outputApplied) continue;
 				const key = skipKey(aiProviderId, modelId, expected);
 				if (!skipped.has(key)) {
 					skipped.add(key);

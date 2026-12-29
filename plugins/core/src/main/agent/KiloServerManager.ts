@@ -741,10 +741,24 @@ export class KiloServerManager {
 		return this.#options.environment.KILO_API_URL ?? DEFAULT_KILO_GATEWAY_ORIGIN;
 	}
 
+	/** The inherited `XDG_CONFIG_HOME`, matching a case variant the spawn env also normalizes. */
+	#inheritedXdgConfigHome(): string | undefined {
+		return (
+			this.#options.environment.XDG_CONFIG_HOME ??
+			Object.entries(this.#options.environment).find(
+				([name, value]) => name.toUpperCase() === "XDG_CONFIG_HOME" && value !== undefined,
+			)?.[1]
+		);
+	}
+
 	async #inlineConfigContent(): Promise<string> {
 		const files = await listManagedKiloPluginFiles(this.#options.managedPluginDirectory);
 		// Read at every spawn: the login shell's XDG_CONFIG_HOME may arrive after activation.
-		const userConfigDirectory = resolveUserConfigDirectory(this.#options.environment);
+		// Resolve it the way the spawn env does, so a case-variant key points here too.
+		const userConfigDirectory = resolveUserConfigDirectory({
+			...this.#options.environment,
+			XDG_CONFIG_HOME: this.#inheritedXdgConfigHome(),
+		});
 		const globalInstructions = path.join(userConfigDirectory, "AGENTS.md");
 		// The guards must not weaken a `bash` deny a person set. Kilo's merge order,
 		// low to high: their global `~/.config/kilo`, then `KILO_CONFIG_DIR` on top,
@@ -759,11 +773,7 @@ export class KiloServerManager {
 	#createEnvironment(password: string, configContent: string): NodeJS.ProcessEnv {
 		const contributed = this.#contributedEnv ? this.#contributedEnv.getMergedEnv() : {};
 		const sanitizedContributed = this.#sanitizeContributedEnv(contributed);
-		const inheritedXdgConfigHome =
-			this.#options.environment.XDG_CONFIG_HOME ??
-			Object.entries(this.#options.environment).find(
-				([name, value]) => name.toUpperCase() === "XDG_CONFIG_HOME" && value !== undefined,
-			)?.[1];
+		const inheritedXdgConfigHome = this.#inheritedXdgConfigHome();
 		// Snapshot for drift detection; a subsequent env change that matches
 		// this snapshot won't trigger a restart.
 		this.#lastSpawnedContributedEnv = { ...sanitizedContributed };

@@ -1404,6 +1404,33 @@ describe("owned config environment", () => {
 		expect(content.permission["bash*"]).toMatchObject({ "*": "deny" });
 	});
 
+	it("reads the user config from a case-variant XDG_CONFIG_HOME, as the spawn env does", async () => {
+		const configDirectory = await mkdtemp(path.join(tmpdir(), "kilo-config-dir-"));
+		const xdgHome = await mkdtemp(path.join(tmpdir(), "kilo-xdg-"));
+		const globalDir = path.join(xdgHome, "kilo");
+		await mkdir(globalDir, { recursive: true });
+		onTestFinished(async () => {
+			await rm(configDirectory, { recursive: true, force: true });
+			await rm(xdgHome, { recursive: true, force: true });
+		});
+		await writeFile(
+			path.join(globalDir, "kilo.jsonc"),
+			JSON.stringify({ permission: { bash: { "tar *": "deny" } } }),
+		);
+		const { manager, spawn } = createHarness({
+			configDirectory,
+			environment: { PATH: "/bin", xdg_config_home: xdgHome },
+		});
+		onTestFinished(() => manager.dispose());
+
+		await manager.ensureRunning();
+		const content = JSON.parse(spawn.mock.calls[0]![2].env.KILO_CONFIG_CONTENT!) as {
+			permission: Record<string, Record<string, string>>;
+		};
+		// The deny in the case-variant config home is read and re-stated after the guards.
+		expect(content.permission["bash*"]).toMatchObject({ "tar *": "deny" });
+	});
+
 	it("follows Kilo's layer order: KILO_CONFIG_DIR re-allow wins over a global deny", async () => {
 		const configDirectory = await mkdtemp(path.join(tmpdir(), "kilo-config-dir-"));
 		const xdgHome = await mkdtemp(path.join(tmpdir(), "kilo-xdg-"));

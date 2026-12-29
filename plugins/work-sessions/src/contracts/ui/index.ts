@@ -5,6 +5,7 @@ export * from "./new-work-session";
 export * from "./notifications";
 export * from "./pane-arrangement";
 export * from "./pane-kind";
+export * from "./reading-mode";
 export * from "./resource-actions";
 export * from "./window";
 export * from "./work-session-surfaces";

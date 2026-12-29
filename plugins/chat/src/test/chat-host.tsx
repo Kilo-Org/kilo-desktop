@@ -31,6 +31,7 @@ import {
 	type WorkSessionPanes,
 	type WorkSessionStarterProps,
 } from "@kilo-desktop/plugin-work-sessions/contracts";
+import { paneReadingFor } from "@kilo-desktop/plugin-work-sessions/testing";
 
 import manifest from "../../plugin.json";
 import {
@@ -254,6 +255,10 @@ export async function renderAgentPane(options: ChatHostOptions = {}) {
 					.filter((candidate) => CHAT_PANE_KINDS.includes(candidate.kind))
 					.map((candidate) => {
 						const contribution = kinds.find((kind) => kind.key === candidate.kind);
+						const isPopOut = Boolean(kernel.contextKeys.get("kernel/secondaryWindow"));
+						const reading = isPopOut
+							? undefined
+							: paneReadingFor(initialWorkSession.id, candidate.id);
 						return (
 							<div key={candidate.id} className="h-[600px]" data-qa-id={`pane-${candidate.id}`}>
 								{contribution?.implementation ? (
@@ -265,6 +270,7 @@ export async function renderAgentPane(options: ChatHostOptions = {}) {
 											workspaceId,
 											directory,
 											visible: true,
+											...(reading ? { reading } : {}),
 										}}
 										select={(implementation: PaneImplementation) => implementation.component}
 									/>

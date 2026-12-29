@@ -4,6 +4,7 @@ import { defineExtensionPoint, implementation } from "@kilo-desktop/kernel";
 
 import { paneKindMetadataSchema, type Pane, type PaneStatus } from "../model/panes";
 import type { WorkSession } from "../model/work-sessions";
+import type { PaneReading } from "./reading-mode";
 
 /** What a pane kind's component is given. */
 export interface PaneProps {
@@ -15,6 +16,8 @@ export interface PaneProps {
 	readonly directory: string | null;
 	/** True while the pane is the one shown in its group. */
 	readonly visible: boolean;
+	/** Reading Mode for this pane; absent where the window has none (a pop-out). */
+	readonly reading?: PaneReading;
 }
 
 /**

@@ -75,7 +75,7 @@ export interface AgentPaneServices {
 	readonly focus: ComposerFocus;
 	/** The window's query cache: Kilo's agent, model and command catalogs. */
 	readonly queries: QueryClient;
-	/** The window's Reading Mode (Focus, the reading control, Saved). */
+	/** What this window adds to Reading Mode (Saved, round trips). */
 	readonly reading?: ChatReading;
 }
 
@@ -115,6 +115,7 @@ function AgentPane({
 	pane,
 	workspaceId,
 	directory,
+	reading,
 	services,
 }: PaneProps & { services: AgentPaneServices }) {
 	const workSession = useDomainObjectState(
@@ -254,6 +255,7 @@ function AgentPane({
 							<ForkProvider value={forkValue}>
 								<ChatReadingProvider
 									reading={services.reading}
+									pane={reading}
 									workSessionId={workSessionId}
 									paneId={pane.id}
 									chatId={chatId}

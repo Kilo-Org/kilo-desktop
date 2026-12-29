@@ -8,6 +8,7 @@ import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from "@kilo-desktop/ui/com
 import { FindScope } from "@kilo-desktop/ui/components/find-bar";
 import { Spinner } from "@kilo-desktop/ui/components/spinner";
 import { blockIndexAt, readingBlocks } from "@kilo-desktop/ui/lib/reading/blocks";
+import { usePaneReadingView, useReadablePane } from "@kilo-desktop/ui/lib/reading/pane-reading";
 
 import {
 	paneChatId,
@@ -17,15 +18,8 @@ import {
 import { useOptionalOpenCodeSession } from "../runtime/use-optional-opencode-runtime-extras";
 import { ChatMirror, type ChatMirrorServices } from "../runtime/chat-mirror";
 import type { ChatFocusTarget } from "../reading/chat-focus";
-import {
-	ChatReadingProvider,
-	useChatReading,
-	useFocusContainer,
-	useFocusSession,
-	type ChatReading,
-} from "../reading/chat-reading";
+import { ChatReadingProvider, useChatReading, type ChatReading } from "../reading/chat-reading";
 import { PaneFocusRail } from "../reading/reading-ui";
-import { useFocusSource } from "../reading/use-focus-source";
 import { ApprovePlanButton } from "./ApprovePlanButton";
 import { proposedPlanTitle, stripDisplayedPlanMarkdown } from "./plan-markdown";
 import {
@@ -57,6 +51,7 @@ export function createPlanPane(
 function PlanPane({
 	workSessionId,
 	pane,
+	reading,
 	services,
 }: PaneProps & { services: ChatMirrorServices & { readonly reading?: ChatReading } }) {
 	const chatId = paneChatId(pane);
@@ -64,6 +59,7 @@ function PlanPane({
 		<div className="bg-pane flex h-full min-h-0 flex-col" data-qa-id="kilo-plan-pane">
 			<ChatReadingProvider
 				reading={services.reading}
+				pane={reading}
 				workSessionId={workSessionId}
 				paneId={pane.id}
 			>
@@ -126,7 +122,7 @@ function PlanRevision({
 	const canApprove =
 		projection.status === "ready" && isCurrentPlanVersion(planThread, projection.anchorCallId);
 	const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
-	const context = useChatReading();
+	const pane = useChatReading()?.pane;
 	const surface = () => scroller?.querySelector('[data-reading-surface="plan"]') ?? null;
 	const targetNearMiddle = (): ChatFocusTarget | null => {
 		const root = surface();
@@ -139,8 +135,7 @@ function PlanRevision({
 		const root = surface();
 		return { blockCount: root ? readingBlocks(root).length : 0, streaming: false };
 	};
-	useFocusSource({
-		kind: "plan",
+	useReadablePane<ChatFocusTarget>(pane, {
 		available: Boolean(body),
 		targetNearMiddle,
 		reveal: (target) => {
@@ -151,8 +146,7 @@ function PlanRevision({
 		entryContext,
 	});
 	const enter = (target = targetNearMiddle()) => {
-		if (!context || !target) return;
-		void context.reading.enter(context, target, "rail", entryContext());
+		if (target) void pane?.enter(target, "rail");
 	};
 
 	return (
@@ -218,16 +212,8 @@ function PlanRevision({
 
 /** The plan body, portalled into the Focus take-over while this pane is being read. */
 function PlanFocusPortal({ body }: { body: string }) {
-	const context = useChatReading();
-	const session = useFocusSession(context?.reading);
-	const container = useFocusContainer(context?.reading);
-	if (
-		!context ||
-		!container ||
-		session?.paneId !== context.paneId ||
-		session.target.kind !== "plan"
-	)
-		return null;
+	const container = usePaneReadingView(useChatReading()?.pane)?.container;
+	if (!container) return null;
 	return createPortal(
 		<div data-reading-surface="plan" data-qa-id="chat-focus-plan">
 			<PlanMarkdown text={body} />

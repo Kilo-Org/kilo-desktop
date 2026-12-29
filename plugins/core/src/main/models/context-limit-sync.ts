@@ -307,6 +307,8 @@ export function createContextLimitSync(options: ContextLimitSyncOptions): Contex
 	}
 
 	async function disposeAndReread(client: KiloModelsClient): Promise<void> {
+		// A reload satisfies any deferred one, so no queued chatsIdle reloads again.
+		pendingReload = undefined;
 		await client.disposeInstances();
 		await options.reread(true);
 	}
@@ -341,10 +343,7 @@ export function createContextLimitSync(options: ContextLimitSyncOptions): Contex
 					// Reload first for a write that landed, then a checked read for a
 					// recompute a busy run deferred; a reload alone skips the check.
 					const client = pendingReload;
-					if (client) {
-						pendingReload = undefined;
-						await disposeAndReread(client);
-					}
+					if (client) await disposeAndReread(client);
 					if (pendingRecheck) {
 						pendingRecheck = false;
 						await options.reread();

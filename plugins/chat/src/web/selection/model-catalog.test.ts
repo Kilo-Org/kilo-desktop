@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { AiProvider, ModelInfo, ModelsState } from "@kilo-desktop/plugin-core/contracts";
+import type { AiProvider, ModelInfo } from "@kilo-desktop/plugin-core/contracts";
 
 import {
 	attachGatewayModelDetails,
@@ -12,6 +12,7 @@ import {
 	toKiloModelRef,
 	toModelRef,
 } from "./model-catalog";
+import type { ModelChoices } from "../../shared/agent-models";
 
 function aiProvider(id: string, name: string, connected = true): AiProvider {
 	return { id, name, connected, env: [], canDisconnect: true };
@@ -34,8 +35,8 @@ function model(aiProviderId: string, modelId: string, patch: Partial<ModelInfo> 
 function state(
 	aiProviders: readonly AiProvider[],
 	models: readonly ModelInfo[],
-	patch: Partial<Pick<ModelsState, "defaults" | "configuredModel">> = {},
-): Pick<ModelsState, "aiProviders" | "models" | "defaults" | "configuredModel"> {
+	patch: Partial<Pick<ModelChoices, "defaults" | "configuredModel">> = {},
+): Pick<ModelChoices, "aiProviders" | "models" | "defaults" | "configuredModel"> {
 	return {
 		aiProviders: Object.fromEntries(aiProviders.map((entry) => [entry.id, entry])),
 		models: Object.fromEntries(

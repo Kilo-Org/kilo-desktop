@@ -14,11 +14,11 @@ import { createPluginHost, type PluginHost } from "@kilo-desktop/kernel/testing/
 import coreManifest from "@kilo-desktop/plugin-core/plugin.json";
 import {
 	CORE_DEFINITIONS,
-	Models,
+	AiProviders,
 	type AiProvider,
 	type AiProviderOAuthAuthorization,
 	type CustomAiProvider,
-	type ModelsState,
+	type AiProvidersState,
 } from "@kilo-desktop/plugin-core/contracts";
 
 import shellManifest from "../../../plugin.json";
@@ -81,12 +81,12 @@ interface FakeModelsOptions {
 }
 
 /**
- * Stands in for kilo.core's models: AI providers the test controls and
+ * Stands in for kilo.core's AI providers: ones the test controls and
  * mutations that change them the way kilo.core's re-read would. Each method
  * is a spy; queue a failure or a hang with `failNext` / `hangNext`.
  */
 function fakeCore(options: FakeModelsOptions) {
-	let models: DomainObjectProvider<typeof Models> | undefined;
+	let provider: DomainObjectProvider<typeof AiProviders> | undefined;
 	const saved: Record<string, CustomAiProvider> = { ...options.saved };
 	const failures = new Map<string, Error[]>();
 	const hangs = new Set<string>();
@@ -98,7 +98,7 @@ function fakeCore(options: FakeModelsOptions) {
 	};
 	const setProviders = (
 		update: (current: Record<string, AiProvider>) => Record<string, AiProvider>,
-	) => models!.update((state) => ({ ...state, aiProviders: update(state.aiProviders) }));
+	) => provider!.update((state) => ({ ...state, byId: update(state.byId) }));
 
 	const oauthAuthorization: { current: AiProviderOAuthAuthorization } = {
 		current: {
@@ -121,9 +121,9 @@ function fakeCore(options: FakeModelsOptions) {
 	const methods = {
 		refresh: vi.fn(async () => {
 			await guard("refresh");
-			models!.update((state) => ({ ...state, ready: true }));
+			provider!.update((state) => ({ ...state, ready: true }));
 		}),
-		connectAiProvider: vi.fn(
+		connect: vi.fn(
 			async ({
 				aiProviderId,
 			}: {
@@ -131,7 +131,7 @@ function fakeCore(options: FakeModelsOptions) {
 				apiKey: string;
 				metadata?: Record<string, string> | undefined;
 			}) => {
-				await guard("connectAiProvider");
+				await guard("connect");
 				setProviders((current) => ({
 					...current,
 					[aiProviderId]: {
@@ -143,17 +143,17 @@ function fakeCore(options: FakeModelsOptions) {
 				}));
 			},
 		),
-		authorizeAiProviderOAuth: vi.fn(
+		authorizeOAuth: vi.fn(
 			async (_input: {
 				aiProviderId: string;
 				method: number;
 				inputs?: Record<string, string> | undefined;
 			}) => {
-				await guard("authorizeAiProviderOAuth");
+				await guard("authorizeOAuth");
 				return oauthAuthorization.current;
 			},
 		),
-		completeAiProviderOAuth: vi.fn(
+		completeOAuth: vi.fn(
 			async ({
 				aiProviderId,
 			}: {
@@ -161,7 +161,7 @@ function fakeCore(options: FakeModelsOptions) {
 				method: number;
 				code?: string | undefined;
 			}) => {
-				await guard("completeAiProviderOAuth");
+				await guard("completeOAuth");
 				if (pendingOAuthComplete) {
 					const gate = pendingOAuthComplete;
 					pendingOAuthComplete = undefined;
@@ -178,25 +178,25 @@ function fakeCore(options: FakeModelsOptions) {
 				}));
 			},
 		),
-		cancelAiProviderOAuth: vi.fn((_input: { aiProviderId: string }) => undefined),
-		disconnectAiProvider: vi.fn(async ({ aiProviderId }: { aiProviderId: string }) => {
-			await guard("disconnectAiProvider");
+		cancelOAuth: vi.fn((_input: { aiProviderId: string }) => undefined),
+		disconnect: vi.fn(async ({ aiProviderId }: { aiProviderId: string }) => {
+			await guard("disconnect");
 			setProviders((current) => {
 				const { [aiProviderId]: removed, ...rest } = current;
 				if (!removed || removed.source === "custom") return rest;
 				return { ...rest, [aiProviderId]: { ...removed, connected: false, canDisconnect: false } };
 			});
 		}),
-		saveCustomAiProvider: vi.fn(async (provider: CustomAiProvider) => {
-			await guard("saveCustomAiProvider");
+		saveCustom: vi.fn(async (provider: CustomAiProvider) => {
+			await guard("saveCustom");
 			saved[provider.aiProviderId] = provider;
 			setProviders((current) => ({
 				...current,
 				[provider.aiProviderId]: { ...VLLM, id: provider.aiProviderId, name: provider.name },
 			}));
 		}),
-		customAiProvider: vi.fn(async ({ aiProviderId }: { aiProviderId: string }) => {
-			await guard("customAiProvider");
+		custom: vi.fn(async ({ aiProviderId }: { aiProviderId: string }) => {
+			await guard("custom");
 			return saved[aiProviderId] ?? null;
 		}),
 		presentEnv: vi.fn(async ({ names }: { names: string[] }) => ({ names })),
@@ -205,27 +205,15 @@ function fakeCore(options: FakeModelsOptions) {
 	const openExternal = vi.fn((_url: string) => true);
 	const writeText = vi.fn((_text: string) => undefined);
 
-	const initialState: ModelsState = {
+	const initialState: AiProvidersState = {
 		ready: options.ready ?? true,
-		followingAccount: false,
-		aiProviders: options.aiProviders ?? aiProviders(),
-		models: {},
-		defaults: {},
-		preferences: { byAgent: {}, variants: {}, recent: [], favorites: [], autoFreeModels: true },
-		gatewayCatalog: { details: [], fetchedAt: null },
+		byId: options.aiProviders ?? aiProviders(),
 	};
 	const main: PluginEntry = definePlugin({
 		register(sdk) {
-			models = sdk.domainObjects.provide(Models, () => ({
+			provider = sdk.domainObjects.provide(AiProviders, () => ({
 				initialState,
-				methods: {
-					...methods,
-					refreshGatewayCatalog: () => undefined,
-					remember: () => undefined,
-					recordRecent: () => undefined,
-					setFavorite: () => undefined,
-					setAutoFreeModels: () => undefined,
-				},
+				methods,
 			}));
 		},
 	});
@@ -432,7 +420,7 @@ describe("AiProviderList", () => {
 		await screen.getByTestId("kilo-providers-connect").click();
 
 		await vi.waitFor(() =>
-			expect(methods.connectAiProvider).toHaveBeenCalledWith(
+			expect(methods.connect).toHaveBeenCalledWith(
 				{ aiProviderId: "anthropic", apiKey: "sk-ant" },
 				expect.anything(),
 			),
@@ -448,7 +436,7 @@ describe("AiProviderList", () => {
 
 	it("keeps the connect dialog open with the reason a key was refused", async () => {
 		const { screen, failNext } = await renderList();
-		failNext("connectAiProvider", new KernelError("BUSINESS", "That key was refused."));
+		failNext("connect", new KernelError("BUSINESS", "That key was refused."));
 		await screen.getByTestId("kilo-providers-add-provider").click();
 		await screen.getByTestId("kilo-providers-add-anthropic").click();
 		await screen.getByTestId("kilo-providers-api-key").fill("sk-bad");
@@ -477,7 +465,7 @@ describe("AiProviderList", () => {
 		await screen.getByTestId("kilo-providers-edit-save").click();
 
 		await vi.waitFor(() =>
-			expect(methods.connectAiProvider).toHaveBeenCalledWith(
+			expect(methods.connect).toHaveBeenCalledWith(
 				{ aiProviderId: "openai", apiKey: "sk-new" },
 				expect.anything(),
 			),
@@ -492,7 +480,7 @@ describe("AiProviderList", () => {
 
 	it("keeps an API key save error inside the expanded provider editor", async () => {
 		const { screen, failNext } = await renderList({ aiProviders: aiProviders(["openai"]) });
-		failNext("connectAiProvider", new KernelError("BUSINESS", "credential store unavailable"));
+		failNext("connect", new KernelError("BUSINESS", "credential store unavailable"));
 
 		await screen.getByTestId("kilo-providers-row-trigger-openai").click();
 		const editor = screen.getByTestId("kilo-providers-editor-openai");
@@ -516,8 +504,8 @@ describe("AiProviderList", () => {
 			aiProviders: aiProviders(["openai"], [VLLM]),
 			saved: { vllm: SAVED_VLLM },
 		});
-		failNext("connectAiProvider", new KernelError("BUSINESS", "credential store unavailable"));
-		failNext("saveCustomAiProvider", new KernelError("BUSINESS", "config write failed"));
+		failNext("connect", new KernelError("BUSINESS", "credential store unavailable"));
+		failNext("saveCustom", new KernelError("BUSINESS", "config write failed"));
 
 		await screen.getByTestId("kilo-providers-toggle-openai").click();
 		const apiEditor = screen.getByTestId("kilo-providers-editor-openai");
@@ -555,7 +543,7 @@ describe("AiProviderList", () => {
 		await editor.getByTestId("kilo-providers-custom-save").click();
 
 		await vi.waitFor(() =>
-			expect(methods.saveCustomAiProvider).toHaveBeenCalledWith(
+			expect(methods.saveCustom).toHaveBeenCalledWith(
 				{
 					aiProviderId: "vllm",
 					name: "Local vLLM",
@@ -588,7 +576,7 @@ describe("AiProviderList", () => {
 			aiProviders: aiProviders([], [VLLM]),
 			saved: { vllm: SAVED_VLLM },
 		});
-		failNext("customAiProvider", new KernelError("UNAVAILABLE", "Kilo isn't running."));
+		failNext("custom", new KernelError("UNAVAILABLE", "Kilo isn't running."));
 
 		await screen.getByTestId("kilo-providers-toggle-vllm").click();
 
@@ -608,7 +596,7 @@ describe("AiProviderList", () => {
 		await editor.getByTestId("kilo-providers-custom-save").click();
 
 		await vi.waitFor(() =>
-			expect(methods.saveCustomAiProvider.mock.calls[0]?.[0]).toMatchObject({ apiKey: "" }),
+			expect(methods.saveCustom.mock.calls[0]?.[0]).toMatchObject({ apiKey: "" }),
 		);
 	});
 
@@ -632,7 +620,7 @@ describe("AiProviderList", () => {
 				screen.getByTestId("kilo-providers-editor-vllm").getByTestId("kilo-providers-custom-name"),
 			)
 			.toHaveValue("Local vLLM");
-		expect(methods.saveCustomAiProvider).not.toHaveBeenCalled();
+		expect(methods.saveCustom).not.toHaveBeenCalled();
 	});
 
 	it("saves a custom provider after validation", async () => {
@@ -648,7 +636,7 @@ describe("AiProviderList", () => {
 		await screen.getByTestId("kilo-providers-custom-save").click();
 
 		await vi.waitFor(() =>
-			expect(methods.saveCustomAiProvider).toHaveBeenCalledWith(
+			expect(methods.saveCustom).toHaveBeenCalledWith(
 				{
 					aiProviderId: "local-vllm",
 					name: "Local vLLM",
@@ -684,7 +672,7 @@ describe("AiProviderList", () => {
 		await screen.getByTestId("kilo-providers-custom-save").click();
 
 		await vi.waitFor(() =>
-			expect(methods.saveCustomAiProvider.mock.calls[0]?.[0]).toEqual({
+			expect(methods.saveCustom.mock.calls[0]?.[0]).toEqual({
 				aiProviderId: "claude-proxy",
 				name: "Claude Proxy",
 				baseUrl: "https://proxy.example.com/v1",
@@ -704,7 +692,7 @@ describe("AiProviderList", () => {
 		await screen.getByTestId("kilo-providers-custom-save").click();
 
 		await vi.waitFor(() =>
-			expect(methods.saveCustomAiProvider.mock.calls[0]?.[0]).toMatchObject({
+			expect(methods.saveCustom.mock.calls[0]?.[0]).toMatchObject({
 				aiProviderId: "anthropic-2",
 			}),
 		);
@@ -720,7 +708,7 @@ describe("AiProviderList", () => {
 		await screen.getByTestId("kilo-providers-header-key-input").fill("Authorization");
 		await screen.getByTestId("kilo-providers-custom-save").click();
 		await expect.element(screen.getByText("Header name and value are both required")).toBeVisible();
-		expect(methods.saveCustomAiProvider).not.toHaveBeenCalled();
+		expect(methods.saveCustom).not.toHaveBeenCalled();
 	});
 
 	it("rejects a duplicated model id from the add row", async () => {
@@ -747,14 +735,11 @@ describe("AiProviderList", () => {
 		await expect
 			.element(screen.getByTestId("kilo-providers-remove-confirm"))
 			.toHaveTextContent("Delete AI provider");
-		expect(methods.disconnectAiProvider).not.toHaveBeenCalled();
+		expect(methods.disconnect).not.toHaveBeenCalled();
 
 		await screen.getByTestId("kilo-providers-remove-confirm").click();
 		await vi.waitFor(() =>
-			expect(methods.disconnectAiProvider).toHaveBeenCalledWith(
-				{ aiProviderId: "vllm" },
-				expect.anything(),
-			),
+			expect(methods.disconnect).toHaveBeenCalledWith({ aiProviderId: "vllm" }, expect.anything()),
 		);
 		await expect.element(screen.getByTestId("kilo-providers-row-vllm")).not.toBeInTheDocument();
 	});
@@ -832,7 +817,7 @@ describe("AiProviderList", () => {
 		const { screen, hangNext } = await renderList({
 			aiProviders: aiProviders(["openai", "anthropic"]),
 		});
-		hangNext("disconnectAiProvider");
+		hangNext("disconnect");
 		await screen.getByRole("button", { name: "Delete OpenAI" }).click();
 		await expect.element(screen.getByTestId("kilo-providers-delete-anthropic")).toBeDisabled();
 		await expect.element(screen.getByTestId("kilo-providers-add-provider")).toBeDisabled();
@@ -842,14 +827,14 @@ describe("AiProviderList", () => {
 		const { screen, failNext, methods } = await renderList({
 			aiProviders: aiProviders(["openai", "anthropic"]),
 		});
-		failNext("disconnectAiProvider", new KernelError("BUSINESS", "credential store unavailable"));
+		failNext("disconnect", new KernelError("BUSINESS", "credential store unavailable"));
 		await screen.getByTestId("kilo-providers-delete-openai").click();
 		await expect
 			.element(screen.getByTestId("kilo-providers-error"))
 			.toHaveTextContent("credential store unavailable");
 
 		await screen.getByTestId("kilo-providers-delete-anthropic").click();
-		await vi.waitFor(() => expect(methods.disconnectAiProvider).toHaveBeenCalledTimes(2));
+		await vi.waitFor(() => expect(methods.disconnect).toHaveBeenCalledTimes(2));
 		await expect.element(screen.getByTestId("kilo-providers-error")).not.toBeInTheDocument();
 		await expect
 			.element(screen.getByTestId("kilo-providers-row-anthropic"))
@@ -901,7 +886,7 @@ describe("AiProviderList", () => {
 		await screen.getByTestId("kilo-providers-connect").click();
 
 		await vi.waitFor(() =>
-			expect(methods.connectAiProvider).toHaveBeenCalledWith(
+			expect(methods.connect).toHaveBeenCalledWith(
 				{ aiProviderId: "mistral", apiKey: "sk-mistral" },
 				expect.anything(),
 			),
@@ -980,7 +965,7 @@ describe("AiProviderList", () => {
 
 		finishOAuth();
 		await vi.waitFor(() =>
-			expect(methods.completeAiProviderOAuth).toHaveBeenCalledWith(
+			expect(methods.completeOAuth).toHaveBeenCalledWith(
 				{ aiProviderId: "openai", method: 1 },
 				expect.anything(),
 			),
@@ -1038,7 +1023,7 @@ describe("AiProviderList", () => {
 		await screen.getByTestId("kilo-providers-connect").click();
 
 		await vi.waitFor(() =>
-			expect(methods.connectAiProvider).toHaveBeenCalledWith(
+			expect(methods.connect).toHaveBeenCalledWith(
 				{
 					aiProviderId: "azure",
 					apiKey: "sk-azure",
@@ -1060,7 +1045,7 @@ describe("AiProviderList", () => {
 		const { screen, failNext } = await renderList({
 			aiProviders: aiProviders([], [bedrockProvider]),
 		});
-		failNext("connectAiProvider", new KernelError("BUSINESS", "Invalid Bedrock API key."));
+		failNext("connect", new KernelError("BUSINESS", "Invalid Bedrock API key."));
 
 		await screen.getByTestId("kilo-providers-add-provider").click();
 		await screen.getByTestId("kilo-providers-add-amazon-bedrock").click();
@@ -1091,7 +1076,7 @@ describe("AiProviderList", () => {
 				openai: openaiWithAuth,
 			},
 		});
-		methods.authorizeAiProviderOAuth.mockImplementationOnce(
+		methods.authorizeOAuth.mockImplementationOnce(
 			() =>
 				new Promise<AiProviderOAuthAuthorization>((resolve) => {
 					resolveAuthorize = resolve;
@@ -1116,7 +1101,7 @@ describe("AiProviderList", () => {
 		await Promise.resolve();
 		await Promise.resolve();
 		expect(openExternal).not.toHaveBeenCalled();
-		expect(methods.completeAiProviderOAuth).not.toHaveBeenCalled();
+		expect(methods.completeOAuth).not.toHaveBeenCalled();
 	});
 
 	it("virtualizes the all-providers catalog list when many providers are available", async () => {

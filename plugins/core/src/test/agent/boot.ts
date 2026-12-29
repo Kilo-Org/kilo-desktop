@@ -192,7 +192,6 @@ export async function bootAgent(options: BootOptions = {}): Promise<BootedAgent>
 					initialState: {
 						ready: true,
 						followingAccount: false,
-						aiProviders: {},
 						models: seeded,
 						defaults: {},
 						preferences: {
@@ -211,14 +210,6 @@ export async function bootAgent(options: BootOptions = {}): Promise<BootedAgent>
 						recordRecent: async () => {},
 						setFavorite: async () => {},
 						setAutoFreeModels: async () => {},
-						connectAiProvider: async () => {},
-						authorizeAiProviderOAuth: async () => ({ url: "", instructions: "", method: "auto" }),
-						completeAiProviderOAuth: async () => {},
-						cancelAiProviderOAuth: async () => {},
-						disconnectAiProvider: async () => {},
-						saveCustomAiProvider: async () => {},
-						customAiProvider: async () => null,
-						presentEnv: async () => ({ names: [] }),
 					},
 				}));
 			}

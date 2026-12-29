@@ -7,7 +7,7 @@
 	"main": "./src/main/index.ts",
 	"web": "./src/web/index.ts",
 	"requires": {
-		"kilo.core/ai-provider": "optional",
+		"kilo.core/ai-provider-source": "optional",
 		"kilo.core/tool": "optional",
 		"kilo.chat/model-source": "optional",
 		"kilo.shell/navigation": "optional",
@@ -67,7 +67,7 @@
 					"stopTimeoutMs": 6000
 				}
 			],
-			"kilo.core/ai-provider": [
+			"kilo.core/ai-provider-source": [
 				{
 					"id": "local-model-server",
 					"aiProviderId": "kilo-desktop-model-server"

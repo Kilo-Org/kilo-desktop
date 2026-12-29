@@ -2,9 +2,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import type { PluginEntry } from "@kilo-desktop/kernel";
-import { modelKey, type ModelInfo, type ModelsState } from "@kilo-desktop/plugin-core/contracts";
+import { modelKey, type ModelInfo } from "@kilo-desktop/plugin-core/contracts";
 
 import { ModelSource, type ModelSourceImplementation, type ModelSourceState } from "../contracts";
+import type { ModelChoices } from "../shared/agent-models";
 import { TEST_MODELS } from "../test/fake-core";
 import { renderChat as renderAgentPane } from "../test/render-chat";
 
@@ -74,7 +75,7 @@ const qwen: ModelInfo = {
 };
 
 /** kilo.core's models with the local provider serving Qwen, its default. */
-const modelsWithLocalModel: ModelsState = {
+const modelsWithLocalModel: ModelChoices = {
 	...TEST_MODELS,
 	aiProviders: {
 		[LOCAL]: {

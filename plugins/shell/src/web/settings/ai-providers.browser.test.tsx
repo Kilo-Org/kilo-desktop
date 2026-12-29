@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { page } from "vitest/browser";
 
 import type { PluginSdk } from "@kilo-desktop/kernel";
-import { Models, type ModelsState } from "@kilo-desktop/plugin-core/contracts";
+import { AiProviders } from "@kilo-desktop/plugin-core/contracts";
 
 import { AiProviderPanel } from "../../contracts";
 import { contributor, renderShell } from "../../testing";
@@ -23,44 +23,30 @@ function providerPanels() {
 	);
 }
 
-/** kilo.core's models with no AI providers, so the provider list renders. */
-function coreWithModels(sdk: PluginSdk) {
-	const initialState: ModelsState = {
-		ready: true,
-		followingAccount: false,
-		aiProviders: {},
-		models: {},
-		defaults: {},
-		preferences: { byAgent: {}, variants: {}, recent: [], favorites: [], autoFreeModels: true },
-		gatewayCatalog: { details: [], fetchedAt: null },
-	};
+/** kilo.core with no AI providers, so the provider list renders. */
+function coreWithoutProviders(sdk: PluginSdk) {
 	const unused = async () => {
 		throw new Error("not used");
 	};
-	sdk.domainObjects.provide(Models, () => ({
-		initialState,
+	sdk.domainObjects.provide(AiProviders, () => ({
+		initialState: { ready: true, byId: {} },
 		methods: {
-			connectAiProvider: unused,
-			authorizeAiProviderOAuth: unused,
-			completeAiProviderOAuth: unused,
-			cancelAiProviderOAuth: () => undefined,
-			disconnectAiProvider: unused,
-			saveCustomAiProvider: unused,
-			customAiProvider: async () => null,
 			refresh: () => undefined,
+			connect: unused,
+			authorizeOAuth: unused,
+			completeOAuth: unused,
+			cancelOAuth: () => undefined,
+			disconnect: unused,
+			saveCustom: unused,
+			custom: async () => null,
 			presentEnv: async () => ({ names: [] }),
-			refreshGatewayCatalog: () => undefined,
-			remember: () => undefined,
-			recordRecent: () => undefined,
-			setFavorite: () => undefined,
-			setAutoFreeModels: () => undefined,
 		},
 	}));
 }
 
 describe("AI Providers settings", () => {
 	it("sits under AI, with the contributed AI provider panels first in the providers panel", async () => {
-		await renderShell([providerPanels()], { core: coreWithModels });
+		await renderShell([providerPanels()], { core: coreWithoutProviders });
 		window.location.hash = "#/settings/ai-providers";
 
 		await expect
@@ -81,7 +67,7 @@ describe("AI Providers settings", () => {
 	});
 
 	it("focuses the portaled Add AI Provider button when jumping to kilo.shell/add-ai-provider", async () => {
-		await renderShell([providerPanels()], { core: coreWithModels });
+		await renderShell([providerPanels()], { core: coreWithoutProviders });
 		await page.getByTestId("nav-settings").click();
 		await page.getByTestId("settings-search").fill("add ai provider");
 

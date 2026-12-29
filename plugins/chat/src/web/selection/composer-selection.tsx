@@ -4,9 +4,11 @@ import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNod
 import { useDomainObject, useDomainObjectState } from "@kilo-desktop/kernel/web";
 import {
 	KiloAccount,
+	AiProviders,
 	Models,
 	type AccountState,
 	type GatewayModelDetails,
+	type AiProvidersState,
 	type ModelsState,
 } from "@kilo-desktop/plugin-core/contracts";
 import { ComposerContextContext } from "../composer/composer-actions";
@@ -41,6 +43,7 @@ export interface PromptSelection {
 const NO_DETAILS: readonly GatewayModelDetails[] = [];
 const selectDetails = (state: ModelsState) => state.gatewayCatalog.details;
 const selectModels = (state: ModelsState) => state;
+const selectAiProviders = (state: AiProvidersState) => state.byId;
 // What the gateway answers for, from kilo.core's account.
 const selectProviderReady = (account: AccountState): CatalogAccount["providerReady"] =>
 	account.connection === "pending" ? undefined : account.connection === "connected";
@@ -50,7 +53,7 @@ const selectSignInExpired = (account: AccountState) => account.signInExpired;
 /**
  * The picker's catalog from kilo.core's models, with the gateway's details
  * once it lists Kilo models (read in main, refreshed when older than a few
- * minutes). Pending until kilo.core has read the AI providers.
+ * minutes). Pending until kilo.core has read them.
  */
 function useModelCatalog() {
 	const handle = useDomainObject(Models);
@@ -60,7 +63,7 @@ function useModelCatalog() {
 	const kiloSignInExpired = useDomainObjectState(KiloAccount, selectSignInExpired) ?? false;
 	const details = useDomainObjectState(Models, selectDetails) ?? NO_DETAILS;
 	const ready = models?.ready === true;
-	const aiProviders = models?.aiProviders;
+	const aiProviders = useDomainObjectState(AiProviders, selectAiProviders);
 	const entries = models?.models;
 	const defaults = models?.defaults;
 	const configuredModel = models?.configuredModel;
@@ -89,7 +92,7 @@ function useModelCatalog() {
 	const refresh = () => void refetch().catch(() => undefined);
 	return {
 		catalog,
-		isPending: !ready,
+		isPending: base === undefined,
 		/** Still the previous account's models, until kilo.core reads them for the new one. */
 		isFollowingAccount: models?.followingAccount === true,
 		preferences: models?.preferences,

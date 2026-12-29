@@ -3,7 +3,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import { KernelKeybindings, type PluginEntry } from "@kilo-desktop/kernel";
-import type { ModelsState } from "@kilo-desktop/plugin-core/contracts";
 import { toast } from "@kilo-desktop/ui/components/sonner";
 
 import {
@@ -12,6 +11,7 @@ import {
 	type ChatMarkdownContext,
 	type MarkdownExtensionImplementation,
 } from "../contracts";
+import type { ModelChoices } from "../shared/agent-models";
 import { agentPane, chatSummary, workSession } from "../test/chat-host";
 import {
 	assistantMessage,
@@ -588,7 +588,7 @@ describe("editing a prompt", () => {
 });
 
 /** kilo.core's models with only Kilo's gateway and its Auto model, configured as the default. */
-const KILO_AUTO_ONLY: Partial<ModelsState> = {
+const KILO_AUTO_ONLY: Partial<ModelChoices> = {
 	aiProviders: {
 		kilo: { id: "kilo", name: "Kilo", connected: true, env: [], canDisconnect: false },
 	},

@@ -10,7 +10,7 @@ import { testPlugin } from "@kilo-desktop/kernel/testing";
 
 import {
 	AgentExtension,
-	AiProviderPoint,
+	AiProviderSourcePoint,
 	ExternalApps,
 	KiloServer,
 	McpServer,
@@ -43,12 +43,14 @@ function aiProviderContributor(id: string, initial: AiProviderConfig | undefined
 	const registration = testPlugin(id, {
 		manifest: {
 			contributes: {
-				extensions: { "kilo.core/ai-provider": [{ id: "local", aiProviderId: "acme-local" }] },
+				extensions: {
+					"kilo.core/ai-provider-source": [{ id: "local", aiProviderId: "acme-local" }],
+				},
 			},
 		},
 		entry: {
 			register: (sdk) => {
-				sdk.extensions.implement(AiProviderPoint, "local", {
+				sdk.extensions.implement(AiProviderSourcePoint, "local", {
 					read: () => config,
 					subscribe: (onChange) => {
 						notify = onChange;

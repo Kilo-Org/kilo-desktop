@@ -34,7 +34,7 @@ const EXTRA_ENV: Readonly<Record<string, readonly string[]>> = {
 export interface AiProviderListInput {
 	readonly list: KiloProviderList;
 	readonly config: KiloGlobalConfig;
-	/** AI providers contributed by plugins (`kilo.core/ai-provider`). */
+	/** AI providers contributed by plugins (`kilo.core/ai-provider-source`). */
 	readonly contributed: ReadonlySet<string>;
 	/** Context windows contributed AI providers state for models Kilo lists without one, by provider then model id. */
 	readonly contributedContextWindows?: Readonly<Record<string, Readonly<Record<string, number>>>>;

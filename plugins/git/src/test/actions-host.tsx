@@ -41,7 +41,6 @@ export function actionCollaborators() {
 				initialState: {
 					ready: true,
 					followingAccount: false,
-					aiProviders: {},
 					models: {},
 					defaults: {},
 					preferences: {

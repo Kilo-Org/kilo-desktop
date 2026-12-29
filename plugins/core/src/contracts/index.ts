@@ -2,11 +2,12 @@ import type { PluginDefinitions } from "@kilo-desktop/kernel";
 
 import { KiloAccount, KiloTerms } from "./account";
 import { AgentCatalog } from "./agent-catalog";
+import { AiProviderEntity, AiProviders, AiProviderSourcePoint } from "./ai-providers";
 import { Chat, ChatConfigPoint, Chats } from "./chats";
 import { KiloConfigInspection } from "./config-inspection";
 import { ExternalApps } from "./external-apps";
 import { Generation } from "./generation";
-import { AiProviderPoint, Model, Models } from "./models";
+import { Model, Models } from "./models";
 import { KiloServer } from "./server";
 import { SessionInfo } from "./session-info";
 import { AgentExtension, McpServer, ServerEnv, Tool, ToolApproval } from "./tools";
@@ -14,6 +15,7 @@ import { KiloWorkStyle } from "./work-style";
 
 export * from "./account";
 export * from "./agent-catalog";
+export * from "./ai-providers";
 export * from "./chat-stamp";
 export * from "./chats";
 export * from "./config-inspection";
@@ -36,7 +38,7 @@ export const CORE_PLUGIN_ID = "kilo.core";
 
 export const CORE_DEFINITIONS: PluginDefinitions = {
 	extensionPoints: [
-		AiProviderPoint,
+		AiProviderSourcePoint,
 		McpServer,
 		AgentExtension,
 		ServerEnv,
@@ -53,9 +55,10 @@ export const CORE_DEFINITIONS: PluginDefinitions = {
 		SessionInfo,
 		AgentCatalog,
 		Generation,
+		AiProviders,
 		Models,
 		ExternalApps,
 		KiloWorkStyle,
 	],
-	entities: [Chat, Model],
+	entities: [Chat, AiProviderEntity, Model],
 };

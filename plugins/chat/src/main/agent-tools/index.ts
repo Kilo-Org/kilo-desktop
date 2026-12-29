@@ -2,6 +2,7 @@ import type { DomainObjectHandle, PluginSdk } from "@kilo-desktop/kernel";
 import {
 	Chats,
 	defineTool,
+	AiProviders,
 	Models,
 	Tool,
 	type ToolCallContext,
@@ -20,7 +21,7 @@ import {
 	startAgentInput,
 	type PeerAgentResult,
 } from "../../contracts";
-import { resolveAgentModel } from "../../shared/agent-models";
+import { modelChoices, resolveAgentModel } from "../../shared/agent-models";
 import { leftoverChatId } from "../chat-panes/start-agent";
 
 export const MAX_PEER_AGENTS_PER_CALLER = 5;
@@ -276,7 +277,11 @@ export function activateAgentTools(sdk: PluginSdk): void {
 				if (!workSessions || !panes) throw new Error(PANES_UNAVAILABLE);
 				const workSessionId = targetWorkSession(workSessions, caller, input.workSessionId);
 
-				const resolvedModel = resolveAgentModel(sdk.domainObjects.get(Models)?.getState(), {
+				const choices = modelChoices(
+					sdk.domainObjects.get(Models)?.getState(),
+					sdk.domainObjects.get(AiProviders)?.getState(),
+				);
+				const resolvedModel = resolveAgentModel(choices, {
 					model: input.model,
 					provider: input.provider,
 					variant: input.variant,

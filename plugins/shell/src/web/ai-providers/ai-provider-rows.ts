@@ -101,7 +101,7 @@ const byPriorityThenName = (left: AiProvider, right: AiProvider) => {
 };
 
 /**
- * Splits `kilo.core/models`' AI providers into the connected ones the list
+ * Splits `kilo.core/ai-providers` into the connected ones the list
  * shows (stored keys, OAuth accounts, custom endpoints and environment
  * credentials), the recommended ones still to connect, and every other
  * unconnected catalog provider. AI providers drawn by a panel (`hidden`) and

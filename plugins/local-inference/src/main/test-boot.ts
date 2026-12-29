@@ -19,7 +19,7 @@ import {
 } from "@kilo-desktop/kernel/testing";
 import coreManifest from "@kilo-desktop/plugin-core/plugin.json";
 import {
-	AiProviderPoint,
+	AiProviderSourcePoint,
 	CORE_DEFINITIONS,
 	Tool,
 	type ToolCallContext,
@@ -330,7 +330,8 @@ export async function bootLocalInferenceMain(options: BootOptions = {}) {
 	const server = main.kernelSdk.domainObjects.get(ModelServer)!;
 	const own = <T extends { key: string }>(list: readonly T[], id: string) =>
 		list.find((candidate) => candidate.key === `${LOCAL_INFERENCE_PLUGIN_ID}/${id}`);
-	const provider = () => own(main.kernelSdk.extensions.list(AiProviderPoint), "local-model-server");
+	const provider = () =>
+		own(main.kernelSdk.extensions.list(AiProviderSourcePoint), "local-model-server");
 	const tool = (id: string) => own(main.kernelSdk.extensions.list(Tool), id);
 	const callTool = (id: string, input: unknown = {}) => {
 		const context: ToolCallContext = {

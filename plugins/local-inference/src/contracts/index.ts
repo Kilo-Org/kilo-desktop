@@ -69,7 +69,7 @@ export const LOCAL_INFERENCE_PLUGIN_ID = "kilo.local-inference";
 /** The AI provider's id in Kilo's config (origin's), so chats keep their local models. */
 export const LOCAL_AI_PROVIDER_ID = "kilo-desktop-model-server";
 
-/** Its `kilo.core/ai-provider` and `kilo.chat/model-source` contribution id. */
+/** Its `kilo.core/ai-provider-source` and `kilo.chat/model-source` contribution id. */
 export const LOCAL_MODEL_SERVER_CONTRIBUTION = "local-model-server";
 
 /** The settings section (`/settings/local-model-server`, origin's path). */

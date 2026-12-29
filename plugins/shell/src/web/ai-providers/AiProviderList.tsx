@@ -83,7 +83,7 @@ const PROVIDER_PANEL_CLASS = SUMMARY_CARD_SURFACE;
  * Settings → AI Providers, as origin's page: the header with "Add AI
  * Provider", then one panel of rows — the `featured` AI provider panels
  * first, then direct API keys, custom endpoints and environment credentials
- * over `kilo.core/models`, without exposing the underlying Kilo config as
+ * over `kilo.core/ai-providers`, without exposing the underlying Kilo config as
  * product UI. AI providers with a panel (Kilo Gateway) are left out of the list.
  */
 export function AiProviderList({ hiddenAiProviderIds, featured }: AiProviderListProps) {

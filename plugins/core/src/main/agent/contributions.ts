@@ -4,7 +4,7 @@ import type { AnyExtensionPoint, Contribution, PluginSdk } from "@kilo-desktop/k
 
 import {
 	AgentExtension,
-	AiProviderPoint,
+	AiProviderSourcePoint,
 	McpServer,
 	modelKey,
 	ServerEnv,
@@ -86,7 +86,7 @@ export function trackContributions<TPoint extends AnyExtensionPoint>(
 }
 
 /**
- * `kilo.core/ai-provider` contributions: each entry is written to the
+ * `kilo.core/ai-provider-source` contributions: each entry is written to the
  * app-owned Kilo config, owned by its plugin (a write asks the server to
  * restart), and its env joins the server's spawn environment, keyed by the
  * contribution (a change restarts a running server whose env differs).
@@ -100,7 +100,7 @@ export function trackAiProviders(
 	},
 ): ContributionTracker {
 	const releaseEnv = new Map<string, () => void>();
-	return trackContributions(sdk, AiProviderPoint, async (contribution, removed) => {
+	return trackContributions(sdk, AiProviderSourcePoint, async (contribution, removed) => {
 		const aiProviderId = contribution.metadata.aiProviderId;
 		const config = removed ? undefined : contribution.implementation?.read();
 		const outcome = config

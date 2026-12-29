@@ -11,6 +11,7 @@ import {
 	Chats,
 	KiloAccount,
 	KiloServer,
+	AiProviders,
 	Models,
 	Tool,
 	modelKey,
@@ -19,12 +20,12 @@ import {
 	type ChatSummary,
 	type CreateChatInput,
 	type ModelInfo,
-	type ModelsState,
 	type PermissionRequest,
 	type PromptChatInput,
 } from "@kilo-desktop/plugin-core/contracts";
 
 import { FakeKiloServer } from "./fake-kilo-server";
+import type { ModelChoices } from "../shared/agent-models";
 
 export const SIGNED_IN: AccountState = {
 	connection: "connected",
@@ -58,7 +59,7 @@ const model = (
 });
 
 /** The FakeKiloServer's `/provider` fixture as kilo.core lists it: Acme with two models. */
-export const TEST_MODELS: ModelsState = {
+export const TEST_MODELS: ModelChoices = {
 	ready: true,
 	followingAccount: false,
 	aiProviders: {
@@ -112,7 +113,7 @@ export interface FakeCoreOptions {
 	/** kilo.core's account; signed in by default, null leaves it out. */
 	readonly account?: AccountState | null;
 	/** kilo.core's models; `TEST_MODELS` by default, null leaves them out. */
-	readonly models?: Partial<ModelsState> | null;
+	readonly models?: Partial<ModelChoices> | null;
 	/** Leaves kilo.core's server and chats out (kilo.core without a Kilo server). */
 	readonly withoutChats?: boolean;
 	/** What `chatConfig` answers. */
@@ -155,6 +156,7 @@ export function fakeCore(options: FakeCoreOptions = {}) {
 	};
 	let chats: DomainObjectProvider<typeof Chats> | undefined;
 	let models: DomainObjectProvider<typeof Models> | undefined;
+	let aiProviders: DomainObjectProvider<typeof AiProviders> | undefined;
 	let account: DomainObjectProvider<typeof KiloAccount> | undefined;
 	let sdkRef: PluginSdk | undefined;
 
@@ -392,9 +394,10 @@ export function fakeCore(options: FakeCoreOptions = {}) {
 		sdk.onDispose(server.onEvent(followServer));
 	}
 
-	function provideModels(sdk: PluginSdk, initial: Partial<ModelsState>): void {
+	function provideModels(sdk: PluginSdk, initial: Partial<ModelChoices>): void {
+		const { aiProviders: byId, ...initialModels } = { ...TEST_MODELS, ...initial };
 		const provider: DomainObjectProvider<typeof Models> = sdk.domainObjects.provide(Models, () => ({
-			initialState: { ...TEST_MODELS, ...initial },
+			initialState: initialModels,
 			methods: {
 				refresh: () => void calls.refreshModels(),
 				refreshGatewayCatalog: () => void calls.refreshGatewayCatalog(),
@@ -447,17 +450,23 @@ export function fakeCore(options: FakeCoreOptions = {}) {
 						preferences: { ...provider.state.preferences, autoFreeModels: enabled },
 					});
 				},
-				connectAiProvider: unavailable,
-				authorizeAiProviderOAuth: unavailable,
-				completeAiProviderOAuth: unavailable,
-				cancelAiProviderOAuth: () => undefined,
-				disconnectAiProvider: unavailable,
-				saveCustomAiProvider: unavailable,
-				customAiProvider: () => null,
-				presentEnv: () => ({ names: [] }),
 			},
 		}));
 		models = provider;
+		aiProviders = sdk.domainObjects.provide(AiProviders, () => ({
+			initialState: { ready: initialModels.ready, byId },
+			methods: {
+				refresh: () => void calls.refreshModels(),
+				connect: unavailable,
+				authorizeOAuth: unavailable,
+				completeOAuth: unavailable,
+				cancelOAuth: () => undefined,
+				disconnect: unavailable,
+				saveCustom: unavailable,
+				custom: () => null,
+				presentEnv: () => ({ names: [] }),
+			},
+		}));
 	}
 
 	function provideAccount(sdk: PluginSdk, initial: AccountState): void {
@@ -498,6 +507,7 @@ export function fakeCore(options: FakeCoreOptions = {}) {
 		/** The chats' provider, to change a chat or emit kilo.core's events. */
 		chats: () => chats!,
 		models: () => models!,
+		aiProviders: () => aiProviders!,
 		/** Changes who is signed in, as kilo.core reports it. */
 		setAccount(next: AccountState): void {
 			account?.setState(next);

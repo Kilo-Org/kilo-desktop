@@ -149,10 +149,11 @@ describe("the composer's pickers", () => {
 
 		host.core.calls.refreshModels.mockImplementation(() => {
 			const models = host.core.models();
-			models.setState({
-				...models.state,
-				aiProviders: {
-					...models.state.aiProviders,
+			const aiProviders = host.core.aiProviders();
+			aiProviders.setState({
+				ready: true,
+				byId: {
+					...aiProviders.state.byId,
 					stub: {
 						id: "stub",
 						name: "Stub",
@@ -162,6 +163,9 @@ describe("the composer's pickers", () => {
 						canDisconnect: true,
 					},
 				},
+			});
+			models.setState({
+				...models.state,
 				models: {
 					...models.state.models,
 					"stub/m1": {

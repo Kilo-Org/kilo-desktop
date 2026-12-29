@@ -1408,6 +1408,49 @@ describe("custom AI providers' context limits", () => {
 		await vi.waitFor(() => expect(fake.calls.dispose).toBe(1));
 	});
 
+	it("recomputes a change a busy run deferred, not only the pending reload, once idle", async () => {
+		const server = llamaServer(65_536);
+		const fake = fakeWith(entry());
+		let release!: () => void;
+		const gate = new Promise<void>((resolve) => (release = resolve));
+		let entered!: () => void;
+		const started = new Promise<void>((resolve) => (entered = resolve));
+		const update = fake.client.updateGlobalConfig;
+		let first = true;
+		fake.client.updateGlobalConfig = async (change) => {
+			if (first) {
+				first = false;
+				entered();
+				await gate;
+			}
+			await update(change);
+		};
+		const { models, setChats } = await bootModels({
+			fake,
+			fetch: server.fetch,
+			chats: chatsState("idle"),
+		});
+		await started;
+
+		// A chat starts while the first write is in flight: its reload is deferred.
+		setChats(chatsState("busy"));
+		release();
+		await vi.waitFor(() => expect(savedLimit(fake)?.limit?.context).toBe(65_536));
+		expect(fake.calls.dispose).toBe(0);
+
+		// The server restarts smaller; a run while still busy finds the change but can't write.
+		server.context = 32_768;
+		await models.methods.refresh(undefined);
+		await vi.waitFor(() => expect(server.fetch).toHaveBeenCalledTimes(2));
+		await new Promise((resolve) => setImmediate(resolve));
+		expect(savedLimit(fake)?.limit?.context).toBe(65_536);
+
+		// Going idle must reload for the first write and recompute the deferred change.
+		setChats(chatsState("idle"));
+		await vi.waitFor(() => expect(savedLimit(fake)?.limit?.context).toBe(32_768));
+		expect(fake.calls.dispose).toBeGreaterThan(0);
+	});
+
 	it("never changes a limit a person set", async () => {
 		const server = llamaServer(32_768);
 		const fake = fakeWith(entry({ context: 40_000, output: 0 }));

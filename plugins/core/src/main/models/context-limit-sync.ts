@@ -151,7 +151,9 @@ export function createContextLimitSync(options: ContextLimitSyncOptions): Contex
 	let disposed = false;
 	let running = false;
 	let next: AiProvidersRead | undefined;
-	let waitingForChats = false;
+	/** A run found changes while chats were working, so a fresh checked read is owed once idle. */
+	let pendingRecheck = false;
+	/** A write landed while chats were working, so its instance reload is owed once idle. */
 	let pendingReload: KiloModelsClient | undefined;
 
 	const readProvider = (aiProviderId: string, entry: unknown) =>
@@ -260,7 +262,7 @@ export function createContextLimitSync(options: ContextLimitSyncOptions): Contex
 			);
 			if (changes.size === 0 || disposed) return;
 			if (options.chatsWorking()) {
-				waitingForChats = true;
+				pendingRecheck = true;
 				return;
 			}
 			await write(client, changes);
@@ -299,7 +301,6 @@ export function createContextLimitSync(options: ContextLimitSyncOptions): Contex
 		logger.info("Updated the limits of custom AI providers' models", provider);
 		if (options.chatsWorking()) {
 			pendingReload = client;
-			waitingForChats = true;
 			return;
 		}
 		await disposeAndReread(client);
@@ -333,27 +334,25 @@ export function createContextLimitSync(options: ContextLimitSyncOptions): Contex
 			else void runAll(read);
 		},
 		chatsIdle() {
-			if (!waitingForChats || disposed) return;
-			if (pendingReload) {
-				const client = pendingReload;
-				void options
-					.exclusive(async () => {
-						if (disposed || pendingReload !== client || options.chatsWorking()) return;
+			if (disposed || (!pendingReload && !pendingRecheck)) return;
+			void options
+				.exclusive(async () => {
+					if (disposed || options.chatsWorking()) return;
+					// Reload first for a write that landed, then a checked read for a
+					// recompute a busy run deferred; a reload alone skips the check.
+					const client = pendingReload;
+					if (client) {
 						pendingReload = undefined;
-						waitingForChats = false;
-						await disposeAndReread(client).catch((error: unknown) => {
-							logger.warn("Could not reload the AI providers after a limits change", error);
-						});
-					})
-					.catch((error: unknown) => {
-						logger.warn("Could not reload the AI providers after a limits change", error);
-					});
-				return;
-			}
-			waitingForChats = false;
-			options.reread().catch((error: unknown) => {
-				logger.warn("Could not read the AI providers", error);
-			});
+						await disposeAndReread(client);
+					}
+					if (pendingRecheck) {
+						pendingRecheck = false;
+						await options.reread();
+					}
+				})
+				.catch((error: unknown) => {
+					logger.warn("Could not reload the AI providers after a limits change", error);
+				});
 		},
 		dispose() {
 			disposed = true;

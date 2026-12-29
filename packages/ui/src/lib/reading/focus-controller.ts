@@ -47,6 +47,14 @@ export interface FocusEntryContext {
 
 type Listener = () => void;
 
+/** A pane; its id is unique only within its work session. */
+export interface FocusPane {
+	readonly workSessionId: string;
+	readonly paneId: string;
+}
+
+const sourceKey = ({ workSessionId, paneId }: FocusPane) => `${workSessionId}/${paneId}`;
+
 /**
  * Focus in one window, for one plugin. Panes register as sources while
  * mounted; entering records the session here and asks kilo.shell to show
@@ -89,12 +97,13 @@ export class ReadingFocusController<TTarget extends FocusTargetBase = FocusTarge
 	container = (): HTMLElement | null => this.#container;
 
 	register(source: FocusSource<TTarget>): () => void {
-		this.#sources.set(source.paneId, source);
+		const key = sourceKey(source);
+		this.#sources.set(key, source);
 		this.#notify();
 		return () => {
-			if (this.#sources.get(source.paneId) !== source) return;
-			this.#sources.delete(source.paneId);
-			if (this.#session?.paneId === source.paneId) void this.exit("pane-closed");
+			if (this.#sources.get(key) !== source) return;
+			this.#sources.delete(key);
+			if (this.#session && sourceKey(this.#session) === key) void this.exit("pane-closed");
 			this.#notify();
 		};
 	}
@@ -104,15 +113,11 @@ export class ReadingFocusController<TTarget extends FocusTargetBase = FocusTarge
 		this.#notify();
 	}
 
-	source(paneId: string): FocusSource<TTarget> | undefined {
-		return this.#sources.get(paneId);
+	source(pane: FocusPane): FocusSource<TTarget> | undefined {
+		return this.#sources.get(sourceKey(pane));
 	}
 
-	async enter(
-		pane: { workSessionId: string; paneId: string },
-		target: TTarget,
-		source: FocusEntrySource,
-	): Promise<void> {
+	async enter(pane: FocusPane, target: TTarget, source: FocusEntrySource): Promise<void> {
 		const session: ReadingFocusSession<TTarget> = {
 			id: this.#nextId++,
 			workSessionId: pane.workSessionId,
@@ -185,7 +190,7 @@ export class ReadingFocusController<TTarget extends FocusTargetBase = FocusTarge
 		this.#notify();
 		this.onEnded(session, reason, this.#focusedBlock);
 		if (reason !== "pane-closed" && reason !== "session-switched") {
-			requestAnimationFrame(() => this.#sources.get(session.paneId)?.reveal(target));
+			requestAnimationFrame(() => this.#sources.get(sourceKey(session))?.reveal(target));
 		}
 	}
 }

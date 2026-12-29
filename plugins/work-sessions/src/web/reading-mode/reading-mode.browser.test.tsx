@@ -15,7 +15,7 @@ import {
 	telemetrySink,
 	workSession,
 } from "../../testing";
-import { ReadingMode, WorkSessionsView, type PaneProps } from "../../contracts";
+import { ReadingMode, SavedItems, WorkSessionsView, type PaneProps } from "../../contracts";
 
 const WAIT = { timeout: 5_000 };
 const none = () => () => {};
@@ -142,6 +142,47 @@ describe("kilo.work-sessions/reading-mode", () => {
 		await app.mode.methods.exit(undefined);
 
 		await expect.poll(() => app.events.at(-1), WAIT).toEqual(["exited", "p1", "other"]);
+	});
+
+	it("is entered once, however many ask while it opens or is open", async () => {
+		const app = await show();
+		await expect.poll(() => app.mode.getState().available, WAIT).toBe(true);
+
+		await Promise.all([app.run("toggle-reading-mode"), app.mode.methods.enter(undefined)]);
+		await expect.element(content(), WAIT).toHaveTextContent("Something worth reading");
+		const { reading } = app.mode.getState();
+		await expect(app.mode.methods.enter(undefined)).resolves.toEqual({ entered: true });
+
+		expect(app.mode.getState().reading).toEqual(reading);
+		await app.mode.methods.exit(undefined);
+		await expect.poll(() => app.telemetry.events("focus-exited"), WAIT).toHaveLength(1);
+		expect(app.telemetry.events("focus-entered")).toHaveLength(1);
+		expect(app.events).toEqual([
+			["entered", "p1", "doc"],
+			["exited", "p1", "other"],
+		]);
+	});
+
+	it("counts what is saved while reading once, not again when a removal is undone", async () => {
+		const app = await show();
+		await read(app);
+		const saved = app.host.renderer.kernelSdk.domainObjects.get(SavedItems)!;
+		const { item } = await saved.methods.add({
+			workSessionId: "a",
+			source: "test.docs/text",
+			ref: { type: "test.docs/doc", id: "p1" },
+			title: "Doc",
+			text: "worth",
+			anchor: "{}",
+		});
+		await saved.methods.remove({ id: item.id });
+		await saved.methods.restore({ item });
+
+		await userEvent.keyboard("{Escape}");
+
+		await expect
+			.poll(() => app.telemetry.events("focus-exited"), WAIT)
+			.toEqual([expect.objectContaining({ savesCreated: "1" })]);
 	});
 
 	it("isn't available for a pane with nothing to read", async () => {

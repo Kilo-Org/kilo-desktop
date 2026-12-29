@@ -50,7 +50,10 @@ export const ReadingMode = defineDomainObject({
 		available: z.boolean(),
 	}),
 	methods: {
-		/** Reads the active pane from the block nearest its middle; `entered: false` when it can't be read. */
+		/**
+		 * Reads the active pane from the block nearest its middle; what is being
+		 * read already goes on. `entered: false` when there is nothing to read.
+		 */
 		enter: method(nothing, z.object({ entered: z.boolean() })),
 		/** Leaves Reading Mode, if it is open. */
 		exit: method(nothing, nothing),

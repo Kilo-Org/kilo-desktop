@@ -11,6 +11,7 @@ import {
 	ReadingFocusController,
 	type FocusEntrySource,
 	type FocusExitReason,
+	type FocusPane,
 	type FocusTargetBase,
 	type ReadingFocusSession,
 } from "@kilo-desktop/ui/lib/reading/focus-controller";
@@ -25,17 +26,20 @@ const MAX_VISIT_SECONDS = 4 * 3600;
 
 type Session = ReadingFocusSession;
 
+const paneKey = ({ workSessionId, paneId }: FocusPane) => `${workSessionId}/${paneId}`;
+
 /** Counters for the open visit, beyond what the reader itself counts. */
 interface VisitExtras {
 	settingsChanged: number;
-	savesCreated: number;
+	/** Ids of what was saved, so undoing a removal doesn't count twice. */
+	readonly saved: Set<string>;
 	finishedWhileReading: boolean;
 	summary: FocusVisitSummary | null;
 }
 
 const newExtras = (): VisitExtras => ({
 	settingsChanged: 0,
-	savesCreated: 0,
+	saved: new Set(),
 	finishedWhileReading: false,
 	summary: null,
 });
@@ -52,8 +56,11 @@ export class WindowReading {
 	readonly track: Track;
 	/** Told when a visit ends, after its telemetry. */
 	onEnded: (session: Session, reason: FocusExitReason, copied: boolean) => void = () => {};
-	readonly #offers = new Map<string, ReadablePane>();
-	readonly #panes = new Map<string, PaneReading>();
+	readonly #panes = new Map<
+		string,
+		{ readonly pane: FocusPane; readonly handle: PaneReading; offer: ReadablePane | null }
+	>();
+	#entering: Promise<boolean> | null = null;
 	readonly #slotListeners = new Set<() => void>();
 	#toastSlot: HTMLElement | null = null;
 	#extras = newExtras();
@@ -70,24 +77,39 @@ export class WindowReading {
 	}
 
 	/** What the pane offers; undefined for one that isn't mounted or can't be read. */
-	offerOf(paneId: string): ReadablePane | undefined {
-		return this.#offers.get(paneId);
+	offerOf(pane: FocusPane): ReadablePane | undefined {
+		return this.#panes.get(paneKey(pane))?.offer ?? undefined;
 	}
 
+	/**
+	 * Starts reading, unless something is being read or about to be: then that
+	 * goes on. False when the pane can't be read any more.
+	 */
 	async enter(
-		pane: { workSessionId: string; paneId: string },
+		pane: FocusPane,
 		target: FocusTargetBase,
 		source: FocusEntrySource,
-	): Promise<void> {
-		const context = this.#offers.get(pane.paneId)?.entryContext(target) ?? {
-			blockCount: 0,
-			streaming: false,
-		};
+	): Promise<boolean> {
+		if (this.controller.session()) return true;
+		this.#entering ??= this.#start(pane, target, source).finally(() => {
+			this.#entering = null;
+		});
+		return this.#entering;
+	}
+
+	async #start(
+		pane: FocusPane,
+		target: FocusTargetBase,
+		source: FocusEntrySource,
+	): Promise<boolean> {
+		const context = this.offerOf(pane)?.entryContext(target) ?? { blockCount: 0, streaming: false };
 		this.#extras = newExtras();
 		const usage = await this.sdk.domainObjects
 			.get(ReadingUsage)
 			?.methods.recordFocusEntered(undefined)
 			.catch(() => null);
+		// The pane may have closed, or its work session been left, meanwhile.
+		if (!this.offerOf(pane)) return false;
 		const settings = this.sdk.domainObjects.get(Reading)?.getState() ?? DEFAULT_READING_SETTINGS;
 		const appMode = this.sdk.domainObjects.get(Theme)?.getState().mode ?? "dark";
 		const now = Date.now();
@@ -109,6 +131,7 @@ export class WindowReading {
 			font: settings.font,
 		});
 		await this.controller.enter(pane, target, source);
+		return true;
 	}
 
 	readonly setToastSlot = (slot: HTMLElement | null): void => {
@@ -126,32 +149,43 @@ export class WindowReading {
 		if (this.controller.session()) this.#extras.settingsChanged += 1;
 	}
 
-	noteSaved(): void {
-		if (this.controller.session()) this.#extras.savesCreated += 1;
+	noteSaved(itemId: string): void {
+		if (this.controller.session()) this.#extras.saved.add(itemId);
 	}
 
 	/** The pane's handle; the same one each time, so handing it over re-renders nothing. */
 	paneReading(workSessionId: string, paneId: string): PaneReading {
-		const key = `${workSessionId}/${paneId}`;
-		const known = this.#panes.get(key);
-		if (known) return known;
-		const created = this.#createPaneReading(workSessionId, paneId);
-		this.#panes.set(key, created);
-		return created;
+		const pane = { workSessionId, paneId };
+		const known = this.#panes.get(paneKey(pane));
+		if (known) return known.handle;
+		const handle = this.#createHandle(pane);
+		this.#panes.set(paneKey(pane), { pane, handle, offer: null });
+		return handle;
 	}
 
-	#createPaneReading(workSessionId: string, paneId: string): PaneReading {
+	/** Drops the handles of panes that are gone. */
+	forgetPanesExcept(exists: (workSessionId: string, paneId: string) => boolean): void {
+		for (const [key, { pane, offer }] of this.#panes) {
+			if (!offer && !exists(pane.workSessionId, pane.paneId)) this.#panes.delete(key);
+		}
+	}
+
+	#createHandle(pane: FocusPane): PaneReading {
 		const { controller } = this;
 		let shown: PaneReadingView | null = null;
-		const isRead = () => controller.session()?.paneId === paneId;
+		const key = paneKey(pane);
+		const sessionHere = () => {
+			const session = controller.session();
+			return session && paneKey(session) === key ? session : null;
+		};
 		return {
-			offer: (pane) => {
+			offer: (readable) => {
 				// Targets only ever go back to the pane that made them.
-				const offered = pane as unknown as ReadablePane;
-				this.#offers.set(paneId, offered);
+				const offered = readable as unknown as ReadablePane;
+				const entry = this.#panes.get(key);
+				if (entry) entry.offer = offered;
 				const stop = controller.register({
-					workSessionId,
-					paneId,
+					...pane,
 					kind: "pane",
 					available: () => offered.available(),
 					targetNearMiddle: () => offered.targetNearMiddle(),
@@ -159,15 +193,15 @@ export class WindowReading {
 					entryContext: (target) => offered.entryContext(target),
 				});
 				return () => {
-					if (this.#offers.get(paneId) === offered) this.#offers.delete(paneId);
+					if (entry?.offer === offered) entry.offer = null;
 					stop();
 				};
 			},
 			changed: () => controller.changed(),
-			enter: (target, source) => this.enter({ workSessionId, paneId }, target, source),
+			enter: async (target, source) => void (await this.enter(pane, target, source)),
 			view: () => {
-				const session = controller.session();
-				if (!session || session.paneId !== paneId) {
+				const session = sessionHere();
+				if (!session) {
 					shown = null;
 					return null;
 				}
@@ -189,16 +223,18 @@ export class WindowReading {
 				return () => {
 					stop();
 					this.#slotListeners.delete(listener);
+					// Nobody looks any more: don't hold on to the take-over's elements.
+					shown = null;
 				};
 			},
 			noteFinished: () => {
-				if (isRead()) this.#extras.finishedWhileReading = true;
+				if (sessionHere()) this.#extras.finishedWhileReading = true;
 			},
 		};
 	}
 
 	#ended(session: Session, reason: FocusExitReason): void {
-		const { summary, settingsChanged, savesCreated, finishedWhileReading } = this.#extras;
+		const { summary, settingsChanged, saved, finishedWhileReading } = this.#extras;
 		this.#extras = newExtras();
 		const seconds = summary?.durationSeconds ?? Math.round((Date.now() - session.startedAt) / 1000);
 		this.track("focus-exited", {
@@ -213,7 +249,7 @@ export class WindowReading {
 			movesByScroll: countBucket(summary?.movesByScroll ?? 0),
 			movesByPointer: countBucket(summary?.movesByPointer ?? 0),
 			settingsChanged: countBucket(settingsChanged),
-			savesCreated: countBucket(savesCreated),
+			savesCreated: countBucket(saved.size),
 			copies: countBucket(summary?.copies ?? 0),
 			typingAttempts: countBucket(summary?.typingAttempts ?? 0),
 			findAttempts: countBucket(summary?.findAttempts ?? 0),

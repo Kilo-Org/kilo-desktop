@@ -66,18 +66,17 @@ export function activateReadingMode(sdk: PluginSdk): void {
 		const paneId = sdk.domainObjects.get(Panes)?.getState().byWorkSession[
 			workSessionId
 		]?.activePaneId;
-		const source = paneId ? controller.source(paneId) : undefined;
-		return source?.workSessionId === workSessionId ? source : undefined;
+		return paneId ? controller.source({ workSessionId, paneId }) : undefined;
 	};
 	const enterActivePane = async (source: "shortcut" | "other"): Promise<boolean> => {
+		if (controller.session()) return true;
 		const pane = activePane();
 		const target = pane?.available() ? pane.targetNearMiddle() : null;
 		if (!pane || !target) {
 			reading.track("focus-entry-failed", { reason: pane ? "no-content" : "unavailable" });
 			return false;
 		}
-		await reading.enter(pane, target, source);
-		return true;
+		return reading.enter(pane, target, source);
 	};
 
 	sdk.extensions.implement(KernelCommand, "toggle-reading-mode", async () => {
@@ -97,6 +96,12 @@ export function activateReadingMode(sdk: PluginSdk): void {
 			if (next && next.startedAt !== shown?.startedAt) ctx.emit("entered", next);
 		};
 		const windowChanged = () => {
+			const panes = ctx.domainObjects.get(Panes)?.getState().byWorkSession;
+			if (panes) {
+				reading.forgetPanesExcept((workSessionId, paneId) =>
+					Boolean(panes[workSessionId]?.panes.some(({ id }) => id === paneId)),
+				);
+			}
 			const session = controller.session();
 			const window = ctx.domainObjects.get(WorkSessionsWindow)?.getState();
 			const onScreen = window?.activeWorkSessionId === session?.workSessionId && !window?.view;
@@ -135,7 +140,7 @@ export function activateReadingMode(sdk: PluginSdk): void {
 							const session = controller.session();
 							// Undoing a removal adds an item back too, with the time it was first saved.
 							const isNew = session !== null && item.createdAt >= session.startedAt;
-							if (isNew && item.workSessionId === session.workSessionId) reading.noteSaved();
+							if (isNew && item.workSessionId === session.workSessionId) reading.noteSaved(item.id);
 						});
 					},
 					removed: () => stopSaved?.(),

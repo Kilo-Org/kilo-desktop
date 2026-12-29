@@ -44,8 +44,8 @@ function ReadingTakeover({ close, reading }: TakeoverProps & { readonly reading:
 	}, [closeRef, controller, sessionId]);
 	if (!session) return null;
 
-	const { target, paneId } = session;
-	const offer = reading.offerOf(paneId);
+	const { target } = session;
+	const offer = reading.offerOf(session);
 	const theme = readingBackgroundStyle(
 		resolveReadingBackground(preferences.settings, preferences.appMode),
 	);

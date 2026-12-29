@@ -1040,6 +1040,44 @@ describe("AiProviderList", () => {
 		expect(saved).not.toHaveProperty("headers");
 	});
 
+	it("clears saved credentials even when the URL is retyped through an invalid value", async () => {
+		const { screen, methods } = await renderList({
+			aiProviders: aiProviders([], [VLLM]),
+			saved: {
+				vllm: {
+					...SAVED_VLLM,
+					apiKey: "********",
+					headers: { "X-Team": "core" },
+					models: [
+						{
+							modelId: "qwen",
+							name: "Qwen",
+							contextWindow: 65_536,
+							detectedContextWindow: 65_536,
+						},
+					],
+				},
+			},
+		});
+		const editor = screen.getByTestId("kilo-providers-editor-vllm");
+		await screen.getByTestId("kilo-providers-toggle-vllm").click();
+
+		const url = editor.getByTestId("kilo-providers-custom-url");
+		// The origin goes away before the new one is reached, as when typing it out.
+		await url.fill("ht");
+		await url.fill("http://127.0.0.1:9000/v1");
+
+		await expect.element(editor.getByText(/The server's address changed/)).toBeVisible();
+		await expect.element(editor.getByTestId("kilo-providers-model-context-0")).toHaveValue("");
+		await editor.getByTestId("kilo-providers-model-context-0").fill("4096");
+		await editor.getByTestId("kilo-providers-custom-save").click();
+
+		await vi.waitFor(() => expect(methods.saveCustomAiProvider).toHaveBeenCalledOnce());
+		const saved = methods.saveCustomAiProvider.mock.calls[0]?.[0];
+		expect(saved).toMatchObject({ baseUrl: "http://127.0.0.1:9000/v1", apiKey: "" });
+		expect(saved).not.toHaveProperty("headers");
+	});
+
 	it("keeps a header re-entered with the same value after the server origin changes", async () => {
 		const { screen, methods } = await renderList({
 			aiProviders: aiProviders([], [VLLM]),

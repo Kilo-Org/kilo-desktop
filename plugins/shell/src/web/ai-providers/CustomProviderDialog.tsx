@@ -7,7 +7,7 @@ import {
 	Trash2Icon,
 	TriangleAlertIcon,
 } from "lucide-react";
-import { useId, useState, type FormEvent, type ReactNode, type ChangeEvent } from "react";
+import { useId, useRef, useState, type FormEvent, type ReactNode, type ChangeEvent } from "react";
 
 import { Alert, AlertDescription, AlertTitle } from "@kilo-desktop/ui/components/alert";
 import { Badge } from "@kilo-desktop/ui/components/badge";
@@ -270,7 +270,13 @@ export function CustomProviderForm({
 	const [localError, setLocalError] = useState<string | null>(null);
 	const [apiKeyChanged, setApiKeyChanged] = useState(false);
 	/** Whether saved headers were cleared for an origin change, so any headers now are the person's. */
-	const [headersEnteredForOrigin, setHeadersEnteredForOrigin] = useState(false);
+	const headersEnteredForOrigin = useRef(false);
+	/**
+	 * Whether an edit has already left the saved origin. The one-time credential
+	 * cleanup keys off this, not the last render's origin, so it still runs when
+	 * the URL reaches a new origin after passing through an invalid value.
+	 */
+	const leftSavedOrigin = useRef(false);
 	const [advancedOpen, setAdvancedOpen] = useState(() =>
 		existing ? Object.keys(existing.headers ?? {}).length > 0 : false,
 	);
@@ -436,7 +442,7 @@ export function CustomProviderForm({
 			{
 				aiProviderId,
 				apiKey: apiKeyParam,
-				explicitHeaders: originChanged && headersEnteredForOrigin,
+				explicitHeaders: originChanged && headersEnteredForOrigin.current,
 			},
 		);
 		if ("error" in provider) {
@@ -587,14 +593,16 @@ export function CustomProviderForm({
 							value={form.baseURL}
 							onChange={(event) => {
 								const value = event.target.value;
+								const nextOrigin = urlOrigin(value);
 								const leavingOrigin =
 									savedOrigin !== undefined &&
-									formOrigin === savedOrigin &&
-									urlOrigin(value) !== undefined &&
-									urlOrigin(value) !== savedOrigin;
+									!leftSavedOrigin.current &&
+									nextOrigin !== undefined &&
+									nextOrigin !== savedOrigin;
 								if (leavingOrigin) {
+									leftSavedOrigin.current = true;
+									headersEnteredForOrigin.current = true;
 									setApiKeyChanged(false);
-									setHeadersEnteredForOrigin(true);
 									setForm((current) =>
 										withoutStaleDetectedContexts({
 											...current,
@@ -603,9 +611,13 @@ export function CustomProviderForm({
 											apiKey: "",
 										}),
 									);
-								} else {
-									editConnection((current) => ({ ...current, baseURL: value }));
+									return;
 								}
+								// Back at the saved origin: let a later edit leave it again.
+								if (leftSavedOrigin.current && nextOrigin === savedOrigin) {
+									leftSavedOrigin.current = false;
+								}
+								editConnection((current) => ({ ...current, baseURL: value }));
 							}}
 							placeholder="https://api.example.com/v1"
 							data-qa-id="kilo-providers-custom-url"

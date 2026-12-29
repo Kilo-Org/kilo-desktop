@@ -1078,6 +1078,37 @@ describe("AiProviderList", () => {
 		expect(saved).not.toHaveProperty("headers");
 	});
 
+	it("restores the saved headers when the URL returns to the saved origin", async () => {
+		const { screen, methods } = await renderList({
+			aiProviders: aiProviders([], [VLLM]),
+			saved: {
+				vllm: {
+					...SAVED_VLLM,
+					apiKey: "********",
+					headers: { "X-Team": "core" },
+					models: [{ modelId: "qwen", name: "Qwen", contextWindow: 32_768 }],
+				},
+			},
+		});
+		const editor = screen.getByTestId("kilo-providers-editor-vllm");
+		await screen.getByTestId("kilo-providers-toggle-vllm").click();
+
+		const url = editor.getByTestId("kilo-providers-custom-url");
+		await url.fill("http://127.0.0.1:9000/v1");
+		await expect.element(editor.getByText(/The server's address changed/)).toBeVisible();
+		await url.fill("http://127.0.0.1:8000/v1");
+		await expect.element(editor.getByText(/The server's address changed/)).not.toBeInTheDocument();
+
+		await editor.getByTestId("kilo-providers-custom-save").click();
+		await vi.waitFor(() => expect(methods.saveCustomAiProvider).toHaveBeenCalledOnce());
+		const saved = methods.saveCustomAiProvider.mock.calls[0]?.[0];
+		expect(saved).toMatchObject({
+			baseUrl: "http://127.0.0.1:8000/v1",
+			headers: { "X-Team": "core" },
+		});
+		expect(saved).not.toHaveProperty("apiKey");
+	});
+
 	it("keeps a header re-entered with the same value after the server origin changes", async () => {
 		const { screen, methods } = await renderList({
 			aiProviders: aiProviders([], [VLLM]),

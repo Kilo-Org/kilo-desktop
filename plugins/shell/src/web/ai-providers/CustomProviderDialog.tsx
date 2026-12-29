@@ -316,6 +316,13 @@ export function CustomProviderForm({
 			return changed ? withoutStaleDetectedContexts(next) : next;
 		});
 	};
+	/** The saved provider's headers as fresh rows, to restore when the URL returns to its origin. */
+	const savedHeaderRows = (): HeaderRow[] =>
+		Object.entries(existing?.headers ?? {}).map(([key, value]) => ({
+			rowID: crypto.randomUUID(),
+			key,
+			value,
+		}));
 
 	/** The limit field being typed in, which isn't judged until it is left. */
 	const [editingLimit, setEditingLimit] = useState<string | null>(null);
@@ -613,9 +620,21 @@ export function CustomProviderForm({
 									);
 									return;
 								}
-								// Back at the saved origin: let a later edit leave it again.
+								// Back at the saved origin before saving: restore its saved key and
+								// headers, so a round trip doesn't drop them, and re-arm the cleanup.
 								if (leftSavedOrigin.current && nextOrigin === savedOrigin) {
 									leftSavedOrigin.current = false;
+									headersEnteredForOrigin.current = false;
+									setApiKeyChanged(false);
+									setForm((current) =>
+										withoutStaleDetectedContexts({
+											...current,
+											baseURL: value,
+											headers: savedHeaderRows(),
+											apiKey: "",
+										}),
+									);
+									return;
 								}
 								editConnection((current) => ({ ...current, baseURL: value }));
 							}}

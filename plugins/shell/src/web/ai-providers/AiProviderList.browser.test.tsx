@@ -866,6 +866,31 @@ describe("AiProviderList", () => {
 		expect(methods.detectCustomModelContext.mock.calls[0]?.[0]).not.toHaveProperty("apiKey");
 	});
 
+	it("keeps Save blocked with visible feedback while a context is being detected", async () => {
+		const { screen, methods } = await renderList(
+			savedWith({ modelId: "qwen", name: "Qwen", contextWindow: 10_000 }),
+		);
+		let resolveDetection!: (value: { contextWindows: Record<string, number> }) => void;
+		methods.detectCustomModelContext.mockImplementation(
+			() =>
+				new Promise<{ contextWindows: Record<string, number> }>((resolve) => {
+					resolveDetection = resolve;
+				}),
+		);
+		await screen.getByTestId("kilo-providers-toggle-vllm").click();
+		const editor = screen.getByTestId("kilo-providers-editor-vllm");
+		const save = editor.getByTestId("kilo-providers-custom-save");
+		await expect.element(save).toBeEnabled();
+
+		await editor.getByTestId("kilo-providers-detect-context-0").click();
+		// Saving can't silently no-op: the button says it's waiting and is disabled.
+		await expect.element(save).toBeDisabled();
+		await expect.element(save).toHaveTextContent("Detecting context…");
+
+		resolveDetection({ contextWindows: { qwen: 32_768 } });
+		await expect.element(save).toBeEnabled();
+	});
+
 	it("says on the row when the server didn't tell its context, until one is typed", async () => {
 		const { screen } = await renderList(savedWith({ modelId: "qwen", name: "Qwen" }));
 		await screen.getByTestId("kilo-providers-toggle-vllm").click();

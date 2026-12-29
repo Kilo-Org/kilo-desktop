@@ -499,6 +499,10 @@ export function CustomProviderForm({
 		(contextRequired && withoutContext.length > 0
 			? "Every model needs a context size before you can save"
 			: null);
+	/** A model's context is being read from the server; saving waits for it to settle. */
+	const detectingContext = [...form.models, modelDraft].some(
+		(row) => contextDetection.statusOf(row) === "detecting",
+	);
 
 	const allModelsSupportReasoning =
 		form.models.length > 0 && form.models.every((model) => model.reasoning);
@@ -525,9 +529,21 @@ export function CustomProviderForm({
 		</Button>
 	);
 	const submitButton = (
-		<Button type="submit" disabled={pending} data-qa-id="kilo-providers-custom-save">
-			{pending ? <Spinner data-icon="inline-start" aria-hidden="true" /> : null}
-			{pending ? (editing ? "Saving…" : "Adding…") : editing ? "Save changes" : "Add AI Provider"}
+		<Button
+			type="submit"
+			disabled={pending || detectingContext}
+			data-qa-id="kilo-providers-custom-save"
+		>
+			{pending || detectingContext ? <Spinner data-icon="inline-start" aria-hidden="true" /> : null}
+			{pending
+				? editing
+					? "Saving…"
+					: "Adding…"
+				: detectingContext
+					? "Detecting context…"
+					: editing
+						? "Save changes"
+						: "Add AI Provider"}
 		</Button>
 	);
 

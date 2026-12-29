@@ -94,16 +94,19 @@ export function useContextDetection(input: {
 		);
 
 		const asked = new Map(rows.map((row) => [row.rowID, limitText(row, "contextWindow")]));
-		if (sameConnection(latestConnection.current, connection)) {
-			updateForm((current) => ({
+		// The connection check and the write stay in one updater, so an edit that
+		// commits between them can't let a stale answer land on the new form.
+		updateForm((current) => {
+			if (!sameConnection(latestConnection.current, connection)) return current;
+			return {
 				...current,
 				models: current.models.map((row) => {
 					const detected = detectedContexts.get(row.id);
 					const untouched = asked.get(row.rowID) === limitText(row, "contextWindow");
 					return detected !== undefined && untouched ? withDetectedContext(row, detected) : row;
 				}),
-			}));
-		}
+			};
+		});
 		setDetections((current) => {
 			const others = Object.entries(current).filter(
 				([rowID, detection]) => !asked.has(rowID) || detection.connection !== connection,

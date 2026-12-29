@@ -15,6 +15,7 @@ import type { KiloServerConnection, KiloServerStatus } from "./types.js";
 import { KILO_CLI_VERSION } from "./cli-distribution/artifacts.js";
 import type { ContributedEnvManager } from "./ContributedEnvManager.js";
 import { kiloInlineConfigContent } from "./kilo-inline-config.js";
+import { readUserBashPermissions } from "./user-bash-permission.js";
 import { resolveUserConfigDirectory } from "./user-config-directory.js";
 import { listManagedKiloPluginFiles } from "./managed-kilo-plugins.js";
 import { WEBMCP_ENDPOINT_TOKEN_ENV, WEBMCP_ENDPOINT_URL_ENV } from "./webmcp-relay-config.js";
@@ -743,11 +744,15 @@ export class KiloServerManager {
 	async #inlineConfigContent(): Promise<string> {
 		const files = await listManagedKiloPluginFiles(this.#options.managedPluginDirectory);
 		// Read at every spawn: the login shell's XDG_CONFIG_HOME may arrive after activation.
-		const globalInstructions = path.join(
-			resolveUserConfigDirectory(this.#options.environment),
-			"AGENTS.md",
-		);
-		return kiloInlineConfigContent(files, this.#kiloBaseUrl(), globalInstructions);
+		const userConfigDirectory = resolveUserConfigDirectory(this.#options.environment);
+		const globalInstructions = path.join(userConfigDirectory, "AGENTS.md");
+		// The guards must not weaken a `bash` deny a person set in either the config
+		// Kilo treats as global (`KILO_CONFIG_DIR`) or their own `~/.config/kilo`.
+		const userBash = await readUserBashPermissions([
+			this.#options.configDirectory,
+			userConfigDirectory,
+		]);
+		return kiloInlineConfigContent(files, this.#kiloBaseUrl(), globalInstructions, userBash);
 	}
 
 	#createEnvironment(password: string, configContent: string): NodeJS.ProcessEnv {

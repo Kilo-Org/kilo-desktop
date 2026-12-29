@@ -1356,6 +1356,42 @@ describe("owned config environment", () => {
 		});
 	});
 
+	it("drops a secret-read guard a person already denied in their bash config", async () => {
+		const configDirectory = await mkdtemp(path.join(tmpdir(), "kilo-user-config-"));
+		onTestFinished(() => rm(configDirectory, { recursive: true, force: true }));
+		await writeFile(
+			path.join(configDirectory, "kilo.jsonc"),
+			JSON.stringify({ permission: { bash: { "cp *": "deny" } } }),
+		);
+		const { manager, spawn } = createHarness({ configDirectory, environment: { PATH: "/bin" } });
+		onTestFinished(() => manager.dispose());
+
+		await manager.ensureRunning();
+		const content = JSON.parse(spawn.mock.calls[0]![2].env.KILO_CONFIG_CONTENT!) as {
+			permission: Record<string, Record<string, string>>;
+		};
+		// The person's `cp *: deny` stays the last word; the other guards remain.
+		expect(content.permission["bash*"]).not.toHaveProperty("cp *.env*");
+		expect(content.permission["bash*"]).toMatchObject({ "mv *.env*": "ask", "tar *": "ask" });
+	});
+
+	it("adds no bash guards when a person denied bash entirely", async () => {
+		const configDirectory = await mkdtemp(path.join(tmpdir(), "kilo-user-config-"));
+		onTestFinished(() => rm(configDirectory, { recursive: true, force: true }));
+		await writeFile(
+			path.join(configDirectory, "kilo.jsonc"),
+			JSON.stringify({ permission: { bash: "deny" } }),
+		);
+		const { manager, spawn } = createHarness({ configDirectory, environment: { PATH: "/bin" } });
+		onTestFinished(() => manager.dispose());
+
+		await manager.ensureRunning();
+		const content = JSON.parse(spawn.mock.calls[0]![2].env.KILO_CONFIG_CONTENT!) as {
+			permission: Record<string, unknown>;
+		};
+		expect(content.permission).not.toHaveProperty("bash*");
+	});
+
 	it("passes Desktop's managed plugins as inline config, re-read on every spawn", async () => {
 		const managedPluginDirectory = await mkdtemp(path.join(tmpdir(), "kilo-managed-plugins-"));
 		onTestFinished(() => rm(managedPluginDirectory, { recursive: true, force: true }));

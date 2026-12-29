@@ -1,13 +1,15 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import type { PluginSdk } from "@kilo-desktop/kernel";
 
 import type { ReadablePane } from "../../contracts";
 import { WindowReading } from "./window-reading";
 
-/** A window with no shell or telemetry: nothing to call, so every lookup is null. */
-const window = () =>
-	new WindowReading({ domainObjects: { get: () => null } } as unknown as PluginSdk);
+/** A window with only these domain objects, by id; every other lookup is null. */
+const window = (domainObjects: Record<string, unknown> = {}) =>
+	new WindowReading({
+		domainObjects: { get: ({ id }: { id: string }) => domainObjects[id] ?? null },
+	} as unknown as PluginSdk);
 
 const doc: ReadablePane = {
 	available: () => true,
@@ -32,16 +34,25 @@ describe("WindowReading", () => {
 		expect(reading.controller.session()).toMatchObject({ workSessionId: "a" });
 	});
 
-	it("doesn't start on a pane that went away while it was starting", async () => {
-		const reading = window();
-		const pane = reading.paneReading("a", "pane_1");
-		const stop = pane.offer(doc);
-
-		const entering = pane.enter({ kind: "doc", block: 0 }, "rail");
+	it("records a visit only when one starts, and one however often it is asked for", async () => {
+		const recordFocusEntered = vi.fn(async () => null);
+		const reading = window({
+			"kilo.shell/reading-usage": {
+				getState: () => ({ focusVisits: 0, lastFocusEnteredAt: null, lastFocusExit: null }),
+				methods: { recordFocusEntered },
+			},
+		});
+		const pane = { workSessionId: "a", paneId: "pane_1" };
+		const enter = () => reading.enter(pane, { kind: "doc", block: 0 }, "rail");
+		const stop = reading.paneReading("a", "pane_1").offer(doc);
 		stop();
-		await entering;
 
-		expect(reading.controller.session()).toBeNull();
+		await expect(enter()).resolves.toBe(false);
+		expect(recordFocusEntered).not.toHaveBeenCalled();
+
+		reading.paneReading("a", "pane_1").offer(doc);
+		await expect(Promise.all([enter(), enter()])).resolves.toEqual([true, true]);
+		expect(recordFocusEntered).toHaveBeenCalledOnce();
 	});
 
 	it("keeps a pane's handle while the pane exists, and forgets it after", () => {

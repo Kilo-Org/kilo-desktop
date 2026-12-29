@@ -60,7 +60,6 @@ export class WindowReading {
 		string,
 		{ readonly pane: FocusPane; readonly handle: PaneReading; offer: ReadablePane | null }
 	>();
-	#entering: Promise<boolean> | null = null;
 	readonly #slotListeners = new Set<() => void>();
 	#toastSlot: HTMLElement | null = null;
 	#extras = newExtras();
@@ -82,8 +81,9 @@ export class WindowReading {
 	}
 
 	/**
-	 * Starts reading, unless something is being read or about to be: then that
-	 * goes on. False when the pane can't be read any more.
+	 * Starts reading, unless something is being read: then that goes on. False
+	 * when the pane can't be read. Nothing is awaited before the visit starts,
+	 * so it can't be started twice or on a pane that went away meanwhile.
 	 */
 	async enter(
 		pane: FocusPane,
@@ -91,25 +91,13 @@ export class WindowReading {
 		source: FocusEntrySource,
 	): Promise<boolean> {
 		if (this.controller.session()) return true;
-		this.#entering ??= this.#start(pane, target, source).finally(() => {
-			this.#entering = null;
-		});
-		return this.#entering;
-	}
-
-	async #start(
-		pane: FocusPane,
-		target: FocusTargetBase,
-		source: FocusEntrySource,
-	): Promise<boolean> {
-		const context = this.offerOf(pane)?.entryContext(target) ?? { blockCount: 0, streaming: false };
+		const offer = this.offerOf(pane);
+		if (!offer) return false;
+		const context = offer.entryContext(target);
 		this.#extras = newExtras();
-		const usage = await this.sdk.domainObjects
-			.get(ReadingUsage)
-			?.methods.recordFocusEntered(undefined)
-			.catch(() => null);
-		// The pane may have closed, or its work session been left, meanwhile.
-		if (!this.offerOf(pane)) return false;
+		const readingUsage = this.sdk.domainObjects.get(ReadingUsage);
+		const usage = readingUsage?.getState();
+		void readingUsage?.methods.recordFocusEntered(undefined).catch(() => {});
 		const settings = this.sdk.domainObjects.get(Reading)?.getState() ?? DEFAULT_READING_SETTINGS;
 		const appMode = this.sdk.domainObjects.get(Theme)?.getState().mode ?? "dark";
 		const now = Date.now();

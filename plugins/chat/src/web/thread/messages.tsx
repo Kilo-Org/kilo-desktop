@@ -77,7 +77,7 @@ import {
 	isChatOnlyModel,
 	useOptionalChatModelSelection,
 } from "../selection/ChatModelSelectionContext";
-import { isKiloGatewayProvider, isKiloModelRef } from "../selection/model-catalog";
+import { isKiloGatewayProvider } from "../selection/model-catalog";
 import { useKiloSignIn } from "../selection/use-kilo-sign-in";
 import { useDelegationRevealNonce } from "../subagents/delegation-reveal-store";
 import { useSubagentActivity } from "../subagents/SubagentActivityContext";
@@ -103,6 +103,7 @@ import {
 	messageHasInFlightActivity,
 	openCodeTextIsStreaming,
 } from "./assistant-working-indicator-mode";
+import { AskModeNote } from "./ask-mode-note";
 import { UserMessageAttachments } from "./attachment";
 import { ReplyTextSurface } from "../reading/reading-ui";
 import { UserEditComposer } from "./user-edit-composer";
@@ -116,6 +117,7 @@ import {
 import { MarkdownText } from "./markdown-text";
 import { Reasoning } from "./reasoning";
 import { TooltipIconButton } from "./tooltip-icon-button";
+import { turnMetadata } from "./turn-metadata";
 import { useTracker } from "../shared/telemetry";
 import {
 	isActionRefusal,
@@ -450,28 +452,6 @@ function useCompletionClaimReport({
 	}, [hasTools, messageId]);
 }
 
-interface TurnMetadata {
-	readonly agent: string | undefined;
-	readonly model: { providerID: string; modelID: string } | undefined;
-}
-
-/** The agent and model Kilo recorded for a turn. */
-function turnMetadata(metadata: { custom?: unknown } | undefined): TurnMetadata {
-	const custom = metadata?.custom as
-		| {
-				modelID?: unknown;
-				providerID?: unknown;
-				opencode?: { originalMessage?: { agent?: unknown } };
-		  }
-		| undefined;
-	const agent = custom?.opencode?.originalMessage?.agent;
-	const model = { providerID: custom?.providerID, modelID: custom?.modelID };
-	return {
-		agent: typeof agent === "string" ? agent : undefined,
-		model: isKiloModelRef(model) ? model : undefined,
-	};
-}
-
 /** When a settled turn began and, once recorded, ended; null while it runs. */
 interface TurnTiming {
 	readonly startedAt: number;
@@ -787,6 +767,7 @@ const AssistantMessage: FC = () => {
 						<TurnStoppedNote timing={timing} />
 					) : null}
 					{unverifiedCompletion ? <UnverifiedCompletionNote /> : null}
+					{settled && isLastMessage ? <AskModeNote /> : null}
 					{isRunning ? (
 						<AssistantWorkingIndicator
 							overlay={hasRenderablePart}

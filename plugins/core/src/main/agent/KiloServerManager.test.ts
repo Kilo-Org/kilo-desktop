@@ -1363,16 +1363,23 @@ describe("owned config environment", () => {
 			path.join(configDirectory, "kilo.jsonc"),
 			JSON.stringify({ permission: { bash: { "cp *": "deny" } } }),
 		);
-		const { manager, spawn } = createHarness({ configDirectory, environment: { PATH: "/bin" } });
+		const { manager, spawn } = createHarness({
+			configDirectory,
+			environment: { PATH: "/bin", XDG_CONFIG_HOME: configDirectory },
+		});
 		onTestFinished(() => manager.dispose());
 
 		await manager.ensureRunning();
 		const content = JSON.parse(spawn.mock.calls[0]![2].env.KILO_CONFIG_CONTENT!) as {
 			permission: Record<string, Record<string, string>>;
 		};
-		// The person's `cp *: deny` stays the last word; the other guards remain.
-		expect(content.permission["bash*"]).not.toHaveProperty("cp *.env*");
-		expect(content.permission["bash*"]).toMatchObject({ "mv *.env*": "ask", "tar *": "ask" });
+		// The guards stay, and the person's `cp *: deny` is re-stated after them so
+		// it remains the last matching rule for a `.env` copy.
+		const bashStar = content.permission["bash*"]!;
+		expect(bashStar).toMatchObject({ "cp *.env*": "ask", "mv *.env*": "ask", "cp *": "deny" });
+		expect(Object.keys(bashStar).indexOf("cp *")).toBeGreaterThan(
+			Object.keys(bashStar).indexOf("cp *.env*"),
+		);
 	});
 
 	it("adds no bash guards when a person denied bash entirely", async () => {
@@ -1382,14 +1389,19 @@ describe("owned config environment", () => {
 			path.join(configDirectory, "kilo.jsonc"),
 			JSON.stringify({ permission: { bash: "deny" } }),
 		);
-		const { manager, spawn } = createHarness({ configDirectory, environment: { PATH: "/bin" } });
+		const { manager, spawn } = createHarness({
+			configDirectory,
+			environment: { PATH: "/bin", XDG_CONFIG_HOME: configDirectory },
+		});
 		onTestFinished(() => manager.dispose());
 
 		await manager.ensureRunning();
 		const content = JSON.parse(spawn.mock.calls[0]![2].env.KILO_CONFIG_CONTENT!) as {
-			permission: Record<string, unknown>;
+			permission: Record<string, Record<string, string>>;
 		};
-		expect(content.permission).not.toHaveProperty("bash*");
+		// A scalar `bash: deny` becomes `*: deny`, re-stated after the guards so
+		// every command stays denied.
+		expect(content.permission["bash*"]).toMatchObject({ "*": "deny" });
 	});
 
 	it("passes Desktop's managed plugins as inline config, re-read on every spawn", async () => {

@@ -11,9 +11,14 @@ export function evaluateShell(
 	options: { ignoreCase?: boolean } = {},
 ): string {
 	const matched = Object.keys(rules).findLast((pattern) =>
-		matchWildcard(command, pattern, options.ignoreCase ?? false),
+		matchShellPattern(command, pattern, options.ignoreCase ?? false),
 	);
 	return matched === undefined ? "ask" : rules[matched]!;
+}
+
+/** Whether a shell `command` matches one permission `pattern`, the way Kilo does. */
+export function matchShellPattern(command: string, pattern: string, ignoreCase = false): boolean {
+	return matchWildcard(command, pattern, ignoreCase);
 }
 
 function matchWildcard(input: string, pattern: string, ignoreCase: boolean): boolean {

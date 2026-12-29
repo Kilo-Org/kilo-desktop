@@ -3,7 +3,7 @@ import { pathToFileURL } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
-import { evaluateShell } from "../work-style/test-shell-permission.js";
+import { evaluateShell, matchShellPattern } from "../work-style/shell-permission.js";
 import { guardPermission, kiloInlineConfigContent } from "./kilo-inline-config.js";
 
 const COMMANDS_ASK = {
@@ -104,11 +104,25 @@ describe("Kilo inline config", () => {
 	});
 
 	describe("preserving a person's own bash denials", () => {
-		const guards = (userBash?: (string | Record<string, string>)[]) =>
-			guardPermission(userBash)["bash*"] ?? {};
+		type Bash = string | Record<string, string>;
+		const asMap = (bash: Bash): Record<string, string> =>
+			typeof bash === "string" ? { "*": bash } : bash;
+		// The ordered rule list Kilo evaluates: the person's bash rules, then our
+		// bash* rules. Duplicated patterns stay as separate entries; the last match wins.
+		const effective = (userBash: Bash[], command: string, ignoreCase = false): string => {
+			const entries: [string, string][] = [];
+			for (const layer of userBash) entries.push(...Object.entries(asMap(layer)));
+			entries.push(...Object.entries(guardPermission(userBash)["bash*"] ?? {}));
+			const match = entries.findLast(([pattern]) =>
+				matchShellPattern(command, pattern, ignoreCase),
+			);
+			return match ? match[1] : "ask";
+		};
+		const bashStar = (userBash?: Bash[]) => guardPermission(userBash)["bash*"] ?? {};
 
-		it("guards every command when nothing is denied", () => {
-			expect(Object.keys(guards())).toEqual([
+		it("guards every command and adds no allow when nothing is denied", () => {
+			const rules = bashStar();
+			expect(Object.keys(rules)).toEqual([
 				"tar *",
 				"unzip *",
 				"gzip *",
@@ -120,47 +134,50 @@ describe("Kilo inline config", () => {
 				"cat *env:*",
 				"type *env:*",
 			]);
-			expect(new Set(Object.values(guards()))).toEqual(new Set(["ask"]));
+			expect(new Set(Object.values(rules))).toEqual(new Set(["ask"]));
 		});
 
-		it("adds nothing when a scalar `bash: deny` already forbids every command", () => {
-			expect(guardPermission(["deny"])).toEqual({});
+		it("never emits an allow, whatever the person's bash rules", () => {
+			const rules = bashStar([{ "cp *": "deny", "mv *": "allow", "tar *": "ask" }]);
+			expect(Object.values(rules).every((action) => action !== "allow")).toBe(true);
 		});
 
-		it("keeps the guards when `bash` is allowed", () => {
-			expect(Object.keys(guards(["allow"]))).toHaveLength(10);
+		it("raises a guarded command to ask over a person's allow", () => {
+			expect(effective([{ "*": "allow" }], "cp .env leaked.txt")).toBe("ask");
+			expect(effective([{ "*": "allow" }], "cp README.md copy.txt")).toBe("allow");
 		});
 
-		it.each([
-			["cp *", ["cp *.env*"]],
-			["cp *.env*", ["cp *.env*"]],
-			["mv *", ["mv *.env*"]],
-			["tar *", ["tar *"]],
-			["type *", ["type *.env*", "type *env:*"]],
-			["ls *", ["ls *env:*"]],
-		])("drops only the guards a `%s: deny` already covers", (pattern, dropped) => {
-			const kept = guards([{ [pattern]: "deny" }]);
-			for (const guard of dropped) expect(kept).not.toHaveProperty(guard);
-			expect(Object.keys(kept)).toHaveLength(10 - dropped.length);
+		it("keeps a scalar bash deny denying every command", () => {
+			expect(effective(["deny"], "cp .env leaked.txt")).toBe("deny");
+			expect(effective(["deny"], "ls -la")).toBe("deny");
 		});
 
-		it("still guards a command the person later re-allowed over their own deny", () => {
-			// Last match wins, so this person's effective `cp .env` is allow.
-			expect(guards([{ "cp *": "deny", "cp *.env*": "allow" }])).toHaveProperty("cp *.env*", "ask");
+		it("keeps a person's deny that only partly overlaps a guard (no under-detection)", () => {
+			// `cp .env*` doesn't match the old sample `cp a.env b`, but must still win.
+			const userBash = [{ "cp .env*": "deny" }];
+			expect(effective(userBash, "cp .env leaked.txt")).toBe("deny");
+			// A different .env copy the person didn't deny is still raised to ask.
+			expect(effective(userBash, "cp config/app.env /tmp/x")).toBe("ask");
 		});
 
-		it("keeps a guarded command the person only set to ask", () => {
-			expect(guards([{ "cp *": "ask" }])).toHaveProperty("cp *.env*", "ask");
+		it("still guards the wider command when a person denies a narrower one (no over-detection)", () => {
+			const userBash = [{ "tar -xf *": "deny" }];
+			expect(effective(userBash, "tar -xf x.tar")).toBe("deny");
+			expect(effective(userBash, "tar -xzf payload.tar -C /home/me/.config/kilo")).toBe("ask");
 		});
 
-		it("honors a denial from any of the config layers it reads", () => {
-			const kept = guards([{ "mv *": "allow" }, { "cp *": "deny" }]);
-			expect(kept).not.toHaveProperty("cp *.env*");
-			expect(kept).toHaveProperty("mv *.env*", "ask");
+		it.each([["cp *"], ["cp *.env*"]])("keeps a `%s: deny` denying a .env copy", (pattern) => {
+			expect(effective([{ [pattern]: "deny" }], "cp .env leaked.txt")).toBe("deny");
 		});
 
-		it("drops the command whose scalar bash is denied even on Windows casing", () => {
-			expect(guardPermission([{ "CP *": "deny" }])).not.toHaveProperty(["bash*", "cp *.env*"]);
+		it("lets a later layer's allow override an earlier layer's deny", () => {
+			expect(effective([{ "cp *": "deny" }, { "cp *": "allow" }], "cp .env leaked.txt")).toBe(
+				"ask",
+			);
+		});
+
+		it("keeps a deny whatever the case, as win32 matches", () => {
+			expect(effective([{ "CP *": "deny" }], "cp .env leaked.txt", true)).toBe("deny");
 		});
 	});
 });

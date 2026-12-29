@@ -3,6 +3,7 @@ import { useContextKey, useDomainObject, useDomainObjectState } from "@kilo-desk
 import {
 	KiloAccount,
 	type AccountState,
+	type AccountStoreError,
 	type DeviceSignInState,
 	type KiloProfile,
 	type OrganizationSwitchState,
@@ -28,6 +29,8 @@ export interface KiloAccountView {
 	readonly signOutError: string | null;
 	/** A pre-UTS Kilo sign-in waits on the managed reconnect. */
 	readonly legacyAccount: boolean;
+	/** Local credential-store failure reported by the CLI; blocks sign-in until resolved. */
+	readonly storeError: AccountStoreError | undefined;
 	signIn(): void;
 	reconnect(): void;
 	confirmSignIn(attemptID: string): void;
@@ -90,6 +93,7 @@ export function useKiloAccount(): KiloAccountView {
 		refreshing: state.refreshing,
 		signOutError: state.signOutError,
 		legacyAccount: state.legacyAccount,
+		storeError: state.storeError,
 		signIn: () => call((methods) => methods.signIn(undefined)),
 		reconnect: () => call((methods) => methods.reconnect(undefined)),
 		confirmSignIn: (attemptID) => call((methods) => methods.confirmSignIn({ attemptID })),

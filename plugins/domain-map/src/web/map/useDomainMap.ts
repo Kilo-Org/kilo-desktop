@@ -24,14 +24,16 @@ type KernelInput = Omit<
 	DomainMapInput,
 	| "includeDomains"
 	| "includeSubscriptions"
+	| "includeContributions"
 	| "includeAllPlugins"
 	| "includeUnprovided"
 	| "includePoints"
 >;
 
 /**
- * The map's input, from what the kernel discovered plus live main-process and
- * window-process domain object subscriptions.
+ * The map's input, from what the kernel discovered plus active plugins'
+ * contributions and live main-process and window-process domain object
+ * subscriptions.
  */
 function readKernelInput(kernel: Kernel, sdk: Sdk): KernelInput {
 	const { discovery } = kernel;
@@ -56,10 +58,11 @@ function readKernelInput(kernel: Kernel, sdk: Sdk): KernelInput {
 		owner,
 		process: definition.implementation?.process ?? "data",
 	}));
-	const contributions = discovery.contributions.map(({ pointId, pluginId }) => ({
-		pointId,
-		pluginId,
-	}));
+	const contributions = [...discovery.extensionPoints.keys()].flatMap((point) =>
+		kernel.extensions
+			.all(point)
+			.map(({ key, pointId, pluginId }) => ({ id: key, pointId, pluginId })),
+	);
 	const mainSubscriptions =
 		(sdk.domainObjects.get(KernelDomainObjects)?.getState().subscriptions as
 			| readonly DomainObjectSubscription[]
@@ -81,7 +84,7 @@ function readKernelInput(kernel: Kernel, sdk: Sdk): KernelInput {
 
 /**
  * Calls `onChange` (at most every REFRESH_MS) when domain objects, live
- * subscriptions (main or window), or plugin states change.
+ * subscriptions (main or window), contributions, or plugin states change.
  */
 function followKernelChanges(kernel: Kernel, sdk: Sdk, onChange: () => void): () => void {
 	let timer: ReturnType<typeof setTimeout> | undefined;
@@ -105,6 +108,7 @@ function followKernelChanges(kernel: Kernel, sdk: Sdk, onChange: () => void): ()
 	});
 	const stopDomains = kernel.domainObjects.onChange(schedule);
 	const stopWindowSubs = kernel.domainObjects.onSubscriptionsChange(schedule);
+	const stopContributions = kernel.extensions.subscribe(schedule);
 	const stopPlugins = kernel.onPluginStateChange(schedule);
 	// Catch up on anything that changed between the caller's first read and subscribing.
 	schedule();
@@ -114,6 +118,7 @@ function followKernelChanges(kernel: Kernel, sdk: Sdk, onChange: () => void): ()
 		stopTrackMain();
 		stopDomains();
 		stopWindowSubs();
+		stopContributions();
 		stopPlugins();
 	};
 }
@@ -134,12 +139,14 @@ export function useDomainMapInput(): KernelInput {
 export function useDomainMap({
 	includeDomains = true,
 	includeSubscriptions = includeDomains,
+	includeContributions = true,
 	includeAllPlugins = false,
 	includeUnprovided,
 	includePoints,
 }: {
 	readonly includeDomains?: boolean;
 	readonly includeSubscriptions?: boolean;
+	readonly includeContributions?: boolean;
 	readonly includeAllPlugins?: boolean;
 	readonly includeUnprovided: boolean;
 	readonly includePoints: boolean;
@@ -149,6 +156,7 @@ export function useDomainMap({
 		...input,
 		includeDomains,
 		includeSubscriptions,
+		includeContributions,
 		includeAllPlugins,
 		includeUnprovided,
 		includePoints,

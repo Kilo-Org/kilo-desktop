@@ -45,6 +45,10 @@
 	},
 	"entities": [
 		{
+			"id": "repository",
+			"description": "The git repository in a folder, keyed by the folder; a worktree has its own."
+		},
+		{
 			"id": "pull-request",
 			"description": "The pull request of a work session's directory, keyed by the directory."
 		}
@@ -53,12 +57,8 @@
 		{
 			"id": "repositories",
 			"home": "main",
-			"description": "The git repositories in open folders, and the state each one is in."
-		},
-		{
-			"id": "repository",
-			"home": "main",
-			"description": "Git in workspace folders: status, branches, diffs, commits and pushes."
+			"description": "The git repositories in open folders: the state each one is in, and git's actions.",
+			"entity": "kilo.git/repository"
 		},
 		{
 			"id": "pull-requests",

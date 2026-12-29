@@ -120,6 +120,31 @@ export function SignInStep({
 		);
 	}
 
+	if (auth.signedIn !== true && auth.storeError) {
+		return (
+			<div className="flex flex-col gap-6">
+				<div className="flex flex-col items-start gap-2.5">
+					<span className="text-sm font-medium">Kilo credential store unavailable</span>
+					<span className="text-muted-foreground text-sm">{auth.storeError.message}</span>
+					{auth.storeError.canSignOut ? (
+						<Button type="button" onClick={auth.signOut} data-qa-id="kilo-account-sign-out">
+							Sign out
+						</Button>
+					) : (
+						<Button
+							type="button"
+							disabled={auth.refreshing}
+							onClick={auth.refresh}
+							data-qa-id="kilo-account-store-retry"
+						>
+							{auth.refreshing ? "Retrying…" : "Try again"}
+						</Button>
+					)}
+				</div>
+			</div>
+		);
+	}
+
 	if (auth.signedIn === true) {
 		if (auth.organizationSwitch.status !== "idle") {
 			return (

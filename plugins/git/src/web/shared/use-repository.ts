@@ -30,20 +30,20 @@ export function refreshRepository(repositories: RepositoriesHandle, directory: s
 }
 
 /**
- * The repository in `directory`, for a view that shows it: read when it isn't
- * known yet, and again when the window regains focus, for changes the file
+ * The repository in `directory`, for a view that shows it: read when it hasn't
+ * been yet or couldn't be, and again when the window regains focus, for changes the file
  * watcher missed. Undefined until it is read, and without git.
  */
 export function useRepository(directory: string | null): RepositoryEntry | undefined {
 	const repositories = useDomainObject(Repositories);
 	const entry = useKnownRepository(directory);
-	const unknown = entry === undefined;
+	const unread = entry === undefined || entry.kind === "unavailable";
 	useEffect(() => {
 		if (!repositories || !directory) return;
 		const onFocus = () => refreshRepository(repositories, directory);
-		if (unknown) onFocus();
+		if (unread) onFocus();
 		window.addEventListener("focus", onFocus);
 		return () => window.removeEventListener("focus", onFocus);
-	}, [repositories, directory, unknown]);
+	}, [repositories, directory, unread]);
 	return entry;
 }

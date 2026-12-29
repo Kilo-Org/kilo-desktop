@@ -63,6 +63,9 @@ class CopyPullRequest implements PullRequestSource {
 	async branchSnapshots() {
 		return [];
 	}
+	async githubStatus() {
+		return "ready" as const;
+	}
 	async context(): Promise<never> {
 		throw new Error("No pull requests are created in this test.");
 	}

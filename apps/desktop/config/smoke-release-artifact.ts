@@ -8,6 +8,7 @@ import { execa } from "execa";
 
 import { getAppIdentity } from "./app-identity.js";
 import { getReleaseTrack } from "./release.js";
+import { isBundledMacKiloCli, KILO_CLI_MACOS_SIGNATURE_REQUIREMENT } from "./signing.js";
 import { findWindowsPydFiles } from "./windows-sign.js";
 import { assertVcRuntimeBundled } from "./windows-vc-runtime.js";
 
@@ -188,6 +189,48 @@ async function findFile(directory: string, fileName: string): Promise<string> {
 	return match;
 }
 
+export async function findBundledMacKiloCliBinaries(appBundle: string): Promise<string[]> {
+	const resources = path.join(appBundle, "Contents", "Resources", "kilo");
+	let files: string[];
+	try {
+		files = await walkFiles(resources);
+	} catch {
+		throw new Error(`Packaged app is missing bundled Kilo CLI directory (${resources}).`);
+	}
+	const matches = files.filter((file) => isBundledMacKiloCli(file)).sort();
+	if (matches.length === 0) {
+		throw new Error(
+			`Packaged app is missing the bundled macOS Kilo CLI binary under ${resources}.`,
+		);
+	}
+	return matches;
+}
+
+export function macKiloCliSignatureCheck(binaryPath: string): {
+	file: string;
+	args: string[];
+} {
+	return {
+		file: "codesign",
+		args: ["--verify", "--strict", `-R=${KILO_CLI_MACOS_SIGNATURE_REQUIREMENT}`, binaryPath],
+	};
+}
+
+/**
+ * Verifies the bundled macOS Kilo CLI retains its `ai.kilo.cli` designated
+ * signature requirement so macOS Keychain UTS custody stays compatible with
+ * standalone Kilo CLI and VS Code.
+ */
+async function assertBundledMacKiloCliSignature(appBundle: string): Promise<void> {
+	const binaries = await findBundledMacKiloCliBinaries(appBundle);
+	for (const binary of binaries) {
+		const check = macKiloCliSignatureCheck(binary);
+		// Sequential keeps the failing binary obvious in the log.
+		// react-doctor-disable-next-line react-doctor/async-await-in-loop
+		await execa(check.file, check.args);
+	}
+}
+
 // koffi is a fail-closed native dependency: if its prebuilt @koromix addon is not
 // hoisted by `pnpm deploy` and unpacked from app.asar, the packaged main process
 // cannot load it and notebook daemon peer authentication silently denies every
@@ -319,6 +362,7 @@ export async function smokeReleaseArtifact(platform: NodeJS.Platform): Promise<v
 			await execa("ditto", ["-x", "-k", artifact, extractedDirectory]);
 			const appBundle = path.join(extractedDirectory, `${identity.productName}.app`);
 			await execa("codesign", ["--verify", "--deep", "--strict", "--verbose=2", appBundle]);
+			await assertBundledMacKiloCliSignature(appBundle);
 			await execa("spctl", ["--assess", "--type", "execute", "--verbose=4", appBundle]);
 			await execa("xcrun", ["stapler", "validate", appBundle]);
 			await assertNativePeerCredentialAddon(path.join(appBundle, "Contents", "Resources"));

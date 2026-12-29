@@ -5,13 +5,21 @@ import type { FileWatcher, WorkSession } from "@kilo-desktop/plugin-work-session
 
 import { Repositories, type GitRepositoryType, type GitStatus } from "../../contracts";
 import { bootGitMain, settle, stopGitMains, workSession } from "../test-boot";
-import { activateRepositories, type RepositoriesArea, type RepositorySource } from ".";
+import {
+	activateRepositories,
+	type RepositoriesArea,
+	type RepositoryActions,
+	type RepositorySource,
+} from ".";
 
 const WAIT = { timeout: 5_000 };
 /** Longer than the change debounce, for checking that nothing was read. */
 const QUIET_MS = 150;
 const WORKTREE = "/app/.kilo/worktrees/fix";
 const SESSIONS = [workSession("local"), workSession("worktree", { directory: WORKTREE })];
+
+/** Git's actions are covered with the real service; none run here. */
+const NO_ACTIONS = {} as RepositoryActions;
 
 afterEach(stopGitMains);
 
@@ -90,7 +98,8 @@ async function boot(options: { sessions?: WorkSession[]; git?: FakeGit } = {}) {
 		core: null,
 		workSessions: { workSessions: options.sessions ?? SESSIONS },
 		entry: definePlugin({
-			register: (sdk) => void (area = activateRepositories(sdk, { source: git })),
+			register: (sdk) =>
+				void (area = activateRepositories(sdk, { source: git, actions: NO_ACTIONS })),
 		}),
 	});
 	const repositories = host.kernel.kernelSdk.domainObjects.get(Repositories)!;
@@ -145,6 +154,8 @@ describe("kilo.git/repositories", () => {
 		expect(host.at(WORKTREE)).toEqual({
 			kind: "regular",
 			mainDirectory: "/app",
+			rootDirectory: WORKTREE,
+			gitDirectory: "/app/.git/worktrees/fix",
 			branch: "kilo/fix",
 			defaultBranch: "main",
 			originUrl: "git@github.com:acme/app.git",

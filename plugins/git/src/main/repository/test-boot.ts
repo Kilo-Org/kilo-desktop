@@ -33,7 +33,6 @@ import {
 	Clone,
 	GIT_PROTOCOL_SCHEME,
 	GithubRepositories,
-	Repository,
 } from "../../contracts";
 import { createGitMainEntry, type GitMainOptions } from "../entry";
 
@@ -168,7 +167,6 @@ export interface BootOptions {
 
 export interface BootedGit {
 	readonly kernel: MainKernel;
-	readonly repository: DomainObjectHandle<typeof Repository>;
 	readonly pullRequests: DomainObjectHandle<typeof PullRequests>;
 	readonly repositories: DomainObjectHandle<typeof Repositories>;
 	readonly clone: DomainObjectHandle<typeof Clone>;
@@ -233,7 +231,6 @@ export async function bootGit(options: BootOptions = {}): Promise<BootedGit> {
 	await kernel.start();
 	return {
 		kernel,
-		repository: kernel.kernelSdk.domainObjects.get(Repository)!,
 		pullRequests: kernel.kernelSdk.domainObjects.get(PullRequests)!,
 		repositories: kernel.kernelSdk.domainObjects.get(Repositories)!,
 		clone: kernel.kernelSdk.domainObjects.get(Clone)!,

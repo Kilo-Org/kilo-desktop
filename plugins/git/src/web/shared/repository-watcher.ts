@@ -3,7 +3,7 @@ import type { Query, QueryClient, QueryKey } from "@tanstack/react-query";
 import { onRepositoryChanges, type FileChangeSource } from "../../shared/repository-changes";
 import type { RepositoryQueryMethod } from "./repository-queries";
 
-const METHODS: readonly RepositoryQueryMethod[] = ["branches", "repositoryType", "worktrees"];
+const METHODS: readonly RepositoryQueryMethod[] = ["branches", "worktrees"];
 
 /**
  * Keeps a window's cached repository reads current from kilo.work-sessions'

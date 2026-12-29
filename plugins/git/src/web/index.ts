@@ -1,7 +1,7 @@
 import { definePlugin, type DomainObjectContext, type PluginSdk } from "@kilo-desktop/kernel";
 import { FileWatcher } from "@kilo-desktop/plugin-work-sessions/contracts";
 
-import { GitWindowDomain, Repository } from "../contracts";
+import { GitWindowDomain, Repositories } from "../contracts";
 import { activateActions } from "./actions";
 import { activateBranches } from "./branches";
 import { activateChanges } from "./changes";
@@ -28,14 +28,14 @@ function keepRepositoryReadsCurrent(sdk: PluginSdk, { queries }: GitWindow): voi
 	sdk.onDispose(() => stopWatching?.());
 	let stopRepositoryEvents: (() => void) | undefined;
 	sdk.onDispose(
-		sdk.domainObjects.track(Repository, {
-			added: (repository) => {
+		sdk.domainObjects.track(Repositories, {
+			added: (repositories) => {
 				const stops = [
-					repository.on("worktree-branch-renamed", () => {
+					repositories.on("worktree-branch-renamed", () => {
 						void invalidateRepositoryQueries(queries, ["branches"]);
 					}),
-					repository.on("worktree-restored", () => {
-						void invalidateRepositoryQueries(queries, ["repositoryType", "branches", "worktrees"]);
+					repositories.on("worktree-restored", () => {
+						void invalidateRepositoryQueries(queries, ["branches", "worktrees"]);
 					}),
 				];
 				stopRepositoryEvents = () => {

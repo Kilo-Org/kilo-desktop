@@ -12,14 +12,14 @@ import {
 import { toast } from "@kilo-desktop/ui/components/sonner";
 import { Spinner } from "@kilo-desktop/ui/components/spinner";
 
-import { Repository, type GitBranch, type GitBranchesResult } from "../../contracts";
+import { Repositories, type GitBranch, type GitBranchesResult } from "../../contracts";
 import {
 	branchesQuery,
 	invalidateRepositoryQueries,
 	repositoryQueryKey,
-	repositoryTypeQuery,
 	worktreesQuery,
 } from "../shared/repository-queries";
+import { useRepository } from "../shared/use-repository";
 import { branchDisplayName } from "./branch-display-name";
 import { resolveBranchPick } from "./branch-pick";
 import {
@@ -126,22 +126,19 @@ export function GitBranchSelector({
 	onChanged,
 	disabled,
 }: NewWorkSessionOptionProps) {
-	const repository = useDomainObject(Repository);
+	const repositories = useDomainObject(Repositories);
 	const queries = useQueryClient();
+	const repository = useRepository(workingDirectory);
+	const query = useQuery({
+		...branchesQuery(repositories, workingDirectory),
+		enabled: repositories !== null && repository?.kind === "regular",
+		placeholderData: keepPreviousData,
+	});
 	// Switching workspace keeps the previous folder's branch on screen until the new one's
 	// arrives, instead of flashing a loading state in the New Session page's capsule.
-	const typeQuery = useQuery({
-		...repositoryTypeQuery(repository, workingDirectory),
-		placeholderData: keepPreviousData,
-	});
-	const isRegular = typeQuery.data?.kind === "regular";
-	const query = useQuery({
-		...branchesQuery(repository, workingDirectory),
-		enabled: repository !== null && isRegular,
-		placeholderData: keepPreviousData,
-	});
-	const data = query.data;
-	const worktrees = useQuery(worktreesQuery(repository, repositoryDirectory));
+	const isRegular = repository ? repository.kind === "regular" : query.isPlaceholderData;
+	const data = isRegular ? query.data : undefined;
+	const worktrees = useQuery(worktreesQuery(repositories, repositoryDirectory));
 	const [createOpen, setCreateOpen] = useState(false);
 	const [createName, setCreateName] = useState("");
 	const [createError, setCreateError] = useState<string | undefined>();
@@ -154,8 +151,8 @@ export function GitBranchSelector({
 	);
 	const checkout = useMutation({
 		mutationFn: (input: CheckoutInput) =>
-			repository
-				? repository.methods.checkout({
+			repositories
+				? repositories.methods.checkout({
 						directory: workingDirectory,
 						branch: input.branch,
 						...(input.kind === "remote" ? { kind: input.kind } : {}),
@@ -168,16 +165,16 @@ export function GitBranchSelector({
 					})
 				: Promise.reject(new Error("Git isn't available.")),
 		onSuccess: async () => {
-			await invalidateRepositoryQueries(queries, ["branches", "status", "worktrees"]);
+			await invalidateRepositoryQueries(queries, ["branches", "worktrees"]);
 			onChanged();
 		},
 	});
 
 	const state: SelectorQueryState = {
 		workspaceDirectory: workingDirectory,
-		isChecking: repository !== null && typeQuery.isPending,
+		isChecking: repositories !== null && !repository && !isRegular,
 		isRegular,
-		typeFailed: repository === null || typeQuery.isError,
+		typeFailed: repositories === null || repository?.kind === "unavailable",
 		branchesPending: isRegular && query.isPending,
 		branchesFailed: isRegular && query.isError,
 		data,
@@ -219,7 +216,7 @@ export function GitBranchSelector({
 		const worktreeList =
 			worktrees.data ??
 			(await queries
-				.ensureQueryData(worktreesQuery(repository, repositoryDirectory))
+				.ensureQueryData(worktreesQuery(repositories, repositoryDirectory))
 				.catch(() => null));
 		const resolution = resolveBranchPick({
 			branch: selected.name,
@@ -254,7 +251,7 @@ export function GitBranchSelector({
 				triggerLabel={label}
 				triggerLoading={isTriggerLoading(state, pendingBranch)}
 				// The previous folder's list stays up while this one loads; not pickable meanwhile.
-				triggerDisabled={disabled || query.isPlaceholderData}
+				triggerDisabled={disabled || (isRegular && query.isPlaceholderData)}
 				triggerTestId="git-branch-selector-trigger"
 				branches={listData?.branches ?? EMPTY_BRANCHES}
 				defaultBranch={listData?.defaultBranch}

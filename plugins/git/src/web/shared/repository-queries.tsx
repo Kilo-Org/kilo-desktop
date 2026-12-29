@@ -7,22 +7,14 @@ import {
 } from "@tanstack/react-query";
 import type { ComponentType } from "react";
 
-import type { DomainObjectHandle } from "@kilo-desktop/kernel";
 import { useDomainObject } from "@kilo-desktop/kernel/web";
 import { toast } from "@kilo-desktop/ui/components/sonner";
 
-import { Repository } from "../../contracts";
+import { Repositories } from "../../contracts";
+import type { RepositoriesHandle } from "./use-repository";
 
-export type RepositoryHandle = DomainObjectHandle<typeof Repository>;
-
-/** Repository reads cached in a window, keyed `["git", method, {directory}]`. */
-export type RepositoryQueryMethod =
-	| "repositoryType"
-	| "branches"
-	| "worktrees"
-	| "status"
-	| "originUrl"
-	| "workingTreeStats";
+/** Repository reads too big for the state of `kilo.git/repositories`, cached in a window and keyed `["git", method, {directory}]`. */
+export type RepositoryQueryMethod = "branches" | "worktrees";
 
 /** TTL for the worktree list; freshness beyond it comes from refetching on window focus. */
 export const WORKTREES_STALE_TIME_MS = 60_000;
@@ -39,43 +31,11 @@ function unavailable(): never {
 	throw new Error("Git isn't available.");
 }
 
-export function repositoryTypeQuery(repository: RepositoryHandle | null, directory: string) {
-	return queryOptions({
-		queryKey: repositoryQueryKey("repositoryType", directory),
-		queryFn: () => repository?.methods.repositoryType({ directory }) ?? unavailable(),
-		enabled: repository !== null && directory !== "",
-	});
-}
-
-export function branchesQuery(repository: RepositoryHandle | null, directory: string) {
+export function branchesQuery(repositories: RepositoriesHandle | null, directory: string) {
 	return queryOptions({
 		queryKey: repositoryQueryKey("branches", directory),
-		queryFn: () => repository?.methods.branches({ directory }) ?? unavailable(),
-		enabled: repository !== null && directory !== "",
-	});
-}
-
-export function statusQuery(repository: RepositoryHandle | null, directory: string) {
-	return queryOptions({
-		queryKey: repositoryQueryKey("status", directory),
-		queryFn: () => repository?.methods.status({ directory }) ?? unavailable(),
-		enabled: repository !== null && directory !== "",
-	});
-}
-
-export function originUrlQuery(repository: RepositoryHandle | null, directory: string) {
-	return queryOptions({
-		queryKey: repositoryQueryKey("originUrl", directory),
-		queryFn: () => repository?.methods.originUrl({ directory }) ?? unavailable(),
-		enabled: repository !== null && directory !== "",
-	});
-}
-
-export function workingTreeStatsQuery(repository: RepositoryHandle | null, directory: string) {
-	return queryOptions({
-		queryKey: repositoryQueryKey("workingTreeStats", directory),
-		queryFn: () => repository?.methods.workingTreeStats({ directory }) ?? unavailable(),
-		enabled: repository !== null && directory !== "",
+		queryFn: () => repositories?.methods.branches({ directory }) ?? unavailable(),
+		enabled: repositories !== null && directory !== "",
 	});
 }
 
@@ -83,11 +43,11 @@ export function workingTreeStatsQuery(repository: RepositoryHandle | null, direc
  * The repository's worktrees, keyed by the checkout's directory so every
  * view of the repository shares one entry.
  */
-export function worktreesQuery(repository: RepositoryHandle | null, directory: string) {
+export function worktreesQuery(repositories: RepositoriesHandle | null, directory: string) {
 	return queryOptions({
 		queryKey: repositoryQueryKey("worktrees", directory),
-		queryFn: () => repository?.methods.worktrees({ directory }) ?? unavailable(),
-		enabled: repository !== null && directory !== "",
+		queryFn: () => repositories?.methods.worktrees({ directory }) ?? unavailable(),
+		enabled: repositories !== null && directory !== "",
 		staleTime: WORKTREES_STALE_TIME_MS,
 		refetchOnWindowFocus: "always",
 	});
@@ -109,24 +69,23 @@ export interface InitRepository {
 	init(directory: string, onSuccess?: () => void): void;
 }
 
-/** `repository.init`, refreshing what depends on a folder being a repository; failures toast. */
+/** `Repositories.init`, refreshing the cached reads; failures toast. */
 export function useInitRepository(): InitRepository {
-	const repository = useDomainObject(Repository);
+	const repositories = useDomainObject(Repositories);
 	const queries = useQueryClient();
 	const mutation = useMutation({
-		mutationFn: (directory: string) => repository?.methods.init({ directory }) ?? unavailable(),
-		onSuccess: () => invalidateRepositoryQueries(queries, ["repositoryType", "branches", "status"]),
+		mutationFn: (directory: string) => repositories?.methods.init({ directory }) ?? unavailable(),
+		onSuccess: () => invalidateRepositoryQueries(queries, ["branches"]),
 	});
 	return {
 		isPending: mutation.isPending,
+		// Not `mutate`'s callbacks: a button shown only outside a repository is gone by then, and they with it.
 		init: (directory, onSuccess) =>
-			mutation.mutate(directory, {
-				...(onSuccess ? { onSuccess } : {}),
-				onError: (error) =>
-					toast.error("Could not initialize git", {
-						description: error instanceof Error ? error.message : "Unknown git error.",
-					}),
-			}),
+			void mutation.mutateAsync(directory).then(onSuccess, (error: unknown) =>
+				toast.error("Could not initialize git", {
+					description: error instanceof Error ? error.message : "Unknown git error.",
+				}),
+			),
 	};
 }
 

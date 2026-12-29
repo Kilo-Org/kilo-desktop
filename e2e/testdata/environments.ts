@@ -92,12 +92,48 @@ export const environmentsData = {
 		cloneEnvName: "e2e-clone-me",
 		removeLabel: "Remove",
 	},
+	/** Environment detail package table, search, bulk removal, and update fixtures. */
+	packageDetail: {
+		/** Seeded environment with mixed package names, versions, channels, and a pip package. */
+		envName: "e2e-package-detail",
+		packages: [
+			{ name: "e2e-alpha", version: "1.0.0", source: "conda", channel: "defaults" },
+			{ name: "e2e-beta", version: "2.0.0", source: "conda", channel: "conda-forge" },
+			{ name: "e2e-zeta", version: "9.0.0", source: "pip", channel: "pypi" },
+			{ name: "pybind11-abi", version: "5", source: "conda", channel: "defaults" },
+		],
+		searchQuery: "beta",
+		searchVisibleName: "e2e-beta",
+		noMatchQuery: "no-such-package-xyz",
+		emptyTitle: "No packages installed",
+		emptyDescription: "Add packages to start using this environment.",
+		noMatchTitle: "No packages match",
+		clearFiltersLabel: "Clear filters",
+		installedBadgeLabel: "Installed",
+		addSearchNoMatchQuery: "no-such-available-package-xyz",
+		addSearchNoMatchDescription: "Check the spelling.",
+		/** Seeded with an older pybind11-abi so the vendored channel offers an update. */
+		updateEnvName: "e2e-package-update",
+		updateInstalledVersion: "4",
+		/** Seeded with two packages for a bulk removal through the real bridge. */
+		bulkRemoveEnvName: "e2e-package-bulk-remove",
+		bulkRemovePackages: [
+			{ name: "pybind11-abi", version: "5", channel: "defaults" },
+			{ name: "e2e-alpha", version: "1.0.0", channel: "defaults" },
+		],
+	},
 	/**
 	 * Assertion budget for the bridge's solver preview and install/remove jobs.
 	 * A cold solver or package transaction can exceed Playwright's default
 	 * timeout even against the local channel; this is a wait bound, not a sleep.
 	 */
 	packageTimeoutMs: 180_000,
+	/**
+	 * A cancelled package removal is watched on disk for the whole window a
+	 * bridge uninstall could take: a warm local transaction settles within it.
+	 * This is a wait bound, not a sleep.
+	 */
+	removeCancelTimeoutMs: 30_000,
 	/**
 	 * The delete job runs through the bridge; its dialog closes before the list
 	 * invalidation lands, so allow the transaction to finish before failing.

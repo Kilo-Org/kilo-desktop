@@ -1,4 +1,3 @@
-import { useQuery } from "@tanstack/react-query";
 import { ExternalLinkIcon, GitBranchIcon, GitPullRequestIcon } from "lucide-react";
 
 import { KernelOs } from "@kilo-desktop/kernel";
@@ -6,14 +5,14 @@ import { useDomainObject } from "@kilo-desktop/kernel/web";
 import type { WorkSessionDecorationProps } from "@kilo-desktop/plugin-work-sessions/contracts";
 import { ExternalLink } from "@kilo-desktop/ui/components/external-link";
 
-import { Repository } from "../../contracts";
 import {
-	useDirectoryPullRequest,
 	usePullRequestEntry,
+	useSessionBranch,
 	useWorkSessionDirectory,
+	useWorkSessionPullRequest,
 } from "./use-pull-request";
 import { pullRequestClassName } from "../actions/repository-actions";
-import { branchesQuery, repositoryTypeQuery } from "../shared/repository-queries";
+import { useRepository } from "../shared/use-repository";
 
 /** Opens a URL in the person's browser through kernel/os; failures are ignored. */
 export function useOpenExternal(): (url: string) => void {
@@ -30,7 +29,7 @@ export function GitSessionRowBadge({
 	workSession,
 	interactive = false,
 }: WorkSessionDecorationProps) {
-	const pullRequest = useDirectoryPullRequest(useWorkSessionDirectory(workSession));
+	const pullRequest = useWorkSessionPullRequest(workSession);
 	const openExternal = useOpenExternal();
 	if (!pullRequest) return null;
 	const className = `ml-auto flex shrink-0 items-center gap-1 pl-3 tabular-nums ${pullRequestClassName(pullRequest)}`;
@@ -63,26 +62,28 @@ export function GitSessionRowBadge({
 
 /**
  * The branch line of the work session's hover details (`hover-branch`
- * decoration). The card mounts only while open, so the live `branches`
- * probe runs on demand — gated on the repository-type probe, so a non-repo
- * directory never spawns the failing `for-each-ref`; the last pull request
- * lookup's branch and the work session's stamped branch fill in until it answers
- * (or when the directory is not a repository). Nothing when no branch is
- * known.
+ * decoration). In a shared checkout it is the branch the work session last
+ * worked on (the default one when it was seen on no other, unless HEAD is
+ * detached), so it goes with the pull request below it; while that is unknown,
+ * what is checked out. The last pull request lookup's branch and the work
+ * session's stamped branch fill in until the repository is read (or when the
+ * directory is not one). Nothing when no branch is known.
  */
 export function GitSessionDetailsBranch({ workSession }: WorkSessionDecorationProps) {
-	const repository = useDomainObject(Repository);
+	const sessionBranch = useSessionBranch(workSession);
 	const lookupDirectory = useWorkSessionDirectory(workSession);
 	const directory = workSession.directory ?? lookupDirectory ?? "";
 	const lookedUpBranch = usePullRequestEntry(directory || null)?.snapshot.branch ?? undefined;
-	const typeQuery = useQuery(repositoryTypeQuery(repository, directory));
-	const query = useQuery({
-		...branchesQuery(repository, directory),
-		enabled: repository !== null && typeQuery.data?.kind === "regular",
-	});
-	const branch = query.data
-		? (query.data.currentBranch ?? "Detached HEAD")
-		: (lookedUpBranch ?? workSession.branch ?? undefined);
+	const repository = useRepository(directory || null);
+	const checkedOut =
+		repository?.kind === "regular"
+			? (repository.branch ?? "Detached HEAD")
+			: (lookedUpBranch ?? workSession.branch ?? undefined);
+	// Null is recorded for the default branch and for a detached HEAD alike.
+	const branch =
+		sessionBranch === null && repository?.branch
+			? (repository.defaultBranch ?? checkedOut)
+			: (sessionBranch ?? checkedOut);
 
 	if (!branch) return null;
 	return (
@@ -97,7 +98,7 @@ export function GitSessionDetailsBranch({ workSession }: WorkSessionDecorationPr
 
 /** The pull request link of the work session's hover details (`hover` decoration). */
 export function GitSessionDetailsPullRequest({ workSession }: WorkSessionDecorationProps) {
-	const pullRequest = useDirectoryPullRequest(useWorkSessionDirectory(workSession));
+	const pullRequest = useWorkSessionPullRequest(workSession);
 	const openExternal = useOpenExternal();
 	if (!pullRequest) return null;
 	return (

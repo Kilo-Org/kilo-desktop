@@ -262,6 +262,11 @@ describe("Sift adapter (real @nteract/sift)", () => {
 			listExternalEditors: async () => ({ editors: [] }),
 			openExternalEditor: async () => ({ opened: true }),
 			rename: async ({ relativePath }) => ({ relativePath }),
+			open: async ({ path }) => ({
+				paneId: "pane_opened",
+				workspaceDirectory: "/workspace",
+				relativePath: path,
+			}),
 			trash: async () => ({ trashed: true }),
 			write: async () => ({ status: "saved", revision: "b".repeat(64) }),
 			gitStatus: async () => null,

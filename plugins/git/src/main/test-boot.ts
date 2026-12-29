@@ -28,6 +28,7 @@ import {
 import workSessionsManifest from "@kilo-desktop/plugin-work-sessions/plugin.json";
 import {
 	EMPTY_WORK_SESSION_PANES,
+	FileWatcher,
 	Panes,
 	WORK_SESSIONS_DEFINITIONS,
 	WorkSessions,
@@ -191,6 +192,7 @@ export function fakeWorkSessions(options: FakeWorkSessionsOptions = {}) {
 	const branches: { id: string; branch: string }[] = [];
 	let workSessions: DomainObjectProvider<typeof WorkSessions> | undefined;
 	let panes: DomainObjectProvider<typeof Panes> | undefined;
+	let fileWatcher: DomainObjectProvider<typeof FileWatcher> | undefined;
 
 	function change(id: string, patch: Partial<WorkSession>): WorkSession {
 		const provider = workSessions!;
@@ -234,6 +236,10 @@ export function fakeWorkSessions(options: FakeWorkSessionsOptions = {}) {
 	const entry: PluginEntry = definePlugin({
 		register(sdk: PluginSdk) {
 			const workspaces = options.workspaces ?? [WORKSPACE];
+			fileWatcher = sdk.domainObjects.provide(FileWatcher, () => ({
+				initialState: { watched: [] },
+				methods: {},
+			}));
 			sdk.domainObjects.provide(Workspaces, () => ({
 				initialState: {
 					workspaces: [...workspaces],
@@ -276,7 +282,9 @@ export function fakeWorkSessions(options: FakeWorkSessionsOptions = {}) {
 						});
 						return { deleted: true };
 					},
+					restoreCopy: unused,
 					isolationOptions: () => null,
+					requestOpen: () => undefined,
 					setBranch: ({ id, branch }) => {
 						branches.push({ id, branch });
 						return change(id, { branch });
@@ -304,6 +312,7 @@ export function fakeWorkSessions(options: FakeWorkSessionsOptions = {}) {
 		opened,
 		branches,
 		panes: () => panes!,
+		fileWatcher: () => fileWatcher!,
 		workSessions: () => workSessions!,
 		setWorkSessions(list: readonly WorkSession[]) {
 			workSessions!.setState({ workSessions: [...list] });

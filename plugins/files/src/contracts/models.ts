@@ -148,3 +148,18 @@ export const openFilesMovedSchema = z.object({
 	to: z.string().min(1).max(32_768),
 });
 export type OpenFilesMoved = z.infer<typeof openFilesMovedSchema>;
+
+export const openFileInputSchema = z.object({
+	workSessionId: z.string().min(1),
+	path: z.string().min(1).max(32_768),
+	line: z.number().int().positive().optional(),
+	column: z.number().int().positive().optional(),
+});
+
+export const openedFileSchema = z.object({
+	paneId: z.string(),
+	/** The work session's folder holding the file, and the file's path in it. */
+	workspaceDirectory: z.string(),
+	relativePath: z.string(),
+});
+export type OpenedFile = z.output<typeof openedFileSchema>;

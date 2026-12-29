@@ -74,6 +74,17 @@ describe("GitService repository actions (real git)", () => {
 		expect(git(repo, ["status", "--porcelain"])).toBe("?? late.txt");
 	});
 
+	it("says whether a fetch ran, or one a moment ago stood in for it", async () => {
+		const remote = initRepo();
+		commitFile(remote, "a.txt", "one\n", "initial");
+		const repo = path.join(tempDir(), "clone");
+		git(remote, ["clone", remote, repo]);
+		const gitService = service(repo);
+
+		await expect(gitService.fetch(repo)).resolves.toBe(true);
+		await expect(gitService.fetch(repo)).resolves.toBe(false);
+	});
+
 	it("counts tracked and untracked changed lines, skipping binary files", async () => {
 		const repo = initRepo();
 		commitFile(repo, "a.txt", "one\ntwo\nthree\n", "initial");

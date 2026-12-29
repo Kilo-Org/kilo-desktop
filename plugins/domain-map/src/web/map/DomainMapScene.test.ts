@@ -8,7 +8,6 @@ const base = {
 	showEventUses: true,
 	showStateUses: true,
 	showCopies: true,
-	showFeeds: true,
 	litStrength: 0,
 } as const;
 
@@ -26,9 +25,11 @@ describe("subscriptionColor", () => {
 });
 
 describe("linkOpacity", () => {
-	it("hides contribution lines unless showFeeds is on", () => {
-		expect(linkOpacity({ ...base, kind: "feed", showFeeds: false })).toBe(0);
-		expect(linkOpacity({ ...base, kind: "feed", showFeeds: true })).toBeGreaterThan(0);
+	it("follows a selected domain object along its listeners' contribution lines, dimming the rest", () => {
+		const followed = linkOpacity({ ...base, kind: "feed", selected: true, involved: true });
+		const other = linkOpacity({ ...base, kind: "feed", selected: true, involved: false });
+		expect(followed).toBeGreaterThan(linkOpacity({ ...base, kind: "feed" }));
+		expect(other).toBeLessThan(linkOpacity({ ...base, kind: "feed" }));
 	});
 
 	it("temporarily shows a hidden mirror line while traffic travels it", () => {

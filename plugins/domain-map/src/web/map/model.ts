@@ -36,6 +36,8 @@ export interface PointSummary {
 }
 
 export interface ContributionSummary {
+	/** Qualified: `<plugin>/<local id>`. */
+	readonly id: string;
 	readonly pointId: string;
 	readonly pluginId: string;
 }
@@ -59,8 +61,15 @@ export interface DomainMapInput {
 	readonly isProvided: (domainId: string) => boolean;
 	/** Include owned domain object spheres on their owner platforms. Defaults to true. */
 	readonly includeDomains?: boolean;
-	/** Include live runtime subscriptions, window mirrors, and subscribed contributions. Defaults to `includeDomains`. */
+	/** Include live runtime subscriptions and window mirrors. Defaults to `includeDomains`. */
 	readonly includeSubscriptions?: boolean;
+	/**
+	 * Include a node per contribution, except those to the kernel's own points
+	 * (commands, telemetry events, flags…) that aren't listening to anything:
+	 * there are too many to read. Without nodes, contributions' subscriptions end
+	 * on the contributing plugin's platform. Defaults to true.
+	 */
+	readonly includeContributions?: boolean;
 	/** Include every resolved plugin even when it carries no shown domains or extension points. */
 	readonly includeAllPlugins?: boolean;
 	readonly includeUnprovided: boolean;
@@ -90,13 +99,15 @@ export interface MapMirror {
 	readonly domainId: string;
 }
 
-/** An active contribution that holds at least one live domain object subscription. */
+/** What a plugin contributes to an extension point, on the contributing plugin's platform. */
 export interface MapContribution {
 	readonly key: string;
 	readonly id: string;
 	readonly pointId: string;
 	readonly pluginId: string;
 	readonly process: MapProcess;
+	/** Whether it holds at least one live domain object subscription. */
+	readonly listening: boolean;
 }
 
 /**
@@ -130,12 +141,14 @@ export interface MapPoint {
 	readonly pointId: string;
 	readonly owner: string;
 	readonly process: MapProcess;
+	/** Every plugin contributing to it, whether or not contributions are shown. */
+	readonly contributors: readonly string[];
 }
 
-/** A plugin contributing to a point. */
+/** A contribution plugging into its point. */
 export interface MapFeed {
 	readonly key: string;
-	/** The contributing plugin's platform key. */
+	/** The contribution's key. */
 	readonly from: string;
 	readonly point: string;
 }
@@ -145,6 +158,8 @@ export interface DomainMap {
 	readonly plugins: readonly MapPlugin[];
 	readonly mirrors: readonly MapMirror[];
 	readonly contributions: readonly MapContribution[];
+	/** How many contributions to the kernel's own points are left out. */
+	readonly hiddenContributions: number;
 	readonly uses: readonly MapUse[];
 	readonly points: readonly MapPoint[];
 	readonly feeds: readonly MapFeed[];
@@ -163,8 +178,9 @@ const byKey = <T extends { readonly key: string }>(a: T, b: T) => a.key.localeCo
  * The map's model, built from live kernel subscriptions: domain objects in
  * their home process on their owner's platform; subscription arcs directly to
  * the listening domain object, contribution node, or plugin platform (through
- * the window mirror when a window actor listens to a main domain object); and
- * extension points with feeds from each plugin contributing to them.
+ * the window mirror when a window actor listens to a main domain object);
+ * contributions on the plugin contributing them; and extension points with a
+ * feed from each contribution shown.
  */
 export function buildDomainMap(input: DomainMapInput): DomainMap {
 	const runsIn = new Map<string, { main: boolean; window: boolean }>([
@@ -180,6 +196,7 @@ export function buildDomainMap(input: DomainMapInput): DomainMap {
 
 	const includeDomains = input.includeDomains ?? true;
 	const includeSubscriptions = input.includeSubscriptions ?? includeDomains;
+	const includeContributions = input.includeContributions ?? true;
 	const domains: MapDomain[] = includeDomains
 		? input.domains
 				.map((domain) => ({
@@ -222,13 +239,14 @@ export function buildDomainMap(input: DomainMapInput): DomainMap {
 				targetKey = subscriber.id;
 			} else if (subscriber.kind === "contribution") {
 				targetKey = contributionKey(process, subscriber.pointId, subscriber.id);
-				if (!contributions.has(targetKey)) {
+				if (includeContributions && !contributions.has(targetKey)) {
 					contributions.set(targetKey, {
 						key: targetKey,
 						id: subscriber.id,
 						pointId: subscriber.pointId,
 						pluginId: subscriber.pluginId,
 						process,
+						listening: true,
 					});
 				}
 			} else {
@@ -264,31 +282,54 @@ export function buildDomainMap(input: DomainMapInput): DomainMap {
 		if (mirrored.size > 0) place("window", KERNEL);
 	}
 
+	const pointsById = new Map(input.points.map((point) => [point.id, point]));
+	const pointProcess = ({ owner, process }: PointSummary): MapProcess => {
+		if (process === "renderer") return "window";
+		if (process === "main") return "main";
+		return runs(owner, "main") ? "main" : "window";
+	};
+	let hiddenContributions = 0;
+	if (includeContributions) {
+		// One that listens is already where it runs, which for an `any` point only its subscription tells.
+		const placed = new Set([...contributions.values()].map((c) => `${c.pointId}:${c.id}`));
+		for (const { id, pointId, pluginId } of input.contributions) {
+			const point = pointsById.get(pointId);
+			if (!point || placed.has(`${pointId}:${id}`)) continue;
+			if (point.owner === KERNEL) {
+				hiddenContributions += 1;
+				continue;
+			}
+			const beside = pointProcess(point);
+			const process = runs(pluginId, beside) ? beside : beside === "main" ? "window" : "main";
+			place(process, pluginId);
+			const key = contributionKey(process, pointId, id);
+			contributions.set(key, { key, id, pointId, pluginId, process, listening: false });
+		}
+	}
+
 	const points: MapPoint[] = [];
 	const feeds: MapFeed[] = [];
 	if (input.includePoints) {
 		for (const point of input.points) {
-			const process: MapProcess =
-				point.process === "renderer"
-					? "window"
-					: point.process === "main"
-						? "main"
-						: runs(point.owner, "main")
-							? "main"
-							: "window";
-			const key = pointKey(process, point.id);
+			const process = pointProcess(point);
 			place(process, point.owner);
-			points.push({ key, pointId: point.id, owner: point.owner, process });
-			for (const contribution of input.contributions) {
-				if (contribution.pointId !== point.id) continue;
-				const from = runs(contribution.pluginId, process)
-					? process
-					: process === "main"
-						? "window"
-						: "main";
-				const fromKey = place(from, contribution.pluginId);
-				feeds.push({ key: `feed:${fromKey}>${key}`, from: fromKey, point: key });
-			}
+			points.push({
+				key: pointKey(process, point.id),
+				pointId: point.id,
+				owner: point.owner,
+				process,
+				contributors: [
+					...new Set(
+						input.contributions.filter((c) => c.pointId === point.id).map((c) => c.pluginId),
+					),
+				].sort(),
+			});
+		}
+		for (const { key: from, pointId } of contributions.values()) {
+			const point = pointsById.get(pointId);
+			if (!point) continue;
+			const key = pointKey(pointProcess(point), pointId);
+			feeds.push({ key: `feed:${from}>${key}`, from, point: key });
 		}
 	}
 
@@ -311,9 +352,10 @@ export function buildDomainMap(input: DomainMapInput): DomainMap {
 		),
 		mirrors: [...mirrored].sort().map((domainId) => ({ key: mirrorKey(domainId), domainId })),
 		contributions: [...contributions.values()].sort(byKey),
+		hiddenContributions,
 		uses: [...usesByKey.values()].sort(byKey),
 		points: points.sort(byKey),
-		feeds: [...new Map(feeds.map((feed) => [feed.key, feed])).values()].sort(byKey),
+		feeds: feeds.sort(byKey),
 	};
 }
 

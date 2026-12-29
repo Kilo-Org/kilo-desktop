@@ -63,6 +63,20 @@ describe("readUserBashPermissions", () => {
 		]);
 	});
 
+	it("reads a deny under a wildcard permission key such as bash*", async () => {
+		const dir = await configDir({
+			"kilo.jsonc": { permission: { "bash*": { "cp *": "deny" } } },
+		});
+		await expect(readUserBashPermissions([dir])).resolves.toEqual([{ "cp *": "deny" }]);
+	});
+
+	it("merges `bash` and `bash*` keys, with the later key winning", async () => {
+		const dir = await configDir({
+			"kilo.jsonc": { permission: { bash: { "cp *": "allow" }, "bash*": { "cp *": "deny" } } },
+		});
+		await expect(readUserBashPermissions([dir])).resolves.toEqual([{ "cp *": "deny" }]);
+	});
+
 	it("reads each directory in turn", async () => {
 		const first = await configDir({ "kilo.jsonc": { permission: { bash: { "cp *": "deny" } } } });
 		const second = await configDir({ "kilo.jsonc": { permission: { bash: "allow" } } });

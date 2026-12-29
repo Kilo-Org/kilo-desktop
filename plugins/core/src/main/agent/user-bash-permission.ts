@@ -3,6 +3,7 @@ import path from "node:path";
 
 import { parse } from "jsonc-parser";
 
+import { matchShellPattern } from "../work-style/shell-permission.js";
 import { GLOBAL_CONFIG_LOAD_ORDER } from "./global-config-file.js";
 
 /** A `permission.bash` policy as a pattern→action map, after Kilo's merge. */
@@ -12,21 +13,35 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 	return !!value && typeof value === "object" && !Array.isArray(value);
 }
 
+/** Merges one `permission` value onto the layer: a scalar becomes `{ "*": X }`. */
+function mergeValue(layer: Record<string, string | null>, value: unknown): void {
+	if (typeof value === "string") {
+		layer["*"] = value;
+		return;
+	}
+	if (!isRecord(value)) return;
+	for (const [pattern, action] of Object.entries(value)) {
+		if (typeof action === "string" || action === null) layer[pattern] = action;
+	}
+}
+
 /**
- * One config's `permission.bash` as patterns to merge, promoting a scalar
- * `"bash": X` to `{ "*": X }` the way Kilo does. A `null` action is kept so a
- * later file can delete a pattern an earlier one set.
+ * One config's `bash` policy as patterns to merge. Kilo applies a permission
+ * key to the `bash` tool when the key matches it as a wildcard, so `bash*` (the
+ * key Desktop's own guards use) and `bash` both count; later keys win. A scalar
+ * is promoted to `{ "*": X }`, and a `null` action is kept so a later file can
+ * delete a pattern an earlier one set.
  */
 function bashLayer(config: unknown): Record<string, string | null> | undefined {
 	if (!isRecord(config) || !isRecord(config.permission)) return undefined;
-	const bash = config.permission.bash;
-	if (typeof bash === "string") return { "*": bash };
-	if (!isRecord(bash)) return undefined;
 	const layer: Record<string, string | null> = {};
-	for (const [pattern, action] of Object.entries(bash)) {
-		if (typeof action === "string" || action === null) layer[pattern] = action;
+	let matched = false;
+	for (const [key, value] of Object.entries(config.permission)) {
+		if (!matchShellPattern("bash", key)) continue;
+		matched = true;
+		mergeValue(layer, value);
 	}
-	return layer;
+	return matched ? layer : undefined;
 }
 
 async function readConfig(filePath: string): Promise<unknown> {

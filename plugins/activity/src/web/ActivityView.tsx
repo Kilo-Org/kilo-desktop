@@ -18,6 +18,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@kilo-desktop/ui/compon
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
 import { type ActivityState, Tasks } from "../contracts";
+import { BackgroundChecks } from "./BackgroundChecks";
 import { ConfirmAction } from "./ConfirmAction";
 import { SourceMark, Sources, sourceNames, sourceTint, time } from "./Sources";
 import { TaskQueue } from "./TaskQueue";
@@ -219,8 +220,13 @@ export function ActivityView() {
 							<DialogContent className="max-h-[90dvh] overflow-y-auto p-5 wrap-anywhere sm:max-w-md">
 								<DialogHeader>
 									<DialogTitle>Customize Activity</DialogTitle>
-									<DialogDescription>Choose where Kilo looks for tasks.</DialogDescription>
+									<DialogDescription>Choose where and when Kilo looks for tasks.</DialogDescription>
 								</DialogHeader>
+								<BackgroundChecks
+									background={state.background}
+									disabled={!state.signedIn}
+									onChange={(enabled) => run(tasks.methods.setBackgroundChecks({ enabled }))}
+								/>
 								{connections}
 							</DialogContent>
 						</Dialog>

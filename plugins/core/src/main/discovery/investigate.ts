@@ -260,6 +260,7 @@ export async function investigate(input: DiscoveryRequest, runtime: Investigatio
 					maxReads,
 					workspaces: input.workspaces,
 					approved: [...connected].map(([source, { scopes }]) => ({ source, scopes })),
+					recentlyMerged: connected.get("github")?.gateway.recentlyMerged?.(),
 					prior: input.prior.filter((card) =>
 						card.evidence.every((e) => connected.has(e.source) && !reduced.has(e.source)),
 					),

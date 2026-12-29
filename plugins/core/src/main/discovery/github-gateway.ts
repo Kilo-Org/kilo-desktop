@@ -13,6 +13,8 @@ const SSO_PROBLEM =
 	"An organization requires single sign-on. Run `gh auth refresh` in a terminal to include it, then check again.";
 const PARTIAL_PROBLEM = "GitHub returned only some of your work. Try again.";
 const MAX_TEXT = 1500;
+/** As far back as the agent looks for requests, so a fix for any of them is included. */
+const MERGED_WITHIN_MS = 7 * 86_400_000;
 
 const named = <T extends z.ZodType>(node: T) => z.object({ nodes: z.array(node) }).nullish();
 const itemSchema = z.object({
@@ -24,6 +26,7 @@ const itemSchema = z.object({
 	state: z.enum(["OPEN", "CLOSED", "MERGED"]),
 	updatedAt: z.string(),
 	isDraft: z.boolean().nullish(),
+	mergedAt: z.string().nullish(),
 	mergeable: z.string().nullish(),
 	viewerLatestReview: z.object({ state: z.string() }).nullish(),
 	author: z.object({ login: z.string() }).nullish(),
@@ -121,6 +124,8 @@ function summarize(item: Item) {
 		author,
 		updated: item.updatedAt.slice(0, 10),
 		...(state !== "open" && { state }),
+		// To the second: a fix often merges on the day it was asked for.
+		...(item.mergedAt && { merged: item.mergedAt }),
 		...(assignees.length > 0 && { assignees }),
 		...(labels.length > 0 && { labels }),
 		...(reviewRequestedFrom.length > 0 && { reviewRequestedFrom }),
@@ -170,7 +175,7 @@ const SEARCH = "github_search";
 const reads: Record<string, Read> = {
 	[SEARCH]: {
 		description:
-			"Search pull requests and issues with GitHub's search syntax. @me is the signed-in person, whose login is returned as you; assignee, author, mentions, involves and review-requested accept it, and review-requested also matches requests to their teams, which involves does not. Other qualifiers include is, repo, org, label, no, draft, updated and sort. Terms side by side must all match, so join alternatives, including several repos, with OR inside parentheses. Returns up to 40 at a time: total counts every match, next is the value to pass as after for more, and leftOut counts results from public repositories the person has no part in.",
+			"Search pull requests and issues with GitHub's search syntax. @me is the signed-in person, whose login is returned as you; assignee, author, mentions, involves and review-requested accept it, and review-requested also matches requests to their teams, which involves does not. Other qualifiers include is, repo, org, label, no, draft, updated, merged and sort. Terms side by side must all match, so join alternatives, including several repos, with OR inside parentheses. Returns up to 40 at a time: total counts every match, next is the value to pass as after for more, and leftOut counts results from public repositories the person has no part in.",
 		query: SEARCH_QUERY,
 		schema: search,
 	},
@@ -224,23 +229,55 @@ export async function openGithubGateway(
 		fail();
 	}
 
+	function collect(data: GithubResponse["data"]) {
+		const parsed = searchSchema.safeParse(data);
+		if (!parsed.success) return undefined;
+		const { issueCount: total = 0, pageInfo, nodes = [] } = parsed.data.results ?? {};
+		const found = nodes.flatMap((node) => itemSchema.safeParse(node).data ?? []);
+		const theirs = found.filter((item) => isTheirs(item, viewer.login));
+		for (const item of theirs) items.set(item.url, preview(item));
+		return { total, pageInfo, theirs, leftOut: found.length - theirs.length };
+	}
+	/**
+	 * Read for every run instead of left to the agent, which has no reason to look for
+	 * finished work. It only adds context, so failing to read it doesn't fail the source.
+	 */
+	async function readMerged() {
+		const since = new Date(Date.now() - MERGED_WITHIN_MS).toISOString().slice(0, 10);
+		const own = `is:pr is:merged author:@me merged:>=${since} sort:updated-desc`;
+		const response = await query(SEARCH_QUERY, { search: own }, signal).catch(() => undefined);
+		const found = response && collect(response.data);
+		if (!found) return undefined;
+		const { total, theirs } = found;
+		return clean(
+			JSON.stringify({
+				since,
+				total,
+				...(response.errors.length > 0 && { incomplete: true }),
+				items: theirs.map(({ url, title, mergedAt }) => ({
+					url,
+					title: shorten(title, 100),
+					merged: mergedAt,
+				})),
+			}),
+		);
+	}
+	const recentlyMerged = await readMerged();
+
 	function readSearch(text: string, { data, errors }: GithubResponse) {
 		partial.delete(text);
 		if (errors.length) {
 			const sso = errors.some(({ message }) => /SAML|single sign-on/i.test(message));
 			partial.set(text, sso ? SSO_PROBLEM : PARTIAL_PROBLEM);
 		}
-		const parsed = searchSchema.safeParse(data);
-		if (!parsed.success) return fail();
-		const { issueCount = 0, pageInfo, nodes = [] } = parsed.data.results ?? {};
-		const found = nodes.flatMap((node) => itemSchema.safeParse(node).data ?? []);
-		const theirs = found.filter((item) => isTheirs(item, viewer.login));
-		for (const item of theirs) items.set(item.url, preview(item));
+		const found = collect(data);
+		if (!found) return fail();
+		const { total, pageInfo, theirs, leftOut } = found;
 		return {
 			you: viewer.login,
-			total: issueCount,
+			total,
 			...(pageInfo?.hasNextPage && { next: pageInfo.endCursor }),
-			...(theirs.length < found.length && { leftOut: found.length - theirs.length }),
+			...(leftOut > 0 && { leftOut }),
 			items: theirs.map(summarize),
 		};
 	}
@@ -287,5 +324,6 @@ export async function openGithubGateway(
 		label: () => viewer.login,
 		hasEvidence: (url) => items.has(url),
 		githubItem: (url) => items.get(url),
+		recentlyMerged: () => recentlyMerged,
 	};
 }

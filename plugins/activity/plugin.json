@@ -11,6 +11,7 @@
 	"requires": {
 		"kernel/os": "optional",
 		"kernel/identity": "optional",
+		"kernel/system": "optional",
 		"kilo.chat/composer": "optional",
 		"kilo.core/account": "optional",
 		"kilo.core/discovery": "optional",

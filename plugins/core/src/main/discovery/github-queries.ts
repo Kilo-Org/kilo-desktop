@@ -5,7 +5,7 @@
 
 const ITEM = `__typename url number title body state updatedAt author { login } repository { nameWithOwner }
 	assignees(first: 5) { nodes { login } } labels(first: 5) { nodes { name } }`;
-const PULL_REQUEST = `${ITEM} isDraft headRefName reviewDecision mergeable
+const PULL_REQUEST = `${ITEM} isDraft mergedAt headRefName reviewDecision mergeable
 	viewerLatestReview { state submittedAt }
 	reviewRequests(first: 10) { nodes { requestedReviewer {
 		__typename ... on User { login } ... on Team { combinedSlug }

@@ -45,6 +45,7 @@ export async function renderActivity(
 		disconnect: vi.fn(),
 		refresh: vi.fn(),
 		cancel: vi.fn(),
+		setBackgroundChecks: vi.fn(),
 		clear: vi.fn(),
 		setWorkspace: vi.fn(),
 	};
@@ -82,6 +83,7 @@ export async function renderActivity(
 								],
 								cards: [],
 								runs: [],
+								background: { enabled: false },
 								...initial,
 							},
 							methods,

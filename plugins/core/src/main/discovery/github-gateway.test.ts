@@ -38,12 +38,17 @@ const found = (...nodes: unknown[]) => ({
 const everything = { search: "is:open" };
 const target = { owner: "acme", repo: "app", number: 12 };
 
-async function open(answer: Partial<GithubResponse> | Error = {}, viewer = 7) {
-	const query = vi.fn<GithubQuery>(async (text) => {
+async function open(
+	answer: Partial<GithubResponse> | Error = {},
+	viewer = 7,
+	merged: Partial<GithubResponse> | Error = { data: found() },
+) {
+	const query = vi.fn<GithubQuery>(async (text, { search }) => {
 		if (text.includes("viewer { databaseId"))
 			return { data: { viewer: { databaseId: viewer, login: "ada" } }, errors: [] };
-		if (answer instanceof Error) throw answer;
-		return { data: {}, errors: [], ...answer };
+		const response = String(search).startsWith("is:pr is:merged author:@me") ? merged : answer;
+		if (response instanceof Error) throw response;
+		return { data: {}, errors: [], ...response };
 	});
 	const gateway = await openGithubGateway(grant, signal, query);
 	const read = (name: string, args = {}) =>
@@ -106,6 +111,43 @@ it("returns compact results that say who was asked, and previews them from GitHu
 		checks: "failing",
 	});
 	expect(gateway.githubItem?.(issue.url)).toMatchObject({ kind: "issue", state: "open" });
+});
+
+const fix = {
+	...pull,
+	url: "https://github.com/acme/app/pull/619",
+	number: 619,
+	title: "fix(shell): keep onboarding Exit setup clear of native window controls",
+	state: "MERGED",
+	mergedAt: "2026-12-28T20:36:25Z",
+	author: { login: "ada" },
+};
+
+it("starts each run with the person's merged pull requests and when each merged", async () => {
+	const { gateway } = await open({}, 7, { data: found(fix) });
+	expect(JSON.parse(gateway.recentlyMerged!()!)).toMatchObject({
+		total: 1,
+		items: [{ url: fix.url, title: fix.title, merged: "2026-12-28T20:36:25Z" }],
+	});
+	expect(gateway.hasEvidence(fix.url)).toBe(true);
+	expect(gateway.checked()).toBe(false);
+});
+
+it("says when a pull request in search results merged", async () => {
+	const { read } = await open({ data: found(fix) });
+	const { data } = JSON.parse(await read("github_search", everything));
+	expect(JSON.parse(data).items[0]).toMatchObject({ state: "merged", merged: fix.mergedAt });
+});
+
+it("keeps checking GitHub when the merged pull requests can't be read, or only in part", async () => {
+	const failed = await open({ data: found(pull) }, 7, new GithubCliError("failed"));
+	expect(failed.gateway.recentlyMerged?.()).toBeUndefined();
+	await failed.read("github_search", everything);
+	expect(failed.gateway.checked()).toBe(true);
+	const errors = [{ message: "Something went wrong" }];
+	const { gateway } = await open({}, 7, { data: found(fix, null), errors });
+	expect(JSON.parse(gateway.recentlyMerged!()!)).toMatchObject({ incomplete: true });
+	expect(gateway.problem?.()).toBeUndefined();
 });
 
 it("passes the agent's own search as a value and says how to get the rest", async () => {

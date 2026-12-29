@@ -48,6 +48,8 @@ export interface DiscoveryGateway {
 	quote?(slackUrl: string): Promise<DiscoveryMessage | undefined>;
 	issue?(jiraUrl: string): DiscoveryIssue | undefined;
 	githubItem?(githubUrl: string): DiscoveryGithubItem | undefined;
+	/** The person's own recently merged pull requests as JSON, or undefined if unknown. */
+	recentlyMerged?(): string | undefined;
 }
 
 type Profile = { name?: string; photo?: string };

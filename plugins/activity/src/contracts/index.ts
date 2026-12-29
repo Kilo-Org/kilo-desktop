@@ -39,6 +39,10 @@ const state = z.object({
 	sources: z.array(sourceState),
 	cards: z.array(card),
 	runs: z.array(run),
+	/** Checks while the app is running. Queues saved before this existed have them off. */
+	background: z
+		.object({ enabled: z.boolean(), nextCheckAt: z.number().optional() })
+		.default({ enabled: false }),
 });
 export type ActivityState = z.infer<typeof state>;
 export const Tasks = defineDomainObject({
@@ -52,6 +56,7 @@ export const Tasks = defineDomainObject({
 		disconnect: method(sourceInput, z.undefined()),
 		refresh: method(z.object({}), z.undefined()),
 		cancel: method(z.object({}), z.undefined()),
+		setBackgroundChecks: method(z.object({ enabled: z.boolean() }), z.undefined()),
 		/** Where the task's session starts; null for no workspace. */
 		setWorkspace: method(
 			z.object({ id: z.string(), workspaceId: z.string().nullable() }),

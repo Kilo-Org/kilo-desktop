@@ -396,6 +396,7 @@ function together(
 	cited: DiscoverySource[],
 	github: Partial<DiscoveryGateway> = {},
 	extra: { linkedGithubUrl?: string; prior?: DiscoveryRequest["prior"] } = {},
+	onPrompt: (prompt: string) => void = () => {},
 ) {
 	const sources = Object.keys(urls) as DiscoverySource[];
 	const mentions = (from: string, to: string) => links.some(([a, b]) => a === from && b === to);
@@ -429,8 +430,9 @@ function together(
 					...github,
 				}),
 			}),
-			async run({ loadTools }) {
+			async run({ loadTools, prompt }) {
 				await loadTools();
+				onPrompt(prompt());
 				const evidence = cited.map((source) => ({
 					source,
 					url: urls[source],
@@ -472,6 +474,22 @@ it("attaches GitHub's own preview and reports a partial answer as an incomplete 
 	});
 	expect(result.proposals).toMatchObject([{ evidence: [{ url: pull, item }] }]);
 	expect(result.outcomes).toEqual([{ source: "github", status: "failed", message }]);
+});
+
+it("tells the agent what the person already merged, when GitHub is connected", async () => {
+	const seen: unknown[] = [];
+	const note = (prompt: string) => seen.push(JSON.parse(prompt).recentlyMerged);
+	const merged = JSON.stringify({ total: 1, items: [{ url: pull }] });
+	await together(
+		{ slack: thread, github: pull },
+		[],
+		[],
+		{ recentlyMerged: () => merged },
+		{},
+		note,
+	);
+	await together({ slack: thread }, [], [], {}, {}, note);
+	expect(seen).toEqual([merged, undefined]);
 });
 
 it("keeps a match the agent made itself, without recording it as a link in the message", async () => {

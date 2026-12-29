@@ -6,6 +6,7 @@ import {
 	definePlugin,
 	KernelIdentityProvider,
 	type DomainObjectMethodImpls,
+	type DomainObjectProvider,
 } from "@kilo-desktop/kernel";
 import { createMainKernel, type MainKernel } from "@kilo-desktop/kernel/main";
 import { createMemoryStorage, createTestHost } from "@kilo-desktop/kernel/testing";
@@ -14,6 +15,7 @@ import {
 	Discovery,
 	type DiscoveryProposal,
 	type DiscoverySuggestion,
+	Models,
 } from "@kilo-desktop/plugin-core/contracts";
 import core from "@kilo-desktop/plugin-core/plugin.json";
 import {
@@ -69,7 +71,9 @@ afterEach(async () => {
 async function boot(
 	run: DomainObjectMethodImpls<typeof Discovery>["run"],
 	storage = createMemoryStorage("/activity"),
+	{ modelsReady = true } = {},
 ) {
+	let models!: DomainObjectProvider<typeof Models>;
 	let org = "team";
 	let notify = () => {};
 	kernel = createMainKernel({
@@ -88,6 +92,24 @@ async function boot(
 								return () => {};
 							},
 						});
+						models = sdk.domainObjects.provide(Models, () => ({
+							initialState: {
+								ready: modelsReady,
+								followingAccount: false,
+								aiProviders: {},
+								models: {},
+								defaults: {},
+								preferences: {
+									byAgent: {},
+									variants: {},
+									recent: [],
+									favorites: [],
+									autoFreeModels: true,
+								},
+								gatewayCatalog: { details: [], fetchedAt: null },
+							},
+							methods: new Proxy({}, { get: () => () => undefined }) as never,
+						}));
 						sdk.domainObjects.provide(Discovery, () => ({
 							initialState: {},
 							methods: {
@@ -131,6 +153,7 @@ async function boot(
 	return {
 		tasks,
 		storage,
+		loadModels: () => models.setState({ ...models.state, ready: true }),
 		changeOrg(next: string) {
 			org = next;
 			notify();
@@ -435,6 +458,153 @@ it("joins a Slack request with the pull request it links to, and says why GitHub
 	await tasks.methods.refresh({});
 	expect(tasks.getState().cards).toMatchObject([{ evidence: [{ source: "slack" }, { item }] }]);
 	expect(tasks.getState().sources[2]).toMatchObject({ status: "complete", message: undefined });
+});
+
+const MINUTE = 60_000;
+const quiet: DomainObjectMethodImpls<typeof Discovery>["run"] = ({ sources }) => ({
+	proposals: [],
+	outcomes: sources.map(({ source }) => ({ source, status: "complete" })),
+});
+
+it("checks on a schedule only after the person turns background checks on, and stops when they turn them off", async () => {
+	vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+	const run = vi.fn(quiet);
+	const { tasks } = await boot(run);
+	await tasks.methods.connect({ source: "jira" });
+	await vi.advanceTimersByTimeAsync(600 * MINUTE);
+	expect(run).toHaveBeenCalledTimes(1);
+	await tasks.methods.refresh({});
+	await tasks.methods.setBackgroundChecks({ enabled: true });
+	await vi.advanceTimersByTimeAsync(89 * MINUTE);
+	expect(run).toHaveBeenCalledTimes(2);
+	await vi.advanceTimersByTimeAsync(MINUTE);
+	expect(run).toHaveBeenCalledTimes(3);
+	await vi.advanceTimersByTimeAsync(90 * MINUTE);
+	expect(run).toHaveBeenCalledTimes(4);
+	await tasks.methods.setBackgroundChecks({ enabled: false });
+	await vi.advanceTimersByTimeAsync(600 * MINUTE);
+	expect(run).toHaveBeenCalledTimes(4);
+});
+
+it("keeps the schedule when the person checks again in between", async () => {
+	vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+	const run = vi.fn(quiet);
+	const { tasks } = await boot(run);
+	await tasks.methods.connect({ source: "jira" });
+	await tasks.methods.setBackgroundChecks({ enabled: true });
+	const { nextCheckAt } = tasks.getState().background;
+	await vi.advanceTimersByTimeAsync(60 * MINUTE);
+	await tasks.methods.refresh({});
+	expect(tasks.getState().background.nextCheckAt).toBe(nextCheckAt);
+	await vi.advanceTimersByTimeAsync(30 * MINUTE);
+	expect(run).toHaveBeenCalledTimes(3);
+});
+
+it("skips a scheduled check while another is still running", async () => {
+	vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+	const done = deferred();
+	const run = vi.fn(quiet);
+	const { tasks } = await boot(run);
+	await tasks.methods.connect({ source: "jira" });
+	await tasks.methods.setBackgroundChecks({ enabled: true });
+	await vi.advanceTimersByTimeAsync(89 * MINUTE);
+	run.mockImplementationOnce(async (input, caller) => {
+		await done.promise;
+		return quiet(input, caller);
+	});
+	const manual = tasks.methods.refresh({});
+	await vi.advanceTimersByTimeAsync(MINUTE);
+	done.resolve();
+	await manual;
+	await vi.advanceTimersByTimeAsync(89 * MINUTE);
+	expect(run).toHaveBeenCalledTimes(2);
+	await vi.advanceTimersByTimeAsync(MINUTE);
+	expect(run).toHaveBeenCalledTimes(3);
+});
+
+it("catches up once after sleep and waits for the network", async () => {
+	vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+	const run = vi.fn(quiet);
+	const { tasks } = await boot(run);
+	await tasks.methods.connect({ source: "jira" });
+	await tasks.methods.setBackgroundChecks({ enabled: true });
+	kernel.systemEvents.update({ suspended: true });
+	await vi.advanceTimersByTimeAsync(600 * MINUTE);
+	expect(run).toHaveBeenCalledTimes(1);
+	kernel.systemEvents.update({ suspended: false, online: false });
+	await vi.advanceTimersByTimeAsync(MINUTE);
+	expect(run).toHaveBeenCalledTimes(1);
+	kernel.systemEvents.update({ online: true });
+	await vi.advanceTimersByTimeAsync(89 * MINUTE);
+	expect(run).toHaveBeenCalledTimes(2);
+});
+
+it("catches up once at launch, when models are ready, only if a check was missed", async () => {
+	vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+	const run = vi.fn(quiet);
+	const first = await boot(run);
+	await first.tasks.methods.connect({ source: "jira" });
+	await first.tasks.methods.setBackgroundChecks({ enabled: true });
+	await kernel.stop();
+	vi.setSystemTime(Date.now() + 30 * MINUTE);
+	await boot(run, first.storage);
+	await vi.advanceTimersByTimeAsync(0);
+	expect(run).toHaveBeenCalledTimes(1);
+	await kernel.stop();
+	vi.setSystemTime(Date.now() + 600 * MINUTE);
+	const { tasks, loadModels } = await boot(run, first.storage, { modelsReady: false });
+	await vi.advanceTimersByTimeAsync(MINUTE);
+	expect(run).toHaveBeenCalledTimes(1);
+	loadModels();
+	await vi.advanceTimersByTimeAsync(89 * MINUTE);
+	expect(run).toHaveBeenCalledTimes(2);
+	expect(tasks.getState().background.enabled).toBe(true);
+});
+
+it("keeps background checks separate for each organization", async () => {
+	vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+	const run = vi.fn(quiet);
+	const { tasks, changeOrg } = await boot(run);
+	await tasks.methods.connect({ source: "jira" });
+	await tasks.methods.setBackgroundChecks({ enabled: true });
+	changeOrg("other");
+	expect(tasks.getState().background).toEqual({ enabled: false });
+	await vi.advanceTimersByTimeAsync(600 * MINUTE);
+	expect(run).toHaveBeenCalledTimes(1);
+	changeOrg("team");
+	await vi.advanceTimersByTimeAsync(0);
+	expect(run).toHaveBeenCalledTimes(2);
+});
+
+it("does not check when no source is connected, and starts over with the next connection", async () => {
+	vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+	const run = vi.fn(quiet);
+	const { tasks } = await boot(run);
+	await tasks.methods.connect({ source: "jira" });
+	await tasks.methods.setBackgroundChecks({ enabled: true });
+	await tasks.methods.disconnect({ source: "jira" });
+	await vi.advanceTimersByTimeAsync(600 * MINUTE);
+	expect(run).toHaveBeenCalledTimes(1);
+	await tasks.methods.connect({ source: "jira" });
+	await vi.advanceTimersByTimeAsync(89 * MINUTE);
+	expect(run).toHaveBeenCalledTimes(2);
+	await vi.advanceTimersByTimeAsync(MINUTE);
+	expect(run).toHaveBeenCalledTimes(3);
+});
+
+it("keeps a queue saved before background checks existed, with them off", async () => {
+	const run = vi.fn<DomainObjectMethodImpls<typeof Discovery>["run"]>(() => ({
+		proposals: [issue],
+		outcomes: [{ source: "jira", status: "complete" }],
+	}));
+	const first = await boot(run);
+	await first.tasks.methods.connect({ source: "jira" });
+	await kernel.stop();
+	const [namespace, saved] = [...first.storage.saved.entries()][0]!;
+	const { background: _, ...state } = (saved as { state: ActivityState }).state;
+	first.storage.saved.set(namespace, { ...saved, state });
+	const { tasks } = await boot(run, first.storage);
+	expect(tasks.getState()).toMatchObject({ cards: [issue], background: { enabled: false } });
 });
 
 const asked = {

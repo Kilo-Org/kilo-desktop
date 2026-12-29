@@ -2,11 +2,19 @@
  * One coordinator per main kernel, never per window. A grant arriving during
  * a check queues one fresh investigation. A run ID fences late progress from
  * cancelled checks; identity changes swap the whole local checkpoint.
+ * Background checks are opt-in per account. Any check covers a slot that is already
+ * due, while a future slot stays put, so checking again doesn't move the schedule.
  */
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, renameSync } from "node:fs";
 import path from "node:path";
-import { definePlugin, KernelError, KernelIdentity, mainHost } from "@kilo-desktop/kernel";
+import {
+	definePlugin,
+	KernelError,
+	KernelIdentity,
+	KernelSystem,
+	mainHost,
+} from "@kilo-desktop/kernel";
 import {
 	Discovery,
 	discoveryOwner,
@@ -17,6 +25,7 @@ import {
 import { Workspaces } from "@kilo-desktop/plugin-work-sessions/contracts";
 import { Tasks, type ActivityState, type Run, type Source, type SourceState } from "../contracts";
 import { reconcile } from "./cards";
+import { CHECK_INTERVAL_MS, createScheduler, isDue } from "./scheduler";
 import { instructions } from "./skills";
 
 const disconnected = (source: Source): SourceState => ({
@@ -29,6 +38,7 @@ const empty = (): ActivityState => ({
 	sources: discoverySource.options.map(disconnected),
 	cards: [],
 	runs: [],
+	background: { enabled: false },
 });
 const expired = (time: number) => Date.now() - time > 7 * 86400000;
 
@@ -39,6 +49,7 @@ export const activityMainEntry = definePlugin({
 			const identity = ctx.domainObjects.get(KernelIdentity)!;
 			const models = ctx.domainObjects.get(Models);
 			const discovery = ctx.domainObjects.get(Discovery);
+			const system = ctx.domainObjects.get(KernelSystem);
 			const model = () => {
 				const state = models?.getState();
 				return (
@@ -77,6 +88,33 @@ export const activityMainEntry = definePlugin({
 			let store = checkpoint();
 			let active: string | undefined;
 			let queued = false;
+			const scheduler = createScheduler({
+				nextCheckAt() {
+					const { background, sources } = ctx.state;
+					const connected = store && sources.some((item) => item.accountId);
+					return connected && background.enabled ? background.nextCheckAt : undefined;
+				},
+				ready() {
+					const { online = true, suspended = false } = system?.getState() ?? {};
+					// Before the models load, a check would run on the wrong one.
+					return online && !suspended && (models?.getState().ready ?? true);
+				},
+				onDue() {
+					if (!active) {
+						void check();
+						return;
+					}
+					save({ background: upcoming() });
+					scheduler.update();
+				},
+			});
+			/** Moves a slot that is missing or due to one interval from now. */
+			function upcoming(): ActivityState["background"] {
+				const { background } = ctx.state;
+				const { enabled, nextCheckAt } = background;
+				if (!enabled || (nextCheckAt !== undefined && !isDue(nextCheckAt))) return background;
+				return { enabled, nextCheckAt: Date.now() + CHECK_INTERVAL_MS };
+			}
 			function restore(): ActivityState {
 				const saved = Tasks.state.safeParse(store?.get("state"));
 				const state = saved.success ? saved.data : empty();
@@ -205,7 +243,9 @@ export const activityMainEntry = definePlugin({
 					sources: ctx.state.sources.map((item) =>
 						item.accountId ? { ...item, status: "checking", message: undefined } : item,
 					),
+					background: upcoming(),
 				});
+				scheduler.update();
 				try {
 					if (!discovery) throw new KernelError("UNAVAILABLE", "Discovery unavailable.");
 					const result = await discovery.methods.run({
@@ -243,7 +283,10 @@ export const activityMainEntry = definePlugin({
 						owner = next;
 						store = checkpoint();
 						ctx.setState(restore());
+						scheduler.update();
 					});
+					system?.subscribe(scheduler.update);
+					models?.subscribe(scheduler.update);
 					discovery?.on("proposal", ({ id, proposal }) => {
 						if (active === id) save({ cards: reconcile(ctx.state.cards, [proposal], []) });
 					});
@@ -258,7 +301,9 @@ export const activityMainEntry = definePlugin({
 							),
 						});
 					});
+					scheduler.update();
 					ctx.onDispose(() => {
+						scheduler.stop();
 						if (active) void discovery?.methods.cancel({ id: active }).catch(() => {});
 						active = undefined;
 						store = null;
@@ -313,6 +358,14 @@ export const activityMainEntry = definePlugin({
 					},
 					refresh: check,
 					cancel,
+					setBackgroundChecks({ enabled }) {
+						if (!store)
+							throw new KernelError("UNAVAILABLE", "Sign in to Kilo to turn on background checks.");
+						const last = ctx.state.runs[0]?.startedAt ?? 0;
+						const nextCheckAt = Math.max(Date.now(), last + CHECK_INTERVAL_MS);
+						save({ background: enabled ? { enabled, nextCheckAt } : { enabled } });
+						scheduler.update();
+					},
 					setWorkspace({ id, workspaceId }) {
 						save({
 							cards: ctx.state.cards.map((card) =>

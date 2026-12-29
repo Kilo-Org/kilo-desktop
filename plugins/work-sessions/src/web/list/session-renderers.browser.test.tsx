@@ -27,7 +27,7 @@ function Board({ renderers }: WorkSessionsViewProps) {
 			{workSessions.map((workSession) => (
 				<li key={workSession.id} data-qa-id={`card-${workSession.id}`}>
 					<Glyph workSession={workSession} />
-					<Status workSession={workSession} />
+					<Status workSession={workSession} labels={{ archived: "Put away" }} variant="badge" />
 					<Decorations workSession={workSession} slot="row" interactive />
 					<Menu workSession={workSession} label={`Actions for ${workSession.title}`} />
 				</li>
@@ -89,6 +89,8 @@ describe("the work session renderers handed to work sessions views", () => {
 		await expect
 			.element(card("old").getByTestId("session-status"))
 			.toHaveAttribute("data-status", "archived");
+		await expect.element(card("old").getByText("Put away")).toBeVisible();
+		await expect.element(card("idle").getByText("Idle", { exact: true })).toBeVisible();
 		await expect.element(card("idle").getByTestId("badge-idle")).toHaveTextContent("link");
 	});
 

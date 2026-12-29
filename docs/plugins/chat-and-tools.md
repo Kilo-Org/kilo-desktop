@@ -255,9 +255,9 @@ the server lists and runs it.
 The per-window `kilo.chat/composer` domain object has `focus` and `insert`
 (append text to a work session's composer, e.g. "Fix in chat"; both open
 the work session's Agent pane if it isn't shown, and default to the
-window's open work session) and `startChat({ text, workspaceId })` (a new
-work session with an Agent pane and the text in its composer, as the New
-Session page does). kilo.chat may be absent — hide such actions when
+window's open work session) and `startChat({ text, workspaceId, files })` (a
+new work session with an Agent pane, and the text and any files unsent in its
+composer, as the New Session page does). kilo.chat may be absent — hide such actions when
 `sdk.domainObjects.get(Composer)` is null. Unsent text lives in
 `kilo.chat/drafts`.
 

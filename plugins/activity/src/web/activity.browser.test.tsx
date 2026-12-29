@@ -44,7 +44,9 @@ const handoff: Card = {
 it("requires sign-in before any source can connect", async () => {
 	const { methods, update } = await renderActivity({ signedIn: false });
 	await page.getByRole("button", { name: "Activity" }).click();
-	await expect.element(page.getByRole("heading", { name: "Set up Activity" })).toBeVisible();
+	await expect
+		.element(page.getByRole("heading", { name: "Let Kilo find tasks for you" }))
+		.toBeVisible();
 	const slack = page.getByRole("button", { name: "Connect Slack" });
 	const jira = page.getByRole("button", { name: "Connect Jira" });
 	await expect.element(slack).toBeDisabled();
@@ -251,14 +253,15 @@ it.each([1280, 760])("expands one task inline at a time at %i px", async (width)
 	await command("show");
 	const first = page.getByRole("button", { name: handoff.title });
 	const second = page.getByRole("button", { name: issue.title });
-	await expect.element(first.getByText(handoff.why)).toBeVisible();
+	await expect.element(page.getByText(handoff.why)).not.toBeInTheDocument();
 	await first.click();
+	await expect.element(page.getByText(handoff.why)).toBeVisible();
 	await expect.element(first).toHaveAttribute("aria-expanded", "true");
 	await second.click();
 	await expect.element(first).toHaveAttribute("aria-expanded", "false");
 	const row = page.getByRole("listitem").filter({ has: second });
 	await expect.element(row.getByRole("article")).toHaveAccessibleName(issue.title);
-	await expect.element(second.getByText(issue.why)).toBeVisible();
+	await expect.element(row.getByRole("article").getByText(issue.why)).toBeVisible();
 	await second.click();
 	await expect.element(page.getByRole("article")).not.toBeInTheDocument();
 });
@@ -299,7 +302,9 @@ it("starts in the suggested workspace unless the person picks another or none", 
 		update({ cards: [{ ...review, workspaceId }] }),
 	);
 	await command("show");
-	await page.getByRole("button", { name: review.title }).click();
+	const row = page.getByRole("button", { name: review.title });
+	await expect.element(row).toHaveAccessibleDescription("Example App");
+	await row.click();
 	const task = page.getByRole("article", { name: handoff.title });
 	const choose = task.getByRole("button", { name: "Choose workspace" });
 	await task.getByRole("button", { name: "Review PR in Example App" }).click();
@@ -343,7 +348,7 @@ const message = {
 	text: "<@U1|Josh> can you review *both* PRs &amp; merge? <https://example.com/pr/1|PR 1>",
 };
 
-it("shows the sender when there is no summary and expands the original Slack message", async () => {
+it("expands the original Slack message", async () => {
 	const { command, openExternal, startChat } = await renderActivity({
 		cards: [{ ...handoff, why: "", message }],
 		sources: [workspace, site],
@@ -351,7 +356,6 @@ it("shows the sender when there is no summary and expands the original Slack mes
 	});
 	await command("show");
 	const row = page.getByRole("button", { name: handoff.title });
-	await expect.element(row.getByText("From Ada Li")).toBeVisible();
 	await row.click();
 	const task = page.getByRole("article", { name: handoff.title });
 	await expect.element(task.getByText("team-desktop", { exact: true })).toBeVisible();
@@ -594,7 +598,7 @@ it.each(["github", "jira"] as const)(
 	},
 );
 
-it("shows each unique source in an avatar group and aligns titles across mixed rows", async () => {
+it("shows each unique source once and lines up rows with any number of them", async () => {
 	const githubOnly: Card = {
 		...handoff,
 		id: "github-only",
@@ -620,9 +624,9 @@ it("shows each unique source in an avatar group and aligns titles across mixed r
 		runs: [{ ...check, finishedAt: 2 }],
 	});
 	await command("show");
-	await expect.element(page.getByTestId("activity-task-github-only")).toBeVisible();
+	await expect.element(page.getByTestId("activity-item-github-only")).toBeVisible();
 	const sourcesFor = (id: string) => {
-		const row = page.getByTestId(`activity-task-${id}`).element();
+		const row = page.getByTestId(`activity-item-${id}`).element().closest("li")!;
 		const group = row.querySelector('[data-slot="avatar-group"]');
 		const avatars = group ? [...group.querySelectorAll('[data-slot="avatar"]')] : [];
 		return avatars.map((avatar) =>
@@ -633,21 +637,35 @@ it("shows each unique source in an avatar group and aligns titles across mixed r
 	expect(sourcesFor("handoff")).toEqual(["slack", "jira"]);
 	expect(sourcesFor("all-three")).toEqual(["slack", "github", "jira"]);
 
+	const marksRight = (id: string) => {
+		const group = page.getByTestId(`activity-item-${id}`).element().closest("li")!;
+		return group.querySelector('[data-slot="avatar-group"]')!.getBoundingClientRect().right;
+	};
+	expect(marksRight("github-only")).toBe(marksRight("all-three"));
+
+	const row = page.getByRole("listitem").filter({ hasText: githubOnly.title });
+	const opacityOf = (element: Element) => getComputedStyle(element).opacity;
+	const marks = () => opacityOf(row.element().querySelector('[data-slot="avatar-group"]')!);
+	const snooze = () =>
+		opacityOf(page.getByTestId("activity-snooze-github-only").element().parentElement!);
+	await page.getByTestId("activity-add-task").hover();
+	await expect.poll(() => [marks(), snooze()]).toEqual(["1", "0"]);
+	await row.hover();
+	await expect.poll(() => [marks(), snooze()]).toEqual(["0", "1"]);
+
 	const titleLeft = (title: string) =>
 		Math.round(page.getByText(title, { exact: true }).element().getBoundingClientRect().left);
 	expect(titleLeft(githubOnly.title)).toBe(titleLeft(handoff.title));
 	expect(titleLeft(handoff.title)).toBe(titleLeft(allThree.title));
+	const addTask = page.getByTestId("activity-add-task").element();
+	const label = document.createRange();
+	label.selectNodeContents(addTask.lastChild!);
+	expect(Math.round(label.getBoundingClientRect().left)).toBe(titleLeft(allThree.title));
 
-	const iconsCenter = (id: string) => {
-		const avatars = [
-			...page.getByTestId(`activity-task-${id}`).element().querySelectorAll('[data-slot="avatar"]'),
-		];
-		const first = avatars[0]!.getBoundingClientRect();
-		const last = avatars.at(-1)!.getBoundingClientRect();
-		return Math.round((first.left + last.right) / 2);
-	};
-	expect(iconsCenter("github-only")).toBe(iconsCenter("handoff"));
-	expect(iconsCenter("handoff")).toBe(iconsCenter("all-three"));
+	const checkbox = page.getByTestId("activity-done-all-three").element().getBoundingClientRect();
+	const circle = addTask.querySelector('[data-slot="add-mark"]')!.getBoundingClientRect();
+	expect(circle.left).toBe(checkbox.left);
+	expect(circle.width).toBe(checkbox.width);
 
 	await page.getByRole("button", { name: allThree.title }).click();
 	const detailsLeft = page

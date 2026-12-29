@@ -125,6 +125,11 @@ const request = z.object({
 		.max(discoverySource.options.length),
 	instructions: z.string().max(8000),
 	prior: z.array(discoveryProposal).max(10),
+	/** What the person already started, put off or archived, so it isn't suggested again. */
+	handled: z
+		.array(sourceInput.extend({ url: z.string().max(512) }))
+		.max(200)
+		.optional(),
 	/** Where a task could be worked on. Names only: the agent never sees paths. */
 	workspaces: z
 		.array(z.object({ id: z.string(), name: z.string(), folders: z.array(z.string()) }))

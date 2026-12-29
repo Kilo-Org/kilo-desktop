@@ -91,6 +91,8 @@ export async function investigate(input: DiscoveryRequest, runtime: Investigatio
 	let reads = 0;
 	const seen = (source: DiscoverySource, url: string) =>
 		connected.get(source)?.gateway.hasEvidence(url) ?? false;
+	const readable = ({ source }: { source: DiscoverySource }) =>
+		connected.has(source) && !reduced.has(source);
 	/** One message can be behind several tasks, so rereading it says nothing about their items. */
 	function reread(evidence: Evidence[]) {
 		const work = evidence.filter(({ source }) => source !== "slack");
@@ -261,9 +263,8 @@ export async function investigate(input: DiscoveryRequest, runtime: Investigatio
 					workspaces: input.workspaces,
 					approved: [...connected].map(([source, { scopes }]) => ({ source, scopes })),
 					recentlyMerged: connected.get("github")?.gateway.recentlyMerged?.(),
-					prior: input.prior.filter((card) =>
-						card.evidence.every((e) => connected.has(e.source) && !reduced.has(e.source)),
-					),
+					prior: input.prior.filter((card) => card.evidence.every(readable)),
+					handled: input.handled?.filter(readable).map(({ url }) => url),
 				}),
 		});
 		signal.throwIfAborted();

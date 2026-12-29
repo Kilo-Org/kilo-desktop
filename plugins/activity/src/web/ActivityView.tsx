@@ -1,9 +1,17 @@
 import { RefreshCwIcon, SlidersHorizontalIcon } from "lucide-react";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 
-import { useDomainObject, useDomainObjectState, useKernel } from "@kilo-desktop/kernel/web";
+import {
+	type RendererKernel,
+	useDomainObject,
+	useDomainObjectState,
+	useKernel,
+} from "@kilo-desktop/kernel/web";
 import { KiloAccount } from "@kilo-desktop/plugin-core/contracts";
-import type { NavigationItemCountProps } from "@kilo-desktop/plugin-work-sessions/contracts";
+import type {
+	NavigationItemCountProps,
+	WorkSessionsViewProps,
+} from "@kilo-desktop/plugin-work-sessions/contracts";
 import { Button } from "@kilo-desktop/ui/components/button";
 import {
 	Dialog,
@@ -13,19 +21,48 @@ import {
 	DialogTitle,
 	DialogTrigger,
 } from "@kilo-desktop/ui/components/dialog";
+import {
+	Empty,
+	EmptyDescription,
+	EmptyHeader,
+	EmptyTitle,
+} from "@kilo-desktop/ui/components/empty";
+import { PaneTabsList, PaneTabsTrigger } from "@kilo-desktop/ui/components/pane-tabs";
 import { Spinner } from "@kilo-desktop/ui/components/spinner";
+import { Tabs, TabsContent } from "@kilo-desktop/ui/components/tabs";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@kilo-desktop/ui/components/tooltip";
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
-import { type ActivityState, Tasks } from "../contracts";
+import { type ActivityState, type Card, Tasks } from "../contracts";
+import { AddTask } from "./AddTask";
 import { BackgroundChecks } from "./BackgroundChecks";
 import { ConfirmAction } from "./ConfirmAction";
+import { ItemList } from "./ItemList";
+import { type Tab, TABS, useItems } from "./items";
 import { SourceMark, Sources, sourceNames, sourceTint, time } from "./Sources";
-import { TaskQueue } from "./TaskQueue";
 
 export function ActivityCount({ renderCount }: NavigationItemCountProps) {
-	return renderCount(useDomainObjectState(Tasks, (state) => state.cards.length) ?? 0);
+	return renderCount(useItems()?.todo.length ?? 0);
 }
+
+const tabNames: Record<Tab, string> = {
+	todo: "To-do",
+	"in-progress": "In progress",
+	snoozed: "Snoozed",
+	done: "Done",
+};
+const emptyTabs: Record<Exclude<Tab, "todo">, readonly [title: string, description: string]> = {
+	"in-progress": ["Nothing in progress", "Start a session from a task, or open a new session."],
+	snoozed: ["Nothing snoozed", "Snooze a task or session to bring it back later."],
+	done: ["Nothing done yet", "Check off tasks and sessions as you finish them."],
+};
+
+// Switching views unmounts Activity. Keep only a place per window, never task content.
+interface Place {
+	readonly tab: Tab;
+	readonly expandedId?: string | undefined;
+}
+const places = new WeakMap<RendererKernel, Place>();
 
 function greeting() {
 	const hour = new Date().getHours();
@@ -69,7 +106,10 @@ function SetupIllustration() {
 
 const list = new Intl.ListFormat("en", { type: "conjunction" });
 
-function summary({ sources, cards, runs }: ActivityState) {
+/** `found` is the suggestions still in To-do. */
+function summary({ sources, runs }: ActivityState, found: readonly Card[]) {
+	if (!sources.some((item) => item.accountId || item.status === "authorizing"))
+		return "Add tasks yourself, or connect a source to find them.";
 	const names = list.format(
 		sources.filter((item) => item.accountId).map((item) => sourceNames[item.source]),
 	);
@@ -85,33 +125,63 @@ function summary({ sources, cards, runs }: ActivityState) {
 			problem.status === "reconnect"
 				? `Reconnect ${name} in Customize.`
 				: `I couldn't finish checking ${name}. See Customize for details.`;
-		return cards.length ? `${action} Saved tasks may be out of date.` : action;
+		return found.length ? `${action} Saved tasks may be out of date.` : action;
 	}
 	if (!runs.length) return `Check ${names} again to find tasks.`;
-	if (!cards.length) return `No tasks found in ${names}.`;
+	if (!found.length) return `No tasks found in ${names}.`;
 	const origins = new Set(
-		cards.flatMap((card) => card.evidence.map(({ source }) => sourceNames[source])),
+		found.flatMap((card) => card.evidence.map(({ source }) => sourceNames[source])),
 	);
 	return (
 		<>
 			<span className="text-foreground font-medium">
-				{cards.length} {cards.length === 1 ? "task" : "tasks"}
+				{found.length} {found.length === 1 ? "task" : "tasks"}
 			</span>{" "}
 			from {list.format(origins)}
 		</>
 	);
 }
 
-export function ActivityView() {
+function ConnectSources({ children }: { readonly children: ReactNode }) {
+	return (
+		<section
+			aria-labelledby="activity-connect-title"
+			className="mx-auto flex w-full max-w-md flex-col gap-4 py-6"
+		>
+			<header className="mb-1 flex flex-col gap-1.5 text-center">
+				<SetupIllustration />
+				<h2 id="activity-connect-title" className="text-lg font-semibold tracking-tight">
+					Let Kilo find tasks for you
+				</h2>
+				<p className="text-muted-foreground mx-auto max-w-sm text-balance">
+					Connect Slack, Jira or GitHub to find requests and follow-ups that need your attention.
+					You can add the others later.
+				</p>
+			</header>
+			{children}
+		</section>
+	);
+}
+
+export function ActivityView(view: WorkSessionsViewProps) {
 	const kernel = useKernel();
 	const tasks = useDomainObject(Tasks);
 	const state = useDomainObjectState(Tasks, (value) => value);
+	const items = useItems();
 	const name = useDomainObjectState(KiloAccount, (account) =>
 		account.signedIn ? account.profile?.profile.name?.trim().split(/\s+/)[0] : undefined,
 	);
 	const [welcome] = useState(greeting);
+	const [place, setPlace] = useState<Place>(() => places.get(kernel) ?? { tab: "todo" });
 	const [error, setError] = useState<{ runId: string | undefined; message: string }>();
-	if (!tasks || !state) return <p role="status">Activity is unavailable.</p>;
+	if (!tasks || !state || !items) return <p role="status">Activity is unavailable.</p>;
+	const goTo = (next: Place) => {
+		places.set(kernel, next);
+		setPlace(next);
+	};
+	const connected = state.sources.some((item) => item.accountId);
+	const suggestions = state.cards.filter((card) => !card.manual);
+	const found = items.todo.flatMap(({ card }) => (card && !card.manual ? card : []));
 	const runId = state.runs[0]?.id;
 	const checking = state.runs.some((run) => run.finishedAt === undefined);
 	const run = (action: Promise<unknown>) => {
@@ -131,41 +201,20 @@ export function ActivityView() {
 				disconnect={(source) => run(tasks.methods.disconnect({ source }))}
 			/>
 			{alert}
-			{(state.runs.length > 0 || state.cards.length > 0) && (
+			{(state.runs.length > 0 || suggestions.length > 0) && (
 				<div className="border-border-subtle flex justify-start border-t pt-3">
 					<ConfirmAction
 						id="clear"
 						label="Clear history"
 						onConfirm={() => run(tasks.methods.clear({}))}
 					>
-						This stops any current check and removes saved tasks and check history from this device.
-						Your sources stay connected.
+						This stops any current check and removes the tasks Kilo found, in every tab, and check
+						history from this device. Tasks you added, sessions and connected sources stay.
 					</ConfirmAction>
 				</div>
 			)}
 		</>
 	);
-	if (!state.sources.some((item) => item.accountId)) {
-		return (
-			<section
-				data-qa-id="activity-view"
-				aria-label="Activity"
-				className="flex min-h-0 flex-1 overflow-y-auto px-5 py-10 text-sm wrap-anywhere"
-			>
-				<div className="m-auto flex w-full max-w-md flex-col gap-4">
-					<header className="mb-1 flex flex-col gap-1.5 text-center">
-						<SetupIllustration />
-						<h1 className="text-2xl font-semibold tracking-tight">Set up Activity</h1>
-						<p className="text-muted-foreground mx-auto max-w-sm text-balance">
-							Connect Slack, Jira or GitHub to find requests and follow-ups that need your
-							attention. You can add the others later.
-						</p>
-					</header>
-					{connections}
-				</div>
-			</section>
-		);
-	}
 	const last = Math.max(...state.sources.map((item) => item.lastSuccess ?? 0));
 	return (
 		<section
@@ -181,58 +230,107 @@ export function ActivityView() {
 							{name && `, ${name}`}
 						</h1>
 						<p role="status" className="text-muted-foreground">
-							{summary(state)}
+							{summary(state, found)}
 						</p>
-						{alert}
+						{connected && alert}
 					</div>
-					<div className="flex flex-wrap items-center gap-1">
-						{checking ? (
-							<Button
-								size="sm"
-								variant="ghost"
-								data-qa-id="activity-cancel"
-								onClick={() => run(tasks.methods.cancel({}))}
-							>
-								<Spinner aria-hidden /> Cancel check
-							</Button>
-						) : (
-							<Tooltip>
-								<TooltipTrigger
-									render={<Button size="sm" variant="ghost" />}
-									disabled={!state.signedIn}
-									data-qa-id="activity-refresh"
-									onClick={() => run(kernel.commands.execute("kilo.activity/refresh"))}
+					{connected && (
+						<div className="flex flex-wrap items-center gap-1">
+							{checking ? (
+								<Button
+									size="sm"
+									variant="ghost"
+									data-qa-id="activity-cancel"
+									onClick={() => run(tasks.methods.cancel({}))}
 								>
-									<RefreshCwIcon data-icon="inline-start" /> Check again
-								</TooltipTrigger>
-								{last > 0 && state.runs.length > 0 && (
-									<TooltipContent>Last checked {time.format(last)}</TooltipContent>
-								)}
-							</Tooltip>
-						)}
-						<Dialog>
-							<DialogTrigger
-								data-qa-id="activity-customize"
-								render={<Button size="sm" variant="outline" />}
-							>
-								<SlidersHorizontalIcon data-icon="inline-start" /> Customize
-							</DialogTrigger>
-							<DialogContent className="max-h-[90dvh] overflow-y-auto p-5 wrap-anywhere sm:max-w-md">
-								<DialogHeader>
-									<DialogTitle>Customize Activity</DialogTitle>
-									<DialogDescription>Choose where and when Kilo looks for tasks.</DialogDescription>
-								</DialogHeader>
-								<BackgroundChecks
-									background={state.background}
-									disabled={!state.signedIn}
-									onChange={(enabled) => run(tasks.methods.setBackgroundChecks({ enabled }))}
-								/>
-								{connections}
-							</DialogContent>
-						</Dialog>
-					</div>
+									<Spinner aria-hidden /> Cancel check
+								</Button>
+							) : (
+								<Tooltip>
+									<TooltipTrigger
+										render={<Button size="sm" variant="ghost" />}
+										disabled={!state.signedIn}
+										data-qa-id="activity-refresh"
+										onClick={() => run(kernel.commands.execute("kilo.activity/refresh"))}
+									>
+										<RefreshCwIcon data-icon="inline-start" /> Check again
+									</TooltipTrigger>
+									{last > 0 && state.runs.length > 0 && (
+										<TooltipContent>Last checked {time.format(last)}</TooltipContent>
+									)}
+								</Tooltip>
+							)}
+							<Dialog>
+								<DialogTrigger
+									data-qa-id="activity-customize"
+									render={<Button size="sm" variant="outline" />}
+								>
+									<SlidersHorizontalIcon data-icon="inline-start" /> Customize
+								</DialogTrigger>
+								<DialogContent className="max-h-[90dvh] overflow-y-auto p-5 wrap-anywhere sm:max-w-md">
+									<DialogHeader>
+										<DialogTitle>Customize Activity</DialogTitle>
+										<DialogDescription>
+											Choose where and when Kilo looks for tasks.
+										</DialogDescription>
+									</DialogHeader>
+									<BackgroundChecks
+										background={state.background}
+										disabled={!state.signedIn}
+										onChange={(enabled) => run(tasks.methods.setBackgroundChecks({ enabled }))}
+									/>
+									{connections}
+								</DialogContent>
+							</Dialog>
+						</div>
+					)}
 				</header>
-				{state.cards.length > 0 && <TaskQueue cards={state.cards} />}
+				<Tabs value={place.tab} onValueChange={(tab: Tab) => goTo({ tab })} className="gap-4">
+					<PaneTabsList
+						aria-label="Activity"
+						className="no-scrollbar relative max-w-full overflow-x-auto"
+					>
+						{TABS.map((tab) => (
+							<PaneTabsTrigger
+								key={tab}
+								value={tab}
+								className="flex-none"
+								data-qa-id={`activity-tab-${tab}`}
+							>
+								{tabNames[tab]}
+								{tab !== "done" && items[tab].length > 0 && (
+									<span className="text-muted-foreground text-xs tabular-nums">
+										{items[tab].length}
+									</span>
+								)}
+							</PaneTabsTrigger>
+						))}
+					</PaneTabsList>
+					{TABS.map((tab) => (
+						<TabsContent key={tab} value={tab} className="flex flex-col gap-1">
+							{tab === "todo" && <AddTask />}
+							<ItemList
+								label={tab === "todo" ? "Tasks" : tabNames[tab]}
+								items={items[tab]}
+								tab={tab}
+								view={view}
+								expandedId={place.expandedId}
+								onExpand={(expandedId) => goTo({ tab, expandedId })}
+								empty={
+									tab !== "todo" && (
+										<Empty className="py-16">
+											<EmptyHeader>
+												<EmptyTitle>{emptyTabs[tab][0]}</EmptyTitle>
+												<EmptyDescription>{emptyTabs[tab][1]}</EmptyDescription>
+											</EmptyHeader>
+										</Empty>
+									)
+								}
+							/>
+							{tab === "todo" && !connected && <ConnectSources>{connections}</ConnectSources>}
+						</TabsContent>
+					))}
+				</Tabs>
 			</div>
 		</section>
 	);

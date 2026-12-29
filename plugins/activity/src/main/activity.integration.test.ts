@@ -20,6 +20,8 @@ import {
 import core from "@kilo-desktop/plugin-core/plugin.json";
 import {
 	WORK_SESSIONS_DEFINITIONS,
+	type WorkSession,
+	WorkSessions,
 	Workspaces,
 	type Workspace,
 } from "@kilo-desktop/plugin-work-sessions/contracts";
@@ -71,10 +73,36 @@ afterEach(async () => {
 async function boot(
 	run: DomainObjectMethodImpls<typeof Discovery>["run"],
 	storage = createMemoryStorage("/activity"),
-	{ modelsReady = true } = {},
+	{
+		modelsReady = true,
+		signedIn = true,
+		sessions = [],
+	}: { modelsReady?: boolean; signedIn?: boolean; sessions?: WorkSession[] } = {},
 ) {
 	let models!: DomainObjectProvider<typeof Models>;
-	let org = "team";
+	let workSessionsObject!: DomainObjectProvider<typeof WorkSessions>;
+	const setArchived = (id: string, archived: boolean) => {
+		const before = workSessionsObject.state.workSessions.find((item) => item.id === id)!;
+		const after = { ...before, archived };
+		workSessionsObject.setState({
+			workSessions: workSessionsObject.state.workSessions.map((item) =>
+				item.id === id ? after : item,
+			),
+		});
+		workSessionsObject.emit("updated", { before, after });
+		return after;
+	};
+	const removeSession = vi.fn(
+		({ id }: { id: string; removeCopy?: boolean; keepCopy?: boolean }) => {
+			const workSession = workSessionsObject.state.workSessions.find((item) => item.id === id)!;
+			workSessionsObject.setState({
+				workSessions: workSessionsObject.state.workSessions.filter((item) => item.id !== id),
+			});
+			workSessionsObject.emit("deleted", { workSession } as never);
+			return { deleted: true } as { deleted: boolean; copyError?: string };
+		},
+	);
+	let org: string | null = signedIn ? "team" : null;
 	let notify = () => {};
 	kernel = createMainKernel({
 		host: createTestHost({ flagOverrides: { activity: true } }),
@@ -86,7 +114,7 @@ async function boot(
 				entry: definePlugin({
 					register(sdk) {
 						sdk.extensions.implement(KernelIdentityProvider, "kilo-account", {
-							current: () => ({ id: "person", organization: { id: org } }),
+							current: () => (org ? { id: "person", organization: { id: org } } : null),
 							subscribe(fn) {
 								notify = fn;
 								return () => {};
@@ -131,6 +159,21 @@ async function boot(
 				definitions: WORK_SESSIONS_DEFINITIONS,
 				entry: definePlugin({
 					register(sdk) {
+						workSessionsObject = sdk.domainObjects.provide(WorkSessions, () => ({
+							initialState: { workSessions: sessions },
+							methods: new Proxy(
+								{},
+								{
+									get: (_, name) =>
+										name === "setArchived"
+											? ({ id, archived }: { id: string; archived: boolean }) =>
+													setArchived(id, archived)
+											: name === "remove"
+												? removeSession
+												: () => undefined,
+								},
+							) as never,
+						}));
 						sdk.domainObjects.provide(Workspaces, () => ({
 							initialState: {
 								workspaces: [
@@ -154,6 +197,10 @@ async function boot(
 		tasks,
 		storage,
 		loadModels: () => models.setState({ ...models.state, ready: true }),
+		sessions: () => workSessionsObject.state.workSessions,
+		archiveSession: (id: string) => setArchived(id, true),
+		removeSession,
+		deleteSession: (id: string) => removeSession({ id }),
 		changeOrg(next: string) {
 			org = next;
 			notify();
@@ -697,4 +744,273 @@ it("gives this check's tasks a place before saved ones it never reread", async (
 	expect(titles).toHaveLength(10);
 	expect(titles).toContain("New");
 	expect(titles).not.toContain("Saved 9");
+});
+
+const session = (id: string): WorkSession => ({
+	id,
+	title: id,
+	titleSource: "user",
+	pinned: false,
+	archived: false,
+	archiveChangedAt: 0,
+	workspaceId: null,
+	branch: null,
+	directory: null,
+	chatIds: [],
+	createdAt: 1,
+	updatedAt: 1,
+});
+const found: DomainObjectMethodImpls<typeof Discovery>["run"] = ({ sources }) => ({
+	proposals: [issue],
+	outcomes: sources.map(({ source }) => ({ source, status: "complete" })),
+});
+async function diskStorage() {
+	const root = await mkdtemp(path.join(tmpdir(), "kilo-activity-"));
+	onTestFinished(() => rm(root, { recursive: true, force: true }));
+	return createMemoryStorage(root);
+}
+
+it("keeps a task the person added, with its files, through checks and restarts", async () => {
+	const storage = await diskStorage();
+	const first = await boot(quiet, storage);
+	const { id } = await first.tasks.methods.addTask({
+		title: "Plan the offsite",
+		note: "Ask Ada",
+		workspaceId: "w-app",
+		attachments: [{ name: "../menu.txt", mime: "text/plain", data: btoa("soup") }],
+	});
+	await first.tasks.methods.connect({ source: "jira" });
+	await kernel.stop();
+	const { tasks } = await boot(quiet, storage);
+	const [card] = tasks.getState().cards;
+	expect(card).toMatchObject({ id, manual: true, note: "Ask Ada", workspaceId: "w-app" });
+	const [file] = card!.attachments!;
+	expect(file).toMatchObject({ name: "menu.txt", size: 4 });
+	const attachmentId = file!.id;
+	expect(await tasks.methods.readAttachment({ id, attachmentId })).toEqual({
+		name: "menu.txt",
+		mime: "text/plain",
+		data: btoa("soup"),
+	});
+	const saved = path.join(storage.dir, "attachments", attachmentId, "menu.txt");
+	expect(await readFile(saved, "utf8")).toBe("soup");
+	await tasks.methods.remove({ id });
+	expect(tasks.getState().cards).toEqual([]);
+	await expect(readFile(saved)).rejects.toMatchObject({ code: "ENOENT" });
+});
+
+it("clears what checks found without touching what the person added", async () => {
+	const { tasks } = await boot(found);
+	await tasks.methods.connect({ source: "jira" });
+	const { id } = await tasks.methods.addTask({ title: "Mine", workspaceId: null });
+	await tasks.methods.clear({});
+	expect(tasks.getState().cards).toMatchObject([{ id }]);
+});
+
+it("keeps tasks without an account, and hands them to the one that signs in", async () => {
+	const { tasks, changeOrg } = await boot(quiet, undefined, { signedIn: false });
+	const { id } = await tasks.methods.addTask({ title: "Mine", workspaceId: null });
+	await tasks.methods.snooze({ id, until: null });
+	changeOrg("team");
+	expect(tasks.getState()).toMatchObject({
+		signedIn: true,
+		cards: [{ id }],
+		snoozed: { [id]: { until: null } },
+	});
+	changeOrg("other");
+	expect(tasks.getState()).toMatchObject({ cards: [], snoozed: {} });
+	changeOrg("team");
+	expect(tasks.getState().cards).toMatchObject([{ id }]);
+});
+
+it("does not suggest started, snoozed or archived work again", async () => {
+	const run = vi.fn(found);
+	const { tasks } = await boot(run, undefined, { sessions: [session("s1")] });
+	await tasks.methods.connect({ source: "jira" });
+	const [{ id } = { id: "" }] = tasks.getState().cards;
+	const unchanged = async () => {
+		await tasks.methods.refresh({});
+		expect(run.mock.lastCall![0]).toMatchObject({
+			prior: [],
+			handled: [{ source: "jira", url: link }],
+		});
+		expect(tasks.getState().cards).toMatchObject([{ id }]);
+	};
+	await tasks.methods.snooze({ id, until: null });
+	await unchanged();
+	await tasks.methods.unsnooze({ id });
+	await tasks.methods.setArchived({ id, archived: true });
+	await unchanged();
+	await tasks.methods.startTask({ id, workSessionId: "s1" });
+	expect(tasks.getState().cards[0]?.archivedAt).toBeUndefined();
+	await unchanged();
+});
+
+it("still suggests new work from a message whose other request was handled", async () => {
+	const url = handoff.evidence[0]!.url;
+	const other = "https://team.atlassian.net/browse/APP-13";
+	const run = vi
+		.fn<DomainObjectMethodImpls<typeof Discovery>["run"]>()
+		.mockResolvedValueOnce({
+			proposals: [{ ...issue, evidence: [{ source: "slack", url }, ...issue.evidence] }],
+			outcomes: [{ source: "slack", status: "complete" }],
+		})
+		.mockResolvedValueOnce({
+			proposals: [
+				{
+					...issue,
+					evidence: [
+						{ source: "slack", url },
+						{ source: "jira", url: other },
+					],
+				},
+			],
+			outcomes: [{ source: "slack", status: "complete" }],
+		});
+	const { tasks } = await boot(run);
+	await tasks.methods.connect({ source: "slack" });
+	const handled = tasks.getState().cards[0]!.id;
+	await tasks.methods.setArchived({ id: handled, archived: true });
+	await tasks.methods.refresh({});
+	const open = tasks.getState().cards.filter((card) => card.id !== handled);
+	expect(open).toMatchObject([{ evidence: [{ url }, { url: other }] }]);
+});
+
+it("brings a snoozed item back on time, and at once after sleeping through it", async () => {
+	vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+	const first = await boot(quiet, undefined, { sessions: [session("s1")] });
+	const { id } = await first.tasks.methods.addTask({ title: "Mine", workspaceId: null });
+	await first.tasks.methods.snooze({ id, until: Date.now() + MINUTE });
+	await first.tasks.methods.snooze({ id: "s1", until: Date.now() + 40 * 86400000 });
+	await vi.advanceTimersByTimeAsync(MINUTE - 1);
+	expect(Object.keys(first.tasks.getState().snoozed)).toEqual([id, "s1"]);
+	await vi.advanceTimersByTimeAsync(1);
+	expect(Object.keys(first.tasks.getState().snoozed)).toEqual(["s1"]);
+	await vi.advanceTimersByTimeAsync(39 * 86400000);
+	expect(Object.keys(first.tasks.getState().snoozed)).toEqual(["s1"]);
+	await kernel.stop();
+	vi.setSystemTime(Date.now() + 2 * 86400000);
+	const { tasks } = await boot(quiet, first.storage, { sessions: [session("s1")] });
+	expect(tasks.getState().snoozed).toEqual({});
+});
+
+it("rejects a snooze in the past or of something archived or gone", async () => {
+	const { tasks } = await boot(quiet);
+	const { id } = await tasks.methods.addTask({ title: "Mine", workspaceId: null });
+	await expect(tasks.methods.snooze({ id, until: 1 })).rejects.toThrow(/future/);
+	await tasks.methods.setArchived({ id, archived: true });
+	await expect(tasks.methods.snooze({ id, until: null })).rejects.toThrow(/Restore/);
+	await expect(tasks.methods.snooze({ id: "gone", until: null })).rejects.toThrow(/no longer/);
+});
+
+it("archives a started task through its work session, from either side", async () => {
+	const { tasks, sessions, archiveSession } = await boot(quiet, undefined, {
+		sessions: [session("s1"), session("s2")],
+	});
+	const { id } = await tasks.methods.addTask({ title: "Mine", workspaceId: null });
+	await tasks.methods.startTask({ id, workSessionId: "s1" });
+	await tasks.methods.setArchived({ id, archived: true });
+	expect(sessions()[0]?.archived).toBe(true);
+	await tasks.methods.setArchived({ id, archived: false });
+	expect(sessions()[0]?.archived).toBe(false);
+	await tasks.methods.snooze({ id, until: null });
+	await tasks.methods.snooze({ id: "s2", until: null });
+	archiveSession("s1");
+	archiveSession("s2");
+	expect(tasks.getState().snoozed).toEqual({});
+});
+
+it("puts a task back when its work session is deleted, now or while the app was closed", async () => {
+	const first = await boot(quiet, undefined, { sessions: [session("s1"), session("s2")] });
+	const a = await first.tasks.methods.addTask({ title: "A", workspaceId: null });
+	const b = await first.tasks.methods.addTask({ title: "B", workspaceId: null });
+	await first.tasks.methods.startTask({ id: a.id, workSessionId: "s1" });
+	await first.tasks.methods.startTask({ id: b.id, workSessionId: "s2" });
+	first.deleteSession("s1");
+	const startedIn = (state: ActivityState, id: string) =>
+		state.cards.find((card) => card.id === id)?.workSessionId;
+	expect(startedIn(first.tasks.getState(), a.id)).toBeUndefined();
+	expect(startedIn(first.tasks.getState(), b.id)).toBe("s2");
+	await kernel.stop();
+	const { tasks } = await boot(quiet, first.storage);
+	expect(startedIn(tasks.getState(), b.id)).toBeUndefined();
+});
+
+it("keeps a started task but not its copied content when access to the source ends", async () => {
+	const run = vi
+		.fn<DomainObjectMethodImpls<typeof Discovery>["run"]>()
+		.mockResolvedValueOnce({
+			proposals: [
+				{ ...issue, evidence: [{ source: "jira", url: link, issue: { summary: "Private" } }] },
+			],
+			outcomes: [{ source: "jira", status: "complete" }],
+		})
+		.mockResolvedValueOnce({ proposals: [], outcomes: [{ source: "jira", status: "reconnect" }] });
+	const { tasks } = await boot(run, undefined, { sessions: [session("s1")] });
+	await tasks.methods.connect({ source: "jira" });
+	await tasks.methods.startTask({ id: tasks.getState().cards[0]!.id, workSessionId: "s1" });
+	await tasks.methods.refresh({});
+	expect(tasks.getState().cards).toMatchObject([
+		{ workSessionId: "s1", evidence: [{ url: link }] },
+	]);
+	expect(JSON.stringify(tasks.getState().cards)).not.toContain("Private");
+});
+
+it("leaves a checkpoint older builds can still read", async () => {
+	const { tasks, storage } = await boot(found);
+	await tasks.methods.connect({ source: "jira" });
+	await tasks.methods.addTask({ title: "Mine", workspaceId: null });
+	const saved = [...storage.saved.values()].find((value) => "held" in value) as {
+		state: ActivityState;
+	};
+	expect(saved.state.cards).toMatchObject([issue]);
+	expect(saved.state.cards.every(({ evidence }) => evidence.length > 0)).toBe(true);
+});
+
+it("forgets a deleted suggestion except its links, and does not suggest it again", async () => {
+	const run = vi.fn<DomainObjectMethodImpls<typeof Discovery>["run"]>(({ sources }) => ({
+		proposals: [
+			{ ...issue, evidence: [{ source: "jira", url: link, issue: { summary: "Private" } }] },
+		],
+		outcomes: sources.map(({ source }) => ({ source, status: "complete" })),
+	}));
+	const first = await boot(run);
+	await first.tasks.methods.connect({ source: "jira" });
+	const { id } = first.tasks.getState().cards[0]!;
+	await first.tasks.methods.snooze({ id, until: null });
+	await first.tasks.methods.remove({ id });
+	expect(first.tasks.getState().snoozed).toEqual({});
+	await expect(first.tasks.methods.snooze({ id, until: null })).rejects.toThrow(/no longer/);
+	await kernel.stop();
+	const { tasks } = await boot(run, first.storage);
+	await tasks.methods.refresh({});
+	expect(run.mock.lastCall![0].handled).toEqual([{ source: "jira", url: link }]);
+	expect(tasks.getState().cards).toMatchObject([{ id, deleted: true }]);
+	expect(JSON.stringify(tasks.getState().cards)).not.toMatch(
+		new RegExp(`Private|${issue.title}|${issue.why}`),
+	);
+});
+
+it("deletes a task together with its work session, or neither", async () => {
+	const { tasks, sessions, removeSession } = await boot(quiet, undefined, {
+		sessions: [session("s1"), session("s2")],
+	});
+	const { id } = await tasks.methods.addTask({ title: "Mine", workspaceId: null });
+	await tasks.methods.startTask({ id, workSessionId: "s1" });
+	removeSession.mockRejectedValueOnce(new Error("busy") as never);
+	await expect(tasks.methods.remove({ id })).rejects.toThrow();
+	expect(tasks.getState().cards).toMatchObject([{ id, workSessionId: "s1" }]);
+
+	const seen: ActivityState["cards"][] = [];
+	tasks.subscribe((state) => seen.push(state.cards));
+	await tasks.methods.remove({ id, worktree: "delete" });
+	expect(removeSession.mock.lastCall?.[0]).toEqual({ id: "s1", removeCopy: true });
+	expect(tasks.getState().cards).toEqual([]);
+	expect(seen.flat().every(({ workSessionId }) => workSessionId === "s1")).toBe(true);
+
+	removeSession.mockImplementationOnce(() => ({ deleted: true, copyError: "It is locked." }));
+	expect(await tasks.methods.remove({ id: "s2", worktree: "delete" })).toEqual({
+		worktreeError: "It is locked.",
+	});
+	expect(sessions().map((item) => item.id)).toEqual(["s2"]);
 });

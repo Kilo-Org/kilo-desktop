@@ -4,6 +4,12 @@
  * cancelled checks; identity changes swap the whole local checkpoint.
  * Background checks are opt-in per account. Any check covers a slot that is already
  * due, while a future slot stays put, so checking again doesn't move the schedule.
+ *
+ * A task is open, or held once the person added, started, snoozed or archived it.
+ * Checks only touch open tasks. Where a task stands is derived, never stored: a work
+ * session owns its own archived state, so a started task follows it, and one whose
+ * work session is deleted is open again. Without an account, tasks go to a local
+ * checkpoint, which the next account to sign in takes over.
  */
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, renameSync } from "node:fs";
@@ -12,6 +18,7 @@ import {
 	definePlugin,
 	KernelError,
 	KernelIdentity,
+	KernelOs,
 	KernelSystem,
 	mainHost,
 } from "@kilo-desktop/kernel";
@@ -22,9 +29,27 @@ import {
 	Models,
 	type DiscoverySuggestion,
 } from "@kilo-desktop/plugin-core/contracts";
-import { Workspaces } from "@kilo-desktop/plugin-work-sessions/contracts";
-import { Tasks, type ActivityState, type Run, type Source, type SourceState } from "../contracts";
-import { reconcile } from "./cards";
+import { Workspaces, WorkSessions } from "@kilo-desktop/plugin-work-sessions/contracts";
+import {
+	Tasks,
+	type ActivityState,
+	type Card,
+	type Run,
+	type Source,
+	type SourceState,
+} from "../contracts";
+import { createAlarm } from "./alarm";
+import { createAttachments } from "./attachments";
+import { type Checkpoint, readCheckpoint, writeCheckpoint } from "./checkpoint";
+import {
+	handledLinks,
+	heldCards,
+	MAX_CARDS,
+	openCards,
+	reconcile,
+	tombstone,
+	withdraw,
+} from "./cards";
 import { CHECK_INTERVAL_MS, createScheduler, isDue } from "./scheduler";
 import { instructions } from "./skills";
 
@@ -39,8 +64,17 @@ const empty = (): ActivityState => ({
 	cards: [],
 	runs: [],
 	background: { enabled: false },
+	snoozed: {},
 });
 const expired = (time: number) => Date.now() - time > 7 * 86400000;
+const SIGNED_OUT = "queue-signed-out";
+/** Enough to keep checks from suggesting recent work again. */
+const MAX_ARCHIVED_SUGGESTIONS = 100;
+
+function withoutExpired(state: ActivityState): Card[] {
+	const held = new Set(heldCards(state));
+	return state.cards.filter((card) => held.has(card) || card.kept || !expired(card.updatedAt));
+}
 
 export const activityMainEntry = definePlugin({
 	register(sdk) {
@@ -50,6 +84,8 @@ export const activityMainEntry = definePlugin({
 			const models = ctx.domainObjects.get(Models);
 			const discovery = ctx.domainObjects.get(Discovery);
 			const system = ctx.domainObjects.get(KernelSystem);
+			const workSessions = ctx.domainObjects.get(WorkSessions);
+			const attachments = createAttachments(storage.dir);
 			const model = () => {
 				const state = models?.getState();
 				return (
@@ -69,8 +105,17 @@ export const activityMainEntry = definePlugin({
 						folders: folders.map((folder) => path.basename(folder.path)),
 					}));
 			let owner = discoveryOwner(identity.getState().primary);
+			const openStore = (namespace: string) =>
+				storage.kv<Checkpoint>({
+					namespace,
+					defaults: {
+						agentId: randomUUID(),
+						state: empty(),
+						held: { cards: [], snoozed: {} },
+					},
+				});
 			function checkpoint() {
-				if (!owner) return null;
+				if (!owner) return openStore(SIGNED_OUT);
 				const namespace = `queue-${createHash("sha256").update(owner).digest("hex")}`;
 				// Move this account's pre-rename checkpoint before the KV store writes defaults.
 				const file = `${namespace}.json`;
@@ -80,18 +125,15 @@ export const activityMainEntry = definePlugin({
 					mkdirSync(storage.dir, { recursive: true });
 					renameSync(previous, current);
 				}
-				return storage.kv({
-					namespace,
-					defaults: { agentId: randomUUID(), state: empty() },
-				});
+				return openStore(namespace);
 			}
-			let store = checkpoint();
+			let store: ReturnType<typeof checkpoint> | null = checkpoint();
 			let active: string | undefined;
 			let queued = false;
 			const scheduler = createScheduler({
 				nextCheckAt() {
 					const { background, sources } = ctx.state;
-					const connected = store && sources.some((item) => item.accountId);
+					const connected = owner && sources.some((item) => item.accountId);
 					return connected && background.enabled ? background.nextCheckAt : undefined;
 				},
 				ready() {
@@ -108,6 +150,18 @@ export const activityMainEntry = definePlugin({
 					scheduler.update();
 				},
 			});
+			const alarm = createAlarm({
+				nextAt() {
+					const times = Object.values(ctx.state.snoozed).flatMap(({ until }) => until ?? []);
+					return times.length ? Math.min(...times) : undefined;
+				},
+				onDue() {
+					const due = Object.entries(ctx.state.snoozed).filter(
+						([, { until }]) => until !== null && until <= Date.now(),
+					);
+					wake(due.map(([id]) => id));
+				},
+			});
 			/** Moves a slot that is missing or due to one interval from now. */
 			function upcoming(): ActivityState["background"] {
 				const { background } = ctx.state;
@@ -115,13 +169,32 @@ export const activityMainEntry = definePlugin({
 				if (!enabled || (nextCheckAt !== undefined && !isDue(nextCheckAt))) return background;
 				return { enabled, nextCheckAt: Date.now() + CHECK_INTERVAL_MS };
 			}
+			/** Moves what was added while signed out to the account that signed in. */
+			function adoptSignedOut(state: ActivityState): ActivityState {
+				if (!owner) return state;
+				const local = openStore(SIGNED_OUT);
+				const { cards, snoozed } = readCheckpoint(local, empty());
+				if (!cards.length && !Object.keys(snoozed).length) return state;
+				const adopted = {
+					...state,
+					cards: [...cards, ...state.cards],
+					snoozed: { ...state.snoozed, ...snoozed },
+				};
+				if (store) writeCheckpoint(store, adopted);
+				local.clear();
+				return adopted;
+			}
 			function restore(): ActivityState {
-				const saved = Tasks.state.safeParse(store?.get("state"));
-				const state = saved.success ? saved.data : empty();
+				const state = adoptSignedOut(store ? readCheckpoint(store, empty()) : empty());
+				const known = workSessions?.getState().workSessions.map(({ id }) => id);
+				const deleted = (card: Card) =>
+					card.workSessionId && known && !known.includes(card.workSessionId);
 				const restored: ActivityState = {
 					...state,
 					signedIn: !!owner,
-					cards: state.cards.filter((card) => !expired(card.updatedAt)),
+					cards: withoutExpired(state).map((card) =>
+						deleted(card) ? { ...card, workSessionId: undefined, kept: true } : card,
+					),
 					// A queue saved before a source existed doesn't list it.
 					sources: empty().sources.map((unknown) => {
 						const item = state.sources.find(({ source }) => source === unknown.source) ?? unknown;
@@ -144,13 +217,71 @@ export const activityMainEntry = definePlugin({
 									},
 						),
 				};
-				if (state.runs.length || state.cards.length) store?.set({ state: restored });
+				if (store && (state.runs.length || state.cards.length || Object.keys(state.snoozed).length))
+					writeCheckpoint(store, restored);
 				return restored;
 			}
 			function save(patch: Partial<ActivityState>) {
 				const state = { ...ctx.state, ...patch };
-				store?.set({ agentId: store.get("agentId"), state });
+				if (store) writeCheckpoint(store, state);
 				ctx.setState(state);
+			}
+			/** Tasks being deleted together with their work session. */
+			const removing = new Set<string>();
+			function changeCard(id: string, change: Partial<Card>) {
+				save({
+					cards: ctx.state.cards.map((item) => (item.id === id ? { ...item, ...change } : item)),
+				});
+			}
+			function removeCards(gone: (card: Card) => boolean) {
+				const removed = ctx.state.cards.filter(gone);
+				const ids = new Set(removed.map(({ id }) => id));
+				save({
+					cards: ctx.state.cards.filter(({ id }) => !ids.has(id)),
+					snoozed: withoutSnooze(ids),
+				});
+				alarm.update();
+				return Promise.all(removed.map((card) => attachments.remove(card.attachments)));
+			}
+			function withoutSnooze(ids: ReadonlySet<string>) {
+				return Object.fromEntries(Object.entries(ctx.state.snoozed).filter(([id]) => !ids.has(id)));
+			}
+			/** Ends snoozes, so each item is back where it was. */
+			function wake(ids: readonly string[]) {
+				const ended = new Set(ids.filter((id) => ctx.state.snoozed[id]));
+				if (!ended.size) return;
+				save({
+					cards: ctx.state.cards.map((card) =>
+						ended.has(card.id) && !card.manual ? { ...card, kept: true } : card,
+					),
+					snoozed: withoutSnooze(ended),
+				});
+			}
+			/** The task and work session an id stands for. */
+			function find(id: string) {
+				const card = ctx.state.cards.find((item) => item.id === id && !item.deleted);
+				const sessionId = card ? card.workSessionId : id;
+				const session = workSessions
+					?.getState()
+					.workSessions.find((workSession) => workSession.id === sessionId);
+				if (!card && !session) throw new KernelError("NOT_FOUND", "This item no longer exists.");
+				return { card, session };
+			}
+			function findAttachment(id: string, attachmentId: string) {
+				const found = find(id).card?.attachments?.find((item) => item.id === attachmentId);
+				if (!found) throw new KernelError("NOT_FOUND", "This attachment no longer exists.");
+				return found;
+			}
+			const itemOf = (workSessionId: string) =>
+				ctx.state.cards.find((card) => card.workSessionId === workSessionId)?.id ?? workSessionId;
+			function withoutOldArchives(cards: Card[]) {
+				const old = new Set(
+					cards
+						.filter((card) => card.archivedAt !== undefined && !card.manual)
+						.toSorted((a, b) => b.archivedAt! - a.archivedAt!)
+						.slice(MAX_ARCHIVED_SUGGESTIONS),
+				);
+				return cards.filter((card) => !old.has(card));
 			}
 			function update(source: Source, change: Partial<SourceState>) {
 				save({
@@ -192,15 +323,17 @@ export const activityMainEntry = definePlugin({
 						message: undefined,
 					};
 				});
-				const retained = ctx.state.cards.filter(
-					(card) =>
-						!card.evidence.some((item) =>
-							outcomes.some((o) => o.source === item.source && o.status === "reconnect"),
-						),
+				const retained = withdraw(ctx.state, (source) =>
+					outcomes.some((o) => o.source === source && o.status === "reconnect"),
 				);
 				const complete = outcomes.filter((o) => o.status === "complete").map((o) => o.source);
 				save({
-					cards: reconcile(retained, proposals, complete, unchecked),
+					cards: reconcile(
+						{ cards: retained, snoozed: ctx.state.snoozed },
+						proposals,
+						complete,
+						unchecked,
+					),
 					sources,
 					runs: [{ ...run, finishedAt, outcomes }, ...ctx.state.runs.slice(1)],
 				});
@@ -221,7 +354,7 @@ export const activityMainEntry = definePlugin({
 				failed(ctx.state.runs[0]!, "Check cancelled. Try again.");
 			}
 			async function check() {
-				if (active || !store) return;
+				if (active || !owner || !store) return;
 				const sources = ctx.state.sources.flatMap(({ source, accountId, scopes }) =>
 					accountId ? [{ source, accountId, scopes }] : [],
 				);
@@ -235,7 +368,7 @@ export const activityMainEntry = definePlugin({
 				};
 				active = run.id;
 				save({
-					cards: ctx.state.cards.filter((card) => !expired(card.updatedAt)),
+					cards: withoutExpired(ctx.state),
 					runs: [run, ...ctx.state.runs.filter((previous) => !expired(previous.startedAt))].slice(
 						0,
 						20,
@@ -246,6 +379,12 @@ export const activityMainEntry = definePlugin({
 					background: upcoming(),
 				});
 				scheduler.update();
+				const held = heldCards(ctx.state);
+				const open = openCards(ctx.state);
+				const prior = [
+					...open.filter(({ kept }) => !kept),
+					...open.filter(({ kept }) => kept),
+				].slice(0, MAX_CARDS);
 				try {
 					if (!discovery) throw new KernelError("UNAVAILABLE", "Discovery unavailable.");
 					const result = await discovery.methods.run({
@@ -253,12 +392,22 @@ export const activityMainEntry = definePlugin({
 						agentId: run.agentId,
 						sources,
 						instructions,
-						prior: ctx.state.cards,
+						prior,
+						handled: handledLinks(held).slice(0, 200),
 						workspaces: workspaces(),
 						model: model(),
 					});
 					if (active !== run.id) return;
-					finish(run, result.outcomes, result);
+					// The check says nothing about tasks it was not given, such as one whose snooze just ended.
+					const given = new Set(prior.map(({ id }) => id));
+					const missed = ctx.state.cards.filter(({ id, kept }) => kept && !given.has(id));
+					finish(run, result.outcomes, {
+						proposals: result.proposals,
+						unchecked: [
+							...result.unchecked,
+							...missed.flatMap(({ evidence }) => evidence.map(({ url }) => url)),
+						],
+					});
 				} catch (error) {
 					if (active !== run.id) return;
 					failed(
@@ -284,11 +433,27 @@ export const activityMainEntry = definePlugin({
 						store = checkpoint();
 						ctx.setState(restore());
 						scheduler.update();
+						alarm.update();
 					});
-					system?.subscribe(scheduler.update);
+					system?.subscribe(() => {
+						scheduler.update();
+						alarm.update();
+					});
+					workSessions?.on("updated", ({ before, after }) => {
+						if (after.archived && !before.archived) wake([itemOf(after.id)]);
+					});
+					workSessions?.on("deleted", ({ workSession: { id, archived } }) => {
+						const card = ctx.state.cards.find((item) => item.workSessionId === id);
+						if (!card) return wake([id]);
+						if (removing.has(card.id)) return;
+						changeCard(card.id, {
+							workSessionId: undefined,
+							...(archived ? { archivedAt: Date.now() } : { kept: true }),
+						});
+					});
 					models?.subscribe(scheduler.update);
 					discovery?.on("proposal", ({ id, proposal }) => {
-						if (active === id) save({ cards: reconcile(ctx.state.cards, [proposal], []) });
+						if (active === id) save({ cards: reconcile(ctx.state, [proposal], []) });
 					});
 					discovery?.on("accessReduced", ({ id, source, scopes }) => {
 						if (active !== id) return;
@@ -296,14 +461,14 @@ export const activityMainEntry = definePlugin({
 							sources: ctx.state.sources.map((item) =>
 								item.source === source ? { ...item, scopes } : item,
 							),
-							cards: ctx.state.cards.filter(
-								(card) => !card.evidence.some((item) => item.source === source),
-							),
+							cards: withdraw(ctx.state, (item) => item === source),
 						});
 					});
 					scheduler.update();
+					alarm.update();
 					ctx.onDispose(() => {
 						scheduler.stop();
+						alarm.stop();
 						if (active) void discovery?.methods.cancel({ id: active }).catch(() => {});
 						active = undefined;
 						store = null;
@@ -311,7 +476,7 @@ export const activityMainEntry = definePlugin({
 				},
 				methods: {
 					async connect({ source }) {
-						if (!store || !discovery)
+						if (!owner || !discovery)
 							throw new KernelError("UNAVAILABLE", "Sign in to Kilo to connect a source.");
 						const before = ctx.state.sources.find((item) => item.source === source);
 						if (before?.accountId || before?.status === "authorizing") return;
@@ -350,16 +515,14 @@ export const activityMainEntry = definePlugin({
 							sources: ctx.state.sources.map((item) =>
 								item.source === source ? disconnected(source) : item,
 							),
-							cards: ctx.state.cards.filter(
-								(card) => !card.evidence.some((item) => item.source === source),
-							),
 						});
+						await removeCards((card) => card.evidence.some((item) => item.source === source));
 						await discovery?.methods.disconnect({ source });
 					},
 					refresh: check,
 					cancel,
 					setBackgroundChecks({ enabled }) {
-						if (!store)
+						if (!owner)
 							throw new KernelError("UNAVAILABLE", "Sign in to Kilo to turn on background checks.");
 						const last = ctx.state.runs[0]?.startedAt ?? 0;
 						const nextCheckAt = Math.max(Date.now(), last + CHECK_INTERVAL_MS);
@@ -367,15 +530,95 @@ export const activityMainEntry = definePlugin({
 						scheduler.update();
 					},
 					setWorkspace({ id, workspaceId }) {
-						save({
-							cards: ctx.state.cards.map((card) =>
-								card.id === id ? { ...card, workspaceId, workspaceChosen: true } : card,
-							),
-						});
+						changeCard(id, { workspaceId, workspaceChosen: true });
 					},
-					clear() {
+					async addTask({ title, note, workspaceId, attachments: files }) {
+						const saved = await attachments.save(files);
+						const id = randomUUID();
+						const card: Card = {
+							id,
+							title,
+							why: "",
+							action: "Start session",
+							workspaceId,
+							score: 100,
+							evidence: [],
+							updatedAt: Date.now(),
+							manual: true,
+							...(note && { note }),
+							...(saved.length > 0 && { attachments: saved }),
+						};
+						save({ cards: [card, ...ctx.state.cards] });
+						return { id };
+					},
+					async remove({ id, worktree }) {
+						const { card, session } = find(id);
+						let worktreeError: string | undefined;
+						if (session && workSessions) {
+							// Its task goes too, so it must not return to To-do in between.
+							removing.add(id);
+							try {
+								const result = await workSessions.methods.remove({
+									id: session.id,
+									...(worktree === "delete" && { removeCopy: true }),
+									...(worktree === "keep" && { keepCopy: true }),
+								});
+								if (!result.deleted)
+									throw new KernelError("UNAVAILABLE", "The session was not deleted.");
+								worktreeError = result.copyError;
+							} finally {
+								removing.delete(id);
+							}
+						}
+						if (card && !card.manual) {
+							const cards = ctx.state.cards.map((item) =>
+								item.id === id ? tombstone(item) : item,
+							);
+							save({ cards: withoutOldArchives(cards), snoozed: withoutSnooze(new Set([id])) });
+							alarm.update();
+						} else await removeCards((item) => item.id === id);
+						return worktreeError === undefined ? {} : { worktreeError };
+					},
+					readAttachment: ({ id, attachmentId }) =>
+						attachments.read(findAttachment(id, attachmentId)),
+					async revealAttachment({ id, attachmentId }) {
+						const path = attachments.locate(findAttachment(id, attachmentId));
+						await ctx.domainObjects.get(KernelOs)?.methods.showItemInFolder({ path });
+					},
+					startTask({ id, workSessionId }) {
+						find(id);
+						wake([id]);
+						changeCard(id, { workSessionId, archivedAt: undefined });
+					},
+					snooze({ id, until }) {
+						const { card, session } = find(id);
+						if (session ? session.archived : card?.archivedAt !== undefined)
+							throw new KernelError("VALIDATION", "Restore this item before you snooze it.");
+						if (until !== null && until <= Date.now())
+							throw new KernelError("VALIDATION", "Choose a time in the future.");
+						save({ snoozed: { ...ctx.state.snoozed, [id]: { until } } });
+						alarm.update();
+					},
+					unsnooze({ id }) {
+						wake([id]);
+						alarm.update();
+					},
+					async setArchived({ id, archived }) {
+						const { card, session } = find(id);
+						if (session) await workSessions?.methods.setArchived({ id: session.id, archived });
+						wake([id]);
+						if (card && !session)
+							changeCard(
+								id,
+								archived ? { archivedAt: Date.now() } : { archivedAt: undefined, kept: true },
+							);
+						save({ cards: withoutOldArchives(ctx.state.cards) });
+						alarm.update();
+					},
+					async clear() {
 						cancel();
-						save({ cards: [], runs: [] });
+						save({ runs: [] });
+						await removeCards((card) => !card.manual);
 					},
 				},
 			};

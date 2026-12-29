@@ -30,7 +30,7 @@ examples/
 ├── right-panel-plugin/ @kilo-desktop/example-right-panel example.right-panel: example panels in the shell's right sidebar rail — never bundled
 └── user-plugin/ example.user-hello: a user plugin in plain JavaScript, loaded from the user's plugins folder (not a workspace package)
 plugins/          Bundled plugins, in layers: kernel → kilo.core → kilo.shell → kilo.work-sessions → kilo.chat → features
-├── activity/     @kilo-desktop/plugin-activity kilo.activity: the opt-in cross-workspace queue of work discovered by Kilo from approved sources
+├── activity/     @kilo-desktop/plugin-activity kilo.activity: the opt-in cross-workspace to-do list: work Kilo finds in approved sources, tasks added by hand, and work sessions in progress
 ├── anaconda/     @kilo-desktop/plugin-anaconda kilo.anaconda: the Anaconda account — browser sign-in, the Anaconda API key in the shared Anaconda keyring, its Account settings row — and Anaconda's model catalog for the Local Model Server
 ├── browser/      @kilo-desktop/plugin-browser kilo.browser: Browser panes — web pages, and a workspace's HTML files, in an embedded guest driven through the host's browser
 ├── chat/         @kilo-desktop/plugin-chat  kilo.chat: the chat pane — a work session's chats with the agent, drawn from kilo.core

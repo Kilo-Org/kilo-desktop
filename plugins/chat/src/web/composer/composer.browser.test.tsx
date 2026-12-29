@@ -747,6 +747,26 @@ describe("the composer domain object", () => {
 			.toEqual({ text: "Install this skill" });
 	});
 
+	it("attaches a new chat's files unsent, and says which ones chats can't take", async () => {
+		const host = await renderChat({
+			workSessionsWeb: testWebEntry,
+			workSession: workSession({ id: "wses_a", title: "First" }),
+			pane: agentPane({ id: "pane_a" }),
+		});
+		const composer = host.host.renderer.kernelSdk.domainObjects.get(Composer)!;
+		await composer.methods.startChat({
+			text: "Plan the offsite",
+			workspaceId: null,
+			files: [
+				{ name: "notes.md", mime: "text/markdown", data: btoa("# Notes") },
+				{ name: "tool.bin", mime: "application/octet-stream", data: btoa("\0\x01\x02\0") },
+			],
+		});
+
+		await expect.element(page.getByRole("button", { name: "Remove file" })).toBeInTheDocument();
+		await expect.element(page.getByText("Could not attach tool.bin")).toBeInTheDocument();
+	});
+
 	it("starts a new chat in the active workspace by default", async () => {
 		const host = await renderChat();
 		const composer = host.host.renderer.kernelSdk.domainObjects.get(Composer)!;

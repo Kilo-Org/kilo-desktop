@@ -18,6 +18,7 @@ import {
 	chatPaneObject,
 	Composer,
 	Drafts,
+	type ComposerFile,
 	type ComposerState,
 } from "../contracts";
 import { mentionDirective } from "./composer/mention-codec";
@@ -35,6 +36,12 @@ export interface MountedComposer {
 	readonly focus: () => void;
 	readonly getText: () => string;
 	readonly setText: (text: string) => void;
+	readonly addFiles: (files: readonly File[]) => void;
+}
+
+function toFile({ name, mime, data }: ComposerFile): File {
+	const bytes = Uint8Array.from(atob(data), (char) => char.charCodeAt(0));
+	return new File([bytes], name, { type: mime });
 }
 
 /** Focuses the composer inside `root`, if it shows one. */
@@ -74,6 +81,8 @@ export class ComposerFocus {
 	readonly #written = new Map<string, WrittenDraft>();
 	/** Text given back to a mounted composer that it doesn't show yet, by `draftKey`. */
 	readonly #restoring = new Map<string, string>();
+	/** Files for a new chat's first composer, by work session id. */
+	readonly #files = new Map<string, readonly File[]>();
 	#pending: { workSessionId: string; paneId: string } | undefined;
 	#provider: DomainObjectProvider<typeof Composer> | undefined;
 	#ctx: DomainObjectContext<typeof Composer> | undefined;
@@ -89,7 +98,7 @@ export class ComposerFocus {
 					insert: ({ workSessionId, text }) => this.#insert(ctx, workSessionId, text),
 					insertMention: ({ workSessionId, source, id, label }) =>
 						this.#insert(ctx, workSessionId, mentionDirective({ source, id, label })),
-					startChat: async ({ text, workspaceId }) => {
+					startChat: async ({ text, workspaceId, files }) => {
 						const workSessions = ctx.domainObjects.get(WorkSessions);
 						if (!workSessions) throw new Error("Work sessions aren't available.");
 						const workspace =
@@ -104,6 +113,7 @@ export class ComposerFocus {
 							object: chatPaneObject(chat.id),
 						});
 						this.setDraft(workSession.id, text);
+						if (files?.length) this.#files.set(workSession.id, files.map(toFile));
 						await ctx.domainObjects
 							.get(WorkSessionsWindow)
 							?.methods.openWorkSession({ workSessionId: workSession.id });
@@ -246,6 +256,11 @@ export class ComposerFocus {
 				this.setDraft(workSessionId, unclaimed, paneId);
 				this.setDraft(workSessionId, "");
 			}
+		}
+		const files = workSessionId === null ? undefined : this.#files.get(workSessionId);
+		if (workSessionId !== null && files) {
+			this.#files.delete(workSessionId);
+			composer.addFiles(files);
 		}
 		const pending = this.#pending;
 		if (

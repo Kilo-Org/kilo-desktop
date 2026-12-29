@@ -557,6 +557,15 @@ function ShownComposerRegistration({
 				focus: () => latestFocusRoot.current(),
 				getText: () => aui.composer.getState().text,
 				setText: (next) => aui.composer.setText(next),
+				addFiles: (files) => {
+					for (const file of files) {
+						void aui.composer.addAttachment(file).catch(() =>
+							toast.error(`Could not attach ${file.name}`, {
+								description: "Chats accept images, PDFs and text files.",
+							}),
+						);
+					}
+				},
 			}),
 		[aui, focus, paneId, workSessionId, latestFocusRoot],
 	);

@@ -111,6 +111,7 @@ it("excludes previous private work before the model sees a reduced grant", async
 			...request,
 			sources: [{ source: "slack", accountId: "slack-1", scopes: [...scopes, "search:read.im"] }],
 			prior: [privateCard],
+			handled: privateCard.evidence,
 		},
 		{
 			signal: new AbortController().signal,
@@ -122,7 +123,7 @@ it("excludes previous private work before the model sees a reduced grant", async
 			grant: async () => ({ token: "token", accountId: "slack-1", label: "Workspace", scopes }),
 			async run({ loadTools, prompt }) {
 				const tools = await loadTools();
-				expect(JSON.parse(prompt()).prior).toEqual([]);
+				expect(JSON.parse(prompt())).toMatchObject({ prior: [], handled: [] });
 				await tools[0]!.execute({});
 				return { proposals: [], outcomes: [{ source: "slack", status: "complete" }] };
 			},
@@ -130,6 +131,20 @@ it("excludes previous private work before the model sees a reduced grant", async
 	);
 	expect(refresh).toHaveBeenCalledWith("slack", scopes);
 	expect(result.outcomes[0]?.status).toBe("complete");
+});
+
+it("tells the agent which links are handled, from connected sources only", async () => {
+	const run = vi.fn<(prompt: string) => void>();
+	const read = { source: "github" as const, url: pull };
+	await together(
+		{ github: pull },
+		[],
+		[],
+		{},
+		{ handled: [read, { source: "jira", url: issue }] },
+		run,
+	);
+	expect(JSON.parse(run.mock.calls[0]![0]).handled).toEqual([pull]);
 });
 
 it("publishes only proposals backed by a successful read from this run", async () => {
@@ -395,7 +410,11 @@ function together(
 	links: [string, string][],
 	cited: DiscoverySource[],
 	github: Partial<DiscoveryGateway> = {},
-	extra: { linkedGithubUrl?: string; prior?: DiscoveryRequest["prior"] } = {},
+	extra: {
+		linkedGithubUrl?: string;
+		prior?: DiscoveryRequest["prior"];
+		handled?: DiscoveryRequest["handled"];
+	} = {},
 	onPrompt: (prompt: string) => void = () => {},
 ) {
 	const sources = Object.keys(urls) as DiscoverySource[];
@@ -404,6 +423,7 @@ function together(
 		{
 			...request,
 			prior: extra.prior ?? [],
+			handled: extra.handled,
 			sources: sources.map((source) => ({ source, accountId: "account-1", scopes: [] })),
 		},
 		{

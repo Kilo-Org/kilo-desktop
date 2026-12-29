@@ -1,4 +1,4 @@
-import type { WorkSession } from "../../contracts";
+import type { WorkSession, WorkSessionStatusId } from "../../contracts";
 import { directoryBasename } from "../shared/directory";
 
 type SessionStatusType = "busy" | "retry" | "idle";
@@ -63,7 +63,7 @@ export function deriveSessionRowState(
 	return null;
 }
 
-export type SessionStatus = Exclude<SessionRowState, null> | "archived" | "idle";
+export type SessionStatus = WorkSessionStatusId;
 
 /**
  * One status per session, as a board card shows it: live states that need

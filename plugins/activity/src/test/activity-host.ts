@@ -6,6 +6,8 @@ import {
 	KernelOs,
 	type PluginSdk,
 } from "@kilo-desktop/kernel";
+import type { ChatSummary } from "@kilo-desktop/plugin-core/contracts";
+import type { WorkSession } from "@kilo-desktop/plugin-work-sessions/contracts";
 import { CHAT_DEFINITIONS, Composer } from "@kilo-desktop/plugin-chat/contracts";
 import chatManifest from "@kilo-desktop/plugin-chat/plugin.json";
 import { renderWorkSessions, workspace } from "@kilo-desktop/plugin-work-sessions/testing";
@@ -14,9 +16,26 @@ import manifest from "../../plugin.json";
 import { ACTIVITY_DEFINITIONS, type ActivityState, Tasks } from "../contracts";
 import { activityWebEntry } from "../web";
 
+type Methods = DomainObjectMethodImpls<typeof Tasks>;
+/** A 1×1 PNG. */
+export const PIXEL =
+	"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+
 export async function renderActivity(
 	initial: Partial<ActivityState> = {},
-	{ chat = true, workspaces = ["Example App", "Website"] } = {},
+	{
+		chat = true,
+		workspaces = ["Example App", "Website"],
+		workSessions = [],
+		chats = [],
+		localStorage = {},
+	}: {
+		readonly chat?: boolean;
+		readonly workspaces?: readonly string[];
+		readonly workSessions?: readonly WorkSession[];
+		readonly chats?: readonly ChatSummary[];
+		readonly localStorage?: Record<string, string>;
+	} = {},
 ) {
 	const startChat = vi.fn<DomainObjectMethodImpls<typeof Composer>["startChat"]>(() => ({
 		workSessionId: "wses_1",
@@ -48,9 +67,24 @@ export async function renderActivity(
 		setBackgroundChecks: vi.fn(),
 		clear: vi.fn(),
 		setWorkspace: vi.fn(),
+		addTask: vi.fn<Methods["addTask"]>(() => ({ id: "added" })),
+		remove: vi.fn<Methods["remove"]>(() => ({})),
+		readAttachment: vi.fn<Methods["readAttachment"]>(() => ({
+			name: "menu.png",
+			mime: "image/png",
+			data: PIXEL,
+		})),
+		revealAttachment: vi.fn(),
+		startTask: vi.fn(),
+		snooze: vi.fn(),
+		unsnooze: vi.fn(),
+		setArchived: vi.fn(),
 	};
 	let tasks!: DomainObjectProvider<typeof Tasks>;
-	const { host } = await renderWorkSessions({
+	const { host, window } = await renderWorkSessions({
+		workSessions,
+		chats,
+		localStorage,
 		workspaces: workspaces.map((name) => workspace(name, name)),
 		activeWorkspaceId: workspaces.at(-1) ?? null,
 		flags: { activity: true },
@@ -84,6 +118,7 @@ export async function renderActivity(
 								cards: [],
 								runs: [],
 								background: { enabled: false },
+								snoozed: {},
 								...initial,
 							},
 							methods,
@@ -94,6 +129,7 @@ export async function renderActivity(
 		],
 	});
 	return {
+		window,
 		methods,
 		openExternal,
 		startChat,

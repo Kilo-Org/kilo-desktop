@@ -146,6 +146,16 @@ export interface WorkSessionGlyphProps extends WorkSessionRendererProps {
 	readonly decorative?: boolean;
 }
 
+/** What a work session's status label tells apart. */
+export type WorkSessionStatusId = "approval" | "input" | "working" | "done" | "idle" | "archived";
+
+export interface WorkSessionStatusProps extends WorkSessionRendererProps {
+	/** The view's own words for a status, where the session list's don't fit it. */
+	readonly labels?: Partial<Record<WorkSessionStatusId, string>>;
+	/** `badge` puts the status in a pill tinted by what it asks of the person. */
+	readonly variant?: "text" | "badge";
+}
+
 export interface WorkSessionDecorationsProps extends WorkSessionRendererProps {
 	readonly slot: WorkSessionDecorationSlot;
 	/** Passed to each decoration; see {@link WorkSessionDecorationProps.interactive}. */
@@ -172,7 +182,7 @@ export interface WorkSessionMenuProps extends WorkSessionRendererProps {
  */
 export interface WorkSessionRenderers {
 	readonly Glyph: ComponentType<WorkSessionGlyphProps>;
-	readonly Status: ComponentType<WorkSessionRendererProps>;
+	readonly Status: ComponentType<WorkSessionStatusProps>;
 	readonly Decorations: ComponentType<WorkSessionDecorationsProps>;
 	readonly Menu: ComponentType<WorkSessionMenuProps>;
 }

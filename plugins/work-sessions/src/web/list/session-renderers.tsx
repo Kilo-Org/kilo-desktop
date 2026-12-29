@@ -7,6 +7,7 @@ import {
 	useExtensions,
 	useKernel,
 } from "@kilo-desktop/kernel/web";
+import { Badge } from "@kilo-desktop/ui/components/badge";
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
 import {
@@ -18,8 +19,9 @@ import {
 	type WorkSessionDecorationsProps,
 	type WorkSessionGlyphProps,
 	type WorkSessionMenuProps,
-	type WorkSessionRendererProps,
 	type WorkSessionRenderers,
+	type WorkSessionStatusId,
+	type WorkSessionStatusProps,
 } from "../../contracts";
 import { lastVisitedOf, useLastVisits } from "../attention/last-visited";
 import { useChats } from "../attention/live-activity";
@@ -132,16 +134,37 @@ function SessionGlyph({ workSession: session, decorative = false }: WorkSessionG
 	);
 }
 
-function SessionStatusLabel({ workSession: session }: WorkSessionRendererProps) {
+const STATUS_BADGE_CLASS_NAME: Record<WorkSessionStatusId, string> = {
+	approval: "bg-warning-surface text-warning-foreground",
+	input: "bg-warning-surface text-warning-foreground",
+	working: "bg-info-surface text-info-foreground",
+	done: "bg-success-surface text-success-foreground",
+	idle: "bg-muted text-muted-foreground",
+	archived: "bg-muted text-muted-foreground",
+};
+
+function SessionStatusLabel({
+	workSession: session,
+	labels,
+	variant = "text",
+}: WorkSessionStatusProps) {
 	const { rowState } = useSessionRowState(session);
 	const status = sessionStatus(session.archived, rowState);
 	const { label, className } =
 		status === "archived" || status === "idle"
 			? { label: SESSION_LIST_STATUS_LABELS[status], className: "" }
 			: SESSION_ROW_STATE_LABELS[status];
+	const text = labels?.[status] ?? label;
+	const attributes = { "data-qa-id": "session-status", "data-status": status };
+	if (variant === "badge")
+		return (
+			<Badge {...attributes} className={cn("h-6 px-2.5", STATUS_BADGE_CLASS_NAME[status])}>
+				{text}
+			</Badge>
+		);
 	return (
-		<span data-qa-id="session-status" data-status={status} className={cn("truncate", className)}>
-			{label}
+		<span {...attributes} className={cn("truncate", className)}>
+			{text}
 		</span>
 	);
 }

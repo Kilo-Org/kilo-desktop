@@ -329,6 +329,15 @@ export const composerStateSchema = z.object({
 });
 export type ComposerState = z.output<typeof composerStateSchema>;
 
+/** A file for a new chat's composer to start with. */
+export const composerFileSchema = z.object({
+	name: z.string().min(1),
+	mime: z.string(),
+	/** Its contents, base64. */
+	data: z.string(),
+});
+export type ComposerFile = z.output<typeof composerFileSchema>;
+
 const workSessionTarget = z.object({
 	/** The window's open work session when absent. */
 	workSessionId: z.string().min(1).optional(),
@@ -363,7 +372,12 @@ export const Composer = defineDomainObject({
 			nothing,
 		),
 		startChat: method(
-			z.object({ text: z.string(), workspaceId: z.string().min(1).nullable().optional() }),
+			z.object({
+				text: z.string(),
+				workspaceId: z.string().min(1).nullable().optional(),
+				/** Attached unsent beside the text; kept only in this window until they are sent. */
+				files: z.array(composerFileSchema).optional(),
+			}),
 			z.object({ workSessionId: z.string() }),
 		),
 	},

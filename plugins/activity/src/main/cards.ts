@@ -4,10 +4,11 @@ import {
 	MAX_EVIDENCE,
 	type DiscoverySuggestion,
 } from "@kilo-desktop/plugin-core/contracts";
-import type { Card, Source } from "../contracts";
+import type { ActivityState, Card, Source } from "../contracts";
 
 type Evidence = DiscoverySuggestion["evidence"];
-const MAX_CARDS = 10;
+/** As many suggestions as To-do holds, and as a check rereads. */
+export const MAX_CARDS = 10;
 
 /** Whether it cites an issue or pull request, not only the message asking for it. */
 const citesWork = (evidence: Evidence) => evidence.some(({ source }) => source !== "slack");
@@ -35,14 +36,90 @@ function lacksPreview(item: DiscoverySuggestion["evidence"][number]) {
 	return (item.source === "jira" && !item.issue) || (item.source === "github" && !item.item);
 }
 
+/** Tasks that are no longer open suggestions. Checks leave them alone and don't suggest them again. */
+export function heldCards({ cards, snoozed }: Pick<ActivityState, "cards" | "snoozed">): Card[] {
+	return cards.filter(
+		(card) =>
+			card.manual || card.workSessionId || card.archivedAt !== undefined || snoozed[card.id],
+	);
+}
+
+/** Suggestions the person has done nothing with yet. */
+export function openCards(state: Pick<ActivityState, "cards" | "snoozed">): Card[] {
+	const held = new Set(heldCards(state));
+	return state.cards.filter((card) => !held.has(card));
+}
+
+/** The links a check can leave out. A message can ask for more, so it counts only on its own. */
+export function handledLinks(held: readonly Card[]) {
+	return held.flatMap(({ evidence }) => {
+		const work = evidence.filter(({ source }) => source !== "slack");
+		return (work.length ? work : evidence).map(({ source, url }) => ({ source, url }));
+	});
+}
+
+/** What a suggestion still asks for beyond the held tasks, or null when they cover it. */
+function beyond(held: readonly Card[], proposal: DiscoverySuggestion): DiscoverySuggestion | null {
+	const related = held.filter((card) => sameTask(card.evidence, proposal.evidence));
+	if (!related.length) return proposal;
+	const handled = new Set(related.flatMap(({ evidence }) => evidence.flatMap(evidenceLinks)));
+	const evidence = proposal.evidence.filter(
+		({ source, url }) => source === "slack" || !handled.has(url),
+	);
+	const wholeRequest = related.some((card) => !citesWork(card.evidence));
+	return wholeRequest || !citesWork(evidence) ? null : { ...proposal, evidence };
+}
+
+/**
+ * Drops open suggestions that rely on a source whose access was withdrawn. Held tasks
+ * record what the person decided, so they stay, without what was copied from the source.
+ */
+export function withdraw(
+	state: Pick<ActivityState, "cards" | "snoozed">,
+	withdrawn: (source: Source) => boolean,
+): Card[] {
+	const held = new Set(heldCards(state));
+	return state.cards.flatMap((card) => {
+		if (!card.evidence.some(({ source }) => withdrawn(source))) return [card];
+		if (!held.has(card)) return [];
+		const { message, ...rest } = card;
+		return {
+			...rest,
+			...(message && !withdrawn("slack") && { message }),
+			evidence: card.evidence.map((item) =>
+				withdrawn(item.source) ? { ...item, issue: undefined, item: undefined } : item,
+			),
+		};
+	});
+}
+
+/** What is kept of a deleted suggestion: its links, and nothing copied from the source. */
+export function tombstone({ id, action, evidence, score }: Card): Card {
+	const now = Date.now();
+	return {
+		id,
+		title: "Deleted task",
+		why: "",
+		action,
+		workspaceId: null,
+		score,
+		evidence: evidence.map((item) => ({ ...item, issue: undefined, item: undefined })),
+		updatedAt: now,
+		archivedAt: now,
+		deleted: true,
+	};
+}
+
 /** A failed source keeps its last checkpoint. A completed one drops the tasks it reread and left out. */
 export function reconcile(
-	cards: Card[],
-	proposals: DiscoverySuggestion[],
+	state: Pick<ActivityState, "cards" | "snoozed">,
+	suggestions: DiscoverySuggestion[],
 	completed: Source[],
 	unchecked: string[] = [],
 ): Card[] {
-	const remaining = new Set(cards);
+	const held = heldCards(state);
+	const remaining = new Set(openCards(state));
+	const proposals = suggestions.flatMap((suggestion) => beyond(held, suggestion) ?? []);
 	const checked = new Set(completed);
 	const unread = new Set(unchecked);
 	const updates: Card[] = [];
@@ -81,6 +158,7 @@ export function reconcile(
 			...proposal,
 			...(message && { message }),
 			...(chosen && { workspaceId: chosen.workspaceId, workspaceChosen: true }),
+			...(matches.some(({ kept }) => kept) && { kept: true }),
 			id: matches[0]?.id ?? randomUUID(),
 			updatedAt: Date.now(),
 			evidence: [...evidence.values()].slice(-MAX_EVIDENCE),
@@ -93,5 +171,7 @@ export function reconcile(
 		)
 		.sort(byScore);
 	// What this check found comes first: a task nobody rechecked only fills a free place.
-	return [...updates, ...unconfirmed].slice(0, MAX_CARDS).sort(byScore);
+	const open = [...updates, ...unconfirmed];
+	const places = open.filter(({ kept }) => !kept).slice(0, MAX_CARDS);
+	return [...open.filter(({ kept }) => kept), ...places].sort(byScore).concat(held);
 }

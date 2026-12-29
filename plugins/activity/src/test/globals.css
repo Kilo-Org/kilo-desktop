@@ -5,6 +5,9 @@
 @source "../../../work-sessions/src";
 @source "../web";
 
+/* As in shadcn/tailwind.css, which the app imports: tabs stack by this variant. */
+@custom-variant data-horizontal (&[data-orientation="horizontal"]);
+
 :root {
 	--shell-titlebar-height: 2.5rem;
 	--window-controls-width: 0px;

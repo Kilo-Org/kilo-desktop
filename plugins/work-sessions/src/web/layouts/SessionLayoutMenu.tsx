@@ -268,21 +268,26 @@ function ClosingPanes({
 	);
 }
 
-/** One layout action at a time, with its failure kept for the open dialog or a toast. */
+/** Runs layout actions, blocking ones one at a time, with a failure kept for the open dialog or a toast. */
 function useLayoutAction() {
 	const [pending, setPending] = useState(false);
 	const [error, setError] = useState<string | null>(null);
-	const run = (operation: () => Promise<unknown>, onSuccess?: () => void) => {
+	const settle = (operation: () => Promise<unknown>, onSuccess?: () => void) => {
 		setError(null);
-		setPending(true);
-		void operation()
-			.then(
-				() => onSuccess?.(),
-				(reason: unknown) => setError(messageOf(reason, "The layout action failed.")),
-			)
-			.finally(() => setPending(false));
+		return operation().then(
+			() => onSuccess?.(),
+			(reason: unknown) => setError(messageOf(reason, "The layout action failed.")),
+		);
 	};
-	return { pending, error, setError, run };
+	const run = (operation: () => Promise<unknown>, onSuccess?: () => void) => {
+		setPending(true);
+		void settle(operation, onSuccess).finally(() => setPending(false));
+	};
+	/** For quick, repeatable changes: disabling every control while they save reads as a flicker. */
+	const runWithoutBlocking = (operation: () => Promise<unknown>, onSuccess?: () => void) => {
+		void settle(operation, onSuccess);
+	};
+	return { pending, error, setError, run, runWithoutBlocking };
 }
 
 /**
@@ -551,10 +556,7 @@ export function SessionLayoutMenu({ workSession }: { readonly workSession: WorkS
 							if (!open && !pending) closeManage();
 						}}
 					>
-						<DialogContent
-							className="max-h-[90vh] overflow-y-auto sm:max-w-lg"
-							showCloseButton={!pending}
-						>
+						<DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
 							<DialogHeader>
 								<DialogTitle>Manage layouts</DialogTitle>
 								<DialogDescription>
@@ -596,7 +598,7 @@ export function SessionLayoutMenu({ workSession }: { readonly workSession: WorkS
 																	data-qa-id={`chat-layout-set-default-${preset.id}`}
 																	disabled={pending}
 																	onClick={() =>
-																		action.run(
+																		action.runWithoutBlocking(
 																			() =>
 																				methods.setDefault({
 																					id: isDefault ? null : preset.id,
@@ -718,7 +720,9 @@ export function SessionLayoutMenu({ workSession }: { readonly workSession: WorkS
 								</ItemGroup>
 							</div>
 							{errorAlert}
-							{pending ? <p role="status">Updating layouts...</p> : null}
+							<p role="status" className="sr-only">
+								{pending ? "Updating layouts..." : null}
+							</p>
 							<DialogFooter>
 								<Button
 									data-qa-id="chat-layout-manage-close"

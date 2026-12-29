@@ -100,7 +100,7 @@ describe("the composer's pickers", () => {
 				model: { providerID: "acme", modelID: "deep-2" },
 			});
 		await expect
-			.poll(() => host.core.models().state.preferences.byAgent.plan)
+			.poll(() => host.core.modelPreferences().state.byAgent.plan)
 			.toEqual({ aiProviderId: "acme", modelId: "deep-2" });
 	});
 
@@ -149,11 +149,10 @@ describe("the composer's pickers", () => {
 
 		host.core.calls.refreshModels.mockImplementation(() => {
 			const models = host.core.models();
-			const aiProviders = host.core.aiProviders();
-			aiProviders.setState({
-				ready: true,
-				byId: {
-					...aiProviders.state.byId,
+			models.setState({
+				...models.state,
+				aiProviders: {
+					...models.state.aiProviders,
 					stub: {
 						id: "stub",
 						name: "Stub",
@@ -163,9 +162,6 @@ describe("the composer's pickers", () => {
 						canDisconnect: true,
 					},
 				},
-			});
-			models.setState({
-				...models.state,
 				models: {
 					...models.state.models,
 					"stub/m1": {

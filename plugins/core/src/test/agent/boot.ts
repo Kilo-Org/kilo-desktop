@@ -192,24 +192,22 @@ export async function bootAgent(options: BootOptions = {}): Promise<BootedAgent>
 					initialState: {
 						ready: true,
 						followingAccount: false,
+						aiProviders: {},
 						models: seeded,
 						defaults: {},
-						preferences: {
-							byAgent: {},
-							variants: {},
-							recent: [],
-							favorites: [],
-							autoFreeModels: false,
-						},
 						gatewayCatalog: { details: [], fetchedAt: null },
 					},
 					methods: {
 						refresh: async () => {},
 						refreshGatewayCatalog: async () => {},
-						remember: async () => {},
-						recordRecent: async () => {},
-						setFavorite: async () => {},
-						setAutoFreeModels: async () => {},
+						connectAiProvider: async () => {},
+						authorizeAiProviderOAuth: async () => ({ url: "", instructions: "", method: "auto" }),
+						completeAiProviderOAuth: async () => {},
+						cancelAiProviderOAuth: async () => {},
+						disconnectAiProvider: async () => {},
+						saveCustomAiProvider: async () => {},
+						customAiProvider: async () => null,
+						presentEnv: async () => ({ names: [] }),
 					},
 				}));
 			}

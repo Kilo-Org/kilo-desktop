@@ -2,7 +2,7 @@ import type { DomainObjectHandle, PluginSdk } from "@kilo-desktop/kernel";
 import {
 	Chats,
 	defineTool,
-	AiProviders,
+	ModelPreferences,
 	Models,
 	Tool,
 	type ToolCallContext,
@@ -279,7 +279,7 @@ export function activateAgentTools(sdk: PluginSdk): void {
 
 				const choices = modelChoices(
 					sdk.domainObjects.get(Models)?.getState(),
-					sdk.domainObjects.get(AiProviders)?.getState(),
+					sdk.domainObjects.get(ModelPreferences)?.getState(),
 				);
 				const resolvedModel = resolveAgentModel(choices, {
 					model: input.model,

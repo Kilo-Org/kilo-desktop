@@ -87,14 +87,14 @@ that code belongs in the method.
 
 ### Shaping chats and Kilo (main)
 
-| Extension point                | Kind | Use it to                                                                                                                                                              |
-| ------------------------------ | ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `kilo.core/chat-config`        | A    | `configure({ chatId, directory, workSessionId, workspaceId })` → `{ disableTools, instructions, permissions }` for a chat                                              |
-| `kilo.core/tool-approval`      | D    | Answer `"proceed"`, `{ ask }` or `{ reject }` per tool when a chat is created (`input` undefined): ask adds an ask rule, reject a deny rule; fails closed              |
-| `kilo.core/ai-provider-source` | A    | Add an AI provider entry (and the env it refers to) to Kilo's config                                                                                                   |
-| `kilo.core/mcp-server`         | A    | Add an MCP server to Kilo: static `{ command, args, env }` in metadata (`${resources}` is resolved by the kernel to the contributor's own folder) or an implementation |
-| `kilo.core/agent-extension`    | A    | Add an agent, command, skill folder or Kilo plugin to Kilo, all data in metadata (`${resources}` is resolved by the kernel to the contributor's own folder)            |
-| `kilo.core/server-env`         | A    | Give the Kilo server process environment variables (`read()`, optional `subscribe`); `PATH`, proxies and `KILO_`/`XDG_`/loader variables are never taken               |
+| Extension point             | Kind | Use it to                                                                                                                                                              |
+| --------------------------- | ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `kilo.core/chat-config`     | A    | `configure({ chatId, directory, workSessionId, workspaceId })` → `{ disableTools, instructions, permissions }` for a chat                                              |
+| `kilo.core/tool-approval`   | D    | Answer `"proceed"`, `{ ask }` or `{ reject }` per tool when a chat is created (`input` undefined): ask adds an ask rule, reject a deny rule; fails closed              |
+| `kilo.core/ai-provider`     | A    | Add an AI provider entry (and the env it refers to) to Kilo's config                                                                                                   |
+| `kilo.core/mcp-server`      | A    | Add an MCP server to Kilo: static `{ command, args, env }` in metadata (`${resources}` is resolved by the kernel to the contributor's own folder) or an implementation |
+| `kilo.core/agent-extension` | A    | Add an agent, command, skill folder or Kilo plugin to Kilo, all data in metadata (`${resources}` is resolved by the kernel to the contributor's own folder)            |
+| `kilo.core/server-env`      | A    | Give the Kilo server process environment variables (`read()`, optional `subscribe`); `PATH`, proxies and `KILO_`/`XDG_`/loader variables are never taken               |
 
 ## How tool calls look (`kilo.chat/tool-renderer`)
 
@@ -381,6 +381,6 @@ Session page does). kilo.chat may be absent — hide such actions when
 `sdk.domainObjects.get(Composer)` is null. Unsent text lives in
 `kilo.chat/drafts`.
 
-The model picker reads kilo.core's `kilo.core/models` and `kilo.core/ai-providers`. A local model server
+The model picker reads kilo.core's `kilo.core/models` and `kilo.core/model-preferences`. A local model server
 also contributes to `kilo.chat/model-source`: its rail in the picker, starting
 it, and loading a model before a prompt.

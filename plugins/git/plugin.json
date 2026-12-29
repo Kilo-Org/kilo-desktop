@@ -9,7 +9,7 @@
 	"requires": {
 		"kilo.core/chats": "optional",
 		"kilo.core/generation": "optional",
-		"kilo.core/models": "optional",
+		"kilo.core/model-preferences": "optional",
 		"kilo.core/server": "optional",
 		"kilo.core/tool": "optional",
 		"kilo.work-sessions/workspaces": "optional",

@@ -9,10 +9,10 @@ import {
 	SIGN_IN_REQUIRED_TOOL_ERROR_CODE,
 	Tool,
 	toolWireName,
+	type ModelsState,
 } from "@kilo-desktop/plugin-core/contracts";
 
 import { chatPaneObject, McpApp, ToolRenderer, type ToolRendererProps } from "../../contracts";
-import type { ModelChoices } from "../../shared/agent-models";
 import { agentPane, chatSummary } from "../../test/chat-host";
 import {
 	assistantMessage,
@@ -803,7 +803,7 @@ describe("tools that need sign-in", () => {
 	});
 
 	/** kilo.core's models when Kilo's gateway offers only `modelId`, its default. */
-	const kiloModels = (modelId: string): ModelChoices => ({
+	const kiloModels = (modelId: string): ModelsState => ({
 		...TEST_MODELS,
 		aiProviders: {
 			kilo: {

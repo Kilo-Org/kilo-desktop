@@ -22,10 +22,6 @@
 	],
 	"entities": [
 		{
-			"id": "ai-provider",
-			"description": "An AI provider, keyed by its id."
-		},
-		{
 			"id": "chat",
 			"description": "A Kilo chat (a Kilo session), keyed by its session id."
 		},
@@ -77,16 +73,15 @@
 			"description": "One-shot structured calls: commit messages, PR text, branch names."
 		},
 		{
-			"id": "ai-providers",
-			"home": "main",
-			"description": "The AI providers the app can use, and connecting to them.",
-			"entity": "kilo.core/ai-provider"
-		},
-		{
 			"id": "models",
 			"home": "main",
-			"description": "Available models, the preferred model, favourites, recent models and the gateway catalog.",
+			"description": "The models the app can use, the AI providers they come from and the gateway catalog.",
 			"entity": "kilo.core/model"
+		},
+		{
+			"id": "model-preferences",
+			"home": "main",
+			"description": "Which models the person likes to use: preferred, favourite and recent ones."
 		},
 		{
 			"id": "external-apps",
@@ -101,7 +96,7 @@
 	],
 	"extensionPoints": [
 		{
-			"id": "ai-provider-source",
+			"id": "ai-provider",
 			"kind": "additive",
 			"description": "An AI provider entry in Kilo's config."
 		},

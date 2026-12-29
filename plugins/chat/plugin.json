@@ -9,8 +9,8 @@
 	"requires": {
 		"kilo.core/server": "optional",
 		"kilo.core/chats": "optional",
-		"kilo.core/ai-providers": "optional",
 		"kilo.core/models": "optional",
+		"kilo.core/model-preferences": "optional",
 		"kilo.core/account": "optional",
 		"kilo.core/tool": "optional",
 		"kilo.core/tool-approval": "optional",

@@ -1,42 +1,49 @@
 import {
+	KERNEL_OWNER,
 	KernelError,
-	mainHost,
+	type DomainObjectCaller,
 	type DomainObjectContext,
 	type PluginSdk,
 } from "@kilo-desktop/kernel";
 
 import {
-	AiProviderSourcePoint,
+	AiProviderPoint,
+	CORE_PLUGIN_ID,
+	KILO_AI_PROVIDER_ID,
 	KiloAccount,
 	KiloServer,
 	Models,
+	ServerEnv,
 	type AccountState,
 	type ModelsState,
 } from "../../contracts";
 import { mapAiProviderList } from "./ai-provider-list";
-import { provideAiProviders } from "./ai-providers";
 import {
-	contributedAiProviders,
-	contributedContextWindows,
-	contributedProviderInfo,
-	providerResolutionEnv,
-} from "./contributed-ai-providers";
+	authorizeAiProviderOAuth,
+	completeAiProviderOAuth,
+	connectAiProvider,
+	disconnectAiProvider,
+	readCustomAiProvider,
+	saveCustomAiProvider,
+} from "./ai-provider-mutations";
 import { fetchGatewayModelDetails, GATEWAY_CATALOG_FRESH_MS } from "./gateway-catalog";
 import type { CreateKiloModelsClient, KiloModelsClient } from "./kilo-models-client";
-import { openModelPreferences, type SavedPreferenceSources } from "./preferences";
+import { activateModelPreferences, type SavedPreferenceSources } from "./model-preferences";
+import { presentEnvNames } from "./present-env";
+import { sanitizeContributedEnv, scrubInheritedServerEnv } from "../server-env-policy";
 
 /**
- * The `kilo.core/models` domain object: every model the app can use and the
- * user's choices among them. It also reads for `kilo.core/ai-providers`
- * (`ai-providers.ts`), since one read of the Kilo server answers for both; the
- * AI providers are updated first, so a model's is always there before it is.
+ * The `kilo.core/models` domain object: the models the app can use and the AI
+ * providers they come from. `activateModels` also provides
+ * `kilo.core/model-preferences` (`model-preferences.ts`), which shares
+ * nothing with it but the models' keys.
  *
  * AI providers and models are read from the running Kilo server
  * (`provider.list` and the user's global config), through kilo.core's own
  * `kilo.core/server` connection. Reads happen when the server becomes ready,
  * on `refresh()`, after this area's own mutations, when the signed-in
  * account or its organisation changes (`kilo.core/account`, optional) and
- * when `kilo.core/ai-provider-source` contributions change. Reads never overlap:
+ * when `kilo.core/ai-provider` contributions change. Reads never overlap:
  * a trigger during a read runs one more read after it, so the last state
  * always reflects the latest trigger. Automatic reads only use a server
  * that is already ready; `refresh()` and mutations start it. A list with no
@@ -50,8 +57,12 @@ import { openModelPreferences, type SavedPreferenceSources } from "./preferences
  * stays set. Chat waits on it so a turn isn't sent with a model only the
  * previous account was offered.
  *
- * Preferences live in kilo.core's kv (see `preferences.ts`); the gateway
- * catalog is public presentation data, read on demand and shared by every
+ * Mutations hand credentials to Kilo, so they (and `customAiProvider`,
+ * `presentEnv`) are refused to every caller but kilo.core, kilo.shell and
+ * the main kernel. Kilo's gateway and plugin-contributed AI providers are
+ * managed elsewhere (the account, the contributing plugin) and refused too.
+ *
+ * The gateway catalog is public presentation data, read on demand and shared by every
  * window, with concurrent refreshes sharing one read.
  */
 
@@ -69,7 +80,34 @@ export interface ModelsOptions {
 	readonly emptyListRetryMs?: number;
 }
 
+/** The plugins besides kilo.core that may change AI provider credentials. */
+const CREDENTIAL_CALLERS: ReadonlySet<string> = new Set([CORE_PLUGIN_ID, "kilo.shell"]);
+
 const EMPTY_LIST_RETRIES = 5;
+
+function stringEnv(value: unknown): Record<string, string> | undefined {
+	if (!value || typeof value !== "object") return undefined;
+	const entries: [string, string][] = [];
+	for (const [name, item] of Object.entries(value)) {
+		if (typeof item === "string") entries.push([name, item]);
+	}
+	return entries.length > 0 ? Object.fromEntries(entries) : undefined;
+}
+
+function assertCredentialCaller(caller: DomainObjectCaller): void {
+	if (CREDENTIAL_CALLERS.has(caller.pluginId)) return;
+	if (caller.pluginId === KERNEL_OWNER && caller.process === "main") return;
+	throw new KernelError(
+		"PERMISSION_DENIED",
+		"Only kilo.core and kilo.shell manage AI provider credentials.",
+	);
+}
+
+function explainOAuthFailure(error: unknown, fallback: string): never {
+	if (error instanceof KernelError) throw error;
+	const message = error instanceof Error && error.message ? error.message : fallback;
+	throw new KernelError("BUSINESS", message, { cause: error });
+}
 
 interface AccountKey {
 	readonly signedIn: boolean | null;
@@ -91,11 +129,7 @@ function accountKey(state: AccountState, previous: AccountKey | undefined): Acco
 export async function activateModels(sdk: PluginSdk, options: ModelsOptions): Promise<void> {
 	const now = options.now ?? Date.now;
 	const emptyListRetryMs = options.emptyListRetryMs ?? 1_000;
-	const preferences = await openModelPreferences(
-		mainHost(sdk).storage,
-		options.savedPreferences ?? {},
-		sdk.logger,
-	);
+	await activateModelPreferences(sdk, options.savedPreferences ?? {});
 
 	let gatewayRead: Promise<void> | undefined;
 	let reading: Promise<void> | undefined;
@@ -107,23 +141,28 @@ export async function activateModels(sdk: PluginSdk, options: ModelsOptions): Pr
 	/** Counts changes of signed-in account or organisation, to tell which read settles one. */
 	let accountChanges = 0;
 	let emptyListTimer: ReturnType<typeof setTimeout> | undefined;
-	sdk.onDispose(() => clearTimeout(emptyListTimer));
+	const oauthControllers = new Map<string, AbortController>();
+	const abortOAuth = (aiProviderId: string) => {
+		const controller = oauthControllers.get(aiProviderId);
+		if (!controller) return;
+		oauthControllers.delete(aiProviderId);
+		controller.abort();
+	};
+	sdk.onDispose(() => {
+		clearTimeout(emptyListTimer);
+		for (const controller of oauthControllers.values()) controller.abort();
+		oauthControllers.clear();
+	});
 
 	const initialState: ModelsState = {
 		ready: false,
 		followingAccount: false,
+		aiProviders: {},
 		models: {},
 		defaults: {},
-		preferences: preferences.snapshot(),
 		gatewayCatalog: { details: [], fetchedAt: null },
 	};
 
-	const aiProviders = provideAiProviders(sdk, {
-		connect: connectClient,
-		change: mutate,
-		refresh: () => readAiProviders(true),
-		env: options.env,
-	});
 	let modelsCtx: DomainObjectContext<typeof Models> | undefined;
 	const models = sdk.domainObjects.provide(Models, (ctx) => {
 		modelsCtx = ctx;
@@ -143,11 +182,72 @@ export async function activateModels(sdk: PluginSdk, options: ModelsOptions): Pr
 						});
 					return gatewayRead;
 				},
-				remember: (input) => setPreferences(preferences.remember(input)),
-				recordRecent: (model) => setPreferences(preferences.recordRecent(model)),
-				setFavorite: ({ favorite, ...model }) =>
-					setPreferences(preferences.setFavorite(model, favorite)),
-				setAutoFreeModels: ({ enabled }) => setPreferences(preferences.setAutoFreeModels(enabled)),
+				connectAiProvider: async ({ aiProviderId, apiKey, metadata }, caller) => {
+					assertCredentialCaller(caller);
+					assertManagedHere(aiProviderId);
+					await mutate((client) => connectAiProvider(client, aiProviderId, apiKey, metadata));
+				},
+				authorizeAiProviderOAuth: async ({ aiProviderId, method, inputs }, caller) => {
+					assertCredentialCaller(caller);
+					assertManagedHere(aiProviderId);
+					const client = await connectClient();
+					try {
+						return await authorizeAiProviderOAuth(client, aiProviderId, method, inputs);
+					} catch (error) {
+						explainOAuthFailure(error, "Could not start authorization.");
+					}
+				},
+				completeAiProviderOAuth: async ({ aiProviderId, method, code }, caller) => {
+					assertCredentialCaller(caller);
+					assertManagedHere(aiProviderId);
+					abortOAuth(aiProviderId);
+					const controller = new AbortController();
+					oauthControllers.set(aiProviderId, controller);
+					try {
+						const client = await connectClient();
+						await completeAiProviderOAuth(client, aiProviderId, method, code, controller.signal);
+					} catch (error) {
+						if (controller.signal.aborted) {
+							throw new KernelError("BUSINESS", "Authorization cancelled.");
+						}
+						explainOAuthFailure(error, "Authorization failed.");
+					} finally {
+						if (oauthControllers.get(aiProviderId) === controller) {
+							oauthControllers.delete(aiProviderId);
+						}
+					}
+					await mutate((client) => client.disposeInstances());
+				},
+				cancelAiProviderOAuth: ({ aiProviderId }, caller) => {
+					assertCredentialCaller(caller);
+					abortOAuth(aiProviderId);
+				},
+				disconnectAiProvider: async ({ aiProviderId }, caller) => {
+					assertCredentialCaller(caller);
+					assertManagedHere(aiProviderId);
+					abortOAuth(aiProviderId);
+					await mutate((client) => disconnectAiProvider(client, aiProviderId));
+				},
+				saveCustomAiProvider: async (provider, caller) => {
+					assertCredentialCaller(caller);
+					assertManagedHere(provider.aiProviderId);
+					const existing = ctx.state.aiProviders[provider.aiProviderId];
+					if (existing && existing.source !== "custom") {
+						throw new KernelError(
+							"CONFLICT",
+							`"${provider.aiProviderId}" is already an AI provider; choose another id.`,
+						);
+					}
+					await mutate((client) => saveCustomAiProvider(client, provider));
+				},
+				customAiProvider: async ({ aiProviderId }, caller) => {
+					assertCredentialCaller(caller);
+					return readCustomAiProvider(await connectClient(), aiProviderId);
+				},
+				presentEnv: ({ names }, caller) => {
+					assertCredentialCaller(caller);
+					return { names: presentEnvNames(names, options.env) };
+				},
 			},
 			start() {
 				followServer(ctx);
@@ -157,8 +257,93 @@ export async function activateModels(sdk: PluginSdk, options: ModelsOptions): Pr
 		};
 	});
 
-	function setPreferences(next: ModelsState["preferences"]): void {
-		models.update((state) => ({ ...state, preferences: next }));
+	function contributedAiProviders(): Set<string> {
+		return new Set(
+			sdk.extensions
+				.list(AiProviderPoint)
+				.map((contribution) => contribution.metadata.aiProviderId),
+		);
+	}
+
+	function contributedContextWindows(): Record<string, Readonly<Record<string, number>>> {
+		const windows: Record<string, Readonly<Record<string, number>>> = {};
+		for (const contribution of sdk.extensions.list(AiProviderPoint)) {
+			const stated = contribution.implementation?.read()?.contextWindows;
+			if (stated) windows[contribution.metadata.aiProviderId] = stated;
+		}
+		return windows;
+	}
+
+	function contributedProviderInfo(): {
+		baseUrls: Record<string, string>;
+		envSources: Record<string, string>[];
+	} {
+		const baseUrls = Object.create(null) as Record<string, string>;
+		const envSources: Record<string, string>[] = [];
+		for (const contribution of sdk.extensions.list(AiProviderPoint)) {
+			try {
+				const config = contribution.implementation?.read();
+				if (!config) continue;
+				const options = config.entry.options;
+				if (options && typeof options === "object" && !Array.isArray(options)) {
+					const baseURL = (options as Record<string, unknown>).baseURL;
+					if (typeof baseURL === "string") baseUrls[contribution.metadata.aiProviderId] = baseURL;
+				}
+				const env = stringEnv(config.env);
+				if (env) envSources.push(env);
+			} catch {
+				// A failing contribution is skipped rather than breaking every provider's classification.
+			}
+		}
+		return { baseUrls, envSources };
+	}
+
+	/**
+	 * The environment Kilo resolves `{env:NAME}` against, mirroring the server's
+	 * inherited-env scrubbing and reserved-key filtering. Contributed values use
+	 * last-write-wins by contribution recency on the server; that order lives in
+	 * the agent's env manager, so conflicting values here stay unresolved rather
+	 * than risk classifying with a value the server does not use.
+	 */
+	function providerResolutionEnv(
+		contributedEnvSources: readonly Readonly<Record<string, string>>[],
+	): Record<string, string | undefined> {
+		const env = scrubInheritedServerEnv(options.env ?? process.env);
+		const sources: Record<string, string>[] = [];
+		for (const contribution of sdk.extensions.list(ServerEnv)) {
+			try {
+				const values = stringEnv(contribution.implementation?.read());
+				if (values) sources.push(sanitizeContributedEnv(values).env);
+			} catch {
+				// A failing server-env contribution is skipped.
+			}
+		}
+		for (const source of contributedEnvSources) sources.push(sanitizeContributedEnv(source).env);
+		const valuesByName = new Map<string, Set<string>>();
+		for (const source of sources) {
+			for (const [name, value] of Object.entries(source)) {
+				const values = valuesByName.get(name) ?? new Set<string>();
+				values.add(value);
+				valuesByName.set(name, values);
+			}
+		}
+		for (const [name, values] of valuesByName) {
+			if (values.size === 1) env[name] = [...values][0];
+			else delete env[name];
+		}
+		return env;
+	}
+
+	function assertManagedHere(aiProviderId: string): void {
+		if (aiProviderId === KILO_AI_PROVIDER_ID) {
+			throw new KernelError("BUSINESS", "Kilo's gateway is connected by signing in to Kilo.");
+		}
+		if (contributedAiProviders().has(aiProviderId)) {
+			throw new KernelError(
+				"BUSINESS",
+				`"${aiProviderId}" is managed by the plugin that provides it.`,
+			);
+		}
 	}
 
 	async function connectClient(): Promise<KiloModelsClient> {
@@ -221,24 +406,22 @@ export async function activateModels(sdk: PluginSdk, options: ModelsOptions): Pr
 			return;
 		}
 		emptyListReads = 0;
-		const contributedProvider = contributedProviderInfo(sdk);
-		const { aiProviders: byId, ...mapped } = mapAiProviderList({
+		const contributedProvider = contributedProviderInfo();
+		const mapped = mapAiProviderList({
 			list,
 			config,
-			contributed: contributedAiProviders(sdk),
-			contributedContextWindows: contributedContextWindows(sdk),
+			contributed: contributedAiProviders(),
+			contributedContextWindows: contributedContextWindows(),
 			contributedBaseUrls: contributedProvider.baseUrls,
-			env: providerResolutionEnv(sdk, options.env, contributedProvider.envSources),
+			env: providerResolutionEnv(contributedProvider.envSources),
 			authMethods,
 		});
-		const announce = aiProviders.publish(byId);
 		models.update(({ configuredModel: _previous, ...state }) => ({
 			...state,
 			ready: true,
 			followingAccount: state.followingAccount && forAccount !== accountChanges,
 			...mapped,
 		}));
-		announce();
 	}
 
 	function readAutomatically(): void {
@@ -286,9 +469,9 @@ export async function activateModels(sdk: PluginSdk, options: ModelsOptions): Pr
 	}
 
 	function followAiProviderContributions(ctx: DomainObjectContext<typeof Models>): void {
-		let contributed = [...contributedAiProviders(sdk)].toSorted().join("\n");
-		ctx.extensions.subscribe(AiProviderSourcePoint, () => {
-			const next = [...contributedAiProviders(sdk)].toSorted().join("\n");
+		let contributed = [...contributedAiProviders()].toSorted().join("\n");
+		ctx.extensions.subscribe(AiProviderPoint, () => {
+			const next = [...contributedAiProviders()].toSorted().join("\n");
 			if (next === contributed) return;
 			contributed = next;
 			readAutomatically();

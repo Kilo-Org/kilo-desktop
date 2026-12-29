@@ -46,7 +46,7 @@ export * from "./transcript";
  * (`drafts`), queued prompts (`prompt-queues`) and the approval mode
  * (`auto-approve`), kept in main. The chats themselves are kilo.core's
  * (`kilo.core/chats`), and so are models and model preferences
- * (`kilo.core/models`, `kilo.core/ai-providers`); this plugin draws them. Plan and Subagent panes show
+ * (`kilo.core/models`, `kilo.core/model-preferences`); this plugin draws them. Plan and Subagent panes show
  * a chat's plan and one subagent's transcript beside the agent pane; a
  * Viewer pane (`media-viewers`) zooms into a chat's diagrams and images.
  * Panes show their chat through `pane.object` (a `kilo.core/chat` ref).

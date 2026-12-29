@@ -3,21 +3,21 @@ import {
 	modelKey,
 	type ModelInfo,
 	type ModelRef,
-	type AiProvidersState,
+	type ModelPreferencesState,
 	type ModelsState,
 } from "@kilo-desktop/plugin-core/contracts";
 
 import type { ResolvedAgentModel } from "../contracts";
 
-/** kilo.core's models with the AI providers they come from. */
-export type ModelChoices = ModelsState & { readonly aiProviders: AiProvidersState["byId"] };
+/** The models that can be used, and what the person prefers among them. */
+export type ModelChoices = ModelsState & { readonly preferences: ModelPreferencesState };
 
 /** Undefined until kilo.core has both. */
 export function modelChoices(
 	models: ModelsState | null | undefined,
-	aiProviders: AiProvidersState | null | undefined,
+	preferences: ModelPreferencesState | null | undefined,
 ): ModelChoices | undefined {
-	return models && aiProviders ? { ...models, aiProviders: aiProviders.byId } : undefined;
+	return models && preferences ? { ...models, preferences } : undefined;
 }
 
 const SUGGESTION_LIMIT = 5;
@@ -246,7 +246,7 @@ export interface ModelChoiceRequest {
 
 /**
  * Resolves an informal or explicit model choice requested in `start_agent`
- * against `kilo.core/models` and `kilo.core/ai-providers`. Shared by main-process execution and the approval
+ * against `kilo.core/models` and `kilo.core/model-preferences`. Shared by main-process execution and the approval
  * card preview so both always agree on the model, provider, and reasoning effort.
  */
 export function resolveAgentModel(

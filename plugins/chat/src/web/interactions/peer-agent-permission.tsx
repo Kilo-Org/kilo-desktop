@@ -1,5 +1,5 @@
 import { useDomainObjectState } from "@kilo-desktop/kernel/web";
-import { AiProviders, modelKey, Models } from "@kilo-desktop/plugin-core/contracts";
+import { modelKey, ModelPreferences, Models } from "@kilo-desktop/plugin-core/contracts";
 import { WorkSessions, type WorkSessionsState } from "@kilo-desktop/plugin-work-sessions/contracts";
 
 import {
@@ -47,7 +47,7 @@ function previewModel(
 /** Shows what a `kilo.chat/start_agent` permission request will open and send before the user approves. */
 export function StartAgentPermissionDetail({ request }: PermissionDetailProps) {
 	const models = useDomainObjectState(Models, (state) => state);
-	const aiProviders = useDomainObjectState(AiProviders, (state) => state);
+	const preferences = useDomainObjectState(ModelPreferences, (state) => state);
 	const parsed = readStartAgentArgs(request.args);
 	const targetId = parsed?.workSessionId;
 	const targetTitle = useDomainObjectState(
@@ -56,7 +56,7 @@ export function StartAgentPermissionDetail({ request }: PermissionDetailProps) {
 	);
 	if (!parsed) return null;
 	const placementLabel = parsed.placement === "tab" ? "Tab in active group" : "New tab group";
-	const { modelLabel, effortLabel } = previewModel(modelChoices(models, aiProviders), parsed);
+	const { modelLabel, effortLabel } = previewModel(modelChoices(models, preferences), parsed);
 	return (
 		<div className="grid min-w-0 gap-2" data-qa-id="start-agent-permission-detail">
 			<div className="border-input dark:bg-input/20 grid min-w-0 gap-1.5 rounded-lg border bg-transparent px-3 py-2.5">

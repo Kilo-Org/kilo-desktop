@@ -4,11 +4,11 @@ import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNod
 import { useDomainObject, useDomainObjectState } from "@kilo-desktop/kernel/web";
 import {
 	KiloAccount,
-	AiProviders,
+	ModelPreferences,
 	Models,
 	type AccountState,
 	type GatewayModelDetails,
-	type AiProvidersState,
+	type ModelPreferencesState,
 	type ModelsState,
 } from "@kilo-desktop/plugin-core/contracts";
 import { ComposerContextContext } from "../composer/composer-actions";
@@ -43,7 +43,7 @@ export interface PromptSelection {
 const NO_DETAILS: readonly GatewayModelDetails[] = [];
 const selectDetails = (state: ModelsState) => state.gatewayCatalog.details;
 const selectModels = (state: ModelsState) => state;
-const selectAiProviders = (state: AiProvidersState) => state.byId;
+const selectPreferences = (state: ModelPreferencesState) => state;
 // What the gateway answers for, from kilo.core's account.
 const selectProviderReady = (account: AccountState): CatalogAccount["providerReady"] =>
 	account.connection === "pending" ? undefined : account.connection === "connected";
@@ -53,7 +53,7 @@ const selectSignInExpired = (account: AccountState) => account.signInExpired;
 /**
  * The picker's catalog from kilo.core's models, with the gateway's details
  * once it lists Kilo models (read in main, refreshed when older than a few
- * minutes). Pending until kilo.core has read them.
+ * minutes). Pending until kilo.core has read the AI providers.
  */
 function useModelCatalog() {
 	const handle = useDomainObject(Models);
@@ -63,7 +63,7 @@ function useModelCatalog() {
 	const kiloSignInExpired = useDomainObjectState(KiloAccount, selectSignInExpired) ?? false;
 	const details = useDomainObjectState(Models, selectDetails) ?? NO_DETAILS;
 	const ready = models?.ready === true;
-	const aiProviders = useDomainObjectState(AiProviders, selectAiProviders);
+	const aiProviders = models?.aiProviders;
 	const entries = models?.models;
 	const defaults = models?.defaults;
 	const configuredModel = models?.configuredModel;
@@ -92,11 +92,9 @@ function useModelCatalog() {
 	const refresh = () => void refetch().catch(() => undefined);
 	return {
 		catalog,
-		isPending: base === undefined,
+		isPending: !ready,
 		/** Still the previous account's models, until kilo.core reads them for the new one. */
 		isFollowingAccount: models?.followingAccount === true,
-		preferences: models?.preferences,
-		handle,
 		refresh,
 		refetch,
 	};
@@ -140,12 +138,12 @@ export function ComposerSelectionProvider({
 	const chatId = useAuiState((state) => state.threadListItem.remoteId);
 	const agentCatalog = useKiloAgentCatalog(connection, useAgentDirectory());
 	const modelCatalog = useModelCatalog();
-	const { catalog, handle: modelsHandle } = modelCatalog;
-	const preferences = modelCatalog.preferences
-		? persistedPreferences(modelCatalog.preferences)
-		: undefined;
+	const { catalog } = modelCatalog;
+	const preferencesHandle = useDomainObject(ModelPreferences);
+	const savedPreferences = useDomainObjectState(ModelPreferences, selectPreferences);
+	const preferences = savedPreferences ? persistedPreferences(savedPreferences) : undefined;
 	const remember = (agent: string, model: KiloModelRef, effort: string | undefined) =>
-		void modelsHandle?.methods
+		void preferencesHandle?.methods
 			.remember({
 				agent,
 				model: toModelRef(model),
@@ -153,7 +151,7 @@ export function ComposerSelectionProvider({
 			})
 			.catch(() => undefined);
 	const recordRecent = (model: KiloModelRef) =>
-		void modelsHandle?.methods.recordRecent(toModelRef(model)).catch(() => undefined);
+		void preferencesHandle?.methods.recordRecent(toModelRef(model)).catch(() => undefined);
 
 	const chats = useChatSelections();
 	// Captures whether the pane started as a draft, once: it must not follow `draft` later.

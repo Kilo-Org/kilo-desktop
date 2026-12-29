@@ -15,10 +15,10 @@ import {
 	readStartAgentArgs,
 	START_AGENT_TOOL_ID,
 } from "../../contracts";
-import type { ModelChoices } from "../../shared/agent-models";
 import { workSession } from "../../test/fake-work-sessions";
 import { bootChatMain, chat } from "../test-boot";
 import { MAX_OPEN_AGENT_PANES_PER_CALLER, MAX_PEER_AGENTS_PER_CALLER } from "./index";
+import type { ModelChoices } from "../../shared/agent-models";
 
 const callerContext = (overrides: Partial<ToolCallContext> = {}): ToolCallContext => ({
 	chatId: "ses_caller",

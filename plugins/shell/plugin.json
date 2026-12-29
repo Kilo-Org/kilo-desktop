@@ -9,7 +9,7 @@
 	"requires": {
 		"kilo.core/account": "optional",
 		"kilo.core/terms": "optional",
-		"kilo.core/ai-providers": "optional",
+		"kilo.core/models": "optional",
 		"kilo.core/external-apps": "optional",
 		"kilo.core/work-style": "optional",
 		"kilo.core/server": "optional"

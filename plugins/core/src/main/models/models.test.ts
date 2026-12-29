@@ -15,11 +15,11 @@ import {
 
 import manifest from "../../../plugin.json";
 import {
-	AiProviders,
-	AiProviderSourcePoint,
+	AiProviderPoint,
 	CORE_DEFINITIONS,
 	KiloAccount,
 	KiloServer,
+	ModelPreferences,
 	Models,
 	ServerEnv,
 	type AccountState,
@@ -86,7 +86,7 @@ interface BootOptions extends Partial<ModelsOptions> {
 	/** Leaves kilo.core/server unprovided. */
 	readonly withoutServer?: boolean;
 	readonly account?: AccountState;
-	/** Contributes `local-server` to `kilo.core/ai-provider-source` from acme.local. */
+	/** Contributes `local-server` to `kilo.core/ai-provider` from acme.local. */
 	readonly localServer?: boolean;
 	/** The context windows acme.local's source states. */
 	readonly localContextWindows?: Readonly<Record<string, number>>;
@@ -166,16 +166,14 @@ async function bootModels(options: BootOptions = {}) {
 	const localServer = testPlugin("acme.local", {
 		manifest: {
 			contributes: {
-				extensions: {
-					"kilo.core/ai-provider-source": [{ id: "local", aiProviderId: "local-server" }],
-				},
+				extensions: { "kilo.core/ai-provider": [{ id: "local", aiProviderId: "local-server" }] },
 			},
 		},
 		entry: definePlugin({
 			register(sdk) {
 				const contextWindows = options.localContextWindows;
 				const entry = options.localBaseUrl ? { options: { baseURL: options.localBaseUrl } } : {};
-				sdk.extensions.implement(AiProviderSourcePoint, "local", {
+				sdk.extensions.implement(AiProviderPoint, "local", {
 					read: () =>
 						contextWindows || options.localBaseUrl
 							? {
@@ -219,8 +217,8 @@ async function bootModels(options: BootOptions = {}) {
 		pair?.main ?? createMainKernel({ host: createTestHost(), registrations, hostServices });
 	if (!pair) await kernel.start();
 	const models = kernel.kernelSdk.domainObjects.get(Models)!;
-	const aiProviders = kernel.kernelSdk.domainObjects.get(AiProviders)!;
-	const asPlugin = (pluginId: string) => kernel.sdkFor(pluginId).domainObjects.get(AiProviders)!;
+	const preferences = kernel.kernelSdk.domainObjects.get(ModelPreferences)!;
+	const asPlugin = (pluginId: string) => kernel.sdkFor(pluginId).domainObjects.get(Models)!;
 	return {
 		kernel,
 		/** A window's kernel, with `withWindow`. */
@@ -228,7 +226,7 @@ async function bootModels(options: BootOptions = {}) {
 		fake,
 		storage,
 		models,
-		aiProviders,
+		preferences,
 		asShell: asPlugin("kilo.shell"),
 		asOther: asPlugin("acme.other"),
 		connections,
@@ -245,18 +243,18 @@ async function bootModels(options: BootOptions = {}) {
 describe("model preferences", () => {
 	it("remembers new-chat choices, recent models and favourites across restarts", async () => {
 		const storage = createMemoryStorage("/data/plugins/kilo.core");
-		const { models } = await bootModels({ storage });
+		const { preferences } = await bootModels({ storage });
 
-		await models.methods.remember({ agent: "code", model: acme("fast"), variant: "high" });
-		await models.methods.recordRecent(acme("deep"));
-		await models.methods.recordRecent(acme("fast"));
-		await models.methods.setFavorite({ ...acme("deep"), favorite: true });
-		await models.methods.setFavorite({ ...acme("fast"), favorite: true });
-		await models.methods.setFavorite({ ...acme("deep"), favorite: false });
-		await models.methods.setAutoFreeModels({ enabled: false });
+		await preferences.methods.remember({ agent: "code", model: acme("fast"), variant: "high" });
+		await preferences.methods.recordRecent(acme("deep"));
+		await preferences.methods.recordRecent(acme("fast"));
+		await preferences.methods.setFavorite({ ...acme("deep"), favorite: true });
+		await preferences.methods.setFavorite({ ...acme("fast"), favorite: true });
+		await preferences.methods.setFavorite({ ...acme("deep"), favorite: false });
+		await preferences.methods.setAutoFreeModels({ enabled: false });
 
 		const restarted = await bootModels({ storage });
-		expect(restarted.models.getState().preferences).toEqual({
+		expect(restarted.preferences.getState()).toEqual({
 			byAgent: { code: acme("fast") },
 			preferred: { ...acme("fast"), variant: "high" },
 			variants: { "code/acme/fast": "high" },
@@ -267,11 +265,11 @@ describe("model preferences", () => {
 	});
 
 	it("keeps the five most recent models", async () => {
-		const { models } = await bootModels();
+		const { preferences } = await bootModels();
 		for (const id of ["a", "b", "c", "d", "e", "f"]) {
-			await models.methods.recordRecent(acme(id));
+			await preferences.methods.recordRecent(acme(id));
 		}
-		expect(models.getState().preferences.recent.map((model) => model.modelId)).toEqual([
+		expect(preferences.getState().recent.map((model) => model.modelId)).toEqual([
 			"f",
 			"e",
 			"d",
@@ -289,9 +287,9 @@ describe("model preferences", () => {
 			recentModels: [saved("deep"), saved("deep"), "nope"],
 			autoFreeModelsEnabled: false,
 		}));
-		const { models } = await bootModels({ storage, savedPreferences: { origin } });
+		const { preferences } = await bootModels({ storage, savedPreferences: { origin } });
 
-		expect(models.getState().preferences).toEqual({
+		expect(preferences.getState()).toEqual({
 			byAgent: { plan: acme("deep") },
 			preferred: { ...acme("deep"), variant: "low" },
 			variants: { "plan/acme/deep": "low" },
@@ -299,14 +297,14 @@ describe("model preferences", () => {
 			favorites: [],
 			autoFreeModels: false,
 		});
-		await models.methods.recordRecent(acme("fast"));
+		await preferences.methods.recordRecent(acme("fast"));
 		await bootModels({ storage, savedPreferences: { origin } });
 		expect(origin).toHaveBeenCalledTimes(1);
 	});
 
 	it("adopts kilo.chat's preferences and favourites, without origin's when kilo.chat already had them", async () => {
 		const origin = vi.fn(async () => ({ recentModels: [saved("origin")] }));
-		const { models } = await bootModels({
+		const { preferences } = await bootModels({
 			savedPreferences: {
 				kiloChat: async () => ({
 					modelSelections: { code: saved("fast") },
@@ -321,7 +319,7 @@ describe("model preferences", () => {
 			},
 		});
 
-		expect(models.getState().preferences).toEqual({
+		expect(preferences.getState()).toEqual({
 			byAgent: { code: acme("fast") },
 			variants: { "code/acme/fast": "high" },
 			recent: [acme("fast")],
@@ -332,7 +330,7 @@ describe("model preferences", () => {
 	});
 
 	it("adopts origin's beneath kilo.chat's when kilo.chat never read origin's", async () => {
-		const { models } = await bootModels({
+		const { preferences } = await bootModels({
 			savedPreferences: {
 				kiloChat: async () => ({
 					modelSelections: { code: saved("fast") },
@@ -347,7 +345,7 @@ describe("model preferences", () => {
 			},
 		});
 
-		expect(models.getState().preferences).toMatchObject({
+		expect(preferences.getState()).toMatchObject({
 			byAgent: { code: acme("fast"), plan: acme("deep") },
 			recent: [acme("fast"), acme("deep")],
 			autoFreeModels: false,
@@ -365,8 +363,8 @@ describe("model preferences", () => {
 				},
 			},
 		});
-		for (const { models } of [none, broken]) {
-			expect(models.getState().preferences).toEqual({
+		for (const { preferences } of [none, broken]) {
+			expect(preferences.getState()).toEqual({
 				byAgent: {},
 				variants: {},
 				recent: [],
@@ -387,12 +385,12 @@ describe("model preferences", () => {
 			},
 		});
 
-		const { models } = await bootModels({
+		const { preferences } = await bootModels({
 			storage,
 			savedPreferences: { kiloChat: async () => ({ recentModels: [saved("deep")] }) },
 		});
 
-		expect(models.getState().preferences.recent).toEqual([acme("deep")]);
+		expect(preferences.getState().recent).toEqual([acme("deep")]);
 	});
 
 	it("keeps choices made here when origin's preferences are read a launch later", async () => {
@@ -405,10 +403,10 @@ describe("model preferences", () => {
 				},
 			},
 		});
-		await first.models.methods.remember({ agent: "code", model: acme("fast") });
-		await first.models.methods.setAutoFreeModels({ enabled: false });
+		await first.preferences.methods.remember({ agent: "code", model: acme("fast") });
+		await first.preferences.methods.setAutoFreeModels({ enabled: false });
 
-		const { models } = await bootModels({
+		const { preferences } = await bootModels({
 			storage,
 			savedPreferences: {
 				origin: async () => ({
@@ -421,7 +419,7 @@ describe("model preferences", () => {
 			},
 		});
 
-		expect(models.getState().preferences).toEqual({
+		expect(preferences.getState()).toEqual({
 			byAgent: { code: acme("fast"), plan: acme("deep") },
 			preferred: { ...acme("fast"), variant: "" },
 			variants: { "code/acme/fast": "", "plan/acme/deep": "low" },
@@ -478,13 +476,13 @@ describe("gateway catalog", () => {
 
 describe("AI providers and models", () => {
 	it("reads the AI providers and their models once the server is ready", async () => {
-		const { models, readsSettled, connections, aiProviders } = await bootModels();
+		const { models, readsSettled, connections } = await bootModels();
 		await readsSettled(1);
 
 		await vi.waitFor(() => expect(models.getState().ready).toBe(true));
 		const state = models.getState();
 		expect(Object.keys(state.models)).toEqual(["kilo/kilo-auto/free", "anthropic/sonnet"]);
-		expect(aiProviders.lookup("kilo")).toMatchObject({ source: "kilo", connected: true });
+		expect(state.aiProviders.kilo).toMatchObject({ source: "kilo", connected: true });
 		expect(models.lookup("anthropic/sonnet")).toMatchObject({ name: "Sonnet", free: false });
 		expect(connections[0]).toMatchObject({ baseUrl: "http://127.0.0.1:4096", username: "kilo" });
 	});
@@ -688,14 +686,11 @@ describe("AI providers and models", () => {
 		const fake = createFakeKiloClient({
 			list: { all: [kilo, local], connected: ["kilo", "local-server"] },
 		});
-		const { kernel, models, readsSettled, aiProviders } = await bootModels({
-			fake,
-			localServer: true,
-		});
+		const { kernel, models, readsSettled } = await bootModels({ fake, localServer: true });
 		// The first read precedes acme.local's activation; its implementation is a change.
 		await readsSettled(2);
 		await vi.waitFor(() =>
-			expect(aiProviders.getState().byId["local-server"]).toMatchObject({
+			expect(models.getState().aiProviders["local-server"]).toMatchObject({
 				source: "plugin",
 				canDisconnect: false,
 			}),
@@ -703,7 +698,7 @@ describe("AI providers and models", () => {
 		expect(models.lookup("local-server/qwen")).toMatchObject({ name: "Qwen" });
 
 		const added = kernel.sdkFor("acme.local").extensions.add(
-			AiProviderSourcePoint,
+			AiProviderPoint,
 			{ id: "other", aiProviderId: "other-local" },
 			{
 				read: () => undefined,
@@ -733,14 +728,14 @@ describe("AI providers and models", () => {
 		const fake = createFakeKiloClient({
 			list: { all: [kilo], connected: ["kilo", "local-server"] },
 		});
-		const { aiProviders } = await bootModels({
+		const { models } = await bootModels({
 			fake,
 			localServer: true,
 			localBaseUrl: "http://127.0.0.1:5555/v1",
 		});
 
 		await vi.waitFor(() =>
-			expect(aiProviders.getState().byId["local-server"]).toMatchObject({ local: "machine" }),
+			expect(models.getState().aiProviders["local-server"]).toMatchObject({ local: "machine" }),
 		);
 	});
 
@@ -748,7 +743,7 @@ describe("AI providers and models", () => {
 		const fake = createFakeKiloClient({
 			list: { all: [kilo], connected: ["kilo", "local-server"] },
 		});
-		const { aiProviders } = await bootModels({
+		const { models } = await bootModels({
 			fake,
 			localServer: true,
 			localBaseUrl: "http://{env:LOCAL_HOST}/v1",
@@ -756,7 +751,7 @@ describe("AI providers and models", () => {
 		});
 
 		await vi.waitFor(() =>
-			expect(aiProviders.getState().byId["local-server"]).toMatchObject({ local: "machine" }),
+			expect(models.getState().aiProviders["local-server"]).toMatchObject({ local: "machine" }),
 		);
 	});
 
@@ -772,7 +767,7 @@ describe("AI providers and models", () => {
 				},
 			},
 		});
-		const { aiProviders } = await bootModels({
+		const { models } = await bootModels({
 			fake,
 			localServer: true,
 			serverEnv: { LAN_HOST: "192.168.1.20:8000" },
@@ -780,9 +775,9 @@ describe("AI providers and models", () => {
 		});
 
 		await vi.waitFor(() =>
-			expect(aiProviders.getState().byId.lanbox).toMatchObject({ local: "lan" }),
+			expect(models.getState().aiProviders.lanbox).toMatchObject({ local: "lan" }),
 		);
-		expect(aiProviders.getState().byId["local-server"]).not.toHaveProperty("local");
+		expect(models.getState().aiProviders["local-server"]).not.toHaveProperty("local");
 	});
 
 	it("ignores reserved contributed env keys and scrubbed inherited vars", async () => {
@@ -797,7 +792,7 @@ describe("AI providers and models", () => {
 				},
 			},
 		});
-		const { models, aiProviders } = await bootModels({
+		const { models } = await bootModels({
 			fake,
 			localServer: true,
 			localBaseUrl: "http://{env:PATH}/v1",
@@ -806,9 +801,9 @@ describe("AI providers and models", () => {
 		});
 		await models.methods.refresh(undefined);
 
-		expect(aiProviders.getState().byId["local-server"]).toMatchObject({ source: "plugin" });
-		expect(aiProviders.getState().byId["local-server"]).not.toHaveProperty("local");
-		expect(aiProviders.getState().byId.inherited).not.toHaveProperty("local");
+		expect(models.getState().aiProviders["local-server"]).toMatchObject({ source: "plugin" });
+		expect(models.getState().aiProviders["local-server"]).not.toHaveProperty("local");
+		expect(models.getState().aiProviders.inherited).not.toHaveProperty("local");
 	});
 
 	it("resolves matching contributed env values but leaves conflicting ones unclassified", async () => {
@@ -824,7 +819,7 @@ describe("AI providers and models", () => {
 			env: {},
 		});
 		await resolved.models.methods.refresh(undefined);
-		expect(resolved.aiProviders.getState().byId["local-server"]).toMatchObject({
+		expect(resolved.models.getState().aiProviders["local-server"]).toMatchObject({
 			local: "machine",
 		});
 
@@ -837,10 +832,10 @@ describe("AI providers and models", () => {
 			env: {},
 		});
 		await conflicting.models.methods.refresh(undefined);
-		expect(conflicting.aiProviders.getState().byId["local-server"]).toMatchObject({
+		expect(conflicting.models.getState().aiProviders["local-server"]).toMatchObject({
 			source: "plugin",
 		});
-		expect(conflicting.aiProviders.getState().byId["local-server"]).not.toHaveProperty("local");
+		expect(conflicting.models.getState().aiProviders["local-server"]).not.toHaveProperty("local");
 	});
 
 	it("classifies a saved custom provider from its configured base URL", async () => {
@@ -854,10 +849,10 @@ describe("AI providers and models", () => {
 				},
 			},
 		});
-		const { aiProviders } = await bootModels({ fake });
+		const { models } = await bootModels({ fake });
 
 		await vi.waitFor(() =>
-			expect(aiProviders.getState().byId.lmstudio).toMatchObject({
+			expect(models.getState().aiProviders.lmstudio).toMatchObject({
 				source: "custom",
 				connected: false,
 				local: "machine",
@@ -867,83 +862,30 @@ describe("AI providers and models", () => {
 });
 
 describe("AI provider mutations", () => {
-	it("says when an AI provider becomes usable or stops being, but not on the first read", async () => {
-		const { aiProviders, asShell, fake } = await bootModels({ serverStatus: "stopped" });
-		const events: unknown[] = [];
-		aiProviders.on("connected", (event) => events.push(["connected", event.aiProviderId]));
-		aiProviders.on("disconnected", (event) => events.push(["disconnected", event.aiProviderId]));
-
-		await aiProviders.methods.refresh(undefined);
-		expect(aiProviders.getState().ready).toBe(true);
-		expect(events).toEqual([]);
-
-		fake.list = {
-			all: [kilo, anthropic, { ...anthropic, id: "openai", name: "OpenAI" }],
-			connected: ["kilo", "openai"],
-		};
-		await asShell.methods.connect({ aiProviderId: "openai", apiKey: "sk-o" });
-		expect(events).toEqual([
-			["disconnected", "anthropic"],
-			["connected", "openai"],
-		]);
-
-		await aiProviders.methods.refresh(undefined);
-		expect(events).toHaveLength(2);
-	});
-
-	it("announces an AI provider whose id only Kilo's config would allow", async () => {
-		const { aiProviders, fake } = await bootModels({ serverStatus: "stopped" });
-		await aiProviders.methods.refresh(undefined);
-		const connected: string[] = [];
-		aiProviders.on("connected", ({ aiProviderId }) => connected.push(aiProviderId));
-
-		fake.list = {
-			all: [kilo, anthropic, { ...anthropic, id: "My Provider" }],
-			connected: ["kilo", "anthropic", "My Provider"],
-		};
-		await aiProviders.methods.refresh(undefined);
-
-		expect(connected).toEqual(["My Provider"]);
-	});
-
-	it("knows a model's AI provider before the model", async () => {
-		const { aiProviders, models } = await bootModels({ serverStatus: "stopped" });
-		const seen: boolean[] = [];
-		models.subscribe((state) => {
-			for (const { aiProviderId } of Object.values(state.models)) {
-				seen.push(aiProviders.getState().byId[aiProviderId]?.connected === true);
-			}
-		});
-
-		await models.methods.refresh(undefined);
-
-		expect(seen).toEqual([true, true]);
-	});
-
 	it("connects and disconnects an AI provider, disposing the server and reading again", async () => {
-		const { asShell, fake, readsSettled, aiProviders } = await bootModels();
+		const { asShell, fake, readsSettled, models } = await bootModels();
 		await readsSettled(1);
 
 		fake.list = {
 			all: [kilo, anthropic, { ...anthropic, id: "openai", name: "OpenAI" }],
 			connected: ["kilo", "anthropic", "openai"],
 		};
-		await asShell.methods.connect({ aiProviderId: "openai", apiKey: " sk-o " });
+		await asShell.methods.connectAiProvider({ aiProviderId: "openai", apiKey: " sk-o " });
 		expect(fake.calls.set).toEqual([{ aiProviderId: "openai", key: "sk-o" }]);
 		expect(fake.calls.dispose).toBe(1);
-		expect(aiProviders.getState().byId.openai).toMatchObject({ connected: true });
+		expect(models.getState().aiProviders.openai).toMatchObject({ connected: true });
 
-		await asShell.methods.disconnect({ aiProviderId: "openai" });
+		await asShell.methods.disconnectAiProvider({ aiProviderId: "openai" });
 		expect(fake.calls.remove).toEqual(["openai"]);
 		expect(fake.calls.dispose).toBe(2);
 		expect(fake.calls.list).toBe(3);
 	});
 
 	it("saves a custom AI provider and reads it back for editing", async () => {
-		const { asShell, fake, readsSettled, aiProviders } = await bootModels();
+		const { asShell, models, fake, readsSettled } = await bootModels();
 		await readsSettled(1);
 
-		await aiProviders.methods.saveCustom({
+		await models.methods.saveCustomAiProvider({
 			aiProviderId: "vllm",
 			name: "vLLM",
 			baseUrl: "http://127.0.0.1:8000/v1",
@@ -962,9 +904,9 @@ describe("AI provider mutations", () => {
 				},
 			},
 		});
-		expect(aiProviders.getState().byId.vllm).toMatchObject({ source: "custom" });
+		expect(models.getState().aiProviders.vllm).toMatchObject({ source: "custom" });
 
-		await expect(asShell.methods.custom({ aiProviderId: "vllm" })).resolves.toEqual({
+		await expect(asShell.methods.customAiProvider({ aiProviderId: "vllm" })).resolves.toEqual({
 			aiProviderId: "vllm",
 			name: "vLLM",
 			baseUrl: "http://127.0.0.1:8000/v1",
@@ -979,7 +921,7 @@ describe("AI provider mutations", () => {
 		await vi.waitFor(() => expect(models.getState().ready).toBe(true));
 
 		await expect(
-			asShell.methods.saveCustom({
+			asShell.methods.saveCustomAiProvider({
 				aiProviderId: "anthropic",
 				name: "Mine",
 				baseUrl: "https://example.com/v1",
@@ -992,10 +934,10 @@ describe("AI provider mutations", () => {
 		const { asShell, fake } = await bootModels({ localServer: true });
 
 		await expect(
-			asShell.methods.connect({ aiProviderId: "kilo", apiKey: "k" }),
+			asShell.methods.connectAiProvider({ aiProviderId: "kilo", apiKey: "k" }),
 		).rejects.toMatchObject({ code: "BUSINESS" });
 		await expect(
-			asShell.methods.disconnect({ aiProviderId: "local-server" }),
+			asShell.methods.disconnectAiProvider({ aiProviderId: "local-server" }),
 		).rejects.toMatchObject({ code: "BUSINESS" });
 		expect(fake.calls.order).toEqual([]);
 	});
@@ -1006,7 +948,7 @@ describe("AI provider mutations", () => {
 		fake.listError = new Error("offline");
 
 		await expect(
-			asShell.methods.connect({ aiProviderId: "openai", apiKey: "sk" }),
+			asShell.methods.connectAiProvider({ aiProviderId: "openai", apiKey: "sk" }),
 		).resolves.toBeUndefined();
 		expect(fake.calls.set).toHaveLength(1);
 	});
@@ -1021,13 +963,13 @@ describe("AI provider mutations", () => {
 		};
 
 		for (const call of [
-			() => asOther.methods.connect({ aiProviderId: "openai", apiKey: "sk" }),
-			() => asOther.methods.authorizeOAuth({ aiProviderId: "openai", method: 0 }),
-			() => asOther.methods.completeOAuth({ aiProviderId: "openai", method: 0 }),
-			() => asOther.methods.cancelOAuth({ aiProviderId: "openai" }),
-			() => asOther.methods.disconnect({ aiProviderId: "openai" }),
-			() => asOther.methods.saveCustom(custom),
-			() => asOther.methods.custom({ aiProviderId: "vllm" }),
+			() => asOther.methods.connectAiProvider({ aiProviderId: "openai", apiKey: "sk" }),
+			() => asOther.methods.authorizeAiProviderOAuth({ aiProviderId: "openai", method: 0 }),
+			() => asOther.methods.completeAiProviderOAuth({ aiProviderId: "openai", method: 0 }),
+			() => asOther.methods.cancelAiProviderOAuth({ aiProviderId: "openai" }),
+			() => asOther.methods.disconnectAiProvider({ aiProviderId: "openai" }),
+			() => asOther.methods.saveCustomAiProvider(custom),
+			() => asOther.methods.customAiProvider({ aiProviderId: "vllm" }),
 			() => asOther.methods.presentEnv({ names: ["HOME"] }),
 		]) {
 			await expect(call()).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
@@ -1036,10 +978,10 @@ describe("AI provider mutations", () => {
 	});
 
 	it("connects a provider with trimmed metadata and runs OAuth authorize, complete, and cancel", async () => {
-		const { asShell, fake, readsSettled, aiProviders } = await bootModels();
+		const { asShell, fake, readsSettled, models } = await bootModels();
 		await readsSettled(1);
 
-		await asShell.methods.connect({
+		await asShell.methods.connectAiProvider({
 			aiProviderId: "azure",
 			apiKey: " sk-az ",
 			metadata: { resourceName: " my-res ", empty: "   " },
@@ -1054,7 +996,7 @@ describe("AI provider mutations", () => {
 				{ type: "api", label: "Manually enter API Key" },
 			],
 		};
-		const auth = await asShell.methods.authorizeOAuth({
+		const auth = await asShell.methods.authorizeAiProviderOAuth({
 			aiProviderId: "openai",
 			method: 0,
 			inputs: { deploymentType: " github.com " },
@@ -1068,7 +1010,7 @@ describe("AI provider mutations", () => {
 			all: [kilo, anthropic, { id: "openai", name: "OpenAI", source: "custom", models: {} }],
 			connected: ["kilo", "anthropic", "openai"],
 		};
-		await asShell.methods.completeOAuth({
+		await asShell.methods.completeAiProviderOAuth({
 			aiProviderId: "openai",
 			method: 0,
 			code: " abc123 ",
@@ -1076,16 +1018,16 @@ describe("AI provider mutations", () => {
 		expect(fake.calls.oauthComplete).toEqual([
 			{ aiProviderId: "openai", method: 0, code: "abc123" },
 		]);
-		expect(aiProviders.getState().byId.openai).toMatchObject({
+		expect(models.getState().aiProviders.openai).toMatchObject({
 			connected: true,
 			source: "oauth",
 			canDisconnect: true,
 		});
 
 		fake.oauthCompleteGate = new Promise<void>(() => undefined);
-		const pending = asShell.methods.completeOAuth({ aiProviderId: "openai", method: 0 });
+		const pending = asShell.methods.completeAiProviderOAuth({ aiProviderId: "openai", method: 0 });
 		await vi.waitFor(() => expect(fake.calls.oauthComplete).toHaveLength(2));
-		await asShell.methods.cancelOAuth({ aiProviderId: "openai" });
+		await asShell.methods.cancelAiProviderOAuth({ aiProviderId: "openai" });
 		await expect(pending).rejects.toMatchObject({
 			code: "BUSINESS",
 			message: "Authorization cancelled.",
@@ -1098,7 +1040,7 @@ describe("AI provider mutations", () => {
 
 		fake.oauthAuthorizeError = new Error("Enterprise hostname is invalid.");
 		await expect(
-			asShell.methods.authorizeOAuth({ aiProviderId: "github-copilot", method: 0 }),
+			asShell.methods.authorizeAiProviderOAuth({ aiProviderId: "github-copilot", method: 0 }),
 		).rejects.toMatchObject({
 			code: "BUSINESS",
 			message: "Enterprise hostname is invalid.",
@@ -1107,7 +1049,7 @@ describe("AI provider mutations", () => {
 
 		fake.oauthCompleteError = new Error("Invalid authorization code.");
 		await expect(
-			asShell.methods.completeOAuth({
+			asShell.methods.completeAiProviderOAuth({
 				aiProviderId: "github-copilot",
 				method: 0,
 				code: "bad",

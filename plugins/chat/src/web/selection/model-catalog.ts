@@ -3,13 +3,13 @@ import {
 	LOCAL_MODEL_SERVER_PROVIDER_ID,
 	LOCAL_MODEL_SERVER_PROVIDER_NAME,
 } from "./provider-ids";
-import type { ModelChoices } from "../../shared/agent-models";
 import type { ModelOption, ModelSelectorEffortOption } from "./model-selector";
 import type {
 	GatewayModelDetails,
 	ModelFact,
 	ModelInfo,
 	ModelRef,
+	ModelsState,
 } from "@kilo-desktop/plugin-core/contracts";
 import { modelCostTier, type ModelCostTier } from "./model-cost";
 
@@ -162,7 +162,7 @@ export interface CatalogAccount {
  * (`attachGatewayModelDetails`).
  */
 export function buildCatalogFromModels(
-	state: Pick<ModelChoices, "aiProviders" | "models" | "defaults" | "configuredModel">,
+	state: Pick<ModelsState, "aiProviders" | "models" | "defaults" | "configuredModel">,
 	account: CatalogAccount = {},
 ): KiloModelCatalog {
 	const providers: KiloProviderGroup[] = [];

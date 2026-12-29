@@ -14,7 +14,6 @@ describe("kilo.core manifest", () => {
 
 		expect(result.issues).toEqual([]);
 		expect(result.entities.get("kilo.core/chat")?.collection).toBe("kilo.core/chats");
-		expect(result.entities.get("kilo.core/ai-provider")?.collection).toBe("kilo.core/ai-providers");
 		expect(result.entities.get("kilo.core/model")?.collection).toBe("kilo.core/models");
 	});
 });

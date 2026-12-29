@@ -19,7 +19,7 @@ import coreManifest from "@kilo-desktop/plugin-core/plugin.json";
 import {
 	Chats,
 	CORE_DEFINITIONS,
-	AiProviders,
+	ModelPreferences,
 	Models,
 	Tool,
 	type ChatActivity,
@@ -182,29 +182,28 @@ export class FakeCore {
 			},
 		}));
 		if (this.options.models) {
-			const { aiProviders: byId, ...initialModels } = this.options.models;
-			this.models = sdk.domainObjects.provide(Models, () => ({
-				initialState: initialModels,
+			const { preferences, ...initialModels } = this.options.models;
+			sdk.domainObjects.provide(ModelPreferences, () => ({
+				initialState: preferences,
 				methods: {
-					refresh: unused,
-					refreshGatewayCatalog: unused,
 					remember: unused,
 					recordRecent: unused,
 					setFavorite: unused,
 					setAutoFreeModels: unused,
 				},
 			}));
-			sdk.domainObjects.provide(AiProviders, () => ({
-				initialState: { ready: initialModels.ready, byId },
+			this.models = sdk.domainObjects.provide(Models, () => ({
+				initialState: initialModels,
 				methods: {
 					refresh: unused,
-					connect: unused,
-					authorizeOAuth: unused,
-					completeOAuth: unused,
-					cancelOAuth: unused,
-					disconnect: unused,
-					saveCustom: unused,
-					custom: unused,
+					refreshGatewayCatalog: unused,
+					connectAiProvider: unused,
+					authorizeAiProviderOAuth: unused,
+					completeAiProviderOAuth: unused,
+					cancelAiProviderOAuth: unused,
+					disconnectAiProvider: unused,
+					saveCustomAiProvider: unused,
+					customAiProvider: unused,
 					presentEnv: unused,
 				},
 			}));

@@ -63,7 +63,7 @@ describe("kilo.local-inference manifest", () => {
 
 	it("keeps origin's router daemon, AI provider, settings section, deep link, flag and events", () => {
 		expect(keys("kernel/daemon")).toEqual([ROUTER_DAEMON_KEY]);
-		expect(contributions("kilo.core/ai-provider-source")).toEqual([
+		expect(contributions("kilo.core/ai-provider")).toEqual([
 			{ id: LOCAL_MODEL_SERVER_CONTRIBUTION, aiProviderId: LOCAL_AI_PROVIDER_ID },
 		]);
 		expect(contributions("kilo.chat/model-source")).toEqual([

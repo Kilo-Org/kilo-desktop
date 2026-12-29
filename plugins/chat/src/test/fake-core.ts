@@ -11,7 +11,7 @@ import {
 	Chats,
 	KiloAccount,
 	KiloServer,
-	AiProviders,
+	ModelPreferences,
 	Models,
 	Tool,
 	modelKey,
@@ -156,7 +156,7 @@ export function fakeCore(options: FakeCoreOptions = {}) {
 	};
 	let chats: DomainObjectProvider<typeof Chats> | undefined;
 	let models: DomainObjectProvider<typeof Models> | undefined;
-	let aiProviders: DomainObjectProvider<typeof AiProviders> | undefined;
+	let modelPreferences: DomainObjectProvider<typeof ModelPreferences> | undefined;
 	let account: DomainObjectProvider<typeof KiloAccount> | undefined;
 	let sdkRef: PluginSdk | undefined;
 
@@ -395,78 +395,68 @@ export function fakeCore(options: FakeCoreOptions = {}) {
 	}
 
 	function provideModels(sdk: PluginSdk, initial: Partial<ModelChoices>): void {
-		const { aiProviders: byId, ...initialModels } = { ...TEST_MODELS, ...initial };
+		const { preferences: initialPreferences, ...initialModels } = { ...TEST_MODELS, ...initial };
+		modelPreferences = sdk.domainObjects.provide(ModelPreferences, () => ({
+			initialState: initialPreferences,
+			methods: {
+				remember: (input) => {
+					calls.remember(input);
+					const preferences = modelPreferences!.state;
+					const ref = { aiProviderId: input.model.aiProviderId, modelId: input.model.modelId };
+					modelPreferences!.setState({
+						...preferences,
+						byAgent: { ...preferences.byAgent, [input.agent]: ref },
+						preferred: { ...ref, variant: input.variant ?? "" },
+						...(input.variant
+							? {
+									variants: {
+										...preferences.variants,
+										[`${input.agent}/${modelKey(ref)}`]: input.variant,
+									},
+								}
+							: {}),
+					});
+				},
+				recordRecent: (ref) => {
+					calls.recordRecent(ref);
+					const preferences = modelPreferences!.state;
+					const recent = [
+						ref,
+						...preferences.recent.filter((entry) => modelKey(entry) !== modelKey(ref)),
+					];
+					modelPreferences!.setState({ ...preferences, recent: recent.slice(0, 5) });
+				},
+				setFavorite: ({ favorite, ...ref }) => {
+					calls.setFavorite({ ...ref, favorite });
+					const preferences = modelPreferences!.state;
+					const others = preferences.favorites.filter((entry) => modelKey(entry) !== modelKey(ref));
+					modelPreferences!.setState({
+						...preferences,
+						favorites: favorite ? [...others, ref] : others,
+					});
+				},
+				setAutoFreeModels: ({ enabled }) => {
+					calls.setAutoFreeModels({ enabled });
+					modelPreferences!.setState({ ...modelPreferences!.state, autoFreeModels: enabled });
+				},
+			},
+		}));
 		const provider: DomainObjectProvider<typeof Models> = sdk.domainObjects.provide(Models, () => ({
 			initialState: initialModels,
 			methods: {
 				refresh: () => void calls.refreshModels(),
 				refreshGatewayCatalog: () => void calls.refreshGatewayCatalog(),
-				remember: (input) => {
-					calls.remember(input);
-					const { preferences } = provider.state;
-					const ref = { aiProviderId: input.model.aiProviderId, modelId: input.model.modelId };
-					provider.setState({
-						...provider.state,
-						preferences: {
-							...preferences,
-							byAgent: { ...preferences.byAgent, [input.agent]: ref },
-							preferred: { ...ref, variant: input.variant ?? "" },
-							...(input.variant
-								? {
-										variants: {
-											...preferences.variants,
-											[`${input.agent}/${modelKey(ref)}`]: input.variant,
-										},
-									}
-								: {}),
-						},
-					});
-				},
-				recordRecent: (ref) => {
-					calls.recordRecent(ref);
-					const { preferences } = provider.state;
-					const recent = [
-						ref,
-						...preferences.recent.filter((entry) => modelKey(entry) !== modelKey(ref)),
-					];
-					provider.setState({
-						...provider.state,
-						preferences: { ...preferences, recent: recent.slice(0, 5) },
-					});
-				},
-				setFavorite: ({ favorite, ...ref }) => {
-					calls.setFavorite({ ...ref, favorite });
-					const { preferences } = provider.state;
-					const others = preferences.favorites.filter((entry) => modelKey(entry) !== modelKey(ref));
-					provider.setState({
-						...provider.state,
-						preferences: { ...preferences, favorites: favorite ? [...others, ref] : others },
-					});
-				},
-				setAutoFreeModels: ({ enabled }) => {
-					calls.setAutoFreeModels({ enabled });
-					provider.setState({
-						...provider.state,
-						preferences: { ...provider.state.preferences, autoFreeModels: enabled },
-					});
-				},
-			},
-		}));
-		models = provider;
-		aiProviders = sdk.domainObjects.provide(AiProviders, () => ({
-			initialState: { ready: initialModels.ready, byId },
-			methods: {
-				refresh: () => void calls.refreshModels(),
-				connect: unavailable,
-				authorizeOAuth: unavailable,
-				completeOAuth: unavailable,
-				cancelOAuth: () => undefined,
-				disconnect: unavailable,
-				saveCustom: unavailable,
-				custom: () => null,
+				connectAiProvider: unavailable,
+				authorizeAiProviderOAuth: unavailable,
+				completeAiProviderOAuth: unavailable,
+				cancelAiProviderOAuth: () => undefined,
+				disconnectAiProvider: unavailable,
+				saveCustomAiProvider: unavailable,
+				customAiProvider: () => null,
 				presentEnv: () => ({ names: [] }),
 			},
 		}));
+		models = provider;
 	}
 
 	function provideAccount(sdk: PluginSdk, initial: AccountState): void {
@@ -507,7 +497,7 @@ export function fakeCore(options: FakeCoreOptions = {}) {
 		/** The chats' provider, to change a chat or emit kilo.core's events. */
 		chats: () => chats!,
 		models: () => models!,
-		aiProviders: () => aiProviders!,
+		modelPreferences: () => modelPreferences!,
 		/** Changes who is signed in, as kilo.core reports it. */
 		setAccount(next: AccountState): void {
 			account?.setState(next);

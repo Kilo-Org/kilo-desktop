@@ -17,7 +17,7 @@
  *   the `kilo.local-inference/llama-runtime` contributions (e.g.
  *   kilo.environments' conda environment), read per start.
  * - The provider entry and the router's API key (its env) are one
- *   `kilo.core/ai-provider-source` source; kilo.core writes the config and restarts
+ *   `kilo.core/ai-provider` source; kilo.core writes the config and restarts
  *   the server, so nothing here re-registers when the router restarts.
  * - Origin's single domain object is split in two, its methods kept:
  *   `local-models` (installed models) and `model-server` (status, catalog
@@ -53,7 +53,7 @@ import {
 	type PluginEntry,
 	type PluginSdk,
 } from "@kilo-desktop/kernel";
-import { AiProviderSourcePoint, Tool } from "@kilo-desktop/plugin-core/contracts";
+import { AiProviderPoint, Tool } from "@kilo-desktop/plugin-core/contracts";
 import { Navigation } from "@kilo-desktop/plugin-shell/contracts";
 
 import {
@@ -626,11 +626,7 @@ export function createLocalInferenceMainEntry(
 				server.setState(serverSnapshot());
 			};
 
-			sdk.extensions.implement(
-				AiProviderSourcePoint,
-				LOCAL_MODEL_SERVER_CONTRIBUTION,
-				provider.source,
-			);
+			sdk.extensions.implement(AiProviderPoint, LOCAL_MODEL_SERVER_CONTRIBUTION, provider.source);
 			sdk.extensions.implement(KernelDaemon, "router", {
 				start: () => service.start(),
 				stop: () => service.stop(),

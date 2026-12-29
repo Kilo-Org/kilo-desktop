@@ -8,7 +8,7 @@ import {
 
 /**
  * The custom AI provider form's model, its validation and its conversion to
- * and from `kilo.core/ai-providers`' `CustomAiProvider`. kilo.core validates again
+ * and from `kilo.core/models`' `CustomAiProvider`. kilo.core validates again
  * and owns Kilo's config shape; this only catches what the person can fix
  * before saving.
  */

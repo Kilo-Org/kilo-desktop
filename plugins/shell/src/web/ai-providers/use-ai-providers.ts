@@ -3,13 +3,13 @@ import { useEffect, useRef, useState } from "react";
 import { KernelClipboard, KernelOs, type DomainObjectMethods } from "@kilo-desktop/kernel";
 import { useDomainObject, useDomainObjectState } from "@kilo-desktop/kernel/web";
 import {
-	AiProviders,
+	Models,
 	type AiProviderOAuthAuthorization,
 	type CustomAiProvider,
-	type AiProvidersState,
+	type ModelsState,
 } from "@kilo-desktop/plugin-core/contracts";
 
-type AiProvidersMethods = DomainObjectMethods<typeof AiProviders>;
+type ModelsMethods = DomainObjectMethods<typeof Models>;
 
 const ignore = () => undefined;
 
@@ -18,8 +18,8 @@ type Operation = "load" | "connect" | "save" | "disconnect";
 
 type Errors = Partial<Record<Operation, string>>;
 
-const selectById = (state: AiProvidersState) => state.byId;
-const selectReady = (state: AiProvidersState) => state.ready;
+const selectAiProviders = (state: ModelsState) => state.aiProviders;
+const selectReady = (state: ModelsState) => state.ready;
 
 function message(error: unknown): string {
 	return error instanceof Error && error.message ? error.message : String(error);
@@ -48,7 +48,7 @@ async function settle(
 }
 
 /**
- * The AI providers of `kilo.core/ai-providers` and the changes the list makes to
+ * The AI providers of `kilo.core/models` and the changes the list makes to
  * them. While kilo.core hasn't read them yet, the list asks it to (which
  * starts the server); a failed read is the `load` error, retried by
  * `reload`. kilo.core re-reads after each change, so the state that comes
@@ -57,11 +57,11 @@ async function settle(
  * when it succeeds.
  */
 export function useAiProviders() {
-	const handle = useDomainObject(AiProviders);
+	const models = useDomainObject(Models);
 	const os = useDomainObject(KernelOs);
 	const clipboard = useDomainObject(KernelClipboard);
-	const aiProviders = useDomainObjectState(AiProviders, selectById);
-	const ready = useDomainObjectState(AiProviders, selectReady) ?? false;
+	const aiProviders = useDomainObjectState(Models, selectAiProviders);
+	const ready = useDomainObjectState(Models, selectReady) ?? false;
 	const [errors, setErrors] = useState<Errors>({});
 	const [running, setRunning] = useState(0);
 	const [loading, setLoading] = useState(false);
@@ -79,11 +79,11 @@ export function useAiProviders() {
 	};
 
 	const reload = async () => {
-		if (!handle) return;
+		if (!models) return;
 		setLoading(true);
 		setError("load", undefined);
 		try {
-			await handle.methods.refresh(undefined);
+			await models.methods.refresh(undefined);
 		} catch (error) {
 			setError("load", message(error));
 		}
@@ -94,19 +94,19 @@ export function useAiProviders() {
 	// The request runs once (`requested`), and `reload` only sets state while mounted.
 	// react-doctor-disable-next-line react-doctor/no-set-state-after-await-in-effect
 	useEffect(() => {
-		if (!handle || ready || requested.current) return;
+		if (!models || ready || requested.current) return;
 		requested.current = true;
 		void reload();
-	}, [handle, ready, reload]);
+	}, [models, ready, reload]);
 
 	const run = async (
 		operation: Operation,
-		change: (methods: AiProvidersMethods) => Promise<unknown>,
+		change: (methods: ModelsMethods) => Promise<unknown>,
 	) => {
-		if (!handle) throw new Error("Kilo isn't available.");
+		if (!models) throw new Error("Kilo isn't available.");
 		setRunning((count) => count + 1);
 		setError(operation, undefined);
-		await settle(() => change(handle.methods), {
+		await settle(() => change(models.methods), {
 			succeeded: () => {
 				if (mounted.current) setErrors({});
 			},
@@ -118,11 +118,11 @@ export function useAiProviders() {
 	};
 
 	const readCustom = (aiProviderId: string) =>
-		handle ? handle.methods.custom({ aiProviderId }) : Promise.resolve(null);
+		models ? models.methods.customAiProvider({ aiProviderId }) : Promise.resolve(null);
 
 	const presentEnv = (names: readonly string[]) =>
-		handle
-			? handle.methods.presentEnv({ names: [...names] })
+		models
+			? models.methods.presentEnv({ names: [...names] })
 			: Promise.resolve({ names: [] as string[] });
 
 	const authorizeOAuth = async (
@@ -130,8 +130,8 @@ export function useAiProviders() {
 		method: number,
 		inputs?: Record<string, string>,
 	): Promise<AiProviderOAuthAuthorization> => {
-		if (!handle) throw new Error("Kilo isn't available.");
-		return handle.methods.authorizeOAuth({
+		if (!models) throw new Error("Kilo isn't available.");
+		return models.methods.authorizeAiProviderOAuth({
 			aiProviderId,
 			method,
 			...(inputs && Object.keys(inputs).length > 0 ? { inputs } : {}),
@@ -143,8 +143,8 @@ export function useAiProviders() {
 		method: number,
 		code?: string,
 	): Promise<void> => {
-		if (!handle) throw new Error("Kilo isn't available.");
-		await handle.methods.completeOAuth({
+		if (!models) throw new Error("Kilo isn't available.");
+		await models.methods.completeAiProviderOAuth({
 			aiProviderId,
 			method,
 			...(code ? { code } : {}),
@@ -153,8 +153,8 @@ export function useAiProviders() {
 	};
 
 	const cancelOAuth = (aiProviderId: string): void => {
-		if (!handle) return;
-		void handle.methods.cancelOAuth({ aiProviderId }).catch(ignore);
+		if (!models) return;
+		void models.methods.cancelAiProviderOAuth({ aiProviderId }).catch(ignore);
 	};
 
 	const openExternal = (url: string): void => {
@@ -166,7 +166,7 @@ export function useAiProviders() {
 	};
 
 	return {
-		available: handle !== null,
+		available: models !== null,
 		aiProviders: aiProviders ?? {},
 		ready,
 		loading: !ready && (loading || errors.load === undefined),
@@ -181,7 +181,7 @@ export function useAiProviders() {
 		resetSave: () => setError("save", undefined),
 		connect: (aiProviderId: string, apiKey: string, metadata?: Record<string, string>) =>
 			run("connect", (methods) =>
-				methods.connect({
+				methods.connectAiProvider({
 					aiProviderId,
 					apiKey,
 					...(metadata && Object.keys(metadata).length > 0 ? { metadata } : {}),
@@ -191,9 +191,9 @@ export function useAiProviders() {
 		completeOAuth,
 		cancelOAuth,
 		disconnect: (aiProviderId: string) =>
-			run("disconnect", (methods) => methods.disconnect({ aiProviderId })),
+			run("disconnect", (methods) => methods.disconnectAiProvider({ aiProviderId })),
 		saveCustom: (provider: CustomAiProvider) =>
-			run("save", (methods) => methods.saveCustom(provider)),
+			run("save", (methods) => methods.saveCustomAiProvider(provider)),
 		readCustom,
 		presentEnv,
 		openExternal,

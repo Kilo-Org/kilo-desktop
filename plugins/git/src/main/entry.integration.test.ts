@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { WorktreeBranchRenamed } from "../contracts";
 import { APP_ORIGIN, bootGit as boot, stopBootedKernels } from "./repository/test-boot";
@@ -141,27 +141,16 @@ function cloneWithCheckoutHistory(): string {
 	return cloneDir;
 }
 
+const WAIT = { timeout: 5_000 };
+
 describe("kilo.git repository", () => {
-	it("registers the status channel and reports a clean repository", async () => {
-		const repoDir = initRepo();
-		const { repository, addWorkspaceFolder } = await boot();
-		addWorkspaceFolder(repoDir);
-
-		await expect(repository.methods.status({ directory: repoDir })).resolves.toMatchObject({
-			exists: true,
-			currentBranch: "main",
-			doConflictedFilesExist: false,
-			workingDirectory: { files: [] },
-		});
-	});
-
 	it("reports an untracked file as a working-directory change", async () => {
 		const repoDir = initRepo();
 		fs.writeFileSync(path.join(repoDir, "notes.txt"), "hello");
-		const { repository, addWorkspaceFolder } = await boot();
+		const { vcs, addWorkspaceFolder } = await boot();
 		addWorkspaceFolder(repoDir);
 
-		await expect(repository.methods.status({ directory: repoDir })).resolves.toMatchObject({
+		await expect(vcs.status(repoDir)).resolves.toMatchObject({
 			exists: true,
 			workingDirectory: {
 				files: [{ path: "notes.txt", status: { kind: "Untracked" } }],
@@ -171,16 +160,16 @@ describe("kilo.git repository", () => {
 
 	it("resolves null for a directory that is not a git repository", async () => {
 		const plainDir = createTempDir();
-		const { repository, addWorkspaceFolder } = await boot();
+		const { vcs, addWorkspaceFolder } = await boot();
 		addWorkspaceFolder(plainDir);
 
-		await expect(repository.methods.status({ directory: plainDir })).resolves.toBe(null);
+		await expect(vcs.status(plainDir)).resolves.toBe(null);
 	});
 
 	it("rejects an empty working directory at the domain boundary", async () => {
-		const { repository } = await boot();
+		const { repositories } = await boot();
 
-		await expect(repository.methods.status({ directory: "" })).rejects.toMatchObject({
+		await expect(repositories.methods.branches({ directory: "" })).rejects.toMatchObject({
 			name: "KernelError",
 			code: "VALIDATION",
 		});
@@ -203,23 +192,17 @@ describe("kilo.git repository", () => {
 		expect(vcs.isManagedBranch("main")).toBe(false);
 	});
 
-	it("reports git as available", async () => {
-		const { repository } = await boot();
-
-		await expect(repository.methods.available(undefined)).resolves.toBe(true);
-	});
-
 	it("invokes getDiffContents and returns both sides for a modified file", async () => {
 		const repoDir = initRepo();
 		fs.writeFileSync(path.join(repoDir, "README.md"), "committed\n");
 		execGit(repoDir, ["add", "README.md"]);
 		commit(repoDir, "add readme");
 		fs.writeFileSync(path.join(repoDir, "README.md"), "on disk\n");
-		const { repository, addWorkspaceFolder } = await boot();
+		const { repositories, addWorkspaceFolder } = await boot();
 		addWorkspaceFolder(repoDir);
 
 		await expect(
-			repository.methods.getDiffContents({ directory: repoDir, path: "README.md" }),
+			repositories.methods.getDiffContents({ directory: repoDir, path: "README.md" }),
 		).resolves.toEqual({ oldContents: "committed\n", newContents: "on disk\n" });
 	});
 
@@ -230,30 +213,30 @@ describe("kilo.git repository", () => {
 		execGit(repoDir, ["add", "deleted.txt"]);
 		commit(repoDir, "add deleted");
 		fs.rmSync(path.join(repoDir, "deleted.txt"));
-		const { repository, addWorkspaceFolder } = await boot();
+		const { repositories, addWorkspaceFolder } = await boot();
 		addWorkspaceFolder(repoDir);
 
 		await expect(
-			repository.methods.getDiffContents({ directory: repoDir, path: "deleted.txt" }),
+			repositories.methods.getDiffContents({ directory: repoDir, path: "deleted.txt" }),
 		).resolves.toEqual({ oldContents: "committed\n", newContents: null });
 		await expect(
-			repository.methods.getDiffContents({ directory: repoDir, path: "untracked.txt" }),
+			repositories.methods.getDiffContents({ directory: repoDir, path: "untracked.txt" }),
 		).resolves.toEqual({ oldContents: null, newContents: "never committed\n" });
 	});
 
 	it("rejects an empty path with VALIDATION at the domain boundary", async () => {
-		const { repository } = await boot();
+		const { repositories } = await boot();
 
 		await expect(
-			repository.methods.getDiffContents({ directory: "/repos/project", path: "" }),
+			repositories.methods.getDiffContents({ directory: "/repos/project", path: "" }),
 		).rejects.toMatchObject({ name: "KernelError", code: "VALIDATION" });
 	});
 
 	it("fails closed when kilo.work-sessions is absent", async () => {
 		const repoDir = initRepo();
-		const { repository } = await boot({ workSessions: false });
+		const { repositories } = await boot({ workSessions: false });
 
-		await expect(repository.methods.status({ directory: repoDir })).rejects.toMatchObject({
+		await expect(repositories.methods.branches({ directory: repoDir })).rejects.toMatchObject({
 			name: "KernelError",
 			code: "VALIDATION",
 			message: expect.stringContaining("Workspaces are unavailable"),
@@ -262,24 +245,24 @@ describe("kilo.git repository", () => {
 
 	it("accepts managed worktrees inside a workspace folder", async () => {
 		const repoDir = initRepo();
-		const { repository, vcs, addWorkspaceFolder } = await boot();
+		const { vcs, addWorkspaceFolder } = await boot();
 		addWorkspaceFolder(repoDir);
 		const worktree = await vcs.createCopy({ directory: repoDir });
 
-		await expect(
-			repository.methods.status({ directory: worktree.directory }),
-		).resolves.toMatchObject({ currentBranch: worktree.branch });
+		await expect(vcs.status(worktree.directory)).resolves.toMatchObject({
+			currentBranch: worktree.branch,
+		});
 
 		await vcs.removeCopy({ directory: worktree.directory });
 	});
 
-	it("rejects status for a directory outside every workspace folder", async () => {
+	it("rejects a directory outside every workspace folder", async () => {
 		const repoDir = initRepo();
 		const otherDir = createTempDir();
-		const { repository, addWorkspaceFolder } = await boot();
+		const { repositories, addWorkspaceFolder } = await boot();
 		addWorkspaceFolder(otherDir);
 
-		await expect(repository.methods.status({ directory: repoDir })).rejects.toMatchObject({
+		await expect(repositories.methods.branches({ directory: repoDir })).rejects.toMatchObject({
 			name: "KernelError",
 			code: "VALIDATION",
 		});
@@ -401,11 +384,11 @@ describe("kilo.git repository", () => {
 describe("kilo.git repository branches", () => {
 	it("reports the current branch alongside the branch list", async () => {
 		const repoDir = initRepo();
-		const { repository, addWorkspaceFolder } = await boot();
+		const { repositories, addWorkspaceFolder } = await boot();
 		addWorkspaceFolder(repoDir);
 
 		await withGitConfig("", async () => {
-			const result = await repository.methods.branches({ directory: repoDir });
+			const result = await repositories.methods.branches({ directory: repoDir });
 
 			expect(result).toStrictEqual({
 				currentBranch: "main",
@@ -431,22 +414,22 @@ describe("kilo.git repository branches", () => {
 		execGit(repoDir, ["config", "user.email", "git-plugin@example.com"]);
 		execGit(repoDir, ["config", "user.name", "Git Plugin Test"]);
 		commit(repoDir, "initial");
-		const { repository, addWorkspaceFolder } = await boot();
+		const { repositories, addWorkspaceFolder } = await boot();
 		addWorkspaceFolder(repoDir);
 
 		await withGitConfig("[init]\n\tdefaultBranch = trunk\n", async () => {
-			const result = await repository.methods.branches({ directory: repoDir });
+			const result = await repositories.methods.branches({ directory: repoDir });
 			expect(result).toMatchObject({ defaultBranch: "trunk" });
 		});
 	});
 
 	it("detects the remote HEAD as the default and resolves recency from real checkouts", async () => {
 		const cloneDir = cloneWithCheckoutHistory();
-		const { repository, addWorkspaceFolder } = await boot();
+		const { repositories, addWorkspaceFolder } = await boot();
 		addWorkspaceFolder(cloneDir);
 
 		await withGitConfig("", async () => {
-			const result = await repository.methods.branches({ directory: cloneDir });
+			const result = await repositories.methods.branches({ directory: cloneDir });
 
 			expect(result).toMatchObject({
 				currentBranch: "main",
@@ -466,18 +449,18 @@ describe("kilo.git repository branches", () => {
 
 	it("resolves null for a directory that is not a git repository", async () => {
 		const plainDir = createTempDir();
-		const { repository, addWorkspaceFolder } = await boot();
+		const { repositories, addWorkspaceFolder } = await boot();
 		addWorkspaceFolder(plainDir);
 
-		await expect(repository.methods.branches({ directory: plainDir })).resolves.toBe(null);
+		await expect(repositories.methods.branches({ directory: plainDir })).resolves.toBe(null);
 	});
 
 	it("lists remote-tracking branches that no local branch tracks", async () => {
 		const cloneDir = cloneWithUntrackedRemoteFeature();
-		const { repository, addWorkspaceFolder } = await boot();
+		const { repositories, addWorkspaceFolder } = await boot();
 		addWorkspaceFolder(cloneDir);
 
-		const result = await repository.methods.branches({ directory: cloneDir });
+		const result = await repositories.methods.branches({ directory: cloneDir });
 
 		expect(result).toMatchObject({
 			currentBranch: "main",
@@ -492,55 +475,104 @@ describe("kilo.git repository branches", () => {
 	});
 });
 
-describe("kilo.git repository repositoryType", () => {
-	it("registers the repositoryType channel and classifies a regular repository", async () => {
+describe("kilo.git repositories refresh", () => {
+	it("answers where a repository and its git directory are", async () => {
 		const repoDir = initRepo();
-		const { repository, addWorkspaceFolder } = await boot();
+		const { repositories, addWorkspaceFolder } = await boot();
 		addWorkspaceFolder(repoDir);
 
-		await expect(repository.methods.repositoryType({ directory: repoDir })).resolves.toEqual({
-			kind: "regular",
-			topLevelWorkingDirectory: repoDir,
-			gitDir: path.join(repoDir, ".git"),
-		});
+		await repositories.methods.refresh({ directory: repoDir });
+		await expect
+			.poll(() => repositories.getState().byDirectory[repoDir], WAIT)
+			.toMatchObject({
+				kind: "regular",
+				rootDirectory: repoDir,
+				gitDirectory: path.join(repoDir, ".git"),
+			});
 	});
 
 	it("resolves missing for a directory that is not a git repository", async () => {
 		const plainDir = createTempDir();
-		const { repository, addWorkspaceFolder } = await boot();
+		const { repositories, addWorkspaceFolder } = await boot();
 		addWorkspaceFolder(plainDir);
 
-		await expect(repository.methods.repositoryType({ directory: plainDir })).resolves.toEqual({
-			kind: "missing",
-		});
+		await repositories.methods.refresh({ directory: plainDir });
+		await expect
+			.poll(() => repositories.getState().byDirectory[plainDir], WAIT)
+			.toMatchObject({
+				kind: "missing",
+			});
 	});
 });
 
 describe("kilo.git repository defaultBranch", () => {
 	it("resolves the default branch for a regular repository", async () => {
 		const repoDir = initRepo();
-		const { repository, addWorkspaceFolder } = await boot();
+		const { vcs, addWorkspaceFolder } = await boot();
 		addWorkspaceFolder(repoDir);
 
-		await expect(repository.methods.defaultBranch({ directory: repoDir })).resolves.toBe("main");
+		await expect(vcs.defaultBranch(repoDir)).resolves.toBe("main");
 	});
 
 	it("resolves null outside a repository", async () => {
 		const plainDir = createTempDir();
-		const { repository, addWorkspaceFolder } = await boot();
+		const { vcs, addWorkspaceFolder } = await boot();
 		addWorkspaceFolder(plainDir);
 
-		await expect(repository.methods.defaultBranch({ directory: plainDir })).resolves.toBeNull();
+		await expect(vcs.defaultBranch(plainDir)).resolves.toBeNull();
 	});
 
 	it("rejects a directory outside every workspace folder", async () => {
 		const repoDir = initRepo();
-		const { repository, addWorkspaceFolder } = await boot();
+		const { vcs, addWorkspaceFolder } = await boot();
 		addWorkspaceFolder(repoDir);
 
-		await expect(
-			repository.methods.defaultBranch({ directory: createTempDir() }),
-		).rejects.toMatchObject({ name: "KernelError", code: "VALIDATION" });
+		await expect(vcs.defaultBranch(createTempDir())).rejects.toMatchObject({
+			name: "KernelError",
+			code: "VALIDATION",
+		});
+	});
+});
+
+describe("kilo.git repositories", () => {
+	it("show what git says, and follow actions through kilo.git", async () => {
+		const repoDir = initRepo();
+		execGit(repoDir, ["config", "commit.gpgsign", "false"]);
+		execGit(repoDir, ["remote", "add", "origin", "https://github.com/acme/app.git"]);
+		const { repositories, vcs, addWorkspaceFolder } = await boot();
+		addWorkspaceFolder(repoDir);
+		const worktree = await vcs.createCopy({ directory: repoDir });
+		const at = (directory: string) => repositories.getState().byDirectory[directory];
+		fs.writeFileSync(path.join(repoDir, "one.txt"), "a\nb\n");
+
+		await repositories.methods.setShown({
+			windowId: "main",
+			directories: [repoDir],
+			visible: true,
+		});
+		await repositories.methods.refresh({ directory: worktree.directory });
+
+		await expect
+			.poll(() => at(repoDir)?.workingTree?.lines, WAIT)
+			.toEqual({
+				additions: 2,
+				deletions: 0,
+			});
+		expect(at(repoDir)).toMatchObject({
+			kind: "regular",
+			branch: "main",
+			defaultBranch: "main",
+			originUrl: "https://github.com/acme/app.git",
+			workingTree: { filesChanged: 1, upstream: null },
+		});
+		await expect.poll(() => at(worktree.directory)?.branch, WAIT).toBe(worktree.branch);
+		expect(at(worktree.directory)?.mainDirectory).toBe(at(repoDir)?.mainDirectory);
+
+		await repositories.methods.stageChanges({ directory: repoDir });
+		await repositories.methods.commit({ directory: repoDir, message: "Add one" });
+		await expect.poll(() => at(repoDir)?.workingTree?.filesChanged, WAIT).toBe(0);
+		await repositories.methods.checkout({ directory: repoDir, branch: "feature", create: true });
+		await expect.poll(() => at(repoDir)?.branch, WAIT).toBe("feature");
 	});
 });
 
@@ -552,43 +584,21 @@ describe("kilo.git repository actions", () => {
 		execGit(repoDir, ["config", "commit.gpgsign", "false"]);
 		execGit(repoDir, ["remote", "add", "origin", remoteDir]);
 		execGit(repoDir, ["push", "-u", "origin", "main"]);
-		const { repository, addWorkspaceFolder } = await boot();
+		const { pullRequests, repositories, addWorkspaceFolder } = await boot();
 		addWorkspaceFolder(repoDir);
 		fs.writeFileSync(path.join(repoDir, "one.txt"), "a\nb\n");
 
-		await expect(repository.methods.workingTreeStats({ directory: repoDir })).resolves.toEqual({
-			additions: 2,
-			deletions: 0,
-		});
-		const staged = await repository.methods.stageChanges({ directory: repoDir });
+		const staged = await repositories.methods.stageChanges({ directory: repoDir });
 		expect(staged.diffPatch).toContain("+a");
-		await repository.methods.commit({ directory: repoDir, message: "Add one" });
-		await repository.methods.push({ directory: repoDir });
+		await repositories.methods.commit({ directory: repoDir, message: "Add one" });
+		await repositories.methods.push({ directory: repoDir });
 		expect(execGitOutput(remoteDir, ["log", "-1", "--format=%s", "main"])).toBe("Add one");
 
-		await repository.methods.fetch({ directory: repoDir });
-		await repository.methods.pull({ directory: repoDir });
-		await expect(repository.methods.originUrl({ directory: repoDir })).resolves.toBe(remoteDir);
+		await repositories.methods.fetch({ directory: repoDir });
+		await repositories.methods.pull({ directory: repoDir });
 		await expect(
-			repository.methods.pullRequestContext({ directory: repoDir, baseBranch: "main" }),
+			pullRequests.methods.context({ directory: repoDir, baseBranch: "main" }),
 		).resolves.toMatchObject({ pullRequestTemplate: null });
-	});
-
-	it("answers pull request lookups for a non-GitHub origin without the GitHub CLI", async () => {
-		const repoDir = initRepo();
-		execGit(repoDir, ["remote", "add", "origin", "https://gitlab.example/team/app.git"]);
-		const { repository, addWorkspaceFolder } = await boot();
-		addWorkspaceFolder(repoDir);
-
-		await expect(repository.methods.pullRequest({ directory: repoDir })).resolves.toBeNull();
-		await expect(
-			repository.methods.pullRequestSnapshot({ directory: repoDir }),
-		).resolves.toMatchObject({ pullRequest: null, githubStatus: "unsupported" });
-		await expect(
-			repository.methods.pullRequestSnapshots({ directories: [repoDir] }),
-		).resolves.toEqual([
-			{ directory: repoDir, snapshot: expect.objectContaining({ githubStatus: "unsupported" }) },
-		]);
 	});
 });
 
@@ -603,7 +613,7 @@ describe("kilo.git vcs copies", () => {
 
 	it("creates, lists, resolves and removes a managed worktree", async () => {
 		const repoDir = initRepo();
-		const { vcs, repository, addWorkspaceFolder } = await boot();
+		const { repositories, vcs, addWorkspaceFolder } = await boot();
 		addWorkspaceFolder(repoDir);
 
 		const worktree = await vcs.createCopy({ directory: repoDir });
@@ -623,7 +633,7 @@ describe("kilo.git vcs copies", () => {
 				isMain: false,
 			},
 		]);
-		await expect(repository.methods.worktrees({ directory: repoDir })).resolves.toHaveLength(2);
+		await expect(repositories.methods.worktrees({ directory: repoDir })).resolves.toHaveLength(2);
 		await expect(
 			vcs.resolveCopy({ directory: repoDir, copy: worktree.directory }),
 		).resolves.toEqual({ directory: worktree.directory, branch: worktree.branch });
@@ -646,7 +656,7 @@ describe("kilo.git vcs copies", () => {
 		const repoDir = initRepo();
 		const alias = path.join(createTempDir(), "alias");
 		fs.symlinkSync(repoDir, alias, "junction");
-		const { vcs, repository, addWorkspaceFolder } = await boot();
+		const { vcs, addWorkspaceFolder } = await boot();
 		addWorkspaceFolder(alias);
 
 		const worktree = await vcs.createCopy({ directory: alias });
@@ -655,9 +665,9 @@ describe("kilo.git vcs copies", () => {
 			repoDir,
 			fs.realpathSync.native(worktree.directory),
 		]);
-		await expect(
-			repository.methods.status({ directory: worktree.directory }),
-		).resolves.toMatchObject({ currentBranch: worktree.branch });
+		await expect(vcs.status(worktree.directory)).resolves.toMatchObject({
+			currentBranch: worktree.branch,
+		});
 		const aliased = path.join(alias, ".kilo", "worktrees", path.basename(worktree.directory));
 		await expect(vcs.resolveCopy({ directory: alias, copy: aliased })).resolves.toEqual({
 			directory: worktree.directory,
@@ -745,13 +755,122 @@ describe("kilo.git vcs copies", () => {
 		await vcs.removeCopy({ directory: worktree.directory });
 	});
 
+	describe("recreating a worktree whose folder is gone", () => {
+		async function worktreeWithCommit() {
+			const repoDir = initRepo();
+			const booted = await boot();
+			booted.addWorkspaceFolder(repoDir);
+			const { directory, branch } = await booted.vcs.createCopy({ directory: repoDir });
+			commit(directory, "work");
+			const tip = execGitOutput(directory, ["rev-parse", "HEAD"]);
+			const restore = () => booted.vcs.restoreCopy({ copy: directory, branch });
+			return { ...booted, repoDir, directory, branch, tip, restore };
+		}
+		const removeFolder = (directory: string) =>
+			fs.rmSync(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+		const headOf = (directory: string) => execGitOutput(directory, ["rev-parse", "HEAD"]);
+
+		it("checks its local branch out at the same path, and announces it", async () => {
+			const { vcs, repositories, directory, branch, tip, restore } = await worktreeWithCommit();
+			const announced: unknown[] = [];
+			repositories.on("worktree-restored", (payload) => announced.push(payload));
+			await expect(restore()).resolves.toEqual({ restored: false });
+			await vcs.removeCopy({ directory, deleteBranch: false });
+
+			await expect(restore()).resolves.toEqual({ restored: true });
+
+			expect(execGitOutput(directory, ["branch", "--show-current"])).toBe(branch);
+			expect(headOf(directory)).toBe(tip);
+			await vi.waitFor(() => expect(announced).toEqual([{ directory }]));
+			await vcs.removeCopy({ directory });
+		});
+
+		it("recreates one deleted by hand, clearing only what an install left behind", async () => {
+			const { vcs, directory, tip, restore } = await worktreeWithCommit();
+			removeFolder(directory);
+			fs.mkdirSync(path.join(directory, "node_modules", "left-pad"), { recursive: true });
+
+			await expect(restore()).resolves.toEqual({ restored: true });
+			expect(headOf(directory)).toBe(tip);
+			expect(fs.existsSync(path.join(directory, "node_modules"))).toBe(false);
+
+			removeFolder(directory);
+			fs.mkdirSync(directory);
+			fs.writeFileSync(path.join(directory, "notes.txt"), "mine");
+			await expect(restore()).resolves.toEqual({ restored: false });
+			expect(fs.readFileSync(path.join(directory, "notes.txt"), "utf-8")).toBe("mine");
+			removeFolder(directory);
+			await vcs.removeCopy({ directory });
+		});
+
+		it("uses the pushed branch when the local one is gone", async () => {
+			const { vcs, repoDir, directory, branch, tip, restore } = await worktreeWithCommit();
+			const remoteDir = createTempDir();
+			execGit(os.tmpdir(), ["clone", "--bare", repoDir, remoteDir]);
+			execGit(repoDir, ["remote", "add", "origin", remoteDir]);
+			execGit(directory, ["push", "origin", branch]);
+			await vcs.removeCopy({ directory });
+
+			await expect(restore()).resolves.toEqual({ restored: true });
+
+			expect(headOf(directory)).toBe(tip);
+			expect(execGitOutput(directory, ["branch", "--show-current"])).toBe(branch);
+			await vcs.removeCopy({ directory });
+		});
+
+		it("starts the branch again from the main folder's when it is gone everywhere", async () => {
+			const { vcs, repoDir, directory, branch, restore } = await worktreeWithCommit();
+			await vcs.removeCopy({ directory });
+
+			await expect(restore()).resolves.toEqual({ restored: true });
+
+			expect(execGitOutput(directory, ["branch", "--show-current"])).toBe(branch);
+			expect(headOf(directory)).toBe(headOf(repoDir));
+			await vcs.removeCopy({ directory });
+		});
+
+		it("starts from the remote's default branch when none is checked out, recording it as the diff base", async () => {
+			const { vcs, repoDir, directory, branch, restore } = await worktreeWithCommit();
+			await vcs.removeCopy({ directory });
+			const remoteDir = createTempDir();
+			execGit(os.tmpdir(), ["clone", "--bare", repoDir, remoteDir]);
+			execGit(repoDir, ["remote", "add", "origin", remoteDir]);
+			execGit(repoDir, ["fetch", "origin"]);
+			execGit(repoDir, ["remote", "set-head", "origin", "--auto"]);
+			const remoteHead = execGitOutput(repoDir, ["symbolic-ref", "refs/remotes/origin/HEAD"]);
+			execGit(repoDir, ["checkout", "--detach"]);
+			commit(repoDir, "detached");
+
+			await expect(restore()).resolves.toEqual({ restored: true });
+
+			expect(headOf(directory)).toBe(execGitOutput(repoDir, ["rev-parse", remoteHead]));
+			expect(
+				execGitOutput(repoDir, ["config", "--get", `branch.${branch}.kilo-merge-base-ref`]),
+			).toBe(remoteHead);
+			await vcs.removeCopy({ directory });
+		});
+
+		it("says why when git refuses, or the folder isn't a managed worktree", async () => {
+			const { vcs, repoDir, directory, branch, restore } = await worktreeWithCommit();
+			await vcs.removeCopy({ directory, deleteBranch: false });
+			execGit(repoDir, ["checkout", branch]);
+
+			await expect(restore()).rejects.toThrow(
+				`Could not recreate the worktree for branch '${branch}' at ${directory}`,
+			);
+			await expect(
+				vcs.restoreCopy({ copy: path.join(createTempDir(), "gone"), branch }),
+			).rejects.toMatchObject({ code: "NOT_FOUND" });
+		});
+	});
+
 	it("announces worktree-branch-renamed and toasts when a rename succeeds", async () => {
 		const repoDir = initRepo();
-		const { vcs, repository, toasts, addWorkspaceFolder } = await boot();
+		const { repositories, vcs, toasts, addWorkspaceFolder } = await boot();
 		addWorkspaceFolder(repoDir);
 		const worktree = await vcs.createCopy({ directory: repoDir });
 		const events: WorktreeBranchRenamed[] = [];
-		repository.on("worktree-branch-renamed", (payload) => events.push(payload));
+		repositories.on("worktree-branch-renamed", (payload) => events.push(payload));
 
 		const renamed = await vcs.renameCopyBranch({
 			directory: worktree.directory,
@@ -769,11 +888,11 @@ describe("kilo.git vcs copies", () => {
 
 	it("renames without kilo.shell, announcing the rename only", async () => {
 		const repoDir = initRepo();
-		const { vcs, repository, addWorkspaceFolder } = await boot({ shell: false });
+		const { repositories, vcs, addWorkspaceFolder } = await boot({ shell: false });
 		addWorkspaceFolder(repoDir);
 		const worktree = await vcs.createCopy({ directory: repoDir });
 		const events: WorktreeBranchRenamed[] = [];
-		repository.on("worktree-branch-renamed", (payload) => events.push(payload));
+		repositories.on("worktree-branch-renamed", (payload) => events.push(payload));
 
 		await expect(
 			vcs.renameCopyBranch({
@@ -788,9 +907,9 @@ describe("kilo.git vcs copies", () => {
 
 	it("announces nothing when a rename is declined", async () => {
 		const repoDir = initRepo();
-		const { vcs, repository, toasts } = await boot();
+		const { repositories, vcs, toasts } = await boot();
 		const events: WorktreeBranchRenamed[] = [];
-		repository.on("worktree-branch-renamed", (payload) => events.push(payload));
+		repositories.on("worktree-branch-renamed", (payload) => events.push(payload));
 
 		// The main checkout is not a managed worktree.
 		const result = await vcs.renameCopyBranch({
@@ -827,16 +946,16 @@ describe("kilo.git vcs copies", () => {
 describe("kilo.git repository checkout", () => {
 	it("checks out a remote-tracking branch as a local tracking branch", async () => {
 		const cloneDir = cloneWithUntrackedRemoteFeature();
-		const { repository, addWorkspaceFolder } = await boot();
+		const { repositories, addWorkspaceFolder } = await boot();
 		addWorkspaceFolder(cloneDir);
 
-		await repository.methods.checkout({
+		await repositories.methods.checkout({
 			directory: cloneDir,
 			branch: "origin/feature",
 			kind: "remote",
 		});
 
-		const branches = await repository.methods.branches({ directory: cloneDir });
+		const branches = await repositories.methods.branches({ directory: cloneDir });
 		expect(branches).toMatchObject({
 			currentBranch: "feature",
 			branches: expect.arrayContaining([
@@ -854,29 +973,29 @@ describe("kilo.git repository checkout", () => {
 
 	it("creates and switches to a new branch, then switches back", async () => {
 		const repoDir = initRepo();
-		const { repository, addWorkspaceFolder } = await boot();
+		const { repositories, addWorkspaceFolder } = await boot();
 		addWorkspaceFolder(repoDir);
 
-		await repository.methods.checkout({ directory: repoDir, branch: "feature", create: true });
+		await repositories.methods.checkout({ directory: repoDir, branch: "feature", create: true });
 
-		let branches = await repository.methods.branches({ directory: repoDir });
+		let branches = await repositories.methods.branches({ directory: repoDir });
 		expect(branches).toMatchObject({ currentBranch: "feature" });
 		expect(branches).toMatchObject({
 			branches: expect.arrayContaining([expect.objectContaining({ name: "feature" })]),
 		});
 
-		await repository.methods.checkout({ directory: repoDir, branch: "main" });
-		branches = await repository.methods.branches({ directory: repoDir });
+		await repositories.methods.checkout({ directory: repoDir, branch: "main" });
+		branches = await repositories.methods.branches({ directory: repoDir });
 		expect(branches).toMatchObject({ currentBranch: "main" });
 	});
 
 	it("rejects when checking out a branch that does not exist", async () => {
 		const repoDir = initRepo();
-		const { repository, addWorkspaceFolder } = await boot();
+		const { repositories, addWorkspaceFolder } = await boot();
 		addWorkspaceFolder(repoDir);
 
 		await expect(
-			repository.methods.checkout({ directory: repoDir, branch: "missing" }),
+			repositories.methods.checkout({ directory: repoDir, branch: "missing" }),
 		).rejects.toThrow();
 	});
 
@@ -886,17 +1005,17 @@ describe("kilo.git repository checkout", () => {
 		commit(repoDir, "feature change");
 		const mainTip = execGitOutput(repoDir, ["rev-parse", "main"]);
 		const featureTip = execGitOutput(repoDir, ["rev-parse", "feature"]);
-		const { repository, addWorkspaceFolder } = await boot();
+		const { repositories, addWorkspaceFolder } = await boot();
 		addWorkspaceFolder(repoDir);
 
-		await repository.methods.checkout({
+		await repositories.methods.checkout({
 			directory: repoDir,
 			branch: "topic",
 			create: true,
 			startPoint: "main",
 		});
 
-		const branches = await repository.methods.branches({ directory: repoDir });
+		const branches = await repositories.methods.branches({ directory: repoDir });
 		expect(branches).toMatchObject({
 			branches: expect.arrayContaining([
 				expect.objectContaining({ name: "topic", tip: { sha: mainTip } }),
@@ -909,11 +1028,11 @@ describe("kilo.git repository checkout", () => {
 
 	it("reports why creating an invalid branch name failed", async () => {
 		const repoDir = initRepo();
-		const { repository, addWorkspaceFolder } = await boot();
+		const { repositories, addWorkspaceFolder } = await boot();
 		addWorkspaceFolder(repoDir);
 
 		await expect(
-			repository.methods.checkout({ directory: repoDir, branch: "invalid..name", create: true }),
+			repositories.methods.checkout({ directory: repoDir, branch: "invalid..name", create: true }),
 		).rejects.toMatchObject({
 			name: "KernelError",
 			code: "BUSINESS",
@@ -923,11 +1042,11 @@ describe("kilo.git repository checkout", () => {
 
 	it("rejects with a BUSINESS KernelError when creating an existing branch name", async () => {
 		const repoDir = initRepo();
-		const { repository, addWorkspaceFolder } = await boot();
+		const { repositories, addWorkspaceFolder } = await boot();
 		addWorkspaceFolder(repoDir);
 
 		await expect(
-			repository.methods.checkout({ directory: repoDir, branch: "main", create: true }),
+			repositories.methods.checkout({ directory: repoDir, branch: "main", create: true }),
 		).rejects.toMatchObject({
 			name: "KernelError",
 			code: "BUSINESS",
@@ -938,11 +1057,11 @@ describe("kilo.git repository checkout", () => {
 	it("rejects with a BUSINESS KernelError when a dirty tree would be overwritten", async () => {
 		const repoDir = initRepo();
 		setupDirtyTreeConflict(repoDir);
-		const { repository, addWorkspaceFolder } = await boot();
+		const { repositories, addWorkspaceFolder } = await boot();
 		addWorkspaceFolder(repoDir);
 
 		await expect(
-			repository.methods.checkout({ directory: repoDir, branch: "feature" }),
+			repositories.methods.checkout({ directory: repoDir, branch: "feature" }),
 		).rejects.toMatchObject({
 			name: "KernelError",
 			code: "BUSINESS",
@@ -956,20 +1075,22 @@ describe("kilo.git repository init", () => {
 	it("initializes a plain folder into an unborn repository on the default branch", async () => {
 		const plainDir = createTempDir();
 		fs.writeFileSync(path.join(plainDir, "README.md"), "hello\n");
-		const { repository, addWorkspaceFolder } = await boot();
+		const { repositories, vcs, addWorkspaceFolder } = await boot();
 		addWorkspaceFolder(plainDir);
 
 		await withGitConfig("", async () => {
-			await repository.methods.init({ directory: plainDir });
+			await repositories.methods.init({ directory: plainDir });
 
 			// The literal `main` fallback: no configured default.
 			expect(execGitOutput(plainDir, ["symbolic-ref", "HEAD"])).toBe("refs/heads/main");
-			const repositoryType = await repository.methods.repositoryType({ directory: plainDir });
-			expect(repositoryType).toMatchObject({
-				kind: "regular",
-				topLevelWorkingDirectory: plainDir,
-			});
-			const status = await repository.methods.status({ directory: plainDir });
+			await repositories.methods.refresh({ directory: plainDir });
+			await expect
+				.poll(() => repositories.getState().byDirectory[plainDir], WAIT)
+				.toMatchObject({
+					kind: "regular",
+					rootDirectory: plainDir,
+				});
+			const status = await vcs.status(plainDir);
 			// Unborn, but git still reports the branch HEAD points at, and
 			// every file reads as untracked.
 			expect(status).toMatchObject({
@@ -981,9 +1102,9 @@ describe("kilo.git repository init", () => {
 	});
 
 	it("rejects an empty working directory at the domain boundary", async () => {
-		const { repository } = await boot();
+		const { repositories } = await boot();
 
-		await expect(repository.methods.init({ directory: "" })).rejects.toMatchObject({
+		await expect(repositories.methods.init({ directory: "" })).rejects.toMatchObject({
 			name: "KernelError",
 			code: "VALIDATION",
 		});
@@ -991,9 +1112,9 @@ describe("kilo.git repository init", () => {
 
 	it("rejects init for a directory outside every workspace folder", async () => {
 		const plainDir = createTempDir();
-		const { repository } = await boot();
+		const { repositories } = await boot();
 
-		await expect(repository.methods.init({ directory: plainDir })).rejects.toMatchObject({
+		await expect(repositories.methods.init({ directory: plainDir })).rejects.toMatchObject({
 			name: "KernelError",
 			code: "VALIDATION",
 		});

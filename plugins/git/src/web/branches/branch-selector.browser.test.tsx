@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
@@ -5,6 +6,7 @@ import { KernelError } from "@kilo-desktop/kernel";
 import type { WorkSessionIsolation } from "@kilo-desktop/plugin-work-sessions/contracts";
 
 import {
+	ROOT,
 	bootGitHost,
 	NewWorkSessionOptionHost,
 	resetViewTestDom,
@@ -143,6 +145,7 @@ async function renderSelector(
 				expect(input.directory).toBe(directory);
 				return handlers.repositoryType?.() ?? regularType;
 			},
+			currentBranch: () => "main",
 			branches: (input: { directory: string }) => {
 				expect(input.directory).toBe(directory);
 				return handlers.branches();
@@ -213,6 +216,39 @@ describe("the New Session page's branch picker", () => {
 
 		await openTrigger("Select branch", "Not a git repository.");
 		expect(branches).not.toHaveBeenCalled();
+	});
+
+	it("says a folder isn't a repository after switching to it from one that is", async () => {
+		const host = await bootGitHost({
+			repository: {
+				repositoryType: ({ directory }: { directory: string }): GitRepositoryType =>
+					directory === ROOT ? regularType : { kind: "missing" },
+				currentBranch: () => "main",
+				branches: () => branchesResult,
+				worktrees: () => [],
+			},
+		});
+		function Switcher() {
+			const [directory, setDirectory] = useState(ROOT);
+			return (
+				<>
+					<button type="button" onClick={() => setDirectory("/workspace/plain")}>
+						Switch folder
+					</button>
+					<NewWorkSessionOptionHost
+						host={host}
+						repositoryDirectory={directory}
+						directory={directory}
+					/>
+				</>
+			);
+		}
+		host.render(<Switcher />);
+		await expect.element(page.getByTestId("git-branch-selector-trigger")).toHaveTextContent("main");
+
+		await page.getByRole("button", { name: "Switch folder" }).click();
+
+		await openTrigger("Select branch", "Not a git repository.");
 	});
 
 	it("shows an inline note for a bare workspace and never probes branches", async () => {

@@ -25,7 +25,7 @@ const map = buildDomainMap({
 		{ id: "kilo.w/view", owner: "kilo.w", home: "renderer", events: [] },
 	],
 	points: [{ id: "kilo.a/point", owner: "kilo.a", process: "renderer" }],
-	contributions: [{ pointId: "kilo.a/point", pluginId: "kilo.w" }],
+	contributions: [{ id: "kilo.w/panel", pointId: "kilo.a/point", pluginId: "kilo.w" }],
 	subscriptions: [
 		{
 			process: "main",
@@ -98,8 +98,41 @@ describe("layoutDomainMap", () => {
 			distance(viaMirror[2], layout.contributions.get("window:contrib:kilo.a/point:kilo.w/panel")!),
 		).toBe(0);
 
-		const feed = layout.links.get("feed:window:kilo.w>window:point:kilo.a/point")!;
+		const feed = layout.links.get(
+			"feed:window:contrib:kilo.a/point:kilo.w/panel>window:point:kilo.a/point",
+		)!;
+		expect(
+			distance(feed[0], layout.contributions.get("window:contrib:kilo.a/point:kilo.w/panel")!),
+		).toBe(0);
 		expect(distance(feed[2], layout.points.get("window:point:kilo.a/point")!)).toBe(0);
+	});
+
+	it("ends contribution lines on the plugin's platform when contribution nodes are hidden", () => {
+		const hidden = layoutDomainMap({ ...map, contributions: [] });
+		const line = hidden.links.get(
+			"use:state:window:contribution:window:contrib:kilo.a/point:kilo.w/panel<kilo.a/one",
+		)!;
+		expect(distance(line[2], hidden.plugins.get("window:kilo.w")!.position)).toBe(0);
+	});
+
+	it("packs a plugin's many contributions onto its platform without overlapping", () => {
+		const many = Array.from({ length: 60 }, (_, i) => ({
+			key: `window:contrib:kilo.a/point:kilo.w/c${i}`,
+			id: `kilo.w/c${i}`,
+			pointId: "kilo.a/point",
+			pluginId: "kilo.w",
+			process: "window" as const,
+			listening: false,
+		}));
+		const crowded = layoutDomainMap({ ...map, contributions: many });
+		const platform = crowded.plugins.get("window:kilo.w")!;
+		const placed = many.map((c) => crowded.contributions.get(c.key)!);
+
+		expect(platform.radius).toBeLessThan(3);
+		for (const [index, a] of placed.entries()) {
+			expect(flat(a, platform.position)).toBeLessThan(platform.radius);
+			for (const b of placed.slice(index + 1)) expect(distance(a, b)).toBeGreaterThan(0.22);
+		}
 	});
 
 	it("separates event and state arcs when the same pair subscribes to both", () => {
@@ -145,6 +178,7 @@ describe("layoutDomainMap", () => {
 			plugins: [],
 			mirrors: [],
 			contributions: [],
+			hiddenContributions: 0,
 			uses: [],
 			points: [],
 			feeds: [],

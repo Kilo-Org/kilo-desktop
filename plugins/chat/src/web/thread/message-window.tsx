@@ -70,6 +70,7 @@ interface MessageWindowStore {
 	isMounted(id: string): boolean;
 	subscribe(id: string, listener: Listener): () => void;
 	observe(id: string, element: Element): () => void;
+	rememberHeight(id: string, height: number): void;
 	heightOf(id: string): number;
 	/** Follows the thread viewport holding the messages, reconnecting if it changed. */
 	connectToViewport(): void;
@@ -209,6 +210,7 @@ function createMessageWindowStore(): MessageWindowStore {
 		},
 		heightOf: (id) =>
 			heights.get(id) ?? (heights.size > 0 ? measuredTotal / heights.size : DEFAULT_HEIGHT),
+		rememberHeight: remember,
 		connectToViewport,
 		disconnect,
 	};
@@ -241,12 +243,15 @@ const WindowedMessage = memo(function WindowedMessage({
 	store,
 	id,
 	inTail,
+	keepMounted,
 	extendsTranscript,
 	Message,
 }: {
 	store: MessageWindowStore | null;
 	id: string;
 	inTail: boolean;
+	/** Something outside the window needs this message in the DOM (an active reply highlight). */
+	keepMounted: boolean;
 	/** Whether this message lengthened the transcript when it first rendered. */
 	extendsTranscript: boolean;
 	Message: ComponentType;
@@ -256,7 +261,7 @@ const WindowedMessage = memo(function WindowedMessage({
 		store ? (listener) => store.subscribe(id, listener) : NEVER_SUBSCRIBED,
 		() => (store ? store.isMounted(id) : true),
 	);
-	const mounted = !store || inTail || windowed;
+	const mounted = !store || inTail || windowed || keepMounted;
 	// Decided once, on mount: a message restored from its placeholder, or one
 	// that replaced another in place, appears without the entrance animation.
 	const [animatesEntrance, setAnimatesEntrance] = useState(extendsTranscript);
@@ -269,6 +274,19 @@ const WindowedMessage = memo(function WindowedMessage({
 		if (!store || !element) return;
 		return store.observe(id, element);
 	}, [store, id]);
+
+	// A forced-mounted message never leaves the window store's mounted set, so
+	// its height is measured here while it is forced in, to keep the placeholder
+	// it falls back to the right height.
+	useLayoutEffect(() => {
+		const element = ref.current;
+		if (!store || !element || !keepMounted) return;
+		const measure = () => store.rememberHeight(id, element.getBoundingClientRect().height);
+		measure();
+		const observer = new ResizeObserver(measure);
+		observer.observe(element);
+		return () => observer.disconnect();
+	}, [id, keepMounted, store]);
 
 	return (
 		<div
@@ -290,14 +308,21 @@ const WindowedMessage = memo(function WindowedMessage({
 	);
 });
 
+const NO_ACTIVE_MESSAGE_IDS: ReadonlySet<string> = new Set();
+
 /**
  * The thread's messages, each rendered by `Message`, windowed to those near
- * the viewport (see the module comment); `disabled` mounts them all.
+ * the viewport (see the module comment); `disabled` mounts them all and
+ * `activeMessageIds` stay mounted wherever they are for an active reply
+ * highlight.
  */
-export const WindowedMessages: FC<{ Message: ComponentType; disabled?: boolean }> = ({
-	Message,
-	disabled = false,
-}) => {
+export const WindowedMessages: FC<{
+	Message: ComponentType;
+	disabled?: boolean;
+	activeMessageIds?: readonly string[];
+}> = ({ Message, disabled = false, activeMessageIds = [] }) => {
+	const activeIds =
+		activeMessageIds.length === 0 ? NO_ACTIVE_MESSAGE_IDS : new Set(activeMessageIds);
 	const [store] = useState(createMessageWindowStore);
 	const ids = useMessageIds();
 	// A message past the length of the transcript as last rendered extends it.
@@ -318,6 +343,7 @@ export const WindowedMessages: FC<{ Message: ComponentType; disabled?: boolean }
 			store={active}
 			id={id}
 			inTail={index >= tailStart}
+			keepMounted={activeIds.has(id)}
 			extendsTranscript={index >= settledLength}
 			Message={Message}
 		/>

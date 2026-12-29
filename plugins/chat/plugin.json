@@ -83,7 +83,7 @@
 		{
 			"id": "chat-panes",
 			"home": "main",
-			"description": "Keeps agent and subagent panes synchronized with their work sessions and chats."
+			"description": "Opens agent panes, and keeps agent and subagent panes synchronized with their work sessions and chats."
 		},
 		{
 			"id": "window",
@@ -116,6 +116,16 @@
 			"id": "message-action",
 			"kind": "additive",
 			"description": "A button or More-menu item on an agent reply."
+		},
+		{
+			"id": "reply-highlight",
+			"kind": "additive",
+			"description": "Highlights a passage in an agent reply."
+		},
+		{
+			"id": "selection-action",
+			"kind": "additive",
+			"description": "An action in the menu next to selected reply text."
 		},
 		{
 			"id": "mcp-app",
@@ -375,6 +385,23 @@
 					"priority": 1000
 				}
 			],
+			"kilo.chat/selection-action": [
+				{
+					"id": "save",
+					"title": "Save",
+					"priority": 1000
+				},
+				{
+					"id": "remove",
+					"title": "Remove",
+					"priority": 990
+				},
+				{
+					"id": "copy",
+					"title": "Copy",
+					"priority": 900
+				}
+			],
 			"kilo.chat/client-slash-command": [
 				{
 					"id": "compact",
@@ -479,12 +506,20 @@
 				{
 					"id": "peer-agent",
 					"tools": ["kilo.chat/open_agent", "kilo.chat/start_agent"]
+				},
+				{
+					"id": "open-work-session",
+					"tools": ["kilo.work-sessions/open_work_session"]
 				}
 			],
 			"kilo.chat/permission-renderer": [
 				{
 					"id": "start-agent",
 					"tools": ["kilo.chat/start_agent"]
+				},
+				{
+					"id": "open-work-session",
+					"tools": ["kilo.work-sessions/open_work_session"]
 				}
 			],
 			"kilo.shell/takeover": [
@@ -549,6 +584,10 @@
 				{
 					"id": "unverified-completion-shown",
 					"name": "Unverified Completion Shown"
+				},
+				{
+					"id": "completion-claimed",
+					"name": "Completion Claimed"
 				}
 			],
 			"kilo.work-sessions/saved-source": [

@@ -3,10 +3,12 @@ import { createKiloClient } from "@kilocode/sdk/v2/client";
 import { profileSchema, type ServerConnection } from "../../contracts";
 import { KiloUnauthorizedError, type KiloAccountClient } from "./account-service";
 import {
+	ACCOUNT_FAILURE_MESSAGES,
 	DEFAULT_RETRY_AFTER_SECONDS,
 	ManagedAccountMismatch,
 	ManagedAccountState,
 	ManagedAttemptEnded,
+	ManagedAuthorizeFailed,
 	ManagedInvalidAuthorizeResponse,
 	ManagedInvalidOrganizationStartResponse,
 	ManagedOrganizationError,
@@ -126,6 +128,10 @@ function reconnectProjection(body: unknown): ManagedReconnectProjection | undefi
 	return parsed.success ? parsed.data : undefined;
 }
 
+function readJsonBody(response: Response): Promise<unknown> {
+	return response.json().catch(() => undefined);
+}
+
 /** The account API of a running Kilo server, through its SDK. */
 export function createKiloAccountClient(connection: ServerConnection): KiloAccountClient {
 	const directory = connection.globalDirectory;
@@ -155,15 +161,17 @@ export function createKiloAccountClient(connection: ServerConnection): KiloAccou
 					signal: AbortSignal.timeout(30_000),
 				},
 			);
-			const body: unknown = await response.json().catch(() => undefined);
 			if (response.status === 401) {
+				const body = await readJsonBody(response);
 				throw new KiloUnauthorizedError(wireMessage(body) ?? "Unauthorized");
 			}
 			if (!response.ok) {
+				const body = await readJsonBody(response);
 				throw new Error(
 					wireMessage(body) ?? `Could not load your Kilo account (HTTP ${response.status}).`,
 				);
 			}
+			const body = await readJsonBody(response);
 			const parsed = profileSchema.safeParse(body);
 			if (!parsed.success) throw new Error("Could not load your Kilo account");
 			return parsed.data;
@@ -185,8 +193,10 @@ export function createKiloAccountClient(connection: ServerConnection): KiloAccou
 						signal: AbortSignal.timeout(30_000),
 					},
 				);
-				const body: unknown = await response.json().catch(() => undefined);
-				return { response, body };
+				if (!response.ok) {
+					return { response, body: await readJsonBody(response) };
+				}
+				return { response, body: await readJsonBody(response) };
 			};
 			// Prefer local browser loopback OAuth so desktop users never verify device codes.
 			// If the CLI cannot bind its local callback listener, fall back once to device flow
@@ -205,7 +215,11 @@ export function createKiloAccountClient(connection: ServerConnection): KiloAccou
 				}
 				if (reason === "sign_in_in_progress") throw new ManagedSignInInProgress();
 				if (reason === "reconnect_required") throw new ManagedReconnectRequired();
-				throw new Error(`Kilo did not start the sign-in (HTTP ${response.status}).`);
+				const message =
+					(reason !== undefined && Object.hasOwn(ACCOUNT_FAILURE_MESSAGES, reason)
+						? ACCOUNT_FAILURE_MESSAGES[reason]
+						: undefined) ?? `Kilo did not start the sign-in (HTTP ${response.status}).`;
+				throw new ManagedAuthorizeFailed(reason, message);
 			}
 			const url = wireField(body, "url");
 			const instructions = wireField(body, "instructions");
@@ -238,8 +252,8 @@ export function createKiloAccountClient(connection: ServerConnection): KiloAccou
 					signal,
 				},
 			);
-			const body: unknown = await response.json().catch(() => undefined);
 			if (!response.ok) {
+				const body = await readJsonBody(response);
 				const reason = managedReason(body);
 				if (reason === "account_mismatch") throw new ManagedAccountMismatch();
 				if (
@@ -250,8 +264,12 @@ export function createKiloAccountClient(connection: ServerConnection): KiloAccou
 				) {
 					throw new ManagedAttemptEnded(reason);
 				}
+				if (reason !== undefined && Object.hasOwn(ACCOUNT_FAILURE_MESSAGES, reason)) {
+					throw new ManagedAuthorizeFailed(reason, ACCOUNT_FAILURE_MESSAGES[reason]!);
+				}
 				throw new Error(`Kilo did not complete the sign-in (HTTP ${response.status}).`);
 			}
+			const body = await readJsonBody(response);
 			if (body === true) return undefined;
 			const projection = reconnectProjection(body);
 			if (projection === undefined) throw new Error("Kilo did not return a sign-in result.");
@@ -269,8 +287,8 @@ export function createKiloAccountClient(connection: ServerConnection): KiloAccou
 					signal: AbortSignal.timeout(30_000),
 				},
 			);
-			const body: unknown = await response.json().catch(() => undefined);
 			if (!response.ok) {
+				const body = await readJsonBody(response);
 				const reason = managedReason(body);
 				if (reason === "account_mismatch") throw new ManagedAccountMismatch();
 				if (
@@ -286,6 +304,7 @@ export function createKiloAccountClient(connection: ServerConnection): KiloAccou
 				}
 				throw new Error(`Kilo did not confirm the sign-in (HTTP ${response.status}).`);
 			}
+			const body = await readJsonBody(response);
 			const projection = reconnectProjection(body);
 			if (projection === undefined) throw new Error("Kilo did not confirm the sign-in.");
 			return projection;
@@ -302,7 +321,7 @@ export function createKiloAccountClient(connection: ServerConnection): KiloAccou
 			// The CLI restarted or already dropped this attempt: the id is dead, not stuck.
 			if (response.status === 404) return;
 			if (response.status === 409) {
-				const body: unknown = await response.json().catch(() => undefined);
+				const body = await readJsonBody(response);
 				if (wireField(body, "error") === "invalid_request") return;
 			}
 			throw new Error(`Kilo did not cancel the sign-in (HTTP ${response.status}).`);
@@ -319,10 +338,11 @@ export function createKiloAccountClient(connection: ServerConnection): KiloAccou
 					signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)]),
 				},
 			);
-			const body: unknown = await response.json().catch(() => undefined);
 			if (!response.ok) {
+				const body = await readJsonBody(response);
 				throw organizationFailureError(response, body, "Could not switch Kilo organization");
 			}
+			const body = await readJsonBody(response);
 			const parsed = ManagedOrganizationStartResponse.safeParse(body);
 			if (!parsed.success) {
 				const rawAttemptID = wireField(body, "attemptID");
@@ -363,14 +383,15 @@ export function createKiloAccountClient(connection: ServerConnection): KiloAccou
 					signal,
 				},
 			);
-			const body: unknown = await response.json().catch(() => undefined);
 			if (!response.ok) {
+				const body = await readJsonBody(response);
 				throw organizationFailureError(
 					response,
 					body,
 					"Could not complete organization authorization",
 				);
 			}
+			const body = await readJsonBody(response);
 			if (body !== true) {
 				throw new ManagedOrganizationError(
 					undefined,

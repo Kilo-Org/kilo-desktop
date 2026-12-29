@@ -209,6 +209,26 @@ export const notebookConnectionArgsSchema = z.object({
 });
 export type NotebookConnectionArgs = z.infer<typeof notebookConnectionArgsSchema>;
 
+const workSessionInput = z.object({ workSessionId: z.string().min(1) });
+
+export const notebookSummarySchema = z.object({
+	notebookId: z.string(),
+	title: z.string(),
+	/** Its pane is the work session's active one. */
+	active: z.boolean(),
+});
+export type NotebookSummary = z.infer<typeof notebookSummarySchema>;
+
+export const openedNotebookSchema = z.object({
+	paneId: z.string(),
+	/** The daemon's id for the notebook. */
+	notebookId: z.string().optional(),
+	title: z.string(),
+	/** The notebook's file, when it has one. */
+	path: z.string().optional(),
+});
+export type OpenedNotebook = z.infer<typeof openedNotebookSchema>;
+
 /**
  * The notebook runtime and the panes' notebooks. Methods that need the
  * runtime start it (`kernel/daemon` `runtimed`, first use). Main gives every
@@ -238,6 +258,12 @@ export const Notebooks = defineDomainObject({
 			z.object({ notebookId: notebookIdSchema, workingDirectory: absolutePath }),
 			notebookEnvironmentPreparationSchema,
 		),
+		/** The notebooks open in a work session, in tab order. */
+		list: method(workSessionInput, z.array(notebookSummarySchema)),
+		/** Opens a new notebook in a work session; settles once it has its id. */
+		open: method(workSessionInput, openedNotebookSchema),
+		/** Opens an `.ipynb` file (absolute path) in a work session, reusing the pane showing it. */
+		openFile: method(workSessionInput.extend({ path: absolutePath }), openedNotebookSchema),
 		/** Gives a pane its notebook if it has none yet (opening its file); safe to repeat. */
 		resolvePane: method(
 			z.object({ workSessionId: z.string().min(1), paneId: z.string().min(1) }),

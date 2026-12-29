@@ -196,6 +196,27 @@ describe("kilo.terminal in main", () => {
 		fake.read.mockResolvedValue(readout);
 
 		await expect(terminals.methods.list({ workSessionId: SESSION.id })).resolves.toEqual([
+			{
+				terminalId: "a",
+				title: "vite",
+				running: true,
+				status: "running",
+				label: "vite",
+				cwd: "/workspace",
+				exitCode: null,
+			},
+			{
+				terminalId: "b",
+				title: "Terminal",
+				running: false,
+				status: "running",
+				label: "vite",
+				cwd: "/workspace",
+				exitCode: null,
+			},
+		]);
+		fake.read.mockResolvedValueOnce(null).mockRejectedValueOnce(new Error("gone"));
+		await expect(terminals.methods.list({ workSessionId: SESSION.id })).resolves.toEqual([
 			{ terminalId: "a", title: "vite", running: true },
 			{ terminalId: "b", title: "Terminal", running: false },
 		]);
@@ -231,6 +252,31 @@ describe("kilo.terminal in main", () => {
 		await expect(fake.deps!.resolveCwd(primary)).resolves.toBe(primary);
 		await expect(fake.deps!.resolveCwd(elsewhere)).rejects.toMatchObject({ code: "VALIDATION" });
 		await expect(fake.deps!.resolveCwd()).resolves.toBe(await realpath(os.tmpdir()));
+	});
+
+	it("recreates a session's removed worktree before starting a terminal in it", async () => {
+		const worktree = path.join(await tempDir("terminal-worktree-"), "fix");
+		let failure: Error | null = new Error("already checked out");
+		const { fake } = await boot({
+			primary: worktree,
+			workSession: { ...SESSION, directory: worktree, branch: "kilo/fix" },
+			otherWorkSessions: [
+				{ ...SESSION, id: "wses_root", directory: path.dirname(worktree), branch: null },
+				{ ...SESSION, id: "wses_outer", directory: path.dirname(worktree), branch: "outer" },
+			],
+			restoreCopy: async (id) => {
+				expect(id).toBe(SESSION.id);
+				if (failure) throw failure;
+				await mkdir(worktree);
+				return { restored: true };
+			},
+		});
+
+		await expect(fake.deps!.resolveCwd(worktree)).rejects.toMatchObject({
+			message: "The terminal workspace does not exist.",
+		});
+		failure = null;
+		await expect(fake.deps!.resolveCwd(worktree)).resolves.toBe(worktree);
 	});
 
 	it("attaches a port a window opens, and refuses invalid ones", async () => {

@@ -15,18 +15,19 @@ afterEach(cleanup);
 const anchor = new DOMRect(200, 300, 120, 20);
 
 describe("SelectionMenu", () => {
-	it("offers Save and Copy above the selection, and Remove over saved text", async () => {
+	it("places contributed actions above the selection and lets them run", async () => {
 		const onSave = vi.fn();
 		const onCopy = vi.fn();
 		const view = render(
-			<SelectionMenu
-				anchor={anchor}
-				mode="save"
-				onSave={onSave}
-				onRemove={() => {}}
-				onCopy={onCopy}
-				onDismiss={() => {}}
-			/>,
+			<SelectionMenu anchor={anchor} onDismiss={() => {}}>
+				<button type="button" onClick={onSave}>
+					Save
+				</button>
+				<span aria-hidden="true" />
+				<button type="button" aria-label="Copy" onClick={onCopy}>
+					C
+				</button>
+			</SelectionMenu>,
 		);
 		const menu = page.getByRole("toolbar", { name: "Selection" });
 		await expect.element(menu).toBeVisible();
@@ -42,14 +43,11 @@ describe("SelectionMenu", () => {
 
 		const onRemove = vi.fn();
 		view.rerender(
-			<SelectionMenu
-				anchor={anchor}
-				mode="remove"
-				onSave={() => {}}
-				onRemove={onRemove}
-				onCopy={() => {}}
-				onDismiss={() => {}}
-			/>,
+			<SelectionMenu anchor={anchor} onDismiss={() => {}}>
+				<button type="button" onClick={onRemove}>
+					Remove
+				</button>
+			</SelectionMenu>,
 		);
 		await page.getByRole("button", { name: "Remove" }).click();
 		expect(onRemove).toHaveBeenCalledOnce();
@@ -60,14 +58,9 @@ describe("SelectionMenu", () => {
 		render(
 			<>
 				<button type="button">elsewhere</button>
-				<SelectionMenu
-					anchor={new DOMRect(200, 2, 100, 18)}
-					mode="save"
-					onSave={() => {}}
-					onRemove={() => {}}
-					onCopy={() => {}}
-					onDismiss={onDismiss}
-				/>
+				<SelectionMenu anchor={new DOMRect(200, 2, 100, 18)} onDismiss={onDismiss}>
+					<button type="button">Save</button>
+				</SelectionMenu>
 			</>,
 		);
 		const menu = page.getByRole("toolbar", { name: "Selection" });
@@ -76,6 +69,27 @@ describe("SelectionMenu", () => {
 		await userEvent.keyboard("{Escape}");
 		await page.getByRole("button", { name: "elsewhere" }).click();
 		expect(onDismiss).toHaveBeenCalledTimes(2);
+	});
+
+	it("clamps many actions and long labels to the window and scrolls them inside the toolbar", async () => {
+		await page.viewport(360, 600);
+		render(
+			<SelectionMenu anchor={new DOMRect(10, 300, 20, 20)} onDismiss={() => {}}>
+				{Array.from({ length: 12 }, (_, index) => (
+					<button key={index} type="button">
+						Very long action label number {index}
+					</button>
+				))}
+			</SelectionMenu>,
+		);
+		const menu = page.getByRole("toolbar", { name: "Selection" });
+		await expect.element(menu).toBeVisible();
+		const rect = menu.element().getBoundingClientRect();
+		expect(rect.left).toBeGreaterThanOrEqual(8);
+		expect(rect.right).toBeLessThanOrEqual(window.innerWidth - 8);
+		const scroller = menu.element().firstElementChild!;
+		expect(scroller.scrollWidth).toBeGreaterThan(scroller.clientWidth);
+		await page.viewport(1200, 800);
 	});
 });
 

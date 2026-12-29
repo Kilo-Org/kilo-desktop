@@ -18,6 +18,20 @@ export interface PathEnvironment {
 
 const HOST: PathEnvironment = { platform: process.platform, realpath };
 
+/** Whether `child` is `parent` or inside it; both are absolute, with symlinks resolved. */
+export function isPathWithin(
+	child: string,
+	parent: string,
+	platform: NodeJS.Platform = process.platform,
+): boolean {
+	const api = platform === "win32" ? path.win32 : path.posix;
+	const relative = api.relative(comparablePath(parent, platform), comparablePath(child, platform));
+	return (
+		relative === "" ||
+		(relative !== ".." && !relative.startsWith(`..${api.sep}`) && !api.isAbsolute(relative))
+	);
+}
+
 /**
  * The one place that decides whether a path may be used, replacing the
  * per-plugin copies origin had. Both the candidate and each folder are
@@ -52,13 +66,6 @@ export async function authorizePath(
 		}
 	};
 	const key = (candidate: string) => comparablePath(candidate, environment.platform);
-	const isWithin = (child: string, parent: string) => {
-		const relative = api.relative(key(parent), key(child));
-		return (
-			relative === "" ||
-			(relative !== ".." && !relative.startsWith(`..${api.sep}`) && !api.isAbsolute(relative))
-		);
-	};
 	/** A direct child of `<folder>/.kilo/worktrees`, where the app keeps managed git worktrees. */
 	const isManagedWorktree = (candidate: string, folder: string) =>
 		key(api.dirname(candidate)) === key(api.join(folder, ...KILO_WORKTREE_SEGMENTS)) &&
@@ -71,7 +78,7 @@ export async function authorizePath(
 			const folderPath = await resolveExisting(folder.path);
 			const matches =
 				rule === "inside"
-					? isWithin(resolved, folderPath)
+					? isPathWithin(resolved, folderPath, environment.platform)
 					: key(resolved) === key(folderPath) || isManagedWorktree(resolved, folderPath);
 			if (matches) {
 				return { allowed: true, workspaceId: workspace.id, folder: folder.path, path: resolved };

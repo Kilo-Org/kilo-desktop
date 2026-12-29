@@ -1,3 +1,8 @@
+import type { DomainObjectAccess } from "@kilo-desktop/kernel";
+
+import { WorkSessions } from "./work-sessions";
+import { Workspaces } from "./workspaces";
+
 export interface WorkSessionFolder {
 	readonly path: string;
 	readonly isPrimary: boolean;
@@ -23,6 +28,29 @@ export function workSessionFolders(
 	return workspaceFolders.map(({ path, isPrimary }) =>
 		isPrimary && directory ? { path: directory, isPrimary: true } : { path, isPrimary },
 	);
+}
+
+/**
+ * `workSessionFolders` of a work session by its id. One without a workspace
+ * has none, unless `orOwnDirectory` lets the directory it works in stand in.
+ */
+export function foldersOfWorkSession(
+	sdk: { readonly domainObjects: DomainObjectAccess },
+	workSessionId: string,
+	{ orOwnDirectory = false }: { readonly orOwnDirectory?: boolean } = {},
+): WorkSessionFolder[] {
+	const workSession = sdk.domainObjects
+		.get(WorkSessions)
+		?.getState()
+		.workSessions.find((candidate) => candidate.id === workSessionId);
+	if (!workSession || (!workSession.workspaceId && !orOwnDirectory)) return [];
+	const workspace = sdk.domainObjects
+		.get(Workspaces)
+		?.getState()
+		.workspaces.find((candidate) => candidate.id === workSession.workspaceId);
+	const folders = (workspace?.folders ?? []).map(({ path, isPrimary }) => ({ path, isPrimary }));
+	const ownDirectory = workSession.branch || (orOwnDirectory && folders.length === 0);
+	return workSessionFolders(folders, ownDirectory ? workSession.directory : null);
 }
 
 function toSlashes(path: string): string {

@@ -104,6 +104,10 @@ export const aiProviderOAuthAuthorizationSchema = z.object({
 });
 export type AiProviderOAuthAuthorization = z.output<typeof aiProviderOAuthAuthorizationSchema>;
 
+export const AI_PROVIDER_LOCAL_SCOPES = ["machine", "lan"] as const;
+export const aiProviderLocalScopeSchema = z.enum(AI_PROVIDER_LOCAL_SCOPES);
+export type AiProviderLocalScope = z.output<typeof aiProviderLocalScopeSchema>;
+
 export const aiProviderSchema = z.object({
 	id: z.string(),
 	name: z.string(),
@@ -125,6 +129,14 @@ export const aiProviderSchema = z.object({
 	canDisconnect: z.boolean(),
 	/** Authentication methods reported by Kilo for this provider; omitted when default API key only. */
 	authMethods: z.array(aiProviderAuthMethodSchema).optional(),
+	/**
+	 * Where the provider's endpoint runs, when it is local: "machine" for a
+	 * loopback endpoint (this computer: localhost, 127.0.0.0/8, ::1), "lan" for a
+	 * private/local-network endpoint (shared hardware on the local network).
+	 * Omitted for remote providers and unknown endpoints. Classification only:
+	 * never expose URLs, hosts with credentials, paths, queries, headers or keys.
+	 */
+	local: aiProviderLocalScopeSchema.optional(),
 });
 export type AiProvider = z.output<typeof aiProviderSchema>;
 

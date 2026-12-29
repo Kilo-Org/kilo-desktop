@@ -12,8 +12,10 @@ import {
 	filesListResultSchema,
 	fileWriteResultSchema,
 	listInputSchema,
+	openedFileSchema,
 	openExternalEditorInputSchema,
 	openFileForgetSchema,
+	openFileInputSchema,
 	openFileReportSchema,
 	openFileSchema,
 	openFilesMovedSchema,
@@ -89,6 +91,13 @@ export const Documents = defineDomainObject({
 			openExternalEditorInputSchema,
 			z.object({ opened: z.literal(true) }),
 		),
+		/**
+		 * Shows a file of a work session in it, through kilo.work-sessions'
+		 * openers, optionally at a line and column. `path` is absolute or
+		 * relative to the session's primary folder, and must be an existing
+		 * file inside its folders.
+		 */
+		open: method(openFileInputSchema, openedFileSchema),
 		/** Renames a file or folder inside its folder; refuses a name already taken. */
 		rename: method(renameInputSchema, renameResultSchema),
 		trash: method(fileInputSchema, z.object({ trashed: z.literal(true) })),

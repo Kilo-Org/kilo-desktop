@@ -142,9 +142,12 @@ describe("Changes pane file header actions", () => {
 		stubFetch(() => new Response(patchResponseStream()));
 		const host = await renderView({}, regularRepository());
 
-		// The copy round trip to main settles after the repository type read,
+		// The copy round trip to main settles after the repository is read,
 		// so Open would have shown by now if anything enabled it.
-		await vi.waitFor(() => expect(host.calls("repositoryType")).not.toEqual([]), WAIT);
+		await vi.waitFor(
+			() => expect(host.repositoryAt("/workspace/project")?.kind).toBe("regular"),
+			WAIT,
+		);
 		fireEvent.click(await waitForAction("src/new.ts", COPY));
 		await vi.waitFor(() => expect(host.copied).toEqual(["src/new.ts"]), WAIT);
 

@@ -22,7 +22,9 @@ Start from [examples/hello-plugin](../../../examples/hello-plugin). Read
    - **Owner:** an existing plugin or a new one. A plugin is a product area,
      not a concept; extend the owning plugin unless the feature is its own
      area.
-   - **Domain objects** that own its state and methods.
+   - **Domain objects** for the concepts it involves, each one you would draw
+     on a whiteboard and that other plugins can see, react to and influence
+     ([the test](../../../docs/plugin-architecture.md#what-is-a-domain-object)).
    - **Extension points** it contributes to (check
      [docs/plugins/schema.md](../../../docs/plugins/schema.md)). Add a new
      point only when something outside the owner contributes to it.
@@ -72,6 +74,9 @@ Start from [examples/hello-plugin](../../../examples/hello-plugin). Read
 
 ## Rules
 
+- Agent tools are thin adapters: caller context, agent-only rules, loose input
+  and the result shape. Everything else is a domain method that throws
+  `KernelError` ([What goes in the tool](../../../docs/plugins/chat-and-tools.md#what-goes-in-the-tool)).
 - Import another plugin only through `@kilo-desktop/plugin-<x>/contracts`
   (and `/plugin.json`; `/testing` in tests). Never import `apps/*` or
   Electron.

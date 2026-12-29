@@ -71,6 +71,11 @@ function baseHandlers(read: DocumentMethods["read"]): DocumentMethods {
 		listExternalEditors: async () => ({ editors: [] }),
 		openExternalEditor: async () => ({ opened: true }),
 		rename: async ({ relativePath }) => ({ relativePath }),
+		open: async ({ path }) => ({
+			paneId: "pane_opened",
+			workspaceDirectory: "/workspace",
+			relativePath: path,
+		}),
 		trash: async () => ({ trashed: true }),
 		write: async () => ({ status: "saved", revision: REVISION_B }),
 		gitStatus: async () => null,

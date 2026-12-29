@@ -129,6 +129,15 @@ export const deviceSignInSchema = z.object({
 });
 export type DeviceSignInState = z.output<typeof deviceSignInSchema>;
 
+/** A local Kilo credential-store failure that prevents sign-in until recovered. */
+export const accountStoreErrorSchema = z.object({
+	reason: z.enum(["store_inconsistent", "store_prerequisite_absent", "store_unavailable"]),
+	message: z.string(),
+	/** True when signing out clears the broken store so a fresh sign-in can succeed. */
+	canSignOut: z.boolean(),
+});
+export type AccountStoreError = z.output<typeof accountStoreErrorSchema>;
+
 export const accountStateSchema = z.object({
 	/** Whether the Kilo server can be reached to read the account. */
 	connection: z.enum(["pending", "connected", "unavailable"]),
@@ -147,6 +156,8 @@ export const accountStateSchema = z.object({
 	signOutError: z.string().nullable(),
 	/** The CLI's existing pre-UTS Kilo auth entry is present; presence only. */
 	legacyAccount: z.boolean(),
+	/** Local credential-store failure reported by the CLI; blocks sign-in until resolved. */
+	storeError: accountStoreErrorSchema.optional(),
 });
 export type AccountState = z.output<typeof accountStateSchema>;
 

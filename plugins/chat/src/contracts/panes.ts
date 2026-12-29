@@ -1,15 +1,58 @@
 import { z } from "zod";
 
-import { defineDomainObject, isRef, ref, type EntityRef } from "@kilo-desktop/kernel";
-import { Chat } from "@kilo-desktop/plugin-core/contracts";
+import { defineDomainObject, isRef, method, ref, type EntityRef } from "@kilo-desktop/kernel";
+import { Chat, chatModelSchema } from "@kilo-desktop/plugin-core/contracts";
 import type { Pane } from "@kilo-desktop/plugin-work-sessions/contracts";
 
-/** Keeps agent and subagent panes synchronized with their work sessions and chats. */
+const newAgentPane = z.object({
+	workSessionId: z.string().min(1),
+	/** The pane's title, and a started chat's. */
+	title: z.string().min(1).optional(),
+	/** `group` (the default) gives it its own column, `tab` joins the active group. */
+	placement: z.enum(["group", "tab"]).optional(),
+});
+
+export const startAgentPaneSchema = newAgentPane.extend({
+	/** The chat's first message. */
+	prompt: z.string().min(1),
+	agent: z.string().min(1).optional(),
+	model: chatModelSchema.optional(),
+	/** Makes its pane the work session's active one (default true). */
+	activate: z.boolean().optional(),
+	/** The chat whose agent asks for it, which keeps the new one from starting more. */
+	startedByChatId: z.string().min(1).optional(),
+});
+export type StartAgentPaneInput = z.output<typeof startAgentPaneSchema>;
+
+export const openAgentPaneSchema = newAgentPane.extend({
+	/** Left in its composer for the person to send. */
+	draft: z.string().min(1).optional(),
+});
+export type OpenAgentPaneInput = z.output<typeof openAgentPaneSchema>;
+
+/**
+ * Opens agent panes from main, and keeps agent and subagent panes
+ * synchronized with their work sessions and chats.
+ */
 export const ChatPanes = defineDomainObject({
 	id: "kilo.chat/chat-panes",
 	home: "main",
-	description: "Keeps agent and subagent panes synchronized with their work sessions and chats.",
+	description:
+		"Opens agent panes, and keeps agent and subagent panes synchronized with their work sessions and chats.",
 	state: z.object({}),
+	methods: {
+		/**
+		 * Creates a chat in the work session, shows it in a new agent pane and
+		 * sends its first message. When a step fails the pane is closed and the
+		 * chat deleted. Settles once the message is sent, not answered.
+		 */
+		startAgent: method(
+			startAgentPaneSchema,
+			z.object({ chatId: z.string(), paneId: z.string(), title: z.string() }),
+		),
+		/** Opens a new agent pane without a chat: the person's first send creates it. */
+		openAgent: method(openAgentPaneSchema, z.object({ paneId: z.string(), title: z.string() })),
+	},
 });
 
 /** This window's shared Kilo server connection, live event stream, and chat query cache. */

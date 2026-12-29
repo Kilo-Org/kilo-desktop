@@ -9,6 +9,10 @@ import {
 } from "lucide-react";
 import type { ReactNode } from "react";
 
+import {
+	getPublisherDisplayName,
+	ModelPublisherIcon,
+} from "@kilo-desktop/ui/components/model-publisher-icon";
 import { Button } from "@kilo-desktop/ui/components/button";
 import { Collapsible, CollapsibleContent } from "@kilo-desktop/ui/components/collapsible";
 import {
@@ -26,8 +30,9 @@ import {
 import { revealInFileManagerLabel } from "@kilo-desktop/ui/lib/reveal-in-file-manager";
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
-import type { LocalModel, ModelCatalogEntry } from "../../contracts/index";
-import { getPublisherDisplayName, ModelPublisherIcon } from "../catalog/ModelPublisherIcon";
+import type { LocalModel, ModelCatalogEntry, ModelDownload } from "../../contracts/index";
+import { catalogArtifactKey } from "../catalog/catalog-downloads";
+import { ModelDownloadRow, type ModelDownloadActions } from "./ModelDownloadRow";
 import { formatFileSize, formatParameterCount, modelDisplayName } from "./model-format";
 
 // lucide-react 1.27 does not export Eject yet; this is the upstream glyph.
@@ -345,11 +350,15 @@ function ModelCard({
 }
 
 /**
+ * Downloads under way come first, then the installed models.
  * Models render as expandable summary cards (matching the marketplace's
  * installed list); expanding a card reveals that model's settings editor.
  * The parent owns which cards are open so several can be compared at once.
  */
 export function ModelList({
+	downloads,
+	onCancelDownload,
+	onRetryDownload,
 	models,
 	catalogModels,
 	loadedModelIds,
@@ -357,21 +366,32 @@ export function ModelList({
 	onExpandedChange,
 	renderSettings,
 	...actions
-}: ModelListActions & {
-	models: readonly LocalModel[];
-	/** Catalog metadata keyed by installed model id. */
-	catalogModels: ReadonlyMap<string, ModelCatalogEntry>;
-	loadedModelIds: ReadonlySet<string>;
-	expandedModelIds: ReadonlySet<string>;
-	onExpandedChange: (modelId: string, open: boolean) => void;
-	renderSettings: (model: LocalModel) => ReactNode;
-}) {
+}: ModelListActions &
+	ModelDownloadActions & {
+		downloads: readonly ModelDownload[];
+		models: readonly LocalModel[];
+		/** Catalog metadata keyed by installed model id. */
+		catalogModels: ReadonlyMap<string, ModelCatalogEntry>;
+		loadedModelIds: ReadonlySet<string>;
+		expandedModelIds: ReadonlySet<string>;
+		onExpandedChange: (modelId: string, open: boolean) => void;
+		renderSettings: (model: LocalModel) => ReactNode;
+	}) {
 	return (
 		<ul
 			aria-label="Available models"
 			className={cn(SUMMARY_CARD_SURFACE, "@container")}
 			data-qa-id="local-model-list"
 		>
+			{downloads.map((download) => (
+				<li key={catalogArtifactKey(download)} className="min-w-0">
+					<ModelDownloadRow
+						download={download}
+						onCancelDownload={onCancelDownload}
+						onRetryDownload={onRetryDownload}
+					/>
+				</li>
+			))}
 			{models.map((model) => {
 				const open = expandedModelIds.has(model.id);
 				return (

@@ -261,6 +261,25 @@ describe("the Domain Map", () => {
 		await expect.element(legend).not.toMatchTextContent(/contributes/);
 	});
 
+	it("shows contributions, telling apart those listening to domain objects, only while Contributions is on", async () => {
+		await openDomainMap([ticker().plugin, listener]);
+		const legend = page.getByTestId("domain-map-legend");
+		const contributions = page.getByTestId("domain-map-contributions");
+		await expect.element(counts()).toMatchTextContent(/[1-9]\d* subscriptions/);
+		await expect.element(contributions).not.toBeChecked();
+		await expect.element(legend).not.toMatchTextContent(/contribution/);
+		await expect.element(counts()).not.toMatchTextContent(/contributions/);
+
+		await contributions.click();
+		await expect.element(legend).toMatchTextContent(/listening contribution/);
+		await expect
+			.element(counts())
+			.toMatchTextContent(/[1-9]\d* contributions \(and [1-9]\d* to the kernel, not drawn\)/);
+
+		await contributions.click();
+		await expect.element(legend).not.toMatchTextContent(/contribution/);
+	});
+
 	it("keeps owned domain objects visible under Plugin System while hiding runtime subscriptions and traffic when Domain Model is disabled", async () => {
 		const clock = ticker();
 		await openDomainMap([clock.plugin, listener]);

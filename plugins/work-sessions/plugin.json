@@ -9,6 +9,7 @@
 	"requires": {
 		"kilo.core/chats": "optional",
 		"kilo.core/server": "optional",
+		"kilo.core/tool": "optional",
 		"kilo.shell/main": "optional",
 		"kilo.shell/top-bar-title": "optional",
 		"kilo.shell/top-bar-action": "optional",
@@ -229,6 +230,14 @@
 	],
 	"contributes": {
 		"extensions": {
+			"kilo.core/tool": [
+				{
+					"id": "open_work_session",
+					"title": "Open session",
+					"approval": "ask",
+					"external": false
+				}
+			],
 			"kilo.work-sessions/workspace-source": [
 				{
 					"id": "local-folder",
@@ -1009,12 +1018,8 @@
 				{
 					"id": "carousel",
 					"title": "Carousel",
-					"activeHint": "Carousel · Shift + scroll to pan",
 					"order": 10,
-					"arrangementId": "carousel",
-					"qaId": "chat-pane-arrangement",
-					"iconQaId": "chat-pane-arrangement-carousel",
-					"hintQaId": "chat-pane-carousel-hint"
+					"arrangementId": "carousel"
 				}
 			],
 			"kernel/flag": [
@@ -1093,14 +1098,6 @@
 				{
 					"id": "saved-action-failed",
 					"name": "Saved Action Failed"
-				}
-			],
-			"kilo.work-sessions/work-session-action": [
-				{
-					"id": "layouts",
-					"when": {
-						"all": ["kernel/flag:chat-layouts"]
-					}
 				}
 			],
 			"kilo.work-sessions/work-sessions-view": [

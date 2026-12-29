@@ -266,6 +266,10 @@ export function createNotebookMainEntry(options: NotebookMainOptions): PluginEnt
 							return next;
 						},
 						prepareEnvironment: (request) => workspaceEnvironment.prepare(request),
+						list: ({ workSessionId }) => notebookPanes.list(workSessionId),
+						open: ({ workSessionId }) => notebookPanes.open(workSessionId),
+						openFile: ({ workSessionId, path: file }) =>
+							notebookPanes.openFile(workSessionId, file),
 						resolvePane: async ({ workSessionId, paneId }) => {
 							await notebookPanes.resolve(workSessionId, paneId);
 						},
@@ -446,7 +450,7 @@ export function createNotebookMainEntry(options: NotebookMainOptions): PluginEnt
 			});
 
 			for (const [id, tool] of Object.entries(
-				notebookTools({ panes: () => panesHandle, notebookPanes }),
+				notebookTools(() => sdk.domainObjects.get(Notebooks)),
 			)) {
 				sdk.extensions.implement(Tool, id, tool);
 			}

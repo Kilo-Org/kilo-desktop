@@ -19,6 +19,7 @@
 		"kilo.work-sessions/window": "optional",
 		"kilo.work-sessions/vcs": "optional",
 		"kilo.work-sessions/pane-kind": "optional",
+		"kilo.work-sessions/work-sessions-view": "optional",
 		"kilo.work-sessions/work-session-decoration": "optional",
 		"kilo.work-sessions/work-session-facet": "optional",
 		"kilo.work-sessions/work-session-action": "optional",
@@ -44,20 +45,25 @@
 	},
 	"entities": [
 		{
+			"id": "repository",
+			"description": "The git repository in a folder, keyed by the folder; a worktree has its own."
+		},
+		{
 			"id": "pull-request",
 			"description": "The pull request of a work session's directory, keyed by the directory."
 		}
 	],
 	"domainObjects": [
 		{
-			"id": "repository",
+			"id": "repositories",
 			"home": "main",
-			"description": "Git in workspace folders: status, branches, diffs, commits, pushes and pull requests."
+			"description": "The git repositories in open folders: the state each one is in, and git's actions.",
+			"entity": "kilo.git/repository"
 		},
 		{
 			"id": "pull-requests",
 			"home": "main",
-			"description": "The pull request of each work session's directory, looked up in the background.",
+			"description": "Work sessions' pull requests: the one each has, and creating one.",
 			"entity": "kilo.git/pull-request"
 		},
 		{
@@ -79,6 +85,11 @@
 			"id": "worktree-cleanup",
 			"home": "main",
 			"description": "Which automatic worktree cleanup rules apply, and after how many days."
+		},
+		{
+			"id": "changes",
+			"home": "main",
+			"description": "Shows a work session's Changes pane, on a folder or changed file."
 		},
 		{
 			"id": "window",

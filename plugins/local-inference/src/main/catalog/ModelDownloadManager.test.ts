@@ -245,7 +245,12 @@ describe("ModelDownloadManager", () => {
 
 		await expect(
 			manager.start({ modelId: "catalog-model", quantizationId: "catalog-model-q4" }),
-		).resolves.toMatchObject({ status: "downloading", percentage: 0 });
+		).resolves.toMatchObject({
+			status: "downloading",
+			percentage: 0,
+			name: "Catalog Model",
+			publisher: "google",
+		});
 		await waitForStatus(manager, "completed");
 
 		const destination = path.join(

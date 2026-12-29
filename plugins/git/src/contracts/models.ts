@@ -5,7 +5,7 @@ import { z } from "zod";
  * (`packages/git-client/src/models/status.ts`). Redeclared with string
  * literals instead of importing the client so web bundles can import this
  * module without pulling Node-only code. Alignment with the client types is
- * enforced by `tsc` where main provides `kilo.git/repository`.
+ * enforced by `tsc` where main provides `kilo.git/repositories`.
  */
 
 /** The managed worktree directory (`<main root>/.kilo/worktrees/`), owned by kilo.work-sessions. */

@@ -1,11 +1,6 @@
-import type { PluginSdk } from "@kilo-desktop/kernel";
-
 import {
 	FileEntity,
 	resolvePathInFolders,
-	workSessionFolders,
-	WorkSessions,
-	Workspaces,
 	type Pane,
 	type PaneImplementation,
 	type WorkSessionFolder,
@@ -29,26 +24,6 @@ export function paneFilePath(
 		}
 	}
 	return pane.object?.type === FileEntity.id && pane.object.id ? pane.object.id : undefined;
-}
-
-/** The folders a work session shows: its workspace's with its copy for the primary, else its directory. */
-export function foldersOfWorkSession(sdk: PluginSdk, workSessionId: string): WorkSessionFolder[] {
-	const workSession = sdk.domainObjects
-		.get(WorkSessions)
-		?.getState()
-		.workSessions.find((candidate) => candidate.id === workSessionId);
-	if (!workSession) return [];
-	const workspace = workSession.workspaceId
-		? sdk.domainObjects
-				.get(Workspaces)
-				?.getState()
-				.workspaces.find((candidate) => candidate.id === workSession.workspaceId)
-		: undefined;
-	const folders = (workspace?.folders ?? []).map(({ path, isPrimary }) => ({ path, isPrimary }));
-	return workSessionFolders(
-		folders,
-		workSession.branch || folders.length === 0 ? workSession.directory : null,
-	);
 }
 
 /**

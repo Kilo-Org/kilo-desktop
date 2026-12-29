@@ -14,7 +14,7 @@ export type RepositoryActionStatus = {
 	currentBranch?: string | undefined;
 	currentUpstreamBranch?: string | undefined;
 	branchAheadBehind?: { ahead: number; behind: number } | undefined;
-	workingDirectory: { files: readonly unknown[] };
+	filesChanged: number;
 };
 
 export type RepositoryActionInput = {
@@ -64,10 +64,6 @@ export type RepositoryActionModel = {
 	menu: readonly RepositoryMenuAction[];
 };
 
-export function normalizeDefaultBranch(name: string | null | undefined): string | null {
-	return name?.replace(/^origin\//, "") ?? null;
-}
-
 export function pullRequestClassName(
 	pullRequest: Pick<RepositoryActionPullRequest, "state" | "isDraft"> | null,
 ): string | null {
@@ -80,7 +76,7 @@ export function pullRequestClassName(
 
 export function repositoryActions(input: RepositoryActionInput): RepositoryActionModel {
 	const currentBranch = input.status.currentBranch;
-	const hasChanges = input.status.workingDirectory.files.length > 0;
+	const hasChanges = input.status.filesChanged > 0;
 	const hasUpstream = Boolean(input.status.currentUpstreamBranch);
 	const ahead = input.status.branchAheadBehind?.ahead ?? 0;
 	const behind = input.status.branchAheadBehind?.behind ?? 0;
@@ -148,7 +144,7 @@ export function repositoryActions(input: RepositoryActionInput): RepositoryActio
 	return {
 		currentBranch,
 		hasChanges,
-		filesChanged: input.status.workingDirectory.files.length,
+		filesChanged: input.status.filesChanged,
 		hasUpstream,
 		ahead,
 		behind,

@@ -31,7 +31,6 @@ function coreWithModels(sdk: PluginSdk) {
 		aiProviders: {},
 		models: {},
 		defaults: {},
-		preferences: { byAgent: {}, variants: {}, recent: [], favorites: [], autoFreeModels: true },
 		gatewayCatalog: { details: [], fetchedAt: null },
 	};
 	const unused = async () => {
@@ -52,10 +51,6 @@ function coreWithModels(sdk: PluginSdk) {
 			detectCustomModelContext: async () => ({ contextWindows: {} }),
 			listCustomModels: async () => ({ modelIds: [] }),
 			refreshGatewayCatalog: () => undefined,
-			remember: () => undefined,
-			recordRecent: () => undefined,
-			setFavorite: () => undefined,
-			setAutoFreeModels: () => undefined,
 		},
 	}));
 }

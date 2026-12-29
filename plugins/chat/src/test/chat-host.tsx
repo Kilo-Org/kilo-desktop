@@ -11,7 +11,7 @@ import { vi } from "vitest";
 import { KernelClipboard, type DomainObjectState, type PluginEntry } from "@kilo-desktop/kernel";
 import type { MainKernelHost } from "@kilo-desktop/kernel/main";
 import { KernelProvider, RenderContribution, useDomainObjectState } from "@kilo-desktop/kernel/web";
-import type { AccountState, ChatSummary, ModelsState } from "@kilo-desktop/plugin-core/contracts";
+import type { AccountState, ChatSummary } from "@kilo-desktop/plugin-core/contracts";
 import { renderShell, type GuestPlugin } from "@kilo-desktop/plugin-shell/testing";
 import workSessionsManifest from "@kilo-desktop/plugin-work-sessions/plugin.json";
 import {
@@ -43,6 +43,7 @@ import {
 	PLAN_PANE_KIND,
 	SUBAGENT_PANE_KIND,
 } from "../contracts";
+import type { ModelChoices } from "../shared/agent-models";
 import { fakeCore } from "./fake-core";
 import { FakeKiloServer } from "./fake-kilo-server";
 import {
@@ -106,7 +107,7 @@ export interface ChatHostOptions {
 	/** kilo.core's account; signed in by default, null leaves it out. */
 	readonly identity?: AccountState | null;
 	/** kilo.core's models; `TEST_MODELS` by default, null leaves them out. */
-	readonly models?: Partial<ModelsState> | null;
+	readonly models?: Partial<ModelChoices> | null;
 	/** Plugins whose sign-in tools kilo.core has declined at launch. */
 	readonly declinedSignIns?: readonly string[];
 	/** Folder ids kilo.work-sessions reports it can't find. */

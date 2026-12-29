@@ -35,15 +35,17 @@ import { MASKED_API_KEY, reservedOutput } from "./custom-ai-provider";
 import { openDerivedLimits } from "./derived-limits";
 import { fetchGatewayModelDetails, GATEWAY_CATALOG_FRESH_MS } from "./gateway-catalog";
 import type { CreateKiloModelsClient, KiloModelsClient } from "./kilo-models-client";
-import { openModelPreferences, type SavedPreferenceSources } from "./preferences";
+import { activateModelPreferences, type SavedPreferenceSources } from "./model-preferences";
 import { presentEnvNames } from "./present-env";
 import { sanitizeContributedEnv, scrubInheritedServerEnv } from "../server-env-policy";
 import { readServerContextLimits } from "./server-context-limits";
 import { listServerModels } from "./server-models";
 
 /**
- * The `kilo.core/models` domain object: every model the app can use, with
- * its AI provider, and the user's choices among them.
+ * The `kilo.core/models` domain object: the models the app can use and the AI
+ * providers they come from. `activateModels` also provides
+ * `kilo.core/model-preferences` (`model-preferences.ts`), which shares
+ * nothing with it but the models' keys.
  *
  * AI providers and models are read from the running Kilo server
  * (`provider.list` and the user's global config), through kilo.core's own
@@ -75,8 +77,7 @@ import { listServerModels } from "./server-models";
  * from a server, and which outputs Kilo reserved, is kept in kv
  * (`derived-limits.ts`), so one a person typed is never replaced.
  *
- * Preferences live in kilo.core's kv (see `preferences.ts`); the gateway
- * catalog is public presentation data, read on demand and shared by every
+ * The gateway catalog is public presentation data, read on demand and shared by every
  * window, with concurrent refreshes sharing one read.
  */
 
@@ -165,11 +166,7 @@ function limitsFromServer(provider: CustomAiProvider): Record<string, number> {
 export async function activateModels(sdk: PluginSdk, options: ModelsOptions): Promise<void> {
 	const now = options.now ?? Date.now;
 	const emptyListRetryMs = options.emptyListRetryMs ?? 1_000;
-	const preferences = await openModelPreferences(
-		mainHost(sdk).storage,
-		options.savedPreferences ?? {},
-		sdk.logger,
-	);
+	await activateModelPreferences(sdk, options.savedPreferences ?? {});
 	const derivedLimits = openDerivedLimits(mainHost(sdk).storage);
 	let exclusiveTail: Promise<void> = Promise.resolve();
 	let providerRevision = 0;
@@ -226,7 +223,6 @@ export async function activateModels(sdk: PluginSdk, options: ModelsOptions): Pr
 		aiProviders: {},
 		models: {},
 		defaults: {},
-		preferences: preferences.snapshot(),
 		gatewayCatalog: { details: [], fetchedAt: null },
 	};
 
@@ -249,11 +245,6 @@ export async function activateModels(sdk: PluginSdk, options: ModelsOptions): Pr
 						});
 					return gatewayRead;
 				},
-				remember: (input) => setPreferences(preferences.remember(input)),
-				recordRecent: (model) => setPreferences(preferences.recordRecent(model)),
-				setFavorite: ({ favorite, ...model }) =>
-					setPreferences(preferences.setFavorite(model, favorite)),
-				setAutoFreeModels: ({ enabled }) => setPreferences(preferences.setAutoFreeModels(enabled)),
 				connectAiProvider: async ({ aiProviderId, apiKey, metadata }, caller) => {
 					assertCredentialCaller(caller);
 					assertManagedHere(aiProviderId);
@@ -356,10 +347,6 @@ export async function activateModels(sdk: PluginSdk, options: ModelsOptions): Pr
 			},
 		};
 	});
-
-	function setPreferences(next: ModelsState["preferences"]): void {
-		models.update((state) => ({ ...state, preferences: next }));
-	}
 
 	function contributedAiProviders(): Set<string> {
 		return new Set(

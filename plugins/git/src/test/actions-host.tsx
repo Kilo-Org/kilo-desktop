@@ -11,7 +11,11 @@ import {
 } from "@kilo-desktop/kernel";
 import { testPlugin } from "@kilo-desktop/kernel/testing";
 import { Composer } from "@kilo-desktop/plugin-chat/contracts";
-import { Generation, Models, type GenerateInput } from "@kilo-desktop/plugin-core/contracts";
+import {
+	Generation,
+	ModelPreferences,
+	type GenerateInput,
+} from "@kilo-desktop/plugin-core/contracts";
 
 import type { GitHost, GitHostOptions } from "./git-host";
 
@@ -37,22 +41,14 @@ export function actionCollaborators() {
 					generateBranchName: unused,
 				},
 			}));
-			sdk.domainObjects.provide(Models, () => ({
+			sdk.domainObjects.provide(ModelPreferences, () => ({
 				initialState: {
-					ready: true,
-					followingAccount: false,
-					aiProviders: {},
-					models: {},
-					defaults: {},
-					preferences: {
-						byAgent: {},
-						preferred: PREFERRED_MODEL,
-						variants: {},
-						recent: [],
-						favorites: [],
-						autoFreeModels: true,
-					},
-					gatewayCatalog: { details: [], fetchedAt: null },
+					byAgent: {},
+					preferred: PREFERRED_MODEL,
+					variants: {},
+					recent: [],
+					favorites: [],
+					autoFreeModels: true,
 				},
 				methods: new Proxy({}, { get: () => unused }) as never,
 			}));

@@ -230,7 +230,6 @@ function fakeCore(options: FakeModelsOptions) {
 		aiProviders: options.aiProviders ?? aiProviders(),
 		models: {},
 		defaults: {},
-		preferences: { byAgent: {}, variants: {}, recent: [], favorites: [], autoFreeModels: true },
 		gatewayCatalog: { details: [], fetchedAt: null },
 	};
 	const main: PluginEntry = definePlugin({
@@ -240,10 +239,6 @@ function fakeCore(options: FakeModelsOptions) {
 				methods: {
 					...methods,
 					refreshGatewayCatalog: () => undefined,
-					remember: () => undefined,
-					recordRecent: () => undefined,
-					setFavorite: () => undefined,
-					setAutoFreeModels: () => undefined,
 				},
 			}));
 		},

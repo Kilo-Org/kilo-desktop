@@ -173,23 +173,6 @@ export const modelSchema = modelRefSchema.extend({
 });
 export type ModelInfo = z.output<typeof modelSchema>;
 
-/** How many recently used models are remembered. */
-export const RECENT_MODELS_LIMIT = 5;
-
-export const modelPreferencesSchema = z.object({
-	/** The model last picked for a new chat with each agent. */
-	byAgent: z.record(z.string(), modelRefSchema),
-	/** The model and effort last picked for a new chat with any agent; new chats start with it. */
-	preferred: modelRefSchema.extend({ variant: z.string() }).optional(),
-	/** Effort by `<agent>/<aiProviderId>/<modelId>`. */
-	variants: z.record(z.string(), z.string()),
-	recent: z.array(modelRefSchema).max(RECENT_MODELS_LIMIT),
-	favorites: z.array(modelRefSchema),
-	/** Opt-out for free (no-sign-in) models. */
-	autoFreeModels: z.boolean(),
-});
-export type ModelPreferences = z.output<typeof modelPreferencesSchema>;
-
 export const gatewayModelDetailsSchema = z.object({
 	modelId: z.string().min(1),
 	description: z.string().optional(),
@@ -273,7 +256,6 @@ export const modelsStateSchema = z.object({
 	defaults: z.record(z.string(), z.string()),
 	/** The top-level `model` of the user's Kilo config, a default before any picker choice. */
 	configuredModel: modelRefSchema.optional(),
-	preferences: modelPreferencesSchema,
 	/** Kilo's gateway catalog (prices, benchmarks, context sizes), by model id. */
 	gatewayCatalog: z.object({
 		details: z.array(gatewayModelDetailsSchema),
@@ -284,15 +266,16 @@ export const modelsStateSchema = z.object({
 export type ModelsState = z.output<typeof modelsStateSchema>;
 
 /**
- * Every model the app can use, with its AI provider, and what the user
- * prefers among them. Shared by every window; re-read from the server when
- * AI providers change.
+ * The models the app can use and the AI providers they come from: one read of
+ * the Kilo server lists both. Shared by every window; read again when AI
+ * providers change. Which of them the person likes to use is
+ * `kilo.core/model-preferences`.
  */
 export const Models = defineDomainObject({
 	id: "kilo.core/models",
 	home: "main",
 	description:
-		"Available models with their AI providers, the preferred model, favourites, recent models and the gateway catalog.",
+		"The models the app can use, the AI providers they come from and the gateway catalog.",
 	state: modelsStateSchema,
 	lookup: (state, key) => state.models[key],
 	entity: Model,
@@ -301,15 +284,6 @@ export const Models = defineDomainObject({
 		refresh: method(nothing, nothing),
 		/** Reads the gateway catalog again when it is older than a few minutes. */
 		refreshGatewayCatalog: method(nothing, nothing),
-		/** A model (and effort) picked for a new chat with `agent`. */
-		remember: method(
-			z.object({ agent: z.string().min(1), model: modelRefSchema, variant: z.string().optional() }),
-			nothing,
-		),
-		/** A model picked for an existing chat. */
-		recordRecent: method(modelRefSchema, nothing),
-		setFavorite: method(modelRefSchema.extend({ favorite: z.boolean() }), nothing),
-		setAutoFreeModels: method(z.object({ enabled: z.boolean() }), nothing),
 		/** Stores an API key (and optional provider metadata) for an AI provider in Kilo. */
 		connectAiProvider: method(
 			z.object({

@@ -100,7 +100,7 @@ describe("the composer's pickers", () => {
 				model: { providerID: "acme", modelID: "deep-2" },
 			});
 		await expect
-			.poll(() => host.core.models().state.preferences.byAgent.plan)
+			.poll(() => host.core.modelPreferences().state.byAgent.plan)
 			.toEqual({ aiProviderId: "acme", modelId: "deep-2" });
 	});
 

@@ -19,12 +19,12 @@ import coreManifest from "@kilo-desktop/plugin-core/plugin.json";
 import {
 	Chats,
 	CORE_DEFINITIONS,
+	ModelPreferences,
 	Models,
 	Tool,
 	type ChatActivity,
 	type ChatConfigContext,
 	type ChatSummary,
-	type ModelsState,
 	type PermissionRequest,
 	type PromptChatInput,
 	type ResolvedChatConfig,
@@ -36,6 +36,7 @@ import manifest from "../../plugin.json";
 import { CHAT_DEFINITIONS, CHAT_PLUGIN_ID } from "../contracts";
 import { fakeWorkSessionsMain, type FakeWorkSessionsMainOptions } from "../test/fake-work-sessions";
 import { createChatMainEntry, type ChatMainOptions } from "./entry";
+import type { ModelChoices } from "../shared/agent-models";
 
 export type MemoryStorage = ReturnType<typeof createMemoryStorage>;
 
@@ -98,7 +99,7 @@ export class FakeCore {
 		private readonly options: {
 			readonly ready?: boolean;
 			readonly signedIn?: boolean;
-			readonly models?: ModelsState;
+			readonly models?: ModelChoices;
 		} = {},
 	) {}
 
@@ -181,16 +182,21 @@ export class FakeCore {
 			},
 		}));
 		if (this.options.models) {
-			const initialModels = this.options.models;
+			const { preferences, ...initialModels } = this.options.models;
+			sdk.domainObjects.provide(ModelPreferences, () => ({
+				initialState: preferences,
+				methods: {
+					remember: unused,
+					recordRecent: unused,
+					setFavorite: unused,
+					setAutoFreeModels: unused,
+				},
+			}));
 			this.models = sdk.domainObjects.provide(Models, () => ({
 				initialState: initialModels,
 				methods: {
 					refresh: unused,
 					refreshGatewayCatalog: unused,
-					remember: unused,
-					recordRecent: unused,
-					setFavorite: unused,
-					setAutoFreeModels: unused,
 					connectAiProvider: unused,
 					authorizeAiProviderOAuth: unused,
 					completeAiProviderOAuth: unused,
@@ -322,7 +328,7 @@ export interface BootOptions extends ChatMainOptions {
 	readonly chats?: readonly ChatSummary[];
 	readonly ready?: boolean;
 	readonly signedIn?: boolean;
-	readonly models?: ModelsState;
+	readonly models?: ModelChoices;
 	/** Leaves kilo.core out. */
 	readonly withoutCore?: boolean;
 	/** kilo.core can be taken away and brought back (`setCorePresent`). */

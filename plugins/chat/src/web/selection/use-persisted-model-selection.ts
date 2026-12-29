@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-import type { ModelPreferences } from "@kilo-desktop/plugin-core/contracts";
+import type { ModelPreferencesState } from "@kilo-desktop/plugin-core/contracts";
 
 import {
 	ChatSelections,
@@ -32,7 +32,9 @@ export interface PersistedModelPreferences {
 	readonly favorites: readonly KiloModelRef[];
 }
 
-export function persistedPreferences(preferences: ModelPreferences): PersistedModelPreferences {
+export function persistedPreferences(
+	preferences: ModelPreferencesState,
+): PersistedModelPreferences {
 	return {
 		modelSelections: Object.fromEntries(
 			Object.entries(preferences.byAgent).map(([agent, model]) => [agent, toKiloModelRef(model)]),

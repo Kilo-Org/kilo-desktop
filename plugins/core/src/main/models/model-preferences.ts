@@ -1,14 +1,21 @@
-import type { KernelLogger, PluginStorage } from "@kilo-desktop/kernel";
+import {
+	mainHost,
+	type DomainObjectProvider,
+	type KernelLogger,
+	type PluginSdk,
+	type PluginStorage,
+} from "@kilo-desktop/kernel";
 
 import {
+	ModelPreferences,
 	modelKey,
 	RECENT_MODELS_LIMIT,
-	type ModelPreferences,
+	type ModelPreferencesState,
 	type ModelRef,
 } from "../../contracts";
 
 /**
- * The user's model choices, in kilo.core's kv (`models-preferences`).
+ * The `kilo.core/model-preferences` domain object: the user's model choices, in kilo.core's kv (`models-preferences`).
  *
  * Two predecessors kept the same choices: kilo.chat's kv
  * (`../kilo.chat/model-preferences.json`, which also held the favourites
@@ -29,19 +36,19 @@ export interface SavedPreferenceSources {
 	readonly origin?: () => Promise<unknown>;
 }
 
-export interface ModelPreferencesStore {
-	snapshot(): ModelPreferences;
+interface ModelPreferencesStore {
+	snapshot(): ModelPreferencesState;
 	remember(input: {
 		agent: string;
 		model: ModelRef;
 		variant?: string | undefined;
-	}): ModelPreferences;
-	recordRecent(model: ModelRef): ModelPreferences;
-	setFavorite(model: ModelRef, favorite: boolean): ModelPreferences;
-	setAutoFreeModels(enabled: boolean): ModelPreferences;
+	}): ModelPreferencesState;
+	recordRecent(model: ModelRef): ModelPreferencesState;
+	setFavorite(model: ModelRef, favorite: boolean): ModelPreferencesState;
+	setAutoFreeModels(enabled: boolean): ModelPreferencesState;
 }
 
-interface PersistedPreferences extends Record<string, unknown>, ModelPreferences {
+interface PersistedPreferences extends Record<string, unknown>, ModelPreferencesState {
 	adopted: boolean;
 	/** The free-models switch was set here, so a predecessor's doesn't replace it. */
 	autoFreeChosenHere: boolean;
@@ -49,11 +56,11 @@ interface PersistedPreferences extends Record<string, unknown>, ModelPreferences
 
 /** One layer of saved preferences, and whether its free-models switch was ever chosen. */
 interface Layer {
-	readonly preferences: ModelPreferences;
+	readonly preferences: ModelPreferencesState;
 	readonly autoFreeChosen: boolean;
 }
 
-const EMPTY: ModelPreferences = {
+const EMPTY: ModelPreferencesState = {
 	byAgent: {},
 	variants: {},
 	recent: [],
@@ -161,7 +168,28 @@ function ref({ aiProviderId, modelId }: ModelRef): ModelRef {
 	return { aiProviderId, modelId };
 }
 
-export async function openModelPreferences(
+/** Provides `kilo.core/model-preferences`, adopting the predecessors' choices first. */
+export async function activateModelPreferences(
+	sdk: PluginSdk,
+	sources: SavedPreferenceSources,
+): Promise<void> {
+	const store = await openModelPreferences(mainHost(sdk).storage, sources, sdk.logger);
+	const provider: DomainObjectProvider<typeof ModelPreferences> = sdk.domainObjects.provide(
+		ModelPreferences,
+		() => ({
+			initialState: store.snapshot(),
+			methods: {
+				remember: (input) => provider.setState(store.remember(input)),
+				recordRecent: (model) => provider.setState(store.recordRecent(model)),
+				setFavorite: ({ favorite, ...model }) =>
+					provider.setState(store.setFavorite(model, favorite)),
+				setAutoFreeModels: ({ enabled }) => provider.setState(store.setAutoFreeModels(enabled)),
+			},
+		}),
+	);
+}
+
+async function openModelPreferences(
 	storage: PluginStorage,
 	sources: SavedPreferenceSources,
 	logger: KernelLogger,
@@ -170,11 +198,11 @@ export async function openModelPreferences(
 		namespace: "models-preferences",
 		defaults: { ...EMPTY, adopted: false, autoFreeChosenHere: false },
 	});
-	const snapshot = (): ModelPreferences => {
+	const snapshot = (): ModelPreferencesState => {
 		const { adopted: _adopted, autoFreeChosenHere: _chosen, ...preferences } = store.snapshot();
 		return preferences;
 	};
-	const write = (next: ModelPreferences): ModelPreferences => {
+	const write = (next: ModelPreferencesState): ModelPreferencesState => {
 		store.set(next);
 		return snapshot();
 	};

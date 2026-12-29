@@ -381,6 +381,6 @@ the default layout, as the New Session page does). kilo.chat may be absent — h
 `sdk.domainObjects.get(Composer)` is null. Unsent text lives in
 `kilo.chat/drafts`.
 
-The model picker reads kilo.core's `kilo.core/models`. A local model server
+The model picker reads kilo.core's `kilo.core/models` and `kilo.core/model-preferences`. A local model server
 also contributes to `kilo.chat/model-source`: its rail in the picker, starting
 it, and loading a model before a prompt.

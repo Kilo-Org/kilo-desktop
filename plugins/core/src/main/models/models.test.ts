@@ -21,6 +21,7 @@ import {
 	CORE_DEFINITIONS,
 	KiloAccount,
 	KiloServer,
+	ModelPreferences,
 	Models,
 	ServerEnv,
 	type AccountState,
@@ -271,6 +272,7 @@ async function bootModels(options: BootOptions = {}) {
 		pair?.main ?? createMainKernel({ host: createTestHost(), registrations, hostServices });
 	if (!pair) await kernel.start();
 	const models = kernel.kernelSdk.domainObjects.get(Models)!;
+	const preferences = kernel.kernelSdk.domainObjects.get(ModelPreferences)!;
 	const asPlugin = (pluginId: string) => kernel.sdkFor(pluginId).domainObjects.get(Models)!;
 	return {
 		kernel,
@@ -279,6 +281,7 @@ async function bootModels(options: BootOptions = {}) {
 		fake,
 		storage,
 		models,
+		preferences,
 		asShell: asPlugin("kilo.shell"),
 		asOther: asPlugin("acme.other"),
 		connections,
@@ -296,18 +299,18 @@ async function bootModels(options: BootOptions = {}) {
 describe("model preferences", () => {
 	it("remembers new-chat choices, recent models and favourites across restarts", async () => {
 		const storage = createMemoryStorage("/data/plugins/kilo.core");
-		const { models } = await bootModels({ storage });
+		const { preferences } = await bootModels({ storage });
 
-		await models.methods.remember({ agent: "code", model: acme("fast"), variant: "high" });
-		await models.methods.recordRecent(acme("deep"));
-		await models.methods.recordRecent(acme("fast"));
-		await models.methods.setFavorite({ ...acme("deep"), favorite: true });
-		await models.methods.setFavorite({ ...acme("fast"), favorite: true });
-		await models.methods.setFavorite({ ...acme("deep"), favorite: false });
-		await models.methods.setAutoFreeModels({ enabled: false });
+		await preferences.methods.remember({ agent: "code", model: acme("fast"), variant: "high" });
+		await preferences.methods.recordRecent(acme("deep"));
+		await preferences.methods.recordRecent(acme("fast"));
+		await preferences.methods.setFavorite({ ...acme("deep"), favorite: true });
+		await preferences.methods.setFavorite({ ...acme("fast"), favorite: true });
+		await preferences.methods.setFavorite({ ...acme("deep"), favorite: false });
+		await preferences.methods.setAutoFreeModels({ enabled: false });
 
 		const restarted = await bootModels({ storage });
-		expect(restarted.models.getState().preferences).toEqual({
+		expect(restarted.preferences.getState()).toEqual({
 			byAgent: { code: acme("fast") },
 			preferred: { ...acme("fast"), variant: "high" },
 			variants: { "code/acme/fast": "high" },
@@ -318,11 +321,11 @@ describe("model preferences", () => {
 	});
 
 	it("keeps the five most recent models", async () => {
-		const { models } = await bootModels();
+		const { preferences } = await bootModels();
 		for (const id of ["a", "b", "c", "d", "e", "f"]) {
-			await models.methods.recordRecent(acme(id));
+			await preferences.methods.recordRecent(acme(id));
 		}
-		expect(models.getState().preferences.recent.map((model) => model.modelId)).toEqual([
+		expect(preferences.getState().recent.map((model) => model.modelId)).toEqual([
 			"f",
 			"e",
 			"d",
@@ -340,9 +343,9 @@ describe("model preferences", () => {
 			recentModels: [saved("deep"), saved("deep"), "nope"],
 			autoFreeModelsEnabled: false,
 		}));
-		const { models } = await bootModels({ storage, savedPreferences: { origin } });
+		const { preferences } = await bootModels({ storage, savedPreferences: { origin } });
 
-		expect(models.getState().preferences).toEqual({
+		expect(preferences.getState()).toEqual({
 			byAgent: { plan: acme("deep") },
 			preferred: { ...acme("deep"), variant: "low" },
 			variants: { "plan/acme/deep": "low" },
@@ -350,14 +353,14 @@ describe("model preferences", () => {
 			favorites: [],
 			autoFreeModels: false,
 		});
-		await models.methods.recordRecent(acme("fast"));
+		await preferences.methods.recordRecent(acme("fast"));
 		await bootModels({ storage, savedPreferences: { origin } });
 		expect(origin).toHaveBeenCalledTimes(1);
 	});
 
 	it("adopts kilo.chat's preferences and favourites, without origin's when kilo.chat already had them", async () => {
 		const origin = vi.fn(async () => ({ recentModels: [saved("origin")] }));
-		const { models } = await bootModels({
+		const { preferences } = await bootModels({
 			savedPreferences: {
 				kiloChat: async () => ({
 					modelSelections: { code: saved("fast") },
@@ -372,7 +375,7 @@ describe("model preferences", () => {
 			},
 		});
 
-		expect(models.getState().preferences).toEqual({
+		expect(preferences.getState()).toEqual({
 			byAgent: { code: acme("fast") },
 			variants: { "code/acme/fast": "high" },
 			recent: [acme("fast")],
@@ -383,7 +386,7 @@ describe("model preferences", () => {
 	});
 
 	it("adopts origin's beneath kilo.chat's when kilo.chat never read origin's", async () => {
-		const { models } = await bootModels({
+		const { preferences } = await bootModels({
 			savedPreferences: {
 				kiloChat: async () => ({
 					modelSelections: { code: saved("fast") },
@@ -398,7 +401,7 @@ describe("model preferences", () => {
 			},
 		});
 
-		expect(models.getState().preferences).toMatchObject({
+		expect(preferences.getState()).toMatchObject({
 			byAgent: { code: acme("fast"), plan: acme("deep") },
 			recent: [acme("fast"), acme("deep")],
 			autoFreeModels: false,
@@ -416,8 +419,8 @@ describe("model preferences", () => {
 				},
 			},
 		});
-		for (const { models } of [none, broken]) {
-			expect(models.getState().preferences).toEqual({
+		for (const { preferences } of [none, broken]) {
+			expect(preferences.getState()).toEqual({
 				byAgent: {},
 				variants: {},
 				recent: [],
@@ -438,12 +441,12 @@ describe("model preferences", () => {
 			},
 		});
 
-		const { models } = await bootModels({
+		const { preferences } = await bootModels({
 			storage,
 			savedPreferences: { kiloChat: async () => ({ recentModels: [saved("deep")] }) },
 		});
 
-		expect(models.getState().preferences.recent).toEqual([acme("deep")]);
+		expect(preferences.getState().recent).toEqual([acme("deep")]);
 	});
 
 	it("keeps choices made here when origin's preferences are read a launch later", async () => {
@@ -456,10 +459,10 @@ describe("model preferences", () => {
 				},
 			},
 		});
-		await first.models.methods.remember({ agent: "code", model: acme("fast") });
-		await first.models.methods.setAutoFreeModels({ enabled: false });
+		await first.preferences.methods.remember({ agent: "code", model: acme("fast") });
+		await first.preferences.methods.setAutoFreeModels({ enabled: false });
 
-		const { models } = await bootModels({
+		const { preferences } = await bootModels({
 			storage,
 			savedPreferences: {
 				origin: async () => ({
@@ -472,7 +475,7 @@ describe("model preferences", () => {
 			},
 		});
 
-		expect(models.getState().preferences).toEqual({
+		expect(preferences.getState()).toEqual({
 			byAgent: { code: acme("fast"), plan: acme("deep") },
 			preferred: { ...acme("fast"), variant: "" },
 			variants: { "code/acme/fast": "", "plan/acme/deep": "low" },

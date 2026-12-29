@@ -1,5 +1,5 @@
 import { useDomainObjectState } from "@kilo-desktop/kernel/web";
-import { modelKey, Models } from "@kilo-desktop/plugin-core/contracts";
+import { modelKey, ModelPreferences, Models } from "@kilo-desktop/plugin-core/contracts";
 import { WorkSessions, type WorkSessionsState } from "@kilo-desktop/plugin-work-sessions/contracts";
 
 import {
@@ -9,16 +9,16 @@ import {
 	type ResolvedAgentModel,
 	type StartAgentArgsPreview,
 } from "../../contracts";
-import { resolveAgentModel } from "../../shared/agent-models";
+import { modelChoices, resolveAgentModel, type ModelChoices } from "../../shared/agent-models";
 import { DetailRow } from "./permission-detail-row";
 
 function previewModel(
-	modelsState: Parameters<typeof resolveAgentModel>[0],
+	choices: ModelChoices | undefined,
 	parsed: StartAgentArgsPreview,
 ): { readonly modelLabel?: string; readonly effortLabel?: string } {
 	let resolved: ResolvedAgentModel | undefined;
 	try {
-		resolved = resolveAgentModel(modelsState, {
+		resolved = resolveAgentModel(choices, {
 			model: parsed.model,
 			provider: parsed.provider,
 			variant: parsed.variant,
@@ -46,7 +46,8 @@ function previewModel(
 
 /** Shows what a `kilo.chat/start_agent` permission request will open and send before the user approves. */
 export function StartAgentPermissionDetail({ request }: PermissionDetailProps) {
-	const modelsState = useDomainObjectState(Models, (state) => state);
+	const models = useDomainObjectState(Models, (state) => state);
+	const preferences = useDomainObjectState(ModelPreferences, (state) => state);
 	const parsed = readStartAgentArgs(request.args);
 	const targetId = parsed?.workSessionId;
 	const targetTitle = useDomainObjectState(
@@ -55,7 +56,7 @@ export function StartAgentPermissionDetail({ request }: PermissionDetailProps) {
 	);
 	if (!parsed) return null;
 	const placementLabel = parsed.placement === "tab" ? "Tab in active group" : "New tab group";
-	const { modelLabel, effortLabel } = previewModel(modelsState, parsed);
+	const { modelLabel, effortLabel } = previewModel(modelChoices(models, preferences), parsed);
 	return (
 		<div className="grid min-w-0 gap-2" data-qa-id="start-agent-permission-detail">
 			<div className="border-input dark:bg-input/20 grid min-w-0 gap-1.5 rounded-lg border bg-transparent px-3 py-2.5">

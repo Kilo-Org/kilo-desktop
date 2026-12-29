@@ -3,7 +3,7 @@ import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } fro
 
 import { KernelOs, KernelTelemetry } from "@kilo-desktop/kernel";
 import { useDomainObject } from "@kilo-desktop/kernel/web";
-import { Generation, Models } from "@kilo-desktop/plugin-core/contracts";
+import { Generation, ModelPreferences } from "@kilo-desktop/plugin-core/contracts";
 import { toast } from "@kilo-desktop/ui/components/sonner";
 
 import {
@@ -100,12 +100,12 @@ function showGithubSetupToast(
 /** Commit and pull request text through kilo.core, with the model new chats start with. */
 function useWriter(): SourceControlWriter | null {
 	const generation = useDomainObject(Generation);
-	const models = useDomainObject(Models);
+	const modelPreferences = useDomainObject(ModelPreferences);
 	if (!generation) return null;
 	return createSourceControlWriter({
 		generate: (input) => generation.methods.generate(input),
 		model: () => {
-			const preferred = models?.getState().preferences.preferred;
+			const preferred = modelPreferences?.getState().preferred;
 			if (!preferred) return undefined;
 			return {
 				aiProviderId: preferred.aiProviderId,

@@ -98,6 +98,8 @@ export class ChatStubProviderPage {
 		await fill(this.urlInput(), this.stubUrl());
 		for (const modelId of [MODEL_SWITCH_ALPHA_MODEL_ID, MODEL_SWITCH_BETA_MODEL_ID]) {
 			await fill(this.modelIdInput(), modelId);
+			// A context is required to save; the stub reports none, so type one.
+			await fill(this.modelContextInput(), "200000");
 			await click(this.addModelButton());
 		}
 		await click(this.saveButton());

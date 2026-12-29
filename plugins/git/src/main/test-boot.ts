@@ -94,8 +94,8 @@ const unused = () => {
 
 export interface FakeCoreOptions {
 	readonly chats?: readonly ChatSummary[];
-	/** `generateBranchName` answers these in turn, then "fix-the-login-bug". */
-	readonly names?: readonly (string | null)[];
+	/** `generateBranchName` answers these in turn (once settled), then "fix-the-login-bug". */
+	readonly names?: readonly (string | null | Promise<string | null>)[];
 	/** Leaves `kilo.core/generation` out. */
 	readonly withoutGeneration?: boolean;
 }
@@ -135,9 +135,9 @@ export function fakeCore(options: FakeCoreOptions = {}) {
 				initialState: {},
 				methods: {
 					generate: unused,
-					generateBranchName: (input) => {
+					generateBranchName: async (input) => {
 						generated.push(input);
-						return { branch: names.length > 0 ? names.shift()! : "fix-the-login-bug" };
+						return { branch: names.length > 0 ? await names.shift()! : "fix-the-login-bug" };
 					},
 				},
 			}));

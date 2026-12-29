@@ -223,12 +223,40 @@ export const PullRequests = defineDomainObject({
 	},
 });
 
-/** Automatically names new worktree branches from the session's first prompt. */
+export const branchNamingSchema = z.object({
+	/**
+	 * `waiting`: for a prompt or finished work that says what the work session
+	 * is about. `naming`: a name is being written, or is ready and waits for
+	 * the agent's turn to end.
+	 */
+	status: z.enum(["waiting", "naming"]),
+});
+export type BranchNaming = z.output<typeof branchNamingSchema>;
+
+/**
+ * Names a new worktree's branch once it is clear what its work session is
+ * about: from the second prompt on, or after a first turn that left work in
+ * the worktree. Each branch is named at most once, and never one the person
+ * chose or a worktree other work sessions or chats share.
+ */
 export const BranchNamer = defineDomainObject({
 	id: "kilo.git/branch-namer",
 	home: "main",
-	description: "Automatically names new worktree branches from the session's first prompt.",
-	state: z.object({}),
+	description: "Names a new worktree's branch once it is clear what its work session is about.",
+	state: z.object({
+		/** The work sessions whose branch is still to be named; one is gone once named or given up on. */
+		byWorkSession: z.record(z.string(), branchNamingSchema),
+	}),
+	lookup: (state, workSessionId) => state.byWorkSession[workSessionId],
+	events: {
+		/** The namer gave a work session's branch its name. */
+		named: z.object({
+			workSessionId: z.string(),
+			directory: z.string(),
+			branch: z.string(),
+			previous: z.string(),
+		}),
+	},
 });
 
 /** This window's git query cache invalidation and active pull-request directories. */

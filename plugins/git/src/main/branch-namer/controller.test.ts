@@ -123,6 +123,8 @@ describe("createBranchNamer", () => {
 				chatId: "ses_1",
 				workSessionId: "wses_1",
 				branch: "kilo/fix-the-login-bug",
+				directory: DIRECTORY,
+				previous: "kilo/aback-aardvark",
 			}),
 		);
 		expect(s.rename).toHaveBeenCalledWith({
@@ -364,6 +366,22 @@ describe("createBranchNamer", () => {
 				model,
 			}),
 		);
+	});
+
+	it("is still naming while a name waits for the agent's turn to end", async () => {
+		const s = setup();
+		expect(s.namer.namings()).toEqual([{ chatId: "ses_1", naming: false }]);
+		s.setBusy();
+		s.prompt("hello");
+		s.prompt("fix the login bug");
+
+		await s.generate.mock.results[0]!.value;
+		expect(s.rename).not.toHaveBeenCalled();
+		expect(s.namer.namings()).toEqual([{ chatId: "ses_1", naming: true }]);
+
+		s.setIdle();
+		await vi.waitFor(() => expect(s.renamed).toHaveBeenCalledOnce());
+		expect(s.namer.namings()).toEqual([]);
 	});
 
 	it("disarms once git renamed the branch, even when recording it fails", async () => {

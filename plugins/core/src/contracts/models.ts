@@ -217,6 +217,9 @@ export const CUSTOM_AI_PROVIDER_API_FORMATS = [
 ] as const;
 export type CustomAiProviderApiFormat = (typeof CUSTOM_AI_PROVIDER_API_FORMATS)[number];
 
+/** The most of a custom model's context its max output may take, leaving the rest to the conversation. */
+export const CUSTOM_MODEL_MAX_OUTPUT_SHARE = 0.5;
+
 export const customAiProviderSchema = z.object({
 	aiProviderId: aiProviderIdSchema,
 	name: z.string().trim().min(1).max(200),
@@ -226,6 +229,12 @@ export const customAiProviderSchema = z.object({
 	/** Omit to keep the stored key; empty to remove it. */
 	apiKey: z.string().optional(),
 	headers: z.record(z.string().trim().min(1), z.string().trim().min(1)).optional(),
+	/**
+	 * The headers were entered for `baseUrl` itself, not carried over from a
+	 * saved provider: after an origin change, equal saved values are an explicit
+	 * re-entry.
+	 */
+	explicitHeaders: z.boolean().optional(),
 	models: z
 		.array(
 			z.object({
@@ -235,6 +244,12 @@ export const customAiProviderSchema = z.object({
 				attachments: z.boolean().optional(),
 				contextWindow: z.number().int().positive().optional(),
 				maxOutputTokens: z.number().int().positive().optional(),
+				/**
+				 * The context size last read from the provider's server. While
+				 * `contextWindow` equals it, kilo.core keeps following the server;
+				 * any other `contextWindow` is the person's and is left alone.
+				 */
+				detectedContextWindow: z.number().int().positive().optional(),
 			}),
 		)
 		.min(1),
@@ -332,6 +347,33 @@ export const Models = defineDomainObject({
 		customAiProvider: method(
 			z.object({ aiProviderId: aiProviderIdSchema }),
 			customAiProviderSchema.nullable(),
+		),
+		/**
+		 * The context size a custom provider's server runs each model with, by
+		 * model id, without the models it doesn't tell one for (llama.cpp and
+		 * vLLM do). For a saved provider, omit `apiKey` to use its stored key.
+		 * Its stored key and saved header values only go to the server they
+		 * were saved for: at another origin they are left out.
+		 */
+		detectCustomModelContext: method(
+			customAiProviderSchema
+				.pick({ baseUrl: true, apiFormat: true, apiKey: true, headers: true })
+				.extend({
+					aiProviderId: aiProviderIdSchema.optional(),
+					modelIds: z.array(z.string().trim().min(1)).max(1_000),
+				}),
+			z.object({ contextWindows: z.record(z.string(), z.number().int().positive()) }),
+		),
+		/**
+		 * The ids of the models a custom provider's server offers. Credentials
+		 * are as for `detectCustomModelContext`. Fails with what to fix when the
+		 * server can't be reached, refuses, or has no model list.
+		 */
+		listCustomModels: method(
+			customAiProviderSchema
+				.pick({ baseUrl: true, apiFormat: true, apiKey: true, headers: true })
+				.extend({ aiProviderId: aiProviderIdSchema.optional() }),
+			z.object({ modelIds: z.array(z.string().min(1)) }),
 		),
 		/** Which of these environment variables are set. */
 		presentEnv: method(

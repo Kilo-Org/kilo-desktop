@@ -9,6 +9,7 @@ import { MessageAction } from "./message-actions";
 import { ModelSource } from "./model-sources";
 import { ChatPanes, ChatWindow } from "./panes";
 import { PermissionRenderer } from "./permission-renderer";
+import { ReadingRailAction } from "./reading-rail-actions";
 import { PromptQueues } from "./prompt-queues";
 import { ReplyHighlight } from "./reply-highlights";
 import { SelectionAction } from "./selection-actions";
@@ -27,6 +28,7 @@ export * from "./model-sources";
 export * from "./panes";
 export * from "./permission-renderer";
 export * from "./prompt-queues";
+export * from "./reading-rail-actions";
 export * from "./reply-highlights";
 export * from "./selection-actions";
 export * from "./system-prompts";
@@ -38,7 +40,7 @@ export * from "./transcript";
  * `composer-mention` and `client-slash-command` points and the
  * `composerFocused` key), its
  * transcript (the `tool-renderer`, `mcp-app`, `markdown-extension`,
- * `message-action`, `reply-highlight` and `selection-action` points, and
+ * `message-action`, `reading-rail-action`, `reply-highlight` and `selection-action` points, and
  * `html-pages` for saving
  * the agent's pages), its permission
  * and question cards (the `permission-renderer` point), local model servers
@@ -62,6 +64,7 @@ export const CHAT_DEFINITIONS: PluginDefinitions = {
 		McpApp,
 		MarkdownExtension,
 		MessageAction,
+		ReadingRailAction,
 		ReplyHighlight,
 		SelectionAction,
 		PermissionRenderer,

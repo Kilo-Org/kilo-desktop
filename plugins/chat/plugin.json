@@ -118,6 +118,11 @@
 			"description": "A button or More-menu item on an agent reply."
 		},
 		{
+			"id": "reading-rail-action",
+			"kind": "additive",
+			"description": "An action beside a hovered block of an agent reply in the transcript."
+		},
+		{
 			"id": "reply-highlight",
 			"kind": "additive",
 			"description": "Highlights a passage in an agent reply."
@@ -384,6 +389,9 @@
 					"title": "Export as Markdown",
 					"priority": 1000
 				}
+			],
+			"kilo.chat/reading-rail-action": [
+				{ "id": "read-from-here", "title": "Read from here", "priority": 1000 }
 			],
 			"kilo.chat/selection-action": [
 				{

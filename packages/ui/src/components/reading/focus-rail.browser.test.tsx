@@ -5,9 +5,14 @@ import { page, userEvent } from "vitest/browser";
 
 import { TooltipProvider } from "@kilo-desktop/ui/components/tooltip";
 
-import { FocusRail, type FocusRailTarget } from "./focus-rail";
+import {
+	FocusRail,
+	FocusRailButton,
+	type FocusRailProps,
+	type FocusRailTarget,
+} from "./focus-rail";
 
-function Transcript({ onFocusFrom }: { onFocusFrom: (target: FocusRailTarget) => void }) {
+function Transcript(props: Pick<FocusRailProps, "onFocusFrom" | "renderActions">) {
 	const [host, setHost] = useState<HTMLDivElement | null>(null);
 	return (
 		<TooltipProvider>
@@ -20,7 +25,7 @@ function Transcript({ onFocusFrom }: { onFocusFrom: (target: FocusRailTarget) =>
 					</div>
 				</div>
 				<p>Not reading text.</p>
-				<FocusRail host={host} onFocusFrom={onFocusFrom} shortcut="⌘⇧F" />
+				<FocusRail host={host} {...props} shortcut="⌘⇧F" />
 			</div>
 		</TooltipProvider>
 	);
@@ -59,6 +64,127 @@ function CentredTranscript({ onFocusFrom }: { onFocusFrom: (target: FocusRailTar
 afterEach(cleanup);
 
 describe("FocusRail", () => {
+	it("leaves no bridge or default action when the renderer returns nothing", async () => {
+		render(<Transcript renderActions={() => null} onFocusFrom={() => {}} />);
+		await page.getByText("First paragraph.").hover();
+		await expect.element(page.getByTestId("focus-rail")).not.toBeInTheDocument();
+		await expect.element(page.getByTestId("focus-rail-bridge")).not.toBeInTheDocument();
+	});
+
+	it("keeps keyboard focus across pointer exit and dismisses on Escape or outside press", async () => {
+		render(
+			<Transcript
+				renderActions={(_, dismiss) => (
+					<FocusRailButton title="Quote" qaId="quote" onClick={dismiss} />
+				)}
+			/>,
+		);
+		const quote = page.getByTestId("quote");
+		await page.getByText("First paragraph.").hover();
+		await userEvent.tab();
+		await expect.element(quote).toHaveFocus();
+		await page.getByText("Not reading text.").hover();
+		await expect.element(quote).toHaveFocus();
+		await userEvent.keyboard("{Escape}");
+		await expect.element(quote).not.toBeInTheDocument();
+		await page.getByText("Third paragraph.").hover();
+		await expect.element(quote).toBeVisible();
+		document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+		await expect.element(quote).not.toBeInTheDocument();
+	});
+
+	it("fits a long stack inside a clipped pane and scrolls actions without changing targets", async () => {
+		const indices: number[] = [];
+		function Pane() {
+			const [host, setHost] = useState<HTMLDivElement | null>(null);
+			return (
+				<TooltipProvider>
+					<div data-qa-id="pane" style={{ overflow: "auto", width: 300, height: 100 }}>
+						<div ref={setHost} style={{ position: "relative", width: 240 }}>
+							<div data-reading-surface="reply" className="aui-md">
+								<p style={{ height: 64 }}>First block</p>
+								<p>Last block</p>
+								<p style={{ height: 300 }}>More content</p>
+							</div>
+							<FocusRail
+								host={host}
+								placement="outside"
+								renderActions={({ index }) =>
+									["Copy paragraph", "Quote paragraph", "Add annotation", "Save paragraph"].map(
+										(title) => (
+											<FocusRailButton
+												key={title}
+												title={title}
+												qaId={title}
+												onClick={() => indices.push(index)}
+											/>
+										),
+									)
+								}
+							/>
+						</div>
+					</div>
+				</TooltipProvider>
+			);
+		}
+		render(<Pane />);
+		await page.getByText("Last block").hover();
+		const pane = page.getByTestId("pane").element().getBoundingClientRect();
+		const rail = page.getByTestId("focus-rail").element();
+		await expect
+			.poll(() => {
+				const box = rail.getBoundingClientRect();
+				return box.top >= pane.top && box.bottom <= pane.bottom && box.right <= pane.right;
+			})
+			.toBe(true);
+		expect(rail.scrollHeight).toBeGreaterThan(rail.clientHeight);
+		expect(rail.getBoundingClientRect().left).toBeGreaterThanOrEqual(
+			page.getByText("Last block").element().getBoundingClientRect().right,
+		);
+		await page.getByRole("button", { name: "Copy paragraph" }).hover();
+		rail.scrollTop = rail.scrollHeight;
+		await page.getByRole("button", { name: "Save paragraph" }).click();
+		expect(indices).toEqual([1]);
+		const scroller = page.getByTestId("pane").element() as HTMLElement;
+		scroller.style.width = "400px";
+		await expect.poll(() => rail.getBoundingClientRect().width).toBeGreaterThan(60);
+		scroller.scrollTop = 120;
+		await expect.element(page.getByTestId("focus-rail")).not.toBeInTheDocument();
+	});
+
+	it("replaces the standalone action and lets a keyboard action dismiss its target", async () => {
+		const indices: number[] = [];
+		render(
+			<Transcript
+				onFocusFrom={() => indices.push(-1)}
+				renderActions={(target, dismiss) => (
+					<>
+						<FocusRailButton title="Unavailable" disabled qaId="disabled" onClick={dismiss} />
+						<FocusRailButton
+							title="Quote"
+							icon={<span>Q</span>}
+							qaId="quote"
+							onClick={() => {
+								indices.push(target.index);
+								dismiss();
+							}}
+						/>
+					</>
+				)}
+			/>,
+		);
+		await page.getByText("Second paragraph.").hover();
+		await expect.element(page.getByTestId("disabled")).toBeDisabled();
+		await expect.element(page.getByTestId("focus-rail-button")).not.toBeInTheDocument();
+		const quote = page.getByRole("button", { name: "Quote" });
+		await expect.element(quote).toHaveTextContent("QQuote");
+		await userEvent.tab();
+		await expect.element(quote).toHaveFocus();
+		await userEvent.keyboard("{Enter}");
+		expect(indices).toEqual([1]);
+		await expect.element(page.getByTestId("focus-rail")).not.toBeInTheDocument();
+	});
+
 	it("follows the hovered paragraph and enters Reading Mode at that exact block", async () => {
 		const targets: FocusRailTarget[] = [];
 		render(<Transcript onFocusFrom={(target) => targets.push(target)} />);

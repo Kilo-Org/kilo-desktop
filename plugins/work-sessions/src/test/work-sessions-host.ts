@@ -483,6 +483,7 @@ export function fakeWorkSessionsMain(initial: WorkSessionsMainState = {}) {
 					},
 					restore: ({ item }) => {
 						write([...provider.state.items, item].sort((a, b) => b.createdAt - a.createdAt));
+						provider.emit("added", { item });
 						return item;
 					},
 				},

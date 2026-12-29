@@ -61,6 +61,7 @@ import {
 	type PaneProps,
 	type WorkSession,
 } from "@kilo-desktop/plugin-work-sessions/contracts";
+import { activateReadingMode, paneReadingFor } from "@kilo-desktop/plugin-work-sessions/testing";
 import { Toaster } from "@kilo-desktop/ui/components/sonner";
 import { TooltipProvider } from "@kilo-desktop/ui/components/tooltip";
 
@@ -429,6 +430,7 @@ export async function bootFilesHost(options: FilesHostOptions = {}) {
 			}));
 			sdk.context.set("workSessionActive", true);
 			sdk.context.set("paneTargetActive", true);
+			activateReadingMode(sdk);
 		},
 	});
 
@@ -578,16 +580,20 @@ export function PaneHost({ host, paneId }: { readonly host: FilesHost; readonly 
 	const pane = useDomainObjectState(Panes, (state: DomainObjectState<typeof Panes>) =>
 		state.byWorkSession[WORK_SESSION_ID]?.panes.find((candidate) => candidate.id === paneId),
 	);
-	const kind = useKernel()
-		.extensions.list(PaneKind)
+	const kernel = useKernel();
+	const kind = kernel.extensions
+		.list(PaneKind)
 		.find((candidate) => candidate.key === (pane?.kind ?? FILES_PANE_KIND));
 	if (!pane || !kind) return null;
+	const isPopOut = Boolean(kernel.contextKeys.get("kernel/secondaryWindow"));
+	const reading = isPopOut ? undefined : paneReadingFor(WORK_SESSION_ID, paneId);
 	const props: PaneProps = {
 		workSessionId: WORK_SESSION_ID,
 		pane,
 		workspaceId: host.folders().length > 0 ? "w1" : null,
 		directory: host.directory ?? host.folders().find((folder) => folder.isPrimary)?.path ?? null,
 		visible: true,
+		...(reading ? { reading } : {}),
 	};
 	return (
 		<RenderContribution

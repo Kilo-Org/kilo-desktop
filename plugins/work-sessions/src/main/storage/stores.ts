@@ -44,6 +44,8 @@ export interface PersistedAdoption extends Record<string, unknown> {
 	adopted: string[];
 	/** Keybinding overrides saved under the predecessors' command keys were moved. */
 	keybindingsMoved: boolean;
+	/** So were those of kilo.chat's and kilo.files' reading commands. */
+	readingKeybindingsMoved: boolean;
 }
 
 export interface PersistedNewFolderLocation extends Record<string, unknown> {
@@ -106,6 +108,6 @@ export function layoutPresetsStore(sdk: PluginSdk): KvStore<PersistedLayoutPrese
 export function adoptionStore(sdk: PluginSdk): KvStore<PersistedAdoption> {
 	return mainHost(sdk).storage.kv<PersistedAdoption>({
 		namespace: ADOPTION_NAMESPACE,
-		defaults: { adopted: [], keybindingsMoved: false },
+		defaults: { adopted: [], keybindingsMoved: false, readingKeybindingsMoved: false },
 	});
 }

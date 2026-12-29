@@ -1,12 +1,12 @@
 import { test } from "../../fixtures/environments.js";
-import { environmentsData } from "../../testdata/environments.js";
+import { environmentsData, uniqueEnvironmentName } from "../../testdata/environments.js";
 import { CONDA_ENVIRONMENTS_SECTION } from "../../testdata/settings.js";
 
 /**
- * The Create environment popup's UI against the real conda bridge: the location
+ * The Create environment popup against the real conda bridge: the location
  * comes from `conda.info` and Create is gated by main's prefix check, which reads
- * the sandbox's filesystem. No environment is created, so the junk name the
- * spec accepts stays free.
+ * the sandbox's filesystem. Creation cases use sandbox-only names and also cover
+ * package selection, package removal, and creating an environment with a package.
  */
 test.describe("Conda Environments create popup", () => {
 	test.beforeEach(async ({ appShellPage, settingsPage, environmentsPage }) => {
@@ -63,5 +63,26 @@ test.describe("Conda Environments create popup", () => {
 		await environmentsPage.createEnvironment(environmentsData.createdEnvName);
 		await environmentsPage.cancelCreateDialog();
 		await environmentsPage.verifyEnvironmentListed(environmentsData.createdEnvName);
+	});
+
+	test("verify removing a selected package clears the create dialog's selection", async ({
+		environmentsPage,
+	}) => {
+		await environmentsPage.openCreateDialog();
+		await environmentsPage.selectCreatePackage(environmentsData.packageActions.packageName);
+		await environmentsPage.removeSelectedCreatePackage(environmentsData.packageActions.packageName);
+		await environmentsPage.cancelCreateDialog();
+	});
+
+	test("verify a package selected in the create dialog is installed in the new environment", async ({
+		environmentsPage,
+	}) => {
+		const name = uniqueEnvironmentName(environmentsData.createPackage.envNamePrefix);
+		await environmentsPage.openCreateDialog();
+		await environmentsPage.selectCreatePackage(environmentsData.packageActions.packageName);
+		await environmentsPage.createEnvironment(name);
+		await environmentsPage.cancelCreateDialog();
+		await environmentsPage.openEnvironment(name);
+		await environmentsPage.verifyPackagesListed([environmentsData.packageActions.packageName]);
 	});
 });

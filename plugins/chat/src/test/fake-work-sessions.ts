@@ -439,6 +439,8 @@ export type FakeWorkSessionsMain = ReturnType<typeof fakeWorkSessionsMain>;
 export function fakeWorkSessionsWindow(workSessionId: string | null) {
 	const calls = {
 		openWorkSession: vi.fn<(workSessionId: string) => void>(),
+		/** Work sessions `openWorkSession` was asked to lay out with the default layout. */
+		applyDefaultLayout: vi.fn<(workSessionId: string) => void>(),
 		openPane: vi.fn<(kind: string) => void>(),
 		editWorkspace: vi.fn<(input: unknown) => void>(),
 	};
@@ -459,6 +461,7 @@ export function fakeWorkSessionsWindow(workSessionId: string | null) {
 						setFocus: ({ focus }) => window.setState({ ...window.state, focus }),
 						openWorkSession: (input) => {
 							calls.openWorkSession(input.workSessionId);
+							if (input.applyDefaultLayout) calls.applyDefaultLayout(input.workSessionId);
 							window.setState({ ...window.state, activeWorkSessionId: input.workSessionId });
 							sdk.context.set("workSessionActive", true);
 						},

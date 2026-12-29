@@ -1583,6 +1583,27 @@ describe("custom AI providers' context limits", () => {
 		expect(authorizations(fetch)).toEqual(["Bearer sk-stored"]);
 	});
 
+	it("uses an explicit key or an empty one without starting the Kilo server when there are no headers", async () => {
+		const fetch = vi.fn<typeof globalThis.fetch>(async () =>
+			Response.json({ data: [{ id: "qwen" }] }),
+		);
+		const { asShell } = await bootModels({ withoutServer: true, fetch });
+		const request = {
+			aiProviderId: "llama",
+			baseUrl: "http://127.0.0.1:8080/v1",
+		};
+
+		await expect(
+			asShell.methods.listCustomModels({ ...request, apiKey: "sk-typed" }),
+		).resolves.toEqual({ modelIds: ["qwen"] });
+		await expect(asShell.methods.listCustomModels({ ...request, apiKey: "" })).resolves.toEqual({
+			modelIds: ["qwen"],
+		});
+		expect(
+			fetch.mock.calls.map(([, init]) => new Headers(init?.headers).get("authorization")),
+		).toEqual(["Bearer sk-typed", null]);
+	});
+
 	it("tells the form why a server's models can't be listed", async () => {
 		const { asShell } = await bootModels({ fetch: llamaServer(null).fetch });
 		await expect(

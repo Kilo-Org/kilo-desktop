@@ -31,7 +31,7 @@ import {
 	saveCustomAiProvider,
 } from "./ai-provider-mutations";
 import { createContextLimitSync } from "./context-limit-sync";
-import { reservedOutput } from "./custom-ai-provider";
+import { MASKED_API_KEY, reservedOutput } from "./custom-ai-provider";
 import { openDerivedLimits } from "./derived-limits";
 import { fetchGatewayModelDetails, GATEWAY_CATALOG_FRESH_MS } from "./gateway-catalog";
 import type { CreateKiloModelsClient, KiloModelsClient } from "./kilo-models-client";
@@ -411,6 +411,11 @@ export async function activateModels(sdk: PluginSdk, options: ModelsOptions): Pr
 	>(input: Input) {
 		const { aiProviderId } = input;
 		if (aiProviderId === undefined) {
+			return { ...input, apiKey: input.apiKey?.trim() || undefined };
+		}
+		const keepsKey = input.apiKey === undefined || input.apiKey === MASKED_API_KEY;
+		const hasHeaders = input.headers !== undefined && Object.keys(input.headers).length > 0;
+		if (!keepsKey && !hasHeaders) {
 			return { ...input, apiKey: input.apiKey?.trim() || undefined };
 		}
 		const credentials = await customServerCredentials(await connectClient(), {

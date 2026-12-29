@@ -307,6 +307,24 @@ describe("withCustomProviderDeletions", () => {
 		};
 		expect(withCustomProviderDeletions(existing, next).options.headers).toBeNull();
 	});
+
+	it("nulls an inline options.apiKey when the origin changes", () => {
+		const existing = { options: { baseURL: "https://example.com/v1", apiKey: "inline-secret" } };
+		const result = withCustomProviderDeletions(existing, {
+			...next,
+			options: { baseURL: "https://other.example/v1" },
+		});
+		expect((result.options as Record<string, unknown>).apiKey).toBeNull();
+	});
+
+	it("keeps an inline options.apiKey when the origin is unchanged (path only)", () => {
+		const existing = { options: { baseURL: "https://example.com/v1", apiKey: "inline-secret" } };
+		const result = withCustomProviderDeletions(existing, {
+			...next,
+			options: { baseURL: "https://example.com/api/v1" },
+		});
+		expect(result.options).not.toHaveProperty("apiKey");
+	});
 });
 
 describe("limits of a model with only a context", () => {

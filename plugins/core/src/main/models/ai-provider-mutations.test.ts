@@ -177,6 +177,57 @@ describe("saveCustomAiProvider", () => {
 		expect(fake.calls.update).toHaveLength(1);
 	});
 
+	it("removes an inline options.apiKey saved for the old origin when the origin changes", async () => {
+		const fake = createFakeKiloClient({
+			config: {
+				provider: {
+					"my-provider": {
+						npm: "@ai-sdk/openai-compatible",
+						name: "My Provider",
+						options: { baseURL: "https://example.com/v1", apiKey: "inline-secret" },
+						models: { "model-1": { name: "Model One" } },
+					},
+				},
+			},
+			list: {
+				all: [{ id: "my-provider", name: "My Provider", source: "custom", models: {} }],
+				connected: ["my-provider"],
+			},
+		});
+
+		await saveCustomAiProvider(fake.client, { ...custom, baseUrl: "https://other.example/v1" });
+
+		const providers = fake.config.provider ?? {};
+		const options = (providers["my-provider"] as { options: Record<string, unknown> }).options;
+		expect(options).not.toHaveProperty("apiKey");
+		expect(options.baseURL).toBe("https://other.example/v1");
+	});
+
+	it("keeps an inline options.apiKey when only the path changes on the same origin", async () => {
+		const fake = createFakeKiloClient({
+			config: {
+				provider: {
+					"my-provider": {
+						npm: "@ai-sdk/openai-compatible",
+						name: "My Provider",
+						options: { baseURL: "https://example.com/v1", apiKey: "inline-secret" },
+						models: { "model-1": { name: "Model One" } },
+					},
+				},
+			},
+			list: {
+				all: [{ id: "my-provider", name: "My Provider", source: "custom", models: {} }],
+				connected: ["my-provider"],
+			},
+		});
+
+		await saveCustomAiProvider(fake.client, { ...custom, baseUrl: "https://example.com/api/v1" });
+
+		const providers = fake.config.provider ?? {};
+		const options = (providers["my-provider"] as { options: Record<string, unknown> }).options;
+		expect(options.apiKey).toBe("inline-secret");
+	});
+
 	it("allows clearing the stored key and headers when the server origin changes", async () => {
 		const fake = createFakeKiloClient({
 			config: {

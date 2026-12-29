@@ -340,6 +340,12 @@ export function withCustomProviderDeletions(
 	const patched: ProviderPatch["models"] = { ...next.models };
 	const oldOptions = isRecord(existing.options) ? existing.options : {};
 	const oldHeaders = isRecord(oldOptions.headers) ? oldOptions.headers : {};
+	// A changed origin is a different server. An inline `options.apiKey` saved for
+	// the old one (the entry sanitizer strips it from new input, but config files
+	// can carry it) must not deep-merge through to the new server, so null it.
+	const clearsInlineApiKey =
+		typeof oldOptions.apiKey === "string" &&
+		originChanged(oldOptions.baseURL, next.options.baseURL);
 	const nextHeaders = next.options.headers;
 	const headers = (() => {
 		if (Object.keys(oldHeaders).length === 0) return nextHeaders;
@@ -376,7 +382,19 @@ export function withCustomProviderDeletions(
 
 	return {
 		...next,
-		options: { ...next.options, ...(headers !== undefined ? { headers } : {}) },
+		options: {
+			...next.options,
+			...(headers !== undefined ? { headers } : {}),
+			...(clearsInlineApiKey ? { apiKey: null } : {}),
+		},
 		models: patched,
 	};
+}
+
+/** Whether two base URLs point at different origins (both must be valid http(s) URLs). */
+function originChanged(oldBaseUrl: unknown, nextBaseUrl: string): boolean {
+	if (typeof oldBaseUrl !== "string" || !URL.canParse(oldBaseUrl) || !URL.canParse(nextBaseUrl)) {
+		return false;
+	}
+	return new URL(oldBaseUrl).origin !== new URL(nextBaseUrl).origin;
 }

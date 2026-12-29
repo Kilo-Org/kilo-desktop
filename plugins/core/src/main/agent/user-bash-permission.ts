@@ -3,25 +3,30 @@ import path from "node:path";
 
 import { parse } from "jsonc-parser";
 
-import { GLOBAL_CONFIG_CANDIDATES } from "./global-config-file.js";
+import { GLOBAL_CONFIG_LOAD_ORDER } from "./global-config-file.js";
 
-/** A `permission.bash` value: a scalar for every command, or a pattern→action map. */
-export type BashPermission = string | Record<string, string>;
+/** A `permission.bash` policy as a pattern→action map, after Kilo's merge. */
+export type BashPermission = Record<string, string>;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
 	return !!value && typeof value === "object" && !Array.isArray(value);
 }
 
-/** Pulls `permission.bash` from one parsed Kilo config, keeping only string actions. */
-function bashOf(config: unknown): BashPermission | undefined {
+/**
+ * One config's `permission.bash` as patterns to merge, promoting a scalar
+ * `"bash": X` to `{ "*": X }` the way Kilo does. A `null` action is kept so a
+ * later file can delete a pattern an earlier one set.
+ */
+function bashLayer(config: unknown): Record<string, string | null> | undefined {
 	if (!isRecord(config) || !isRecord(config.permission)) return undefined;
 	const bash = config.permission.bash;
-	if (typeof bash === "string") return bash;
+	if (typeof bash === "string") return { "*": bash };
 	if (!isRecord(bash)) return undefined;
-	const entries = Object.entries(bash).filter(
-		(entry): entry is [string, string] => typeof entry[1] === "string",
-	);
-	return entries.length > 0 ? Object.fromEntries(entries) : undefined;
+	const layer: Record<string, string | null> = {};
+	for (const [pattern, action] of Object.entries(bash)) {
+		if (typeof action === "string" || action === null) layer[pattern] = action;
+	}
+	return layer;
 }
 
 async function readConfig(filePath: string): Promise<unknown> {
@@ -40,23 +45,43 @@ async function readConfig(filePath: string): Promise<unknown> {
 }
 
 /**
- * The `permission.bash` policy Kilo sees from each given config directory (the
- * first config file that exists in each), so Desktop's inline guards can avoid
- * weakening a command a person already denied. Project configs aren't included:
- * the server serves many directories, so there is no single project here.
+ * The merged `permission.bash` for one directory: every config file that exists
+ * there, merged in Kilo's load order (later wins), with a `null` action
+ * deleting the pattern. Undefined when no file sets `permission.bash`.
+ */
+async function directoryBash(directory: string): Promise<BashPermission | undefined> {
+	const configs = await Promise.all(
+		GLOBAL_CONFIG_LOAD_ORDER.map((name) => readConfig(path.join(directory, name))),
+	);
+	const merged: Record<string, string | null> = {};
+	let sawBash = false;
+	// Merge in load order, so a later file wins, as Kilo's config merge does.
+	for (const config of configs) {
+		const layer = bashLayer(config);
+		if (layer === undefined) continue;
+		sawBash = true;
+		Object.assign(merged, layer);
+	}
+	if (!sawBash) return undefined;
+	const bash: BashPermission = {};
+	for (const [pattern, action] of Object.entries(merged)) {
+		if (action !== null) bash[pattern] = action;
+	}
+	return bash;
+}
+
+/**
+ * The `permission.bash` policy Kilo sees from each given config directory, so
+ * Desktop's inline guards can keep a command a person already denied denied.
+ * Every config file in a directory is merged in Kilo's load order (as
+ * `global-config-file.ts` documents), so a deny in any of them is kept and one
+ * a later file deletes or re-allows is dropped. Project configs aren't
+ * included: the server serves many directories, so there is no single project
+ * here.
  */
 export async function readUserBashPermissions(
 	directories: readonly string[],
 ): Promise<BashPermission[]> {
-	const found: BashPermission[] = [];
-	for (const directory of directories) {
-		for (const name of GLOBAL_CONFIG_CANDIDATES) {
-			const config = await readConfig(path.join(directory, name));
-			if (config === undefined) continue;
-			const bash = bashOf(config);
-			if (bash !== undefined) found.push(bash);
-			break;
-		}
-	}
-	return found;
+	const perDirectory = await Promise.all(directories.map((directory) => directoryBash(directory)));
+	return perDirectory.filter((bash): bash is BashPermission => bash !== undefined);
 }

@@ -32,7 +32,7 @@ const GUARD_PATTERNS: readonly string[] = [
 ];
 
 /** Kilo promotes a scalar `"bash": X` to `{ "*": X }`, so a scalar deny covers every command. */
-function asRuleMap(bash: BashPermission): Record<string, string> {
+function asRuleMap(bash: string | BashPermission): Record<string, string> {
 	return typeof bash === "string" ? { "*": bash } : bash;
 }
 
@@ -42,7 +42,7 @@ function asRuleMap(bash: BashPermission): Record<string, string> {
  * on top), with scalars promoted. A later layer's value for a pattern wins, as
  * Kilo's deep-merge does.
  */
-function mergeUserBash(userBash: readonly BashPermission[]): Record<string, string> {
+function mergeUserBash(userBash: readonly (string | BashPermission)[]): Record<string, string> {
 	const merged: Record<string, string> = {};
 	for (const bash of userBash) Object.assign(merged, asRuleMap(bash));
 	return merged;
@@ -71,7 +71,7 @@ function mergeUserBash(userBash: readonly BashPermission[]): Record<string, stri
  * per-agent `agent.<name>.permission` rule still takes precedence.
  */
 export function guardPermission(
-	userBash: readonly BashPermission[] = [],
+	userBash: readonly (string | BashPermission)[] = [],
 ): Record<string, Record<string, PermissionAction>> {
 	const rules: Record<string, PermissionAction> = {};
 	for (const pattern of GUARD_PATTERNS) rules[pattern] = "ask";
@@ -105,7 +105,7 @@ export function kiloInlineConfigContent(
 	pluginFiles: readonly string[],
 	baseUrl: string,
 	globalInstructionsFile?: string,
-	userBash: readonly BashPermission[] = [],
+	userBash: readonly (string | BashPermission)[] = [],
 ): string {
 	const config: {
 		indexing: { kilo: { baseUrl: string } };

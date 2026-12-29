@@ -25,9 +25,10 @@ const DARK_SCHEME_QUERY = "(prefers-color-scheme: dark)";
 /**
  * Applies the appearance preferences to this window's document (colour
  * scheme, theme tokens, glass, text sizes) and publishes the effective theme
- * as the Theme domain object. Runs in every window, including pop-outs, so it
- * lives outside React. Preferences are also cached in localStorage, which the
- * pre-React bootstrap script reads to paint the first frame correctly.
+ * as the Theme domain object, and `kilo.shell/windowGlass`. Runs in every
+ * window, including pop-outs, so it lives outside React. Preferences are also
+ * cached in localStorage, which the pre-React bootstrap script reads to paint
+ * the first frame correctly.
  */
 export function startThemeRuntime(sdk: PluginSdk): void {
 	const darkQuery = globalThis.matchMedia(DARK_SCHEME_QUERY);
@@ -54,8 +55,20 @@ export function startThemeRuntime(sdk: PluginSdk): void {
 			};
 		};
 
+		let glass = false;
+		const publishGlass = () => {
+			const next =
+				preferences.sidebarVibrancy &&
+				sdk.context.get("kernel/desktop") &&
+				sdk.context.get("kernel/mac");
+			if (next === glass) return;
+			glass = next;
+			sdk.context.set("windowGlass", next);
+		};
+
 		const apply = () => {
 			applyToDocument(preferences, resolveMode());
+			publishGlass();
 			cacheAppearance(preferences);
 			ctx.setState(themeState());
 		};
@@ -65,6 +78,7 @@ export function startThemeRuntime(sdk: PluginSdk): void {
 			methods: {},
 			start() {
 				apply();
+				ctx.onDispose(sdk.context.subscribe(publishGlass));
 
 				const onSchemeChange = () => apply();
 				darkQuery.addEventListener("change", onSchemeChange);

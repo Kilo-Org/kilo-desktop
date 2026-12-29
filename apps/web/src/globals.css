@@ -130,6 +130,12 @@ html {
 	);
 }
 
+/* [data-shell-glass] is SHELL_GLASS_ATTRIBUTE. Turning sidebar vibrancy off sets the
+   opacity inline, which wins over this. */
+html:has([data-shell-glass]:not([hidden] *)) {
+	--shell-glass-opacity: 35%;
+}
+
 .app-shell-glass {
 	background: transparent;
 }

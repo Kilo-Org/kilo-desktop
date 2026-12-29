@@ -638,6 +638,17 @@ it("shows each unique source in an avatar group and aligns titles across mixed r
 	expect(titleLeft(githubOnly.title)).toBe(titleLeft(handoff.title));
 	expect(titleLeft(handoff.title)).toBe(titleLeft(allThree.title));
 
+	const iconsCenter = (id: string) => {
+		const avatars = [
+			...page.getByTestId(`activity-task-${id}`).element().querySelectorAll('[data-slot="avatar"]'),
+		];
+		const first = avatars[0]!.getBoundingClientRect();
+		const last = avatars.at(-1)!.getBoundingClientRect();
+		return Math.round((first.left + last.right) / 2);
+	};
+	expect(iconsCenter("github-only")).toBe(iconsCenter("handoff"));
+	expect(iconsCenter("handoff")).toBe(iconsCenter("all-three"));
+
 	await page.getByRole("button", { name: allThree.title }).click();
 	const detailsLeft = page
 		.getByRole("article", { name: allThree.title })

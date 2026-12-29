@@ -58,7 +58,10 @@ function TaskSources({
 	readonly className?: string | undefined;
 }) {
 	return (
-		<AvatarGroup aria-hidden className={cn("shrink-0 *:data-[slot=avatar]:ring-pane", className)}>
+		<AvatarGroup
+			aria-hidden
+			className={cn("shrink-0 justify-center *:data-[slot=avatar]:ring-pane", className)}
+		>
 			{sources.map((source) => (
 				<Avatar key={source} size="sm">
 					<AvatarFallback className="text-foreground">

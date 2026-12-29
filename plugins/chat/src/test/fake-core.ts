@@ -454,6 +454,8 @@ export function fakeCore(options: FakeCoreOptions = {}) {
 				saveCustomAiProvider: unavailable,
 				customAiProvider: () => null,
 				presentEnv: () => ({ names: [] }),
+				detectCustomModelContext: () => ({ contextWindows: {} }),
+				listCustomModels: () => ({ modelIds: [] }),
 			},
 		}));
 		models = provider;

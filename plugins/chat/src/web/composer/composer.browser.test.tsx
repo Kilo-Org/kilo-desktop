@@ -739,6 +739,7 @@ describe("the composer domain object", () => {
 
 		expect(host.workSessions.calls.create).toHaveBeenCalledWith({ workspaceId: null });
 		expect(host.navigatorOpened).toHaveBeenCalledWith(workSessionId);
+		expect(host.navigatorAppliedDefaultLayout).toHaveBeenCalledWith(workSessionId);
 		expect(host.workSessions.calls.open).toHaveBeenCalledWith(
 			expect.objectContaining({ workSessionId, kind: "kilo.chat/agent" }),
 		);

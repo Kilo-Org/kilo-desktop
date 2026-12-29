@@ -44,7 +44,8 @@ export interface StartedWorkSession {
 	readonly workspaceId: string | null;
 	readonly branch: string | null;
 	/**
-	 * Opens the work session in the window (the starter calls it once its
+	 * Opens the work session in the window, laid out with the default layout
+	 * around the panes the starter opened (the starter calls it once its
 	 * first message is on its way). The starter must end every start with
 	 * `open` or `discard`: the New Session page takes no input until it does.
 	 */

@@ -380,13 +380,13 @@ describe("panes", () => {
 			panes: [],
 			activePaneId: null,
 			layout: '{"desktopVersion":2}',
-			arrangement: "kilo.work-session-desktop/desktop",
+			arrangement: "anaconda.work-session-desktop/desktop",
 		};
 		const staleCustomArrangement = {
 			panes: [],
 			activePaneId: null,
 			layout: staleLayout,
-			arrangement: "kilo.work-session-desktop/desktop",
+			arrangement: "anaconda.work-session-desktop/desktop",
 		};
 		const staleInvalidArrangement = {
 			panes: [],
@@ -480,7 +480,7 @@ describe("panes", () => {
 			panes: [desktopPane],
 			activePaneId: desktopPane.id,
 			layout: '{"groups":[]}',
-			arrangement: "kilo.work-session-desktop/desktop",
+			arrangement: "anaconda.work-session-desktop/desktop",
 			arrangementData: { windows: { pane_desktop_1: { x: 0, y: 0, width: 640, height: 480 } } },
 		};
 		const invalidArrangementEntry = {
@@ -503,7 +503,7 @@ describe("panes", () => {
 			panes: [desktopPane],
 			activePaneId: desktopPane.id,
 			layout: '{"groups":[]}',
-			arrangement: "kilo.work-session-desktop/desktop",
+			arrangement: "anaconda.work-session-desktop/desktop",
 		});
 		expect(of("wses_invalid_arrangement")).toEqual({
 			panes: [desktopPane],
@@ -553,7 +553,7 @@ describe("panes", () => {
 			byWorkSession: Record<string, Record<string, unknown>>;
 		};
 		expect(persistedAfterNonArrangement.byWorkSession.wses_desktop).toMatchObject({
-			arrangement: "kilo.work-session-desktop/desktop",
+			arrangement: "anaconda.work-session-desktop/desktop",
 			arrangementData: desktopEntry.arrangementData,
 		});
 
@@ -585,7 +585,7 @@ describe("panes", () => {
 					panes: [validPane, { id: "", kind: 42 }, null],
 					activePaneId: "pane_dropped",
 					layout: 123,
-					arrangement: "kilo.work-session-desktop/desktop",
+					arrangement: "anaconda.work-session-desktop/desktop",
 				},
 				wses_unrecoverable_null: null,
 				wses_unrecoverable_shape: { arrangement: "tiles" },
@@ -603,7 +603,7 @@ describe("panes", () => {
 			panes: [validPane],
 			activePaneId: validPane.id,
 			layout: null,
-			arrangement: "kilo.work-session-desktop/desktop",
+			arrangement: "anaconda.work-session-desktop/desktop",
 		});
 		expect(of("wses_unrecoverable_null")).toBeUndefined();
 		expect(of("wses_unrecoverable_shape")).toBeUndefined();

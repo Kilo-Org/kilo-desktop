@@ -104,9 +104,10 @@ export class ComposerFocus {
 							object: chatPaneObject(chat.id),
 						});
 						this.setDraft(workSession.id, text);
-						await ctx.domainObjects
-							.get(WorkSessionsWindow)
-							?.methods.openWorkSession({ workSessionId: workSession.id });
+						await ctx.domainObjects.get(WorkSessionsWindow)?.methods.openWorkSession({
+							workSessionId: workSession.id,
+							applyDefaultLayout: true,
+						});
 						await this.focusSession(ctx, workSession.id);
 						return { workSessionId: workSession.id };
 					},

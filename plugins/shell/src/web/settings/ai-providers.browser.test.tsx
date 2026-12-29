@@ -48,6 +48,8 @@ function coreWithModels(sdk: PluginSdk) {
 			customAiProvider: async () => null,
 			refresh: () => undefined,
 			presentEnv: async () => ({ names: [] }),
+			detectCustomModelContext: async () => ({ contextWindows: {} }),
+			listCustomModels: async () => ({ modelIds: [] }),
 			refreshGatewayCatalog: () => undefined,
 		},
 	}));

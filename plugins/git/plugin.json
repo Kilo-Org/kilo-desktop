@@ -79,7 +79,7 @@
 		{
 			"id": "branch-namer",
 			"home": "main",
-			"description": "Automatically names new worktree branches from the session's first prompt."
+			"description": "Names a new worktree's branch once it is clear what its work session is about."
 		},
 		{
 			"id": "worktree-cleanup",

@@ -5,6 +5,7 @@ import { promisify } from "node:util";
 import { describe, expect, it, vi } from "vitest";
 
 import {
+	isBundledMacKiloCli,
 	planWindowsSigning,
 	resolveOsxNotarize,
 	resolveOsxSign,
@@ -21,6 +22,7 @@ describe("signing strategy resolution", () => {
 			resolveOsxSign({ APPLE_SIGNING_IDENTITY: " Developer ID Application: Example " }),
 		).toEqual({
 			identity: "Developer ID Application: Example",
+			ignore: isBundledMacKiloCli,
 		});
 
 		expect(
@@ -129,6 +131,25 @@ describe("signing strategy resolution", () => {
 		});
 
 		expect(planWindowsSigning({}, signFile)).toEqual({ postMakeSign: false });
+	});
+
+	it("ignores only the bundled macOS Kilo CLI executable during osxSign", () => {
+		expect(isBundledMacKiloCli("/tmp/Kilo.app/Contents/Resources/kilo/darwin-arm64/bin/kilo")).toBe(
+			true,
+		);
+		expect(
+			isBundledMacKiloCli("/tmp/Kilo Preview.app/Contents/Resources/kilo/darwin-x64/bin/kilo"),
+		).toBe(true);
+		expect(isBundledMacKiloCli("/tmp/Kilo.app/Contents/MacOS/Kilo")).toBe(false);
+		expect(
+			isBundledMacKiloCli("/tmp/Kilo.app/Contents/Resources/kilo/darwin-arm64/manifest.json"),
+		).toBe(false);
+		expect(isBundledMacKiloCli("/tmp/Kilo.app/Contents/Resources/runtimed/bin/runtimed")).toBe(
+			false,
+		);
+		expect(isBundledMacKiloCli("/tmp/Kilo.app/Contents/Resources/kilo/linux-arm64/bin/kilo")).toBe(
+			false,
+		);
 	});
 
 	// electron-winstaller's fake signtool.exe imports the hook with plain `node`, not tsx.

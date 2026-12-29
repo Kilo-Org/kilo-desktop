@@ -24,6 +24,9 @@ describe("appearance settings", () => {
 		await expect
 			.poll(() => document.documentElement.style.getPropertyValue("--shell-glass-opacity"))
 			.toBe("100%");
+		expect(document.documentElement.style.getPropertyValue("--shell-glass-content-opacity")).toBe(
+			"100%",
+		);
 	});
 
 	it("repaints Anaconda's own palette when switching back to the theme accent", async () => {

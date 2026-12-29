@@ -130,10 +130,35 @@ html {
 	);
 }
 
-/* [data-shell-glass] is SHELL_GLASS_ATTRIBUTE. Turning sidebar vibrancy off sets the
-   opacity inline, which wins over this. */
+/* Content marked with SHELL_GLASS_ATTRIBUTE ([data-shell-glass]) gets a thinner tint than the
+   rest of the window. The tint can't be lifted from inside the content, so `html` stops painting
+   it and one box behind the page does: laid over the content by anchor, thin inside, with a
+   window-sized shadow as the usual tint around it. */
+html {
+	--shell-glass-content-opacity: 35%;
+}
+[data-shell-glass]:not([hidden] *) {
+	anchor-name: --shell-glass;
+}
 html:has([data-shell-glass]:not([hidden] *)) {
-	--shell-glass-opacity: 35%;
+	background: transparent;
+
+	& body::after {
+		content: "";
+		position: fixed;
+		z-index: -1;
+		position-anchor: --shell-glass;
+		inset: anchor(top) anchor(right) anchor(bottom) anchor(left);
+		border-radius: var(--radius-lg);
+		pointer-events: none;
+		background: color-mix(
+			in srgb,
+			var(--shell-glass-surface) var(--shell-glass-content-opacity),
+			transparent
+		);
+		box-shadow: 0 0 0 200vmax
+			color-mix(in srgb, var(--shell-glass-surface) var(--shell-glass-opacity), transparent);
+	}
 }
 
 .app-shell-glass {

@@ -156,8 +156,10 @@ function applyToDocument(preferences: AppearanceState, mode: ResolvedColorScheme
 	}
 	style.textContent = themeCss({ themeId: preferences.themeId, accentId: preferences.accentId });
 
-	if (preferences.sidebarVibrancy) root.style.removeProperty("--shell-glass-opacity");
-	else root.style.setProperty("--shell-glass-opacity", "100%");
+	for (const opacity of ["--shell-glass-opacity", "--shell-glass-content-opacity"]) {
+		if (preferences.sidebarVibrancy) root.style.removeProperty(opacity);
+		else root.style.setProperty(opacity, "100%");
+	}
 
 	const sizes = normalizeTextSizes(preferences.textSizes);
 	root.style.setProperty(TEXT_SIZE_CSS_VARS.ui, `${sizes.ui}px`);

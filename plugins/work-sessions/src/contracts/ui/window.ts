@@ -46,8 +46,16 @@ export const WorkSessionsWindow = defineDomainObject({
 	state: workSessionsWindowStateSchema,
 	methods: {
 		setFocus: method(z.object({ focus: z.string().nullable() }), z.undefined()),
-		/** Opens a work session, leaving any work sessions view. */
-		openWorkSession: method(z.object({ workSessionId: z.string() }), z.undefined()),
+		/**
+		 * Opens a work session, leaving any work sessions view. Pass
+		 * `applyDefaultLayout` for one just created: it is laid out with the
+		 * person's default layout, if they chose one, before it shows. Panes it
+		 * already has fill the layout's slots of their kind, and none is closed.
+		 */
+		openWorkSession: method(
+			z.object({ workSessionId: z.string(), applyDefaultLayout: z.boolean().optional() }),
+			z.undefined(),
+		),
 		/** Back to the home view with no work session open (the New Session page). */
 		closeWorkSession: method(z.undefined(), z.undefined()),
 		/**

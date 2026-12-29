@@ -358,6 +358,7 @@ export async function renderAgentPane(options: ChatHostOptions = {}) {
 		telemetry,
 		/** Work sessions the window was asked to open. */
 		navigatorOpened: window.calls.openWorkSession,
+		navigatorAppliedDefaultLayout: window.calls.applyDefaultLayout,
 		/** `kilo.work-sessions/edit-workspace` runs, with their input. */
 		workspaceEdited: window.calls.editWorkspace,
 		signIn: core.calls.signIn,

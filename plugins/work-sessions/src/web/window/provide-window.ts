@@ -33,6 +33,8 @@ export interface WindowOptions {
 		kind: string,
 		placement: "tab" | "group" | undefined,
 	) => Promise<void>;
+	/** Lays out a work session just created with the default layout; never rejects. */
+	readonly applyDefaultLayout: (workSessionId: string) => Promise<void>;
 	/** With no work session open: starts one from the New Session page with a pane of the kind. */
 	readonly startWithPane: (kind: string) => void;
 }
@@ -70,7 +72,10 @@ export function provideWorkSessionsWindow(sdk: PluginSdk, options: WindowOptions
 				},
 				methods: {
 					setFocus: ({ focus }) => update({ focus }),
-					openWorkSession: ({ workSessionId }) => openWorkSession(workSessionId),
+					openWorkSession: async ({ workSessionId, applyDefaultLayout }) => {
+						if (applyDefaultLayout) await options.applyDefaultLayout(workSessionId);
+						openWorkSession(workSessionId);
+					},
 					closeWorkSession: () => {
 						update({ activeWorkSessionId: null, view: null });
 						goHome();

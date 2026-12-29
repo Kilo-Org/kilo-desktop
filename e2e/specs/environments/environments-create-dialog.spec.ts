@@ -3,10 +3,10 @@ import { environmentsData, uniqueEnvironmentName } from "../../testdata/environm
 import { CONDA_ENVIRONMENTS_SECTION } from "../../testdata/settings.js";
 
 /**
- * The Create environment popup's UI against the real conda bridge: the location
+ * The Create environment popup against the real conda bridge: the location
  * comes from `conda.info` and Create is gated by main's prefix check, which reads
- * the sandbox's filesystem. No environment is created, so the junk name the
- * spec accepts stays free.
+ * the sandbox's filesystem. Creation cases use sandbox-only names and also cover
+ * package selection, package removal, and creating an environment with a package.
  */
 test.describe("Conda Environments create popup", () => {
 	test.beforeEach(async ({ appShellPage, settingsPage, environmentsPage }) => {

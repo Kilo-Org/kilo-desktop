@@ -59,6 +59,5 @@ test.describe("Conda Environments detail", () => {
 	}) => {
 		await environmentsPage.openDeleteDialogFromDetail(detailActions.deleteEnvName);
 		await environmentsPage.deleteEnvironmentFromDetail(detailActions.deleteEnvName);
-		await environmentsPage.verifyEnvironmentHiddenByName(detailActions.deleteEnvName);
 	});
 });

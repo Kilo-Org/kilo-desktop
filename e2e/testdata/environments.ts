@@ -138,7 +138,6 @@ export const environmentsData = {
 		createEnvNamePrefix: "e2e-install-link-new",
 		searchQuery: "install-link-target",
 		searchNoMatchQuery: "no-such-link-env-xyz",
-		invalidMessage: "This install link is invalid.",
 	},
 	/**
 	 * Assertion budget for the bridge's solver preview and install/remove jobs.

@@ -1,5 +1,5 @@
 import { EventEmitter } from "node:events";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { PassThrough } from "node:stream";
@@ -1402,6 +1402,38 @@ describe("owned config environment", () => {
 		// A scalar `bash: deny` becomes `*: deny`, re-stated after the guards so
 		// every command stays denied.
 		expect(content.permission["bash*"]).toMatchObject({ "*": "deny" });
+	});
+
+	it("follows Kilo's layer order: KILO_CONFIG_DIR re-allow wins over a global deny", async () => {
+		const configDirectory = await mkdtemp(path.join(tmpdir(), "kilo-config-dir-"));
+		const xdgHome = await mkdtemp(path.join(tmpdir(), "kilo-xdg-"));
+		const globalDir = path.join(xdgHome, "kilo");
+		await mkdir(globalDir, { recursive: true });
+		onTestFinished(async () => {
+			await rm(configDirectory, { recursive: true, force: true });
+			await rm(xdgHome, { recursive: true, force: true });
+		});
+		await writeFile(
+			path.join(globalDir, "kilo.jsonc"),
+			JSON.stringify({ permission: { bash: { "tar *": "deny" } } }),
+		);
+		await writeFile(
+			path.join(configDirectory, "kilo.jsonc"),
+			JSON.stringify({ permission: { bash: { "tar *": "allow" } } }),
+		);
+		const { manager, spawn } = createHarness({
+			configDirectory,
+			environment: { PATH: "/bin", XDG_CONFIG_HOME: xdgHome },
+		});
+		onTestFinished(() => manager.dispose());
+
+		await manager.ensureRunning();
+		const content = JSON.parse(spawn.mock.calls[0]![2].env.KILO_CONFIG_CONTENT!) as {
+			permission: Record<string, Record<string, string>>;
+		};
+		// KILO_CONFIG_DIR allows `tar *`, so the global deny is not re-stated: the guard asks.
+		expect(content.permission["bash*"]).toMatchObject({ "tar *": "ask" });
+		expect(content.permission["bash*"]!["tar *"]).not.toBe("deny");
 	});
 
 	it("passes Desktop's managed plugins as inline config, re-read on every spawn", async () => {

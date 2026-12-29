@@ -746,11 +746,12 @@ export class KiloServerManager {
 		// Read at every spawn: the login shell's XDG_CONFIG_HOME may arrive after activation.
 		const userConfigDirectory = resolveUserConfigDirectory(this.#options.environment);
 		const globalInstructions = path.join(userConfigDirectory, "AGENTS.md");
-		// The guards must not weaken a `bash` deny a person set in either the config
-		// Kilo treats as global (`KILO_CONFIG_DIR`) or their own `~/.config/kilo`.
+		// The guards must not weaken a `bash` deny a person set. Kilo's merge order,
+		// low to high: their global `~/.config/kilo`, then `KILO_CONFIG_DIR` on top,
+		// so a re-allow there wins over a global deny, as Kilo resolves it.
 		const userBash = await readUserBashPermissions([
-			this.#options.configDirectory,
 			userConfigDirectory,
+			this.#options.configDirectory,
 		]);
 		return kiloInlineConfigContent(files, this.#kiloBaseUrl(), globalInstructions, userBash);
 	}

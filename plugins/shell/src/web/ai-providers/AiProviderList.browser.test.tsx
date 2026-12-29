@@ -580,6 +580,8 @@ describe("AiProviderList", () => {
 					name: "Local vLLM",
 					baseUrl: "http://127.0.0.1:9000/v1",
 					apiFormat: "openai-compatible",
+					// The origin changed, so the old key is explicitly cleared.
+					apiKey: "",
 					models: [
 						{
 							modelId: "qwen",
@@ -1036,6 +1038,27 @@ describe("AiProviderList", () => {
 		const saved = methods.saveCustomAiProvider.mock.calls[0]?.[0];
 		expect(saved).toMatchObject({ baseUrl: "http://127.0.0.1:9000/v1", apiKey: "" });
 		expect(saved).not.toHaveProperty("headers");
+	});
+
+	it("sends an explicit key clear on an origin change even with no known stored key", async () => {
+		const { screen, methods } = await renderList({
+			aiProviders: aiProviders([], [VLLM]),
+			saved: {
+				vllm: {
+					...SAVED_VLLM,
+					models: [{ modelId: "qwen", name: "Qwen", contextWindow: 65_536 }],
+				},
+			},
+		});
+		const editor = screen.getByTestId("kilo-providers-editor-vllm");
+		await screen.getByTestId("kilo-providers-toggle-vllm").click();
+
+		await editor.getByTestId("kilo-providers-custom-url").fill("http://127.0.0.1:9000/v1");
+		await editor.getByTestId("kilo-providers-custom-save").click();
+
+		await vi.waitFor(() => expect(methods.saveCustomAiProvider).toHaveBeenCalledOnce());
+		// Preserve would be rejected on a new origin (a stored key may exist unlisted), so clear.
+		expect(methods.saveCustomAiProvider.mock.calls[0]?.[0]).toMatchObject({ apiKey: "" });
 	});
 
 	it("keeps the saved key and headers for a path change on the same origin", async () => {

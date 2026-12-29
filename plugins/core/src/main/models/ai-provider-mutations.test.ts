@@ -177,6 +177,36 @@ describe("saveCustomAiProvider", () => {
 		expect(fake.calls.update).toHaveLength(1);
 	});
 
+	it("rejects preserving a key on an origin change even when provider.list omits the provider", async () => {
+		const fake = createFakeKiloClient({
+			config: {
+				provider: {
+					"my-provider": {
+						npm: "@ai-sdk/openai-compatible",
+						name: "My Provider",
+						options: { baseURL: "https://example.com/v1" },
+						models: { "model-1": { name: "Model One" } },
+					},
+				},
+			},
+			// Kilo couldn't load the provider, so it's absent from the list though its key may exist.
+			list: { all: [], connected: [] },
+		});
+
+		await expect(
+			saveCustomAiProvider(fake.client, { ...custom, baseUrl: "https://other.example/v1" }),
+		).rejects.toMatchObject({ code: "VALIDATION" });
+		expect(fake.calls.order).toEqual([]);
+
+		// An explicit clear is accepted and removes any stored key.
+		await saveCustomAiProvider(fake.client, {
+			...custom,
+			baseUrl: "https://other.example/v1",
+			apiKey: "",
+		});
+		expect(fake.calls.remove).toEqual(["my-provider"]);
+	});
+
 	it("removes an inline options.apiKey saved for the old origin when the origin changes", async () => {
 		const fake = createFakeKiloClient({
 			config: {
@@ -195,7 +225,11 @@ describe("saveCustomAiProvider", () => {
 			},
 		});
 
-		await saveCustomAiProvider(fake.client, { ...custom, baseUrl: "https://other.example/v1" });
+		await saveCustomAiProvider(fake.client, {
+			...custom,
+			baseUrl: "https://other.example/v1",
+			apiKey: "",
+		});
 
 		const providers = fake.config.provider ?? {};
 		const options = (providers["my-provider"] as { options: Record<string, unknown> }).options;

@@ -277,9 +277,12 @@ export function CustomProviderForm({
 	const formOrigin = urlOrigin(form.baseURL);
 	const originChanged =
 		editing && savedOrigin !== undefined && formOrigin !== undefined && formOrigin !== savedOrigin;
-	/** What the contract receives: a blank key on a new origin removes the old one. */
-	const clearsSavedKey = originChanged && existing?.apiKey !== undefined;
-	const apiKeyParam = clearsSavedKey
+	/**
+	 * What the contract receives. A new origin never preserves the old key (the
+	 * save rejects that, since a stored key may exist even when it isn't listed):
+	 * a typed key is sent, otherwise a blank one removes the old key.
+	 */
+	const apiKeyParam = originChanged
 		? apiKeyChanged && form.apiKey.trim()
 			? form.apiKey.trim()
 			: ""

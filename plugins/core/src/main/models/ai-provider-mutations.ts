@@ -104,7 +104,7 @@ export async function saveCustomAiProvider(
 	const entry = toKiloProviderEntry(provider, existing);
 	if ("error" in entry) throw new KernelError("VALIDATION", entry.error);
 
-	await assertChangedOriginIsExplicit(client, id, existing, entry.value, provider.apiKey);
+	assertChangedOriginIsExplicit(existing, entry.value, provider.apiKey);
 
 	const key = resolveApiKeyChange(provider.apiKey);
 	if (key.mode === "set") await client.setApiKey(id, key.key);
@@ -184,15 +184,13 @@ function sameOrigin(savedUrl: unknown, url: string): boolean {
  * given again or removed, so none saved for the old server is sent to the new
  * one without the person deciding.
  */
-async function assertChangedOriginIsExplicit(
-	client: KiloModelsClient,
-	id: string,
+function assertChangedOriginIsExplicit(
 	existing: unknown,
 	next: {
 		readonly options: { readonly baseURL: string; readonly headers?: Record<string, string> };
 	},
 	apiKey: string | undefined,
-): Promise<void> {
+): void {
 	const oldOptions =
 		isRecord(existing) && isRecord(existing.options)
 			? (existing.options as Record<string, unknown>)
@@ -206,15 +204,14 @@ async function assertChangedOriginIsExplicit(
 		return;
 	if (sameOrigin(oldOptions.baseURL, next.options.baseURL)) return;
 
-	const key = resolveApiKeyChange(apiKey);
-	if (key.mode === "preserve") {
-		const list = await client.listAiProviders();
-		if (list.all.find((provider) => provider.id === id)?.key) {
-			throw new KernelError(
-				"VALIDATION",
-				"The server's address changed. Enter the API key for the new server, or remove the stored key.",
-			);
-		}
+	// Preserving a key can't be trusted on a changed origin: the stored key may
+	// still exist even when `provider.list` omits the provider (Kilo couldn't
+	// load it), so require an explicit set or clear rather than infer presence.
+	if (resolveApiKeyChange(apiKey).mode === "preserve") {
+		throw new KernelError(
+			"VALIDATION",
+			"The server's address changed. Enter the API key for the new server, or remove the stored key.",
+		);
 	}
 	const oldHeaders = isRecord(oldOptions.headers) ? oldOptions.headers : {};
 	const carried = Object.entries(next.options.headers ?? {})

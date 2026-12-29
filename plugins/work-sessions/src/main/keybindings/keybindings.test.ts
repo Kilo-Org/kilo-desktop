@@ -67,6 +67,26 @@ describe("moving keyboard shortcuts", () => {
 		expect(saved()).toEqual({ "kilo.work-sessions/search-work-sessions": "Mod+J" });
 	});
 
+	it("moves a changed reading shortcut, kilo.chat's when kilo.files' was changed too", async () => {
+		const both = await boot({
+			"kilo.chat/toggle-focus": "Mod+Alt+R",
+			"kilo.files/toggle-focus": "Mod+Alt+F",
+		});
+		expect(both.saved()).toEqual({ "kilo.work-sessions/toggle-reading-mode": "Mod+Alt+R" });
+
+		const files = await boot({ "kilo.files/toggle-focus": null });
+		expect(files.saved()).toEqual({ "kilo.work-sessions/toggle-reading-mode": null });
+	});
+
+	it("moves the reading shortcut where the older ones were moved before", async () => {
+		const storage = createMemoryStorage("/data/kilo.work-sessions");
+		storage.kv({ namespace: "adoption", defaults: {} }).set({ keybindingsMoved: true });
+
+		const { saved } = await boot({ "kilo.chat/toggle-focus": "Mod+Alt+R" }, storage);
+
+		expect(saved()).toEqual({ "kilo.work-sessions/toggle-reading-mode": "Mod+Alt+R" });
+	});
+
 	it("moves them once", async () => {
 		const storage = createMemoryStorage("/data/kilo.work-sessions");
 		await boot({}, storage);

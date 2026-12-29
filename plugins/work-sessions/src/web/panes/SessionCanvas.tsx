@@ -36,6 +36,7 @@ import { useShortcutHints } from "../shared/shortcut-hints";
 import { useWorkSessionDirectory } from "../shared/use-active-work-session";
 import { PaneTabMenuItems } from "./PaneTabMenuItems";
 import { PaneView } from "./PaneView";
+import { paneReadingFor } from "../shared/pane-reading";
 import { popOut, usePoppedOutPanes } from "./pop-outs";
 import { useWorkSessionPanes } from "./use-work-session-panes";
 
@@ -186,6 +187,7 @@ export function SessionCanvas({ workSession }: { readonly workSession: WorkSessi
 				kinds={kinds}
 				directory={directory}
 				visible={findPaneGroup(layout, paneId)?.activePaneId === paneId}
+				reading={paneReadingFor(workSession.id, paneId)}
 			/>
 		);
 	};

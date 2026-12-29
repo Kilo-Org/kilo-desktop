@@ -10,7 +10,13 @@ import {
 	EmptyTitle,
 } from "@kilo-desktop/ui/components/empty";
 
-import type { Pane, PaneImplementation, PaneProps, WorkSession } from "../../contracts";
+import type {
+	Pane,
+	PaneImplementation,
+	PaneProps,
+	PaneReading,
+	WorkSession,
+} from "../../contracts";
 import { implementationOf, type PaneKinds } from "../shared/pane-kinds";
 
 const selectComponent = (implementation: PaneImplementation) => implementation.component;
@@ -42,12 +48,14 @@ export const PaneView = memo(function PaneView({
 	kinds,
 	directory,
 	visible,
+	reading,
 }: {
 	readonly workSession: WorkSession;
 	readonly pane: Pane;
 	readonly kinds: PaneKinds;
 	readonly directory: string | null;
 	readonly visible: boolean;
+	readonly reading?: PaneReading | undefined;
 }) {
 	const kind = kinds.byKey.get(pane.kind);
 	if (!kind || !implementationOf(kind)) return <UnavailablePane title={pane.title} />;
@@ -58,6 +66,7 @@ export const PaneView = memo(function PaneView({
 		workspaceId: workSession.workspaceId,
 		directory,
 		visible,
+		...(reading ? { reading } : {}),
 	};
 	return (
 		<RenderContribution

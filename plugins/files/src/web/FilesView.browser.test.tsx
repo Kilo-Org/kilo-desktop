@@ -1564,9 +1564,13 @@ describe("FilesView", () => {
 		await expect.element(page.getByTestId("files-markdown-preview")).toBeVisible();
 
 		await expect.element(page.getByTestId("files-reading-trigger")).not.toBeInTheDocument();
-		await expect.poll(() => view.renderer.contextKeys.get("kilo.files/focusAvailable")).toBe(true);
+		await expect
+			.poll(() => view.renderer.contextKeys.get("kilo.work-sessions/readingAvailable"))
+			.toBe(true);
 		expect(
-			view.renderer.commands.list().some((command) => command.key === "kilo.files/toggle-focus"),
+			view.renderer.commands
+				.list()
+				.some((command) => command.key === "kilo.work-sessions/toggle-reading-mode"),
 		).toBe(true);
 	});
 
@@ -1585,14 +1589,16 @@ describe("FilesView", () => {
 			filePane("docs/readme.md"),
 		);
 		fireEvent.click(await page.getByTestId("files-markdown-toggle").element());
-		await expect.poll(() => view.renderer.contextKeys.get("kilo.files/focusAvailable")).toBe(true);
-		const inFocus = page.getByTestId("files-focus-content");
+		await expect
+			.poll(() => view.renderer.contextKeys.get("kilo.work-sessions/readingAvailable"))
+			.toBe(true);
+		const inFocus = page.getByTestId("reading-mode-content");
 
-		await view.renderer.commands.execute("kilo.files/toggle-focus");
+		await view.renderer.commands.execute("kilo.work-sessions/toggle-reading-mode");
 
 		await expect.element(page.getByTestId("shell-takeover")).toBeVisible();
 		await expect.element(inFocus.getByText("Second paragraph.")).toBeVisible();
-		await expect.element(page.getByTestId("files-reading-focus-trigger")).toBeVisible();
+		await expect.element(page.getByTestId("reading-mode-trigger")).toBeVisible();
 		await userEvent.keyboard("{Escape}");
 		await expect.element(page.getByTestId("shell-takeover")).not.toBeInTheDocument();
 		await expect

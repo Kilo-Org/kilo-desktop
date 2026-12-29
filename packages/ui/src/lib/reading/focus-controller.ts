@@ -4,8 +4,8 @@ export interface FocusTargetBase {
 	readonly block: number;
 }
 
-/** How Reading Mode was entered; "shortcut" is the toggle-focus command, from its keybinding or the palette. */
-export type FocusEntrySource = "rail" | "action-bar" | "shortcut";
+/** How Reading Mode was entered; "shortcut" is its command, from the keybinding or the palette, "other" another plugin. */
+export type FocusEntrySource = "rail" | "action-bar" | "shortcut" | "other";
 
 export type FocusExitReason =
 	| "escape"

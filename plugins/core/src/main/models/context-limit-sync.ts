@@ -26,10 +26,13 @@ import { readServerContextLimits, type ServerContextOptions } from "./server-con
  *   context: Kilo would otherwise reserve 32,000 tokens (`reservedOutput`).
  * - Changing Kilo's config stops the turns that are running, so a change waits
  *   until no chat is working, and is then worked out again from a new read.
- * - The config is read again right before writing, so an edit made while the
- *   servers were being asked wins. Only `limit` is written.
- * - The read after its own write starts no run, so a write that doesn't take
- *   effect can't loop.
+ *   A chat that starts while the write is in flight holds back the reload
+ *   that stops turns, until it is idle too.
+ * - Writes go through the models' exclusive section: saves, connects and
+ *   disconnects wait for the read and write to finish, and a change made while
+ *   the servers were being asked makes this run give up for a fresh one.
+ * - Only `limit` is written. The read after its own write starts no run, so a
+ *   write that doesn't take effect can't loop.
  */
 export interface ContextLimitSync {
 	/** Compares the saved limits with the servers'; returns at once. */
@@ -51,8 +54,12 @@ export interface ContextLimitSyncOptions extends ServerContextOptions {
 	/** Whether another plugin or the account manages this provider. */
 	readonly managedElsewhere: (aiProviderId: string) => boolean;
 	readonly chatsWorking: () => boolean;
-	/** Reads the AI providers again. */
-	readonly reread: () => Promise<void>;
+	/** Runs a config change with no other change or sync write in between. */
+	readonly exclusive: <T>(task: () => Promise<T>) => Promise<T>;
+	/** Changes after each save, connect or disconnect. */
+	readonly revision: () => number;
+	/** Reads the AI providers again; `skipCheck` for the read after its own write. */
+	readonly reread: (skipCheck?: boolean) => Promise<void>;
 }
 
 interface CustomProvider {
@@ -66,8 +73,8 @@ interface SavedModel {
 	readonly context?: number;
 	/** A person's; absent when unset or reserved by Kilo. */
 	readonly output?: number;
-	/** Whether it has a context but no output at all. */
-	readonly lacksOutput: boolean;
+	/** Whether its reserved output is missing or stale for a context a person changed. */
+	readonly needsReserve: boolean;
 }
 
 interface LimitChange {
@@ -83,6 +90,23 @@ type LimitChanges = ReadonlyMap<string, ReadonlyMap<string, LimitChange>>;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
 	return !!value && typeof value === "object" && !Array.isArray(value);
+}
+
+function sameHeaders(
+	a: Readonly<Record<string, string>>,
+	b: Readonly<Record<string, string>>,
+): boolean {
+	const aKeys = Object.keys(a);
+	return (
+		aKeys.length === Object.keys(b).length &&
+		aKeys.every((key) => Object.prototype.hasOwnProperty.call(b, key) && a[key] === b[key])
+	);
+}
+
+function sameServer(a: CustomProvider, b: CustomProvider): boolean {
+	return (
+		a.apiFormat === b.apiFormat && a.baseUrl === b.baseUrl && sameHeaders(a.headers, b.headers)
+	);
 }
 
 function customProvider(
@@ -104,13 +128,17 @@ function customProvider(
 				.filter(([, model]) => isRecord(model))
 				.map(([modelId, model]) => {
 					const { context, output } = savedLimits(model);
-					const isTheirs = output !== undefined && output !== reservedOutputOf(modelId);
+					const automatic = output !== undefined && output === reservedOutputOf(modelId);
+					const explicit = output !== undefined && !automatic ? output : undefined;
 					return [
 						modelId,
 						{
 							...(context === undefined ? {} : { context }),
-							...(isTheirs ? { output } : {}),
-							lacksOutput: context !== undefined && output === undefined,
+							...(explicit === undefined ? {} : { output: explicit }),
+							needsReserve:
+								context !== undefined &&
+								explicit === undefined &&
+								output !== reservedOutput(context),
 						},
 					];
 				}),
@@ -123,8 +151,8 @@ export function createContextLimitSync(options: ContextLimitSyncOptions): Contex
 	let disposed = false;
 	let running = false;
 	let next: AiProvidersRead | undefined;
-	let rereading = false;
 	let waitingForChats = false;
+	let pendingReload: KiloModelsClient | undefined;
 
 	const readProvider = (aiProviderId: string, entry: unknown) =>
 		customProvider(entry, (modelId) => derived.outputs.get(aiProviderId, modelId));
@@ -146,6 +174,7 @@ export function createContextLimitSync(options: ContextLimitSyncOptions): Contex
 				baseUrl: provider.baseUrl,
 				apiFormat: provider.apiFormat,
 				headers: provider.headers,
+				savedHeaders: provider.headers,
 				apiKey,
 				modelIds: followed.map(([modelId]) => modelId),
 			},
@@ -170,7 +199,7 @@ export function createContextLimitSync(options: ContextLimitSyncOptions): Contex
 			const context = found.get(modelId);
 			if (context !== undefined && canTake(aiProviderId, modelId, saved, context)) {
 				changes.set(modelId, { context, detected: true, output });
-			} else if (saved.lacksOutput && saved.context !== undefined) {
+			} else if (saved.needsReserve && saved.context !== undefined) {
 				changes.set(modelId, { context: saved.context, detected: false, output });
 			}
 		}
@@ -194,6 +223,7 @@ export function createContextLimitSync(options: ContextLimitSyncOptions): Contex
 	}
 
 	async function run({ client, list, config }: AiProvidersRead): Promise<void> {
+		const revision = options.revision();
 		const providers = Object.entries(config.provider ?? {}).flatMap(([aiProviderId, entry]) => {
 			const provider = options.managedElsewhere(aiProviderId)
 				? undefined
@@ -213,27 +243,28 @@ export function createContextLimitSync(options: ContextLimitSyncOptions): Contex
 		const mayChange = found.filter(
 			({ provider, limits }) =>
 				Object.keys(limits).length > 0 ||
-				[...provider.models.values()].some((model) => model.lacksOutput),
+				[...provider.models.values()].some((model) => model.needsReserve),
 		);
 		if (mayChange.length === 0 || disposed) return;
 
-		const latest = await client.readGlobalConfig();
-		const changes: LimitChanges = new Map(
-			mayChange.flatMap(({ aiProviderId, provider, limits }) => {
-				const now = readProvider(aiProviderId, latest.provider?.[aiProviderId]);
-				if (!now) return [];
-				const isSameServer = now.baseUrl === provider.baseUrl;
-				const contexts = new Map(isSameServer ? Object.entries(limits) : []);
-				const models = changesTo(aiProviderId, now, contexts);
-				return models.size > 0 ? [[aiProviderId, models] as const] : [];
-			}),
-		);
-		if (changes.size === 0 || disposed) return;
-		if (options.chatsWorking()) {
-			waitingForChats = true;
-			return;
-		}
-		await write(client, changes);
+		await options.exclusive(async () => {
+			if (disposed || options.revision() !== revision) return;
+			const latest = await client.readGlobalConfig();
+			const changes: LimitChanges = new Map(
+				mayChange.flatMap(({ aiProviderId, provider, limits }) => {
+					const now = readProvider(aiProviderId, latest.provider?.[aiProviderId]);
+					if (!now || !sameServer(now, provider)) return [];
+					const models = changesTo(aiProviderId, now, new Map(Object.entries(limits)));
+					return models.size > 0 ? [[aiProviderId, models] as const] : [];
+				}),
+			);
+			if (changes.size === 0 || disposed) return;
+			if (options.chatsWorking()) {
+				waitingForChats = true;
+				return;
+			}
+			await write(client, changes);
+		});
 	}
 
 	async function write(client: KiloModelsClient, changes: LimitChanges): Promise<void> {
@@ -266,13 +297,17 @@ export function createContextLimitSync(options: ContextLimitSyncOptions): Contex
 			);
 		}
 		logger.info("Updated the limits of custom AI providers' models", provider);
-		rereading = true;
-		try {
-			await client.disposeInstances();
-			await options.reread();
-		} finally {
-			rereading = false;
+		if (options.chatsWorking()) {
+			pendingReload = client;
+			waitingForChats = true;
+			return;
 		}
+		await disposeAndReread(client);
+	}
+
+	async function disposeAndReread(client: KiloModelsClient): Promise<void> {
+		await client.disposeInstances();
+		await options.reread(true);
 	}
 
 	async function runAll(first: AiProvidersRead): Promise<void> {
@@ -293,12 +328,28 @@ export function createContextLimitSync(options: ContextLimitSyncOptions): Contex
 
 	return {
 		check(read) {
-			if (disposed || rereading) return;
+			if (disposed) return;
 			if (running) next = read;
 			else void runAll(read);
 		},
 		chatsIdle() {
 			if (!waitingForChats || disposed) return;
+			if (pendingReload) {
+				const client = pendingReload;
+				void options
+					.exclusive(async () => {
+						if (disposed || pendingReload !== client || options.chatsWorking()) return;
+						pendingReload = undefined;
+						waitingForChats = false;
+						await disposeAndReread(client).catch((error: unknown) => {
+							logger.warn("Could not reload the AI providers after a limits change", error);
+						});
+					})
+					.catch((error: unknown) => {
+						logger.warn("Could not reload the AI providers after a limits change", error);
+					});
+				return;
+			}
 			waitingForChats = false;
 			options.reread().catch((error: unknown) => {
 				logger.warn("Could not read the AI providers", error);

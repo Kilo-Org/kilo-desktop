@@ -257,6 +257,36 @@ export function isHttpUrl(value: string): boolean {
 	}
 }
 
+/** The origin of an http(s) URL, trimmed; undefined when it isn't one. */
+export function urlOrigin(value: string): string | undefined {
+	if (!isHttpUrl(value.trim())) return undefined;
+	return new URL(value.trim()).origin;
+}
+
+/**
+ * A form whose connection changed: contexts that were the old server's are
+ * cleared (and the model needs a fresh detection or one typed in), manual
+ * limits are kept, and no row still claims a context from the old server.
+ */
+export function withoutStaleDetectedContexts(
+	form: CustomProviderFormState,
+): CustomProviderFormState {
+	return {
+		...form,
+		models: form.models.map((row) => {
+			if (row.detectedContextWindow === undefined) return row;
+			const followed = row.contextWindow === row.detectedContextWindow;
+			return {
+				...row,
+				detectedContextWindow: undefined,
+				...(followed
+					? { contextWindow: undefined, typed: { ...row.typed, contextWindow: undefined } }
+					: {}),
+			};
+		}),
+	};
+}
+
 /** The filled-in header rows as the contract takes them; undefined when there are none. */
 export function headerRecord(rows: readonly HeaderRow[]): Record<string, string> | undefined {
 	const entries = rows

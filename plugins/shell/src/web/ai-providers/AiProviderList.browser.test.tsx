@@ -936,6 +936,132 @@ describe("AiProviderList", () => {
 		await expect.element(screen.getByTestId("kilo-providers-model-context-0")).toHaveValue("");
 	});
 
+	it("clears detected contexts when the server address changes, keeping manual limits", async () => {
+		const { screen, methods } = await renderList(
+			savedWith(
+				{ modelId: "qwen", name: "Qwen", contextWindow: 65_536, detectedContextWindow: 65_536 },
+				{
+					modelId: "llama",
+					name: "Llama",
+					contextWindow: 10_000,
+					detectedContextWindow: 20_000,
+				},
+			),
+		);
+		const editor = screen.getByTestId("kilo-providers-editor-vllm");
+		await screen.getByTestId("kilo-providers-toggle-vllm").click();
+		await expect
+			.element(editor.getByTestId("kilo-providers-model-context-detected-0"))
+			.toBeInTheDocument();
+
+		await editor.getByTestId("kilo-providers-custom-url").fill("http://127.0.0.1:9000/v1");
+
+		await expect.element(editor.getByTestId("kilo-providers-model-context-0")).toHaveValue("");
+		await expect.element(editor.getByTestId("kilo-providers-model-context-1")).toHaveValue("10000");
+		await expect
+			.element(editor.getByTestId("kilo-providers-model-context-detected-0"))
+			.not.toBeInTheDocument();
+		await editor.getByTestId("kilo-providers-custom-save").click();
+		await expect
+			.element(editor.getByText("Every model needs a context size before you can save"))
+			.toBeVisible();
+		expect(methods.saveCustomAiProvider).not.toHaveBeenCalled();
+
+		await editor.getByTestId("kilo-providers-model-context-0").fill("4096");
+		await editor.getByTestId("kilo-providers-custom-save").click();
+		await vi.waitFor(() =>
+			expect(methods.saveCustomAiProvider.mock.calls[0]?.[0]?.models).toMatchObject([
+				{ modelId: "qwen", contextWindow: 4_096 },
+				{ modelId: "llama", contextWindow: 10_000 },
+			]),
+		);
+	});
+
+	it("clears detected contexts when a saved header is removed", async () => {
+		const { screen } = await renderList({
+			aiProviders: aiProviders([], [VLLM]),
+			saved: {
+				vllm: {
+					...SAVED_VLLM,
+					headers: { "X-Team": "core" },
+					models: [
+						{
+							modelId: "qwen",
+							name: "Qwen",
+							contextWindow: 65_536,
+							detectedContextWindow: 65_536,
+						},
+					],
+				},
+			},
+		});
+		const editor = screen.getByTestId("kilo-providers-editor-vllm");
+		await screen.getByTestId("kilo-providers-toggle-vllm").click();
+		await expect.element(editor.getByTestId("kilo-providers-model-context-0")).toHaveValue("65536");
+
+		await editor.getByTestId("kilo-providers-header-remove-0").click();
+
+		await expect.element(editor.getByTestId("kilo-providers-model-context-0")).toHaveValue("");
+	});
+
+	it("clears the saved key and headers when the server origin changes", async () => {
+		const { screen, methods } = await renderList({
+			aiProviders: aiProviders([], [VLLM]),
+			saved: {
+				vllm: {
+					...SAVED_VLLM,
+					apiKey: "********",
+					headers: { "X-Team": "core" },
+					models: [
+						{
+							modelId: "qwen",
+							name: "Qwen",
+							contextWindow: 65_536,
+							detectedContextWindow: 65_536,
+						},
+					],
+				},
+			},
+		});
+		const editor = screen.getByTestId("kilo-providers-editor-vllm");
+		await screen.getByTestId("kilo-providers-toggle-vllm").click();
+
+		await editor.getByTestId("kilo-providers-custom-url").fill("http://127.0.0.1:9000/v1");
+
+		await expect.element(editor.getByText(/The server's address changed/)).toBeVisible();
+		await expect.element(editor.getByTestId("kilo-providers-model-context-0")).toHaveValue("");
+		await editor.getByTestId("kilo-providers-model-context-0").fill("4096");
+		await editor.getByTestId("kilo-providers-custom-save").click();
+		await vi.waitFor(() => expect(methods.saveCustomAiProvider).toHaveBeenCalledOnce());
+		const saved = methods.saveCustomAiProvider.mock.calls[0]?.[0];
+		expect(saved).toMatchObject({ baseUrl: "http://127.0.0.1:9000/v1", apiKey: "" });
+		expect(saved).not.toHaveProperty("headers");
+	});
+
+	it("keeps the saved key and headers for a path change on the same origin", async () => {
+		const { screen, methods } = await renderList({
+			aiProviders: aiProviders([], [VLLM]),
+			saved: {
+				vllm: {
+					...SAVED_VLLM,
+					apiKey: "********",
+					headers: { "X-Team": "core" },
+					models: [{ modelId: "qwen", name: "Qwen", contextWindow: 32_768 }],
+				},
+			},
+		});
+		const editor = screen.getByTestId("kilo-providers-editor-vllm");
+		await screen.getByTestId("kilo-providers-toggle-vllm").click();
+
+		await editor.getByTestId("kilo-providers-custom-url").fill("http://127.0.0.1:8000/api/v1");
+		await editor.getByTestId("kilo-providers-custom-save").click();
+
+		await vi.waitFor(() => expect(methods.saveCustomAiProvider).toHaveBeenCalledOnce());
+		const saved = methods.saveCustomAiProvider.mock.calls[0]?.[0];
+		expect(saved).toMatchObject({ headers: { "X-Team": "core" } });
+		expect(saved).not.toHaveProperty("apiKey");
+	});
+
 	it("adds the models picked from the server's list, each with its own context", async () => {
 		const file = "/models/gemma-3-4b.gguf";
 		const { screen, methods } = await renderList(

@@ -7,8 +7,13 @@ export interface CustomServer {
 	readonly baseUrl: string;
 	readonly apiFormat?: CustomAiProviderApiFormat | undefined;
 	readonly apiKey?: string | undefined;
-	/** The provider's custom headers; values may use `{env:NAME}`. */
+	/** The provider's custom headers. */
 	readonly headers?: Readonly<Record<string, string>> | undefined;
+	/**
+	 * Headers saved in Kilo's config for this server's origin. Only their
+	 * `{env:NAME}`s are filled in; anything typed in the form goes out as is.
+	 */
+	readonly savedHeaders?: Readonly<Record<string, string>> | undefined;
 }
 
 export interface ServerRequestOptions {
@@ -40,6 +45,19 @@ function withEnv(value: string, env: NodeJS.ProcessEnv): string | undefined {
 	return complete ? filled : undefined;
 }
 
+function isSavedHeader(
+	saved: Readonly<Record<string, string>> | undefined,
+	name: string,
+	value: string,
+): boolean {
+	if (!saved) return false;
+	const lower = name.toLowerCase();
+	return Object.entries(saved).some(
+		([savedName, savedValue]) =>
+			savedName.toLowerCase() === lower && savedValue.trim() === value.trim(),
+	);
+}
+
 function requestHeaders(server: CustomServer, env: NodeJS.ProcessEnv): Headers {
 	const headers = new Headers({ Accept: "application/json" });
 	const anthropic = server.apiFormat === "anthropic-messages";
@@ -49,7 +67,7 @@ function requestHeaders(server: CustomServer, env: NodeJS.ProcessEnv): Headers {
 		else headers.set("Authorization", `Bearer ${server.apiKey}`);
 	}
 	for (const [name, value] of Object.entries(server.headers ?? {})) {
-		const filled = withEnv(value, env);
+		const filled = isSavedHeader(server.savedHeaders, name, value) ? withEnv(value, env) : value;
 		if (filled !== undefined) headers.set(name, filled);
 	}
 	return headers;
@@ -71,6 +89,9 @@ export async function requestServer(
 	server: CustomServer,
 	{ fetch, env = process.env, timeoutMs = 3_000 }: ServerRequestOptions,
 ): Promise<ServerAnswer> {
+	if (!sameOrigin(url, server.baseUrl)) {
+		throw new Error("Refusing to send a provider's credentials to another origin");
+	}
 	const response = await fetch(url, {
 		headers: requestHeaders(server, env),
 		// The key and headers are for this server, not wherever it points.
@@ -82,6 +103,11 @@ export async function requestServer(
 	// An unread body holds its connection until it is garbage collected.
 	void response.body?.cancel().catch(() => undefined);
 	return { ok, status, body: undefined };
+}
+
+function sameOrigin(url: string, baseUrl: string): boolean {
+	if (!URL.canParse(url) || !URL.canParse(baseUrl)) return false;
+	return new URL(url).origin === new URL(baseUrl).origin;
 }
 
 async function readJson(response: Response): Promise<unknown> {

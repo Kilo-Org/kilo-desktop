@@ -171,6 +171,17 @@ export async function activateModels(sdk: PluginSdk, options: ModelsOptions): Pr
 		sdk.logger,
 	);
 	const derivedLimits = openDerivedLimits(mainHost(sdk).storage);
+	let exclusiveTail: Promise<void> = Promise.resolve();
+	let providerRevision = 0;
+	/** Runs a config change with no other change or sync write in between. */
+	const exclusive = <T>(task: () => Promise<T>): Promise<T> => {
+		const run = exclusiveTail.then(task, task);
+		exclusiveTail = run.then(
+			() => undefined,
+			() => undefined,
+		);
+		return run;
+	};
 	const contextLimits = createContextLimitSync({
 		fetch: options.fetch,
 		env: options.env,
@@ -179,12 +190,15 @@ export async function activateModels(sdk: PluginSdk, options: ModelsOptions): Pr
 		managedElsewhere: (aiProviderId) =>
 			aiProviderId === KILO_AI_PROVIDER_ID || contributedAiProviders().has(aiProviderId),
 		chatsWorking,
-		reread: () => readAiProviders(false),
+		exclusive,
+		revision: () => providerRevision,
+		reread: (skipCheck = false) => readAiProviders(false, { skipSyncCheck: skipCheck }),
 	});
 
 	let gatewayRead: Promise<void> | undefined;
 	let reading: Promise<void> | undefined;
 	let readAgain = false;
+	let skipNextSyncCheck = 0;
 	/** A read is waiting for the server, so the server becoming ready needs no read of its own. */
 	let connecting = false;
 	let startServerOnNextRead = false;
@@ -485,19 +499,33 @@ export async function activateModels(sdk: PluginSdk, options: ModelsOptions): Pr
 	}
 
 	async function mutate(change: (client: KiloModelsClient) => Promise<void>): Promise<void> {
-		await change(await connectClient());
+		const client = await connectClient();
+		await exclusive(async () => {
+			await change(client);
+			providerRevision += 1;
+		});
 		await readAiProviders(true).catch((error: unknown) => {
 			sdk.logger.warn("Could not read the AI providers after a change", error);
 		});
 	}
 
 	/** Coalesces reads: one at a time, and one more after it for triggers that came during it. */
-	function readAiProviders(startServer: boolean): Promise<void> {
+	function readAiProviders(
+		startServer: boolean,
+		{ skipSyncCheck = false }: { readonly skipSyncCheck?: boolean } = {},
+	): Promise<void> {
 		startServerOnNextRead ||= startServer;
 		if (reading) {
+			if (skipSyncCheck) {
+				// The read after a limits write gets one of its own, which starts no sync run.
+				return reading
+					.catch(() => undefined)
+					.then(() => readAiProviders(startServer, { skipSyncCheck }));
+			}
 			readAgain = true;
 			return reading;
 		}
+		if (skipSyncCheck) skipNextSyncCheck += 1;
 		reading = (async () => {
 			try {
 				let failure: unknown;
@@ -505,7 +533,9 @@ export async function activateModels(sdk: PluginSdk, options: ModelsOptions): Pr
 					readAgain = false;
 					const start = startServerOnNextRead;
 					startServerOnNextRead = false;
-					failure = await readOnce(start, accountChanges).then(
+					const skip = skipNextSyncCheck > 0;
+					if (skip) skipNextSyncCheck -= 1;
+					failure = await readOnce(start, accountChanges, skip).then(
 						() => undefined,
 						(error: unknown) => error ?? new Error("The AI providers could not be read."),
 					);
@@ -519,7 +549,11 @@ export async function activateModels(sdk: PluginSdk, options: ModelsOptions): Pr
 	}
 
 	/** `forAccount` is the account change it reads for; a later change keeps following. */
-	async function readOnce(startServer: boolean, forAccount: number): Promise<void> {
+	async function readOnce(
+		startServer: boolean,
+		forAccount: number,
+		skipSyncCheck: boolean,
+	): Promise<void> {
 		const server = modelsCtx!.domainObjects.get(KiloServer);
 		if (!startServer && server?.getState().status !== "ready") return;
 		connecting = true;
@@ -554,7 +588,7 @@ export async function activateModels(sdk: PluginSdk, options: ModelsOptions): Pr
 			followingAccount: state.followingAccount && forAccount !== accountChanges,
 			...mapped,
 		}));
-		contextLimits.check({ client, list, config });
+		if (!skipSyncCheck) contextLimits.check({ client, list, config });
 	}
 
 	function readAutomatically(): void {

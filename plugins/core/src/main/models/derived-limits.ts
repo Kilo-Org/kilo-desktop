@@ -34,16 +34,21 @@ export function openDerivedLimits(storage: PluginStorage): DerivedLimits {
 
 function openModelLimits(storage: PluginStorage, namespace: string): ModelLimits {
 	const store = storage.kv<PersistedLimits>({ namespace, defaults: { aiProviders: {} } });
+	// One read per namespace, then lookups in memory: electron-store reads
+	// synchronously on the main thread, and a sync pass looks up every model.
+	let providers = store.get("aiProviders") ?? {};
 	const replace: ModelLimits["replace"] = (aiProviderId, limits) => {
-		const { [aiProviderId]: previous, ...others } = store.get("aiProviders");
+		const { [aiProviderId]: previous, ...others } = providers;
 		const keeps = Object.keys(limits).length > 0;
 		if (!previous && !keeps) return;
-		store.set({ aiProviders: keeps ? { ...others, [aiProviderId]: { ...limits } } : others });
+		const next = keeps ? { ...others, [aiProviderId]: { ...limits } } : others;
+		providers = next;
+		store.set({ aiProviders: next });
 	};
 	return {
-		get: (aiProviderId, modelId) => store.get("aiProviders")[aiProviderId]?.[modelId],
+		get: (aiProviderId, modelId) => providers[aiProviderId]?.[modelId],
 		record: (aiProviderId, limits) =>
-			replace(aiProviderId, { ...store.get("aiProviders")[aiProviderId], ...limits }),
+			replace(aiProviderId, { ...providers[aiProviderId], ...limits }),
 		replace,
 	};
 }

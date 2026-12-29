@@ -133,6 +133,103 @@ describe("saveCustomAiProvider", () => {
 		expect(fake.calls.dispose).toBe(1);
 	});
 
+	it("refuses to keep a stored key or saved headers when the server origin changes", async () => {
+		const fake = createFakeKiloClient({
+			config: {
+				provider: {
+					"my-provider": {
+						npm: "@ai-sdk/openai-compatible",
+						name: "My Provider",
+						options: { baseURL: "https://example.com/v1", headers: { "X-Team": "core" } },
+						models: { "model-1": { name: "Model One" } },
+					},
+				},
+			},
+			list: {
+				all: [
+					{ id: "my-provider", name: "My Provider", source: "custom", key: "old-key", models: {} },
+				],
+				connected: ["my-provider"],
+			},
+		});
+		await expect(
+			saveCustomAiProvider(fake.client, { ...custom, baseUrl: "https://other.example/v1" }),
+		).rejects.toMatchObject({ code: "VALIDATION" });
+		expect(fake.calls.order).toEqual([]);
+
+		await expect(
+			saveCustomAiProvider(fake.client, {
+				...custom,
+				baseUrl: "https://other.example/v1",
+				apiKey: "new-key",
+				headers: { "X-Team": "core" },
+			}),
+		).rejects.toMatchObject({ code: "VALIDATION" });
+		expect(fake.calls.set).toEqual([]);
+
+		await saveCustomAiProvider(fake.client, {
+			...custom,
+			baseUrl: "https://other.example/v1",
+			apiKey: "new-key",
+			headers: { "X-Team": "other" },
+		});
+		expect(fake.calls.set).toEqual([{ aiProviderId: "my-provider", key: "new-key" }]);
+		expect(fake.calls.update).toHaveLength(1);
+	});
+
+	it("allows clearing the stored key and headers when the server origin changes", async () => {
+		const fake = createFakeKiloClient({
+			config: {
+				provider: {
+					"my-provider": {
+						npm: "@ai-sdk/openai-compatible",
+						name: "My Provider",
+						options: { baseURL: "https://example.com/v1" },
+						models: { "model-1": { name: "Model One" } },
+					},
+				},
+			},
+			list: {
+				all: [
+					{ id: "my-provider", name: "My Provider", source: "custom", key: "old-key", models: {} },
+				],
+				connected: ["my-provider"],
+			},
+		});
+		await saveCustomAiProvider(fake.client, {
+			...custom,
+			baseUrl: "https://other.example/v1",
+			apiKey: "",
+		});
+		expect(fake.calls.remove).toEqual(["my-provider"]);
+		expect(fake.calls.update).toHaveLength(1);
+	});
+
+	it("allows changing the path on the same origin while keeping the stored key", async () => {
+		const fake = createFakeKiloClient({
+			config: {
+				provider: {
+					"my-provider": {
+						npm: "@ai-sdk/openai-compatible",
+						name: "My Provider",
+						options: { baseURL: "https://example.com/v1" },
+						models: { "model-1": { name: "Model One" } },
+					},
+				},
+			},
+			list: {
+				all: [
+					{ id: "my-provider", name: "My Provider", source: "custom", key: "old-key", models: {} },
+				],
+				connected: ["my-provider"],
+			},
+		});
+		await saveCustomAiProvider(fake.client, { ...custom, baseUrl: "https://example.com/api/v1" });
+		expect(fake.calls.update).toHaveLength(1);
+		expect(fake.calls.set).toEqual([]);
+		expect(fake.calls.remove).toEqual([]);
+	});
+
 	it("refuses an entry Kilo couldn't load", async () => {
 		const fake = createFakeKiloClient();
 		await expect(

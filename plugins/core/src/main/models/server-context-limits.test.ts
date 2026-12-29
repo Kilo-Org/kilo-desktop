@@ -37,6 +37,9 @@ describe("readServerContextLimits", () => {
 		["http://host:8080", "http://host:8080/props"],
 		["http://host:8080/v1/", "http://host:8080/props"],
 		["https://host/llama/v1", "https://host/llama/props"],
+		["https://v1/v1", "https://v1/props"],
+		["https://v1", "https://v1/props"],
+		["https://v1/", "https://v1/props"],
 	])("finds the server's root from %s", async (baseUrl, expected) => {
 		const fetch = serverFetch({});
 		await readServerContextLimits({ baseUrl, modelIds: ["m"] }, { fetch });
@@ -120,14 +123,16 @@ describe("readServerContextLimits", () => {
 		expect(fetch.mock.calls.length).toBeLessThan(10);
 	});
 
-	it("sends the key and headers, filling in environment variables and dropping unset ones", async () => {
+	it("sends the key and headers, filling saved headers' environment variables and dropping unset ones", async () => {
 		const fetch = serverFetch({ "/props": () => Response.json(props(4_096)) });
+		const savedHeaders = { "X-Team": "{env:TEAM}-a", "X-Secret": "{env:MISSING}" };
 		await readServerContextLimits(
 			{
 				baseUrl: "http://host/v1",
 				modelIds: ["m"],
 				apiKey: "sk-1",
-				headers: { "X-Team": "{env:TEAM}-a", "X-Secret": "{env:MISSING}" },
+				headers: savedHeaders,
+				savedHeaders,
 			},
 			{ fetch, env: { TEAM: "core" } },
 		);
@@ -136,6 +141,24 @@ describe("readServerContextLimits", () => {
 		expect(headers.get("authorization")).toBe("Bearer sk-1");
 		expect(headers.get("x-team")).toBe("core-a");
 		expect(headers.has("x-secret")).toBe(false);
+	});
+
+	it("sends typed headers as they are, even with {env:} in them", async () => {
+		const fetch = serverFetch({ "/props": () => Response.json(props(4_096)) });
+		const savedHeaders = { "X-Team": "core-a" };
+		await readServerContextLimits(
+			{
+				baseUrl: "http://host/v1",
+				modelIds: ["m"],
+				headers: { "X-Team": "{env:TEAM}", "X-Typed": "{env:TEAM}" },
+				savedHeaders,
+			},
+			{ fetch, env: { TEAM: "core" } },
+		);
+
+		const headers = headersOf(fetch);
+		expect(headers.get("x-team")).toBe("{env:TEAM}");
+		expect(headers.get("x-typed")).toBe("{env:TEAM}");
 	});
 
 	it("lets the provider's own Authorization header win, and never follows a redirect", async () => {

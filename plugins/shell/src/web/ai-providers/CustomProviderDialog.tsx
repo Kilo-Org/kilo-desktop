@@ -87,6 +87,8 @@ import {
 	followsServerContext,
 	modelLabel,
 	serverConnection,
+	urlOrigin,
+	withoutStaleDetectedContexts,
 	type CustomProviderFormState,
 	type HeaderRow,
 	type ModelRow,
@@ -271,12 +273,38 @@ export function CustomProviderForm({
 		existing ? Object.keys(existing.headers ?? {}).length > 0 : false,
 	);
 	const formError = localError ?? error;
+	const savedOrigin = existing ? urlOrigin(existing.baseUrl) : undefined;
+	const formOrigin = urlOrigin(form.baseURL);
+	const originChanged =
+		editing && savedOrigin !== undefined && formOrigin !== undefined && formOrigin !== savedOrigin;
+	/** What the contract receives: a blank key on a new origin removes the old one. */
+	const clearsSavedKey = originChanged && existing?.apiKey !== undefined;
+	const apiKeyParam = clearsSavedKey
+		? apiKeyChanged && form.apiKey.trim()
+			? form.apiKey.trim()
+			: ""
+		: apiKeyChanged
+			? form.apiKey.trim()
+			: undefined;
 	const apiKeyRemovalPending = editing && apiKeyChanged && !form.apiKey.trim();
 	const connectionInput = {
 		aiProviderId: existing?.aiProviderId,
-		apiKey: apiKeyChanged ? form.apiKey.trim() : undefined,
+		apiKey: apiKeyParam,
 	};
 	const contextDetection = useContextDetection({ form, ...connectionInput, updateForm: setForm });
+	/** Applies a form edit, clearing detected contexts when the server connection changed. */
+	const editConnection = (
+		update: (current: CustomProviderFormState) => CustomProviderFormState,
+	) => {
+		setForm((current) => {
+			const next = update(current);
+			const changed =
+				next.baseURL !== current.baseURL ||
+				next.apiFormat !== current.apiFormat ||
+				next.headers !== current.headers;
+			return changed ? withoutStaleDetectedContexts(next) : next;
+		});
+	};
 
 	/** The limit field being typed in, which isn't judged until it is left. */
 	const [editingLimit, setEditingLimit] = useState<string | null>(null);
@@ -356,7 +384,7 @@ export function CustomProviderForm({
 			setHeaderDraftError(validationError);
 			return;
 		}
-		setForm((current) => ({
+		editConnection((current) => ({
 			...current,
 			headers: [...current.headers, header],
 		}));
@@ -400,7 +428,7 @@ export function CustomProviderForm({
 		}
 		const provider = toCustomAiProvider(
 			{ ...form, models, headers },
-			{ aiProviderId, apiKey: apiKeyChanged ? form.apiKey.trim() : undefined },
+			{ aiProviderId, apiKey: apiKeyParam },
 		);
 		if ("error" in provider) {
 			setLocalError(provider.error);
@@ -513,7 +541,7 @@ export function CustomProviderForm({
 								value={form.apiFormat}
 								onValueChange={(value) => {
 									if (value == null) return;
-									setForm((current) => ({
+									editConnection((current) => ({
 										...current,
 										apiFormat: value as CustomAiProviderApiFormat,
 									}));
@@ -548,9 +576,27 @@ export function CustomProviderForm({
 						<Input
 							id={ids.url}
 							value={form.baseURL}
-							onChange={(event) =>
-								setForm((current) => ({ ...current, baseURL: event.target.value }))
-							}
+							onChange={(event) => {
+								const value = event.target.value;
+								const leavingOrigin =
+									savedOrigin !== undefined &&
+									formOrigin === savedOrigin &&
+									urlOrigin(value) !== undefined &&
+									urlOrigin(value) !== savedOrigin;
+								if (leavingOrigin) {
+									setApiKeyChanged(false);
+									setForm((current) =>
+										withoutStaleDetectedContexts({
+											...current,
+											baseURL: value,
+											headers: [],
+											apiKey: "",
+										}),
+									);
+								} else {
+									editConnection((current) => ({ ...current, baseURL: value }));
+								}
+							}}
 							placeholder="https://api.example.com/v1"
 							data-qa-id="kilo-providers-custom-url"
 						/>
@@ -564,7 +610,9 @@ export function CustomProviderForm({
 									? "Removal pending"
 									: editing && apiKeyChanged
 										? "New key"
-										: "Optional"}
+										: originChanged
+											? "Cleared"
+											: "Optional"}
 							</Badge>
 						</div>
 						<ApiKeyField
@@ -579,13 +627,15 @@ export function CustomProviderForm({
 						/>
 						<div className="flex items-center justify-between gap-3">
 							<FieldDescription className="min-w-0">
-								{apiKeyRemovalPending
-									? "Any stored key will be removed when you save."
-									: editing
-										? "Leave blank to keep the current authentication settings."
-										: "Only needed when the endpoint requires authentication."}
+								{originChanged
+									? "The server's address changed. The saved key and headers won't be sent to the new server; enter a new key or headers if it needs them."
+									: apiKeyRemovalPending
+										? "Any stored key will be removed when you save."
+										: editing
+											? "Leave blank to keep the current authentication settings."
+											: "Only needed when the endpoint requires authentication."}
 							</FieldDescription>
-							{editing ? (
+							{editing && !originChanged ? (
 								<Button
 									type="button"
 									variant="ghost"
@@ -946,7 +996,7 @@ export function CustomProviderForm({
 																		size="icon-xs"
 																		aria-label={`Remove header ${index + 1}`}
 																		onClick={() =>
-																			setForm((current) => ({
+																			editConnection((current) => ({
 																				...current,
 																				headers: current.headers.filter(
 																					(_, rowIndex) => rowIndex !== index,

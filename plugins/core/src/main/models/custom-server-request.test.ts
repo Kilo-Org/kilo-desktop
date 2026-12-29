@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
+import { requestServer } from "./custom-server-request";
 import { readServerContextLimits } from "./server-context-limits";
 import { listServerModels } from "./server-models";
 
@@ -54,5 +55,13 @@ describe("a custom server's response body", () => {
 		await expect(
 			listServerModels(SERVER, { fetch: async () => new Response(body) }),
 		).resolves.toEqual([{ id: "modèle" }]);
+	});
+
+	it("refuses to send credentials to another origin", async () => {
+		const fetch = vi.fn<typeof globalThis.fetch>(async () => new Response("{}"));
+		await expect(
+			requestServer("https://other.example/v1/models", SERVER, { fetch }),
+		).rejects.toThrow(/another origin/);
+		expect(fetch).not.toHaveBeenCalled();
 	});
 });

@@ -104,6 +104,8 @@ export async function saveCustomAiProvider(
 	const entry = toKiloProviderEntry(provider, existing);
 	if ("error" in entry) throw new KernelError("VALIDATION", entry.error);
 
+	await assertChangedOriginIsExplicit(client, id, existing, entry.value, provider.apiKey);
+
 	const key = resolveApiKeyChange(provider.apiKey);
 	if (key.mode === "set") await client.setApiKey(id, key.key);
 	if (key.mode === "clear") await client.removeApiKey(id);
@@ -127,6 +129,15 @@ export async function readCustomAiProvider(
 interface CustomServerCredentials {
 	readonly apiKey?: string | undefined;
 	readonly headers?: Readonly<Record<string, string>> | undefined;
+	/** Saved headers for the same origin whose `{env:}` may be filled in. */
+	readonly savedHeaders?: Readonly<Record<string, string>> | undefined;
+}
+
+function savedHeadersFrom(saved: Record<string, unknown>): Record<string, string> | undefined {
+	const entries = Object.entries(isRecord(saved.headers) ? saved.headers : {}).filter(
+		(entry): entry is [string, string] => typeof entry[1] === "string",
+	);
+	return entries.length > 0 ? Object.fromEntries(entries) : undefined;
 }
 
 /**
@@ -156,13 +167,68 @@ export async function customServerCredentials(
 		);
 		return { apiKey: typedKey, headers: Object.fromEntries(typedHeaders) };
 	}
-	if (!keepsKey) return { apiKey: typedKey, headers: input.headers };
+	const savedHeaders = savedHeadersFrom(saved);
+	if (!keepsKey) return { apiKey: typedKey, headers: input.headers, savedHeaders };
 	const list = await client.listAiProviders();
 	const storedKey = list.all.find((provider) => provider.id === input.aiProviderId)?.key;
-	return { apiKey: storedKey || undefined, headers: input.headers };
+	return { apiKey: storedKey || undefined, headers: input.headers, savedHeaders };
 }
 
 function sameOrigin(savedUrl: unknown, url: string): boolean {
 	if (typeof savedUrl !== "string" || !URL.canParse(savedUrl) || !URL.canParse(url)) return false;
 	return new URL(savedUrl).origin === new URL(url).origin;
+}
+
+/**
+ * A changed origin is a different server: its key and saved headers must be
+ * given again or removed, so none saved for the old server is sent to the new
+ * one without the person deciding.
+ */
+async function assertChangedOriginIsExplicit(
+	client: KiloModelsClient,
+	id: string,
+	existing: unknown,
+	next: {
+		readonly options: { readonly baseURL: string; readonly headers?: Record<string, string> };
+	},
+	apiKey: string | undefined,
+): Promise<void> {
+	const oldOptions =
+		isRecord(existing) && isRecord(existing.options)
+			? (existing.options as Record<string, unknown>)
+			: {};
+	if (oldOptions.baseURL === next.options.baseURL) return;
+	if (
+		!oldOptions.baseURL ||
+		!URL.canParse(String(oldOptions.baseURL)) ||
+		!URL.canParse(next.options.baseURL)
+	)
+		return;
+	if (sameOrigin(oldOptions.baseURL, next.options.baseURL)) return;
+
+	const key = resolveApiKeyChange(apiKey);
+	if (key.mode === "preserve") {
+		const list = await client.listAiProviders();
+		if (list.all.find((provider) => provider.id === id)?.key) {
+			throw new KernelError(
+				"VALIDATION",
+				"The server's address changed. Enter the API key for the new server, or remove the stored key.",
+			);
+		}
+	}
+	const oldHeaders = isRecord(oldOptions.headers) ? oldOptions.headers : {};
+	const carried = Object.entries(next.options.headers ?? {})
+		.filter(([name, value]) =>
+			Object.entries(oldHeaders).some(
+				([oldName, oldValue]) =>
+					oldName.toLowerCase() === name.toLowerCase() && String(oldValue).trim() === value.trim(),
+			),
+		)
+		.map(([name]) => name);
+	if (carried.length > 0) {
+		throw new KernelError(
+			"VALIDATION",
+			`The server's address changed. Re-enter or remove the saved headers: ${carried.join(", ")}.`,
+		);
+	}
 }

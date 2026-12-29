@@ -29,6 +29,13 @@ export type ServerContextOptions = ServerRequestOptions;
 
 const ROUTER_CONCURRENCY = 4;
 
+/** The base URL without its trailing `/v1`, from the parsed path so a host named `v1` stays. */
+function serverRoot(base: string): string {
+	const url = new URL(base);
+	const pathname = url.pathname.replace(/\/v1$/, "").replace(/\/+$/, "");
+	return url.origin + pathname;
+}
+
 function contextOf(props: Record<string, unknown> | undefined | null): number | undefined {
 	const settings = props?.default_generation_settings;
 	const context = isRecord(settings) ? settings.n_ctx : undefined;
@@ -48,7 +55,7 @@ export async function readServerContextLimits(
 ): Promise<Record<string, number>> {
 	const base = serverBase(request.baseUrl);
 	if (base === undefined || request.modelIds.length === 0) return {};
-	const root = base.replace(/\/v1$/, "");
+	const root = serverRoot(base);
 
 	/** Null when no answer comes, undefined for an answer that isn't llama.cpp's. */
 	const readProps = async (query = ""): Promise<Record<string, unknown> | undefined | null> => {

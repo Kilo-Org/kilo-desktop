@@ -1324,6 +1324,90 @@ describe("custom AI providers' context limits", () => {
 		expect(await shown()).not.toHaveProperty("detectedContextWindow");
 	});
 
+	it("recalculates a stale automatic output when a person changes the context", async () => {
+		const server = llamaServer(null);
+		const fake = fakeWith(entry({ context: 65_536, output: 0 }));
+		const { models } = await bootModels({ fake, fetch: server.fetch });
+		await vi.waitFor(() =>
+			expect(savedLimit(fake)?.limit).toEqual({ context: 65_536, output: 13_107 }),
+		);
+
+		// A manual edit of Kilo's config leaves the old reserved output behind.
+		fake.config = {
+			provider: {
+				llama: {
+					...entry({ context: 16_384, output: 13_107 }),
+				},
+			},
+		};
+		await models.methods.refresh(undefined);
+
+		await vi.waitFor(() =>
+			expect(savedLimit(fake)?.limit).toEqual({ context: 16_384, output: 3_276 }),
+		);
+		expect(server.fetch).not.toHaveBeenCalled();
+	});
+
+	it("holds a save for the sync's write of the limit, so neither overwrites the other", async () => {
+		const server = llamaServer(65_536);
+		const fake = fakeWith(entry());
+		let release!: () => void;
+		const gate = new Promise<void>((resolve) => (release = resolve));
+		let entered!: () => void;
+		const started = new Promise<void>((resolve) => (entered = resolve));
+		const update = fake.client.updateGlobalConfig;
+		let first = true;
+		fake.client.updateGlobalConfig = async (change) => {
+			if (first) {
+				first = false;
+				entered();
+				await gate;
+			}
+			await update(change);
+		};
+		const { asShell } = await bootModels({ fake, fetch: server.fetch });
+		await started;
+
+		const saving = asShell.methods.saveCustomAiProvider(provider({ contextWindow: 10_000 }));
+		await new Promise((resolve) => setImmediate(resolve));
+		expect(fake.calls.update).toHaveLength(0);
+
+		release();
+		await saving;
+		expect(fake.calls.update).toHaveLength(2);
+		expect(savedLimit(fake)?.limit?.context).toBe(10_000);
+	});
+
+	it("holds back the reload when a chat starts while the limit is being written", async () => {
+		const server = llamaServer(65_536);
+		const fake = fakeWith(entry());
+		let release!: () => void;
+		const gate = new Promise<void>((resolve) => (release = resolve));
+		let entered!: () => void;
+		const started = new Promise<void>((resolve) => (entered = resolve));
+		const update = fake.client.updateGlobalConfig;
+		fake.client.updateGlobalConfig = async (change) => {
+			entered();
+			await gate;
+			await update(change);
+		};
+		const { setChats } = await bootModels({
+			fake,
+			fetch: server.fetch,
+			chats: chatsState("idle"),
+		});
+		await started;
+
+		setChats(chatsState("busy"));
+		release();
+		await vi.waitFor(() => expect(fake.calls.update).toHaveLength(1));
+		await new Promise((resolve) => setImmediate(resolve));
+		expect(fake.calls.dispose).toBe(0);
+
+		setChats(chatsState("idle"));
+		await vi.waitFor(() => expect(fake.calls.dispose).toBe(1));
+	});
+
 	it("never changes a limit a person set", async () => {
 		const server = llamaServer(32_768);
 		const fake = fakeWith(entry({ context: 40_000, output: 0 }));
@@ -1355,6 +1439,26 @@ describe("custom AI providers' context limits", () => {
 		await vi.waitFor(() => expect(fake.calls.list).toBeGreaterThan(reads));
 
 		expect(savedLimit(fake)?.limit?.context).toBe(10_000);
+	});
+
+	it("drops an answer for a server whose saved routing changed during the request", async () => {
+		const fake = fakeWith(entry());
+		let answer!: (response: Response) => void;
+		const fetch = vi.fn<typeof globalThis.fetch>(
+			() => new Promise((resolve) => (answer = resolve)),
+		);
+		const { asShell } = await bootModels({ fake, fetch });
+		await vi.waitFor(() => expect(fetch).toHaveBeenCalledOnce());
+		fake.config = {
+			provider: {
+				llama: { ...entry(), options: { baseURL: LLAMA_URL, headers: { "X-Team": "new" } } },
+			},
+		};
+		answer(Response.json({ default_generation_settings: { n_ctx: 65_536 } }));
+		await asShell.methods.refresh(undefined);
+
+		await new Promise((resolve) => setImmediate(resolve));
+		expect(fake.calls.update).toEqual([]);
 	});
 
 	it.each([
@@ -1543,6 +1647,15 @@ describe("custom AI providers' context limits", () => {
 
 		for (const request of await sent(LLAMA_URL, { headers })) {
 			expect(request).toEqual({ "x-token": "literal-secret", "x-env": "expanded-secret" });
+		}
+		// Typed headers go as they are, even on the server's own origin.
+		const typed = { ...headers, "X-New": "{env:LLAMA_TOKEN}" };
+		for (const request of await sent(LLAMA_URL, { headers: typed })) {
+			expect(request).toEqual({
+				"x-token": "literal-secret",
+				"x-env": "expanded-secret",
+				"x-new": "{env:LLAMA_TOKEN}",
+			});
 		}
 		// Not when moved to another name, nor beside a key typed for the new server.
 		const moved = { ...headers, "X-Renamed": " literal-secret ", "X-New": "typed" };

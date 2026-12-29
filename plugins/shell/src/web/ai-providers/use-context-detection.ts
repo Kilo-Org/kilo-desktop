@@ -12,6 +12,7 @@ import {
 	type CustomProviderFormState,
 	type ModelRow,
 } from "./custom-provider";
+import { detectContextWindows } from "./detect-context-windows";
 
 /** Everything about the server that a request depends on. */
 interface Connection extends Pick<CustomProviderFormState, "baseURL" | "apiFormat" | "headers"> {
@@ -86,14 +87,11 @@ export function useContextDetection(input: {
 				]),
 			);
 		setDetections((current) => ({ ...current, ...mark("detecting", rows) }));
-		const { contextWindows } = await models.methods
-			.detectCustomModelContext({
-				...serverConnection(form, { aiProviderId, apiKey }),
-				modelIds: rows.map((row) => row.id),
-			})
-			.catch(() => ({ contextWindows: {} as Record<string, number> }));
-		// A Map, so a model named like an Object.prototype member isn't found by accident.
-		const detectedContexts = new Map(Object.entries(contextWindows));
+		const detectedContexts = await detectContextWindows(
+			(input) => models.methods.detectCustomModelContext(input),
+			serverConnection(form, { aiProviderId, apiKey }),
+			rows.map((row) => row.id),
+		);
 
 		const asked = new Map(rows.map((row) => [row.rowID, limitText(row, "contextWindow")]));
 		if (sameConnection(latestConnection.current, connection)) {

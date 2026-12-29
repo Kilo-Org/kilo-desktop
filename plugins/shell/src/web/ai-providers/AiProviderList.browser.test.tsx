@@ -1109,6 +1109,43 @@ describe("AiProviderList", () => {
 		expect(saved).not.toHaveProperty("apiKey");
 	});
 
+	it("drops a pending header draft when the server origin changes", async () => {
+		const { screen, methods } = await renderList({
+			aiProviders: aiProviders([], [VLLM]),
+			saved: {
+				vllm: {
+					...SAVED_VLLM,
+					apiKey: "********",
+					models: [
+						{
+							modelId: "qwen",
+							name: "Qwen",
+							contextWindow: 65_536,
+							detectedContextWindow: 65_536,
+						},
+					],
+				},
+			},
+		});
+		const editor = screen.getByTestId("kilo-providers-editor-vllm");
+		await screen.getByTestId("kilo-providers-toggle-vllm").click();
+
+		// Type a header for the old server but don't add it yet.
+		await editor.getByTestId("kilo-providers-custom-advanced").click();
+		await screen.getByTestId("kilo-providers-header-key-input").fill("X-Secret");
+		await screen.getByTestId("kilo-providers-header-value-input").fill("old-token");
+
+		await editor.getByTestId("kilo-providers-custom-url").fill("http://127.0.0.1:9000/v1");
+		await expect.element(screen.getByTestId("kilo-providers-header-key-input")).toHaveValue("");
+		await editor.getByTestId("kilo-providers-model-context-0").fill("4096");
+		await editor.getByTestId("kilo-providers-custom-save").click();
+
+		await vi.waitFor(() => expect(methods.saveCustomAiProvider).toHaveBeenCalledOnce());
+		const saved = methods.saveCustomAiProvider.mock.calls[0]?.[0];
+		expect(saved).toMatchObject({ baseUrl: "http://127.0.0.1:9000/v1", apiKey: "" });
+		expect(saved).not.toHaveProperty("headers");
+	});
+
 	it("keeps a header re-entered with the same value after the server origin changes", async () => {
 		const { screen, methods } = await renderList({
 			aiProviders: aiProviders([], [VLLM]),

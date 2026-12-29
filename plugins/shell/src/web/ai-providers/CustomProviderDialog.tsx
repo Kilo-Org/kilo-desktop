@@ -610,6 +610,9 @@ export function CustomProviderForm({
 									leftSavedOrigin.current = true;
 									headersEnteredForOrigin.current = true;
 									setApiKeyChanged(false);
+									// A header typed for the old server must not be saved to the new one.
+									setHeaderDraft(emptyHeader());
+									setHeaderDraftError(null);
 									setForm((current) =>
 										withoutStaleDetectedContexts({
 											...current,
@@ -626,6 +629,8 @@ export function CustomProviderForm({
 									leftSavedOrigin.current = false;
 									headersEnteredForOrigin.current = false;
 									setApiKeyChanged(false);
+									setHeaderDraft(emptyHeader());
+									setHeaderDraftError(null);
 									setForm((current) =>
 										withoutStaleDetectedContexts({
 											...current,

@@ -42,8 +42,9 @@ function openModelLimits(storage: PluginStorage, namespace: string): ModelLimits
 		const keeps = Object.keys(limits).length > 0;
 		if (!previous && !keeps) return;
 		const next = keeps ? { ...others, [aiProviderId]: { ...limits } } : others;
-		providers = next;
+		// Persist first: a failed write must not leave the cache ahead of disk.
 		store.set({ aiProviders: next });
+		providers = next;
 	};
 	return {
 		get: (aiProviderId, modelId) => providers[aiProviderId]?.[modelId],

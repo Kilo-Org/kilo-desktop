@@ -74,4 +74,32 @@ describe("derived limits", () => {
 
 		expect(openDerivedLimits(storage).contexts.get("vllm", "qwen")).toBe(65_536);
 	});
+
+	it("leaves the cache in step with disk when a write fails", () => {
+		let failNext = false;
+		const saved: Record<string, unknown> = { aiProviders: {} };
+		const storage = {
+			dir: "/tmp/kilo",
+			kv: () => ({
+				snapshot: () => ({ ...saved }),
+				get: (name: string) => saved[name],
+				set: (patch: Record<string, unknown>) => {
+					if (failNext) throw new Error("storage write failed");
+					Object.assign(saved, patch);
+					return { ...saved };
+				},
+				clear: () => undefined,
+			}),
+		} as unknown as PluginStorage;
+		const limits = openDerivedLimits(storage).contexts;
+		limits.record("vllm", { qwen: 65_536 });
+
+		failNext = true;
+		expect(() => limits.record("vllm", { llama: 32_768 })).toThrow("storage write failed");
+
+		// The failed write didn't land, so neither the cache nor disk shows it.
+		expect(limits.get("vllm", "llama")).toBeUndefined();
+		expect(limits.get("vllm", "qwen")).toBe(65_536);
+		expect(saved.aiProviders).toEqual({ vllm: { qwen: 65_536 } });
+	});
 });

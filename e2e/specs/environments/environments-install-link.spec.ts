@@ -8,7 +8,8 @@ test.describe("Conda Environments install links", () => {
 		await appShellPage.verifyShellIsLoaded();
 	});
 
-	test.afterEach(async ({ settingsPage }) => {
+	test.afterEach(async ({ environmentsPage, settingsPage }) => {
+		await environmentsPage.dismissImportErrorToastsIfVisible();
 		await settingsPage.returnToAppIfOpen();
 	});
 
@@ -44,6 +45,31 @@ test.describe("Conda Environments install links", () => {
 		await environmentsPage.selectLocalPackageChannel();
 		await environmentsPage.installPreselectedPackage(packageActions.packageName);
 		await environmentsPage.verifyPackageInstalled(packageActions.packageName);
+	});
+
+	test("verify an invalid install link shows an error toast instead of the dialog", async ({
+		environmentsPage,
+	}) => {
+		await environmentsPage.sendInstallLink({});
+		await environmentsPage.verifyInvalidInstallLinkToast();
+	});
+
+	test("verify a newer install link replaces an open link flow", async ({ environmentsPage }) => {
+		await environmentsPage.openInstallLink({
+			packageName: packageActions.packageName,
+			version: packageActions.packageVersion,
+		});
+		await environmentsPage.verifyInstallLinkTargetStep(
+			`${packageActions.packageName}=${packageActions.packageVersion}`,
+		);
+		await environmentsPage.sendInstallLink({
+			packageName: environmentsData.packageEdges.conflictPackage,
+			version: environmentsData.packageEdges.conflictPackageVersion,
+		});
+		await environmentsPage.verifyInstallLinkTargetStep(
+			`${environmentsData.packageEdges.conflictPackage}=${environmentsData.packageEdges.conflictPackageVersion}`,
+		);
+		await environmentsPage.cancelInstallLink();
 	});
 
 	test("verify an install link can create a new environment with its package", async ({

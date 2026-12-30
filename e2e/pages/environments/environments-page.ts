@@ -246,6 +246,13 @@ export class EnvironmentsPage {
 		getLocatorByTestId(`environments-conda-add-pkg-checkbox-${name}`);
 	private readonly addPackageSelectedItem = (name: string) =>
 		getLocatorByTestId("environments-conda-add-pkg-selected-item").filter({ hasText: name });
+	private readonly addPackagePreviewError = () =>
+		getLocatorByTestId("environments-conda-add-pkg-preview-error");
+	private readonly updateBackupCheckbox = () =>
+		getLocatorByTestId("environments-conda-update-confirm-backup-check");
+	private readonly updateBackupName = () =>
+		getLocatorByTestId("environments-conda-update-confirm-backup-name");
+	private readonly detailViewMenu = () => getLocatorByTestId("environments-conda-detail-view-menu");
 	private readonly updateDialog = () =>
 		getLocatorByTestId("environments-conda-update-confirm-dialog");
 	private readonly updatePreview = () =>
@@ -774,6 +781,40 @@ export class EnvironmentsPage {
 		});
 	}
 
+	/** Searches the Add Package dialog and selects a candidate without installing it. */
+	async selectAddPackageCandidate(environmentName: string, packageName: string): Promise<void> {
+		await this.openAddPackageDialog(environmentName);
+		await this.selectLocalPackageChannel();
+		await fill(this.addPackageSearch(), packageName);
+		const row = this.addPackageRow(packageName);
+		await expectElementToBeVisible(row, {
+			message: `Search should find "${packageName}" in the local channel`,
+			timeout: environmentsData.packageTimeoutMs,
+		});
+		await click(this.addPackageRowName(packageName));
+	}
+
+	/** A conflicting solve shows the preview error card, keeps Install locked, and retries. */
+	async verifyAddPackagePreviewError(): Promise<void> {
+		const card = this.addPackagePreviewError();
+		await expectElementToBeVisible(card, {
+			message: "A conflicting solve should show the dependency preview error",
+			timeout: environmentsData.packageTimeoutMs,
+		});
+		await expectElementToBeDisabled(this.addPackageInstall(), {
+			message: "Install should stay disabled while the solver preview fails",
+		});
+		await click(card.getByRole("button", { name: "Try again" }));
+		await expectElementToBeVisible(card, {
+			message: "Retrying a conflicting solve should show the preview error again",
+			timeout: environmentsData.packageTimeoutMs,
+		});
+		await expectElementToBeDisabled(this.addPackageInstall(), {
+			message: "Install should stay disabled after the failed retry",
+		});
+		await this.cancelAddPackageDialog();
+	}
+
 	/** Installs the local channel's package through the Add Package dialog. */
 	async addPackage(environmentName: string, packageName: string): Promise<void> {
 		await this.openAddPackageDialog(environmentName);
@@ -1101,6 +1142,25 @@ export class EnvironmentsPage {
 		targetVersion: string,
 	): Promise<void> {
 		await click(this.environmentDetailUpdateAll());
+		await this.verifyUpdateDialog(packageName, installedVersion, targetVersion);
+	}
+
+	/** Opens the update dialog from a package row's Update… action. */
+	async openRowUpdateDialog(
+		packageName: string,
+		installedVersion: string,
+		targetVersion: string,
+	): Promise<void> {
+		await click(this.detailPackageActions(packageName));
+		await click(getLocatorByRole("menuitem", { name: /^Update…$/ }));
+		await this.verifyUpdateDialog(packageName, installedVersion, targetVersion);
+	}
+
+	private async verifyUpdateDialog(
+		packageName: string,
+		installedVersion: string,
+		targetVersion: string,
+	): Promise<void> {
 		const dialog = this.updateDialog();
 		await expectElementToBeVisible(dialog, "Update should open the update confirmation dialog");
 		await expectElementToContainText(dialog, "Update 1 package", {
@@ -1122,6 +1182,63 @@ export class EnvironmentsPage {
 		});
 		await expectElementToBeEnabled(this.updateConfirm(), {
 			message: "Update should enable once the preview resolves without errors",
+		});
+	}
+
+	/** Enables backup in the open update dialog and submits Back up and update. */
+	async updateWithBackup(backupName: string): Promise<void> {
+		await click(this.updateBackupCheckbox());
+		const input = this.updateBackupName();
+		await expectElementToBeVisible(input, {
+			message: "Enabling backup should reveal the backup name field",
+		});
+		await fill(input, backupName);
+		await expectElementToContainText(this.updateConfirm(), "Back up and update", {
+			message: "The submit action should say Back up and update",
+		});
+		await expectElementToBeEnabled(this.updateConfirm(), {
+			message: "A valid unused backup name should keep Back up and update enabled",
+		});
+		await click(this.updateConfirm());
+		await expectElementToBeHidden(
+			this.updateDialog(),
+			"Confirming a backup update should close the dialog",
+		);
+	}
+
+	/** Row Update… is disabled when the package has no newer version. */
+	async verifyRowUpdateDisabled(packageName: string): Promise<void> {
+		await click(this.detailPackageActions(packageName));
+		const item = getLocatorByRole("menuitem", { name: /^Update…$/ });
+		await expectElementToBeVisible(item, {
+			message: "The row actions menu should offer Update…",
+		});
+		await expectElementToBeDisabled(item, {
+			message: `Update… should be disabled for up-to-date "${packageName}"`,
+		});
+		await pressPageKeyboard("Escape");
+	}
+
+	/** The detail view menu's updatable-only filter hides packages with no update. */
+	async filterPackagesWithUpdates(updatableName: string, nonUpdatableName: string): Promise<void> {
+		await expectElementToBeVisible(this.detailPackageUpgradeBadge(updatableName), {
+			message: `"${updatableName}" should show an update-available badge before filtering`,
+			timeout: environmentsData.packageTimeoutMs,
+		});
+		await click(this.detailViewMenu());
+		const filter = getLocatorByRole("menuitemcheckbox", {
+			name: "Only packages with updates",
+		});
+		await expectElementToBeVisible(filter, {
+			message: "The view menu should offer the updatable-only filter",
+		});
+		await click(filter);
+		await pressPageKeyboard("Escape");
+		await expectElementToBeVisible(this.detailPackageRow(updatableName), {
+			message: `The updatable-only filter should keep "${updatableName}" visible`,
+		});
+		await expectElementToBeHidden(this.detailPackageRow(nonUpdatableName), {
+			message: `The updatable-only filter should hide "${nonUpdatableName}"`,
 		});
 	}
 
@@ -1369,22 +1486,42 @@ export class EnvironmentsPage {
 		});
 	}
 
-	/** Opens an install link's dialog through the app's deep-link channel. */
-	async openInstallLink(params: { packageName: string; version?: string }): Promise<void> {
+	/** Emits an install link through the app's deep-link channel and returns its URL. */
+	async sendInstallLink(params: { packageName?: string; version?: string }): Promise<void> {
 		const url = new URL("kilo-desktop://packages/install");
-		url.searchParams.set("package", params.packageName);
+		if (params.packageName) url.searchParams.set("package", params.packageName);
 		if (params.version) url.searchParams.set("version", params.version);
 		url.searchParams.set("source", "dot-org");
 		// Electron delivers custom-protocol URLs as an app `open-url` event on macOS.
 		await this.electronApp.evaluate(({ app }, deepLink) => {
 			app.emit("open-url", { preventDefault: () => undefined }, deepLink);
 		}, url.toString());
+	}
+
+	/** Opens an install link's dialog through the app's deep-link channel. */
+	async openInstallLink(params: { packageName: string; version?: string }): Promise<void> {
+		await this.sendInstallLink(params);
 		// The install-link hook mounts only once Kilo sign-in and conda readiness resolve, so use
 		// the page's settled budget instead of the dialog assertion's default timeout.
 		await this.waitForEnvironmentsLoaded();
 		await expectElementToBeVisible(
 			this.installLinkDialog(),
-			`Opening "${url.toString()}" should show the install link dialog`,
+			`Opening the install link for "${params.packageName}" should show its dialog`,
+		);
+	}
+
+	/** An install link missing its package shows the invalid-link toast, not the dialog. */
+	async verifyInvalidInstallLinkToast(): Promise<void> {
+		await expectElementToBeVisible(
+			getLocatorByText(environmentsData.installLink.invalidMessage, { exact: true }),
+			{
+				message: "An invalid install link should show an error toast",
+				timeout: environmentsData.settledTimeoutMs,
+			},
+		);
+		await expectElementToBeHidden(
+			this.installLinkDialog(),
+			"An invalid install link should not open the install dialog",
 		);
 	}
 

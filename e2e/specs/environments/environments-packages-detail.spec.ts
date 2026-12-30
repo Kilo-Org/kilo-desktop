@@ -2,7 +2,7 @@ import { test } from "../../fixtures/environments.js";
 import { environmentsData } from "../../testdata/environments.js";
 import { CONDA_ENVIRONMENTS_SECTION } from "../../testdata/settings.js";
 
-const { packageActions, packageDetail } = environmentsData;
+const { packageActions, packageDetail, packageEdges } = environmentsData;
 
 test.describe("Conda Environments packages", () => {
 	test.beforeEach(async ({ appShellPage, settingsPage, environmentsPage }) => {
@@ -112,6 +112,49 @@ test.describe("Conda Environments packages", () => {
 		await environmentsPage.verifyPackageUpdated(
 			packageActions.packageName,
 			packageActions.packageVersion,
+		);
+	});
+
+	test("verify a conflicting package preview shows the solver error and can be retried", async ({
+		environmentsPage,
+	}) => {
+		await environmentsPage.selectAddPackageCandidate(
+			environmentsData.seededEnvName,
+			packageEdges.conflictPackage,
+		);
+		await environmentsPage.verifyAddPackagePreviewError();
+	});
+
+	test("verify a package can be updated from its row's Update… action", async ({
+		environmentsPage,
+	}) => {
+		await environmentsPage.openEnvironment(packageEdges.rowUpdateEnvName);
+		await environmentsPage.openRowUpdateDialog(
+			packageActions.packageName,
+			packageDetail.updateInstalledVersion,
+			packageActions.packageVersion,
+		);
+		await environmentsPage.confirmUpdate();
+		await environmentsPage.verifyPackageUpdated(
+			packageActions.packageName,
+			packageActions.packageVersion,
+		);
+	});
+
+	test("verify an up-to-date package disables its row Update… action", async ({
+		environmentsPage,
+	}) => {
+		await environmentsPage.openEnvironment(packageDetail.envName);
+		await environmentsPage.verifyRowUpdateDisabled(packageActions.packageName);
+	});
+
+	test("verify the updatable-only filter hides packages without updates", async ({
+		environmentsPage,
+	}) => {
+		await environmentsPage.openEnvironment(packageEdges.filterUpgradableEnvName);
+		await environmentsPage.filterPackagesWithUpdates(
+			packageActions.packageName,
+			packageEdges.filterNonUpgradableName,
 		);
 	});
 });

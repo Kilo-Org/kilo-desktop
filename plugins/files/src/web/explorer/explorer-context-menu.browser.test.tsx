@@ -20,8 +20,6 @@ import type { FileMethods } from "../files.js";
 const files = (overrides: Partial<FileMethods> = {}): Partial<FileMethods> => ({
 	list: async () => ({ paths: ["src/", "src/index.ts", "README.md"], truncated: false }),
 	gitStatus: async () => null,
-	listExternalEditors: async () => ({ editors: ["vscode", "cursor"] }),
-	openExternalEditor: async () => ({ opened: true }),
 	rename: async ({ relativePath, newName }) => ({
 		relativePath: [...relativePath.split("/").slice(0, -1), newName].join("/"),
 	}),
@@ -34,6 +32,7 @@ async function renderExplorer(
 	options: Omit<FilesHostOptions, "files"> = {},
 ) {
 	const host = await bootFilesHost({
+		externalEditors: { list: async () => ({ editors: ["vscode", "cursor"] }) },
 		...options,
 		files: files(overrides),
 		panes: [filesPane("explorer"), ...(options.panes ?? [])],
@@ -179,8 +178,11 @@ describe("the explorer's context menu", () => {
 	});
 
 	it("opens a file or a folder in a chosen editor", async () => {
-		const openExternalEditor = vi.fn(async () => ({ opened: true as const }));
-		await renderExplorer({ openExternalEditor });
+		const open = vi.fn(async () => ({ opened: true as const }));
+		await renderExplorer(
+			{},
+			{ externalEditors: { list: async () => ({ editors: ["vscode", "cursor"] }), open } },
+		);
 
 		await rightClick("src/");
 		await expect.element(menuItem("open")).toBeVisible();
@@ -189,7 +191,7 @@ describe("the explorer's context menu", () => {
 		await menuItem("open-with-cursor").click();
 
 		await vi.waitFor(() =>
-			expect(openExternalEditor).toHaveBeenCalledWith({
+			expect(open).toHaveBeenCalledWith({
 				workspaceDirectory: "/workspace",
 				relativePath: "src",
 				editor: "cursor",

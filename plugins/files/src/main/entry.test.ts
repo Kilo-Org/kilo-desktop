@@ -87,29 +87,6 @@ describe("kilo.files/files in main", () => {
 			}),
 		).resolves.toMatchObject({ status: "conflict" });
 	});
-
-	it("lists and launches external editors for files inside the folder", async () => {
-		const { files, workspace, editorLauncher } = await boot();
-
-		await expect(files.methods.listExternalEditors(undefined)).resolves.toEqual({
-			editors: ["cursor", "vscode"],
-		});
-		await expect(
-			files.methods.openExternalEditor({
-				workspaceDirectory: workspace,
-				relativePath: "hello.txt",
-				editor: "vscode",
-			}),
-		).resolves.toEqual({ opened: true });
-		expect(editorLauncher.open).toHaveBeenCalledWith("vscode", path.join(workspace, "hello.txt"));
-		await expect(
-			files.methods.openExternalEditor({
-				workspaceDirectory: workspace,
-				relativePath: "../outside.txt",
-				editor: "vscode",
-			}),
-		).rejects.toMatchObject({ code: "VALIDATION" });
-	});
 });
 
 describe("git status decorations through kilo.work-sessions/vcs", () => {
@@ -358,14 +335,14 @@ describe("kilo.files in main without the plugins below it", () => {
 	it("activates with no errors or warnings of its own without kilo.work-sessions and kilo.core", async () => {
 		const { logger, warnings, errors } = recordingLogger();
 
-		const { kernel, files, workspace } = await boot({
+		const { kernel, files, externalEditors, workspace } = await boot({
 			withoutWorkSessions: true,
 			withoutCore: true,
 			logger,
 		});
 
 		expect(kernel.kernelSdk.extensions.list(Tool)).toEqual([]);
-		await expect(files.methods.listExternalEditors(undefined)).resolves.toEqual({
+		await expect(externalEditors.methods.list(undefined)).resolves.toEqual({
 			editors: ["cursor", "vscode"],
 		});
 		await expect(files.methods.gitStatus({ workspaceDirectory: workspace })).rejects.toMatchObject({

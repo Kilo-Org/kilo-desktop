@@ -452,8 +452,11 @@ export class FilesService {
 		return this.options.gitStatus(root).catch(() => null);
 	}
 
-	/** A file or folder inside the workspace, symlinks resolved (what an external editor opens). */
-	async resolveEntryPath(workspaceDirectory: string, relativePath: string): Promise<string> {
+	/** A file or folder inside the workspace, symlinks resolved. */
+	private async resolveEntryPath(
+		workspaceDirectory: string,
+		relativePath: string,
+	): Promise<string> {
 		if (!validRelativePath(relativePath)) {
 			throw new KernelError("VALIDATION", "File path must stay within the workspace.");
 		}

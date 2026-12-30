@@ -259,8 +259,6 @@ describe("Sift adapter (real @nteract/sift)", () => {
 				truncated: false,
 				revision: "a".repeat(64),
 			}),
-			listExternalEditors: async () => ({ editors: [] }),
-			openExternalEditor: async () => ({ opened: true }),
 			rename: async ({ relativePath }) => ({ relativePath }),
 			open: async ({ path }) => ({
 				paneId: "pane_opened",

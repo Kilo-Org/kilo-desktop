@@ -18,6 +18,7 @@ import {
 	type FilesHostOptions,
 	type Folder,
 } from "../test/files-host.js";
+import type { ExternalEditorMethods } from "./external-editors/external-editor-list.js";
 import type { FileMethods } from "./files.js";
 
 interface ViewProps {
@@ -92,6 +93,7 @@ async function renderView(
 	const { width = 900, ...hostOptions } = options;
 	const host = await bootFilesHost({
 		files,
+		externalEditors: editors(),
 		folders: foldersOf(props),
 		panes: [paneOf(props)],
 		...hostOptions,
@@ -115,6 +117,7 @@ async function renderExplorerAndFilePane(
 	const explorer = paneOf({ instanceId: "files-explorer", title: "Files", ...explorerProps });
 	const host = await bootFilesHost({
 		files,
+		externalEditors: editors(),
 		folders: foldersOf(filePaneProps),
 		panes: [explorer, paneOf(filePaneProps)],
 		activePaneId: filePaneProps.instanceId ?? PANE_ID,
@@ -126,6 +129,12 @@ async function renderExplorerAndFilePane(
 		rerenderFilePane: (next: ViewProps) => rerenderWith(host, result, next, 900, explorer.id),
 	};
 }
+
+const editors = (overrides: Partial<ExternalEditorMethods> = {}): ExternalEditorMethods => ({
+	list: async () => ({ editors: ["cursor", "vscode"] }),
+	open: async () => ({ opened: true }),
+	...overrides,
+});
 
 const handlers = (): FileMethods => ({
 	list: async () => ({
@@ -142,8 +151,6 @@ const handlers = (): FileMethods => ({
 		truncated: false,
 		revision: "a".repeat(64),
 	}),
-	listExternalEditors: async () => ({ editors: ["cursor", "vscode"] }),
-	openExternalEditor: async () => ({ opened: true }),
 	rename: async ({ relativePath, newName }) => ({
 		relativePath: [...relativePath.split("/").slice(0, -1), newName].join("/"),
 	}),
@@ -413,15 +420,16 @@ describe("FilesView", () => {
 		);
 		const service = handlers();
 		const list = vi.fn(service.list);
-		const listExternalEditors = vi.fn(service.listExternalEditors);
+		const listEditors = vi.fn(editors().list);
 		const view = await renderView(
-			{ ...service, list, listExternalEditors, read },
+			{ ...service, list, read },
 			{
 				metadata: {
 					workspaceDirectory: "/workspace",
 					relativePath: "docs/readme.md",
 				},
 			},
+			{ externalEditors: editors({ list: listEditors }) },
 		);
 
 		await vi.waitFor(() => expect(read).toHaveBeenCalledOnce());
@@ -438,7 +446,7 @@ describe("FilesView", () => {
 			truncated: false,
 			revision: "a".repeat(64),
 		});
-		await vi.waitFor(() => expect(listExternalEditors).toHaveBeenCalledOnce());
+		await vi.waitFor(() => expect(listEditors).toHaveBeenCalledOnce());
 		expect(list).not.toHaveBeenCalled();
 
 		await view.rerenderView({
@@ -456,7 +464,7 @@ describe("FilesView", () => {
 		});
 		expect(document.querySelector('[data-qa-id="files-tree"]')).toBeNull();
 		expect(list).not.toHaveBeenCalled();
-		expect(listExternalEditors).toHaveBeenCalledOnce();
+		expect(listEditors).toHaveBeenCalledOnce();
 	});
 
 	it("scrolls to and places the caret at a requested source location", async () => {
@@ -1259,16 +1267,16 @@ describe("FilesView", () => {
 	});
 
 	it("opens the selected file in an available external editor and remembers the choice", async () => {
-		const openExternalEditor = vi.fn<FileMethods["openExternalEditor"]>(async () => ({
-			opened: true,
-		}));
-		await renderView({ ...handlers(), openExternalEditor }, filePane("src/index.ts"));
+		const open = vi.fn<ExternalEditorMethods["open"]>(async () => ({ opened: true }));
+		await renderView(handlers(), filePane("src/index.ts"), {
+			externalEditors: editors({ open }),
+		});
 
 		await page.getByTestId("files-external-editor-menu").click();
 		await page.getByRole("menuitem", { name: "VS Code" }).click();
 
 		await vi.waitFor(() =>
-			expect(openExternalEditor).toHaveBeenCalledWith({
+			expect(open).toHaveBeenCalledWith({
 				workspaceDirectory: "/workspace",
 				relativePath: "src/index.ts",
 				editor: "vscode",
@@ -1302,11 +1310,10 @@ describe("FilesView", () => {
 		});
 
 		it("offers the file manager when no editor is installed", async () => {
-			const host = await renderView(
-				{ ...handlers(), listExternalEditors: async () => ({ editors: [] }) },
-				filePane("src/index.ts"),
-				{ desktop: true },
-			);
+			const host = await renderView(handlers(), filePane("src/index.ts"), {
+				desktop: true,
+				externalEditors: editors({ list: async () => ({ editors: [] }) }),
+			});
 
 			await page.getByTestId("files-external-editor-menu").click();
 			await expect.element(page.getByTestId("files-external-editor-file-manager")).toBeVisible();
@@ -1350,17 +1357,17 @@ describe("FilesView", () => {
 	});
 
 	it("opens a file in the default preferred editor", async () => {
-		const openExternalEditor = vi.fn<FileMethods["openExternalEditor"]>(async () => ({
-			opened: true,
-		}));
-		await renderView({ ...handlers(), openExternalEditor }, filePane("src/index.ts"));
+		const open = vi.fn<ExternalEditorMethods["open"]>(async () => ({ opened: true }));
+		await renderView(handlers(), filePane("src/index.ts"), {
+			externalEditors: editors({ open }),
+		});
 
 		const openButton = page.getByTestId("files-open-external-editor");
 		await expect.element(openButton).toBeEnabled();
 
 		await openButton.click();
 		await vi.waitFor(() =>
-			expect(openExternalEditor).toHaveBeenCalledWith({
+			expect(open).toHaveBeenCalledWith({
 				workspaceDirectory: "/workspace",
 				relativePath: "src/index.ts",
 				editor: "cursor",
@@ -1407,15 +1414,13 @@ describe("FilesView", () => {
 	});
 
 	it("shows an inline error when an external editor cannot be opened", async () => {
-		await renderView(
-			{
-				...handlers(),
-				openExternalEditor: async () => {
+		await renderView(handlers(), filePane("src/index.ts"), {
+			externalEditors: editors({
+				open: async () => {
 					throw new Error("VS Code could not be launched");
 				},
-			},
-			filePane("src/index.ts"),
-		);
+			}),
+		});
 
 		await page.getByTestId("files-external-editor-menu").click();
 		await page.getByRole("menuitem", { name: "VS Code" }).click();
@@ -1426,13 +1431,9 @@ describe("FilesView", () => {
 	});
 
 	it("uses the file-operation fallback for a non-Error launch rejection", async () => {
-		await renderView(
-			{
-				...handlers(),
-				openExternalEditor: async () => Promise.reject("launch failed"),
-			},
-			filePane("src/index.ts"),
-		);
+		await renderView(handlers(), filePane("src/index.ts"), {
+			externalEditors: editors({ open: async () => Promise.reject("launch failed") }),
+		});
 
 		await page.getByTestId("files-open-external-editor").click();
 
@@ -1450,13 +1451,9 @@ describe("FilesView", () => {
 	});
 
 	it("explains when no external editors are installed", async () => {
-		await renderView(
-			{
-				...handlers(),
-				listExternalEditors: async () => ({ editors: [] }),
-			},
-			filePane("src/index.ts"),
-		);
+		await renderView(handlers(), filePane("src/index.ts"), {
+			externalEditors: editors({ list: async () => ({ editors: [] }) }),
+		});
 		await expect.element(page.getByTestId("files-open-external-editor")).toBeDisabled();
 
 		await page.getByTestId("files-external-editor-menu").click();
@@ -1465,12 +1462,17 @@ describe("FilesView", () => {
 	});
 
 	it("surfaces external editor discovery failures", async () => {
-		await renderView({
-			...handlers(),
-			listExternalEditors: async () => {
-				throw new Error("Editor discovery failed");
+		await renderView(
+			handlers(),
+			{},
+			{
+				externalEditors: editors({
+					list: async () => {
+						throw new Error("Editor discovery failed");
+					},
+				}),
 			},
-		});
+		);
 
 		await expect
 			.element(page.getByTestId("files-external-editor-error"))

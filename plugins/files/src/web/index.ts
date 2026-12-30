@@ -4,9 +4,10 @@ import {
 	PaneKind,
 	Panes,
 	WorkSessionNavigation,
+	Files,
 } from "@kilo-desktop/plugin-work-sessions/contracts";
 
-import { Files, FILES_PANE_KIND, filePanePath, OpenFiles } from "../contracts/index.js";
+import { FILES_PANE_KIND, filePanePath, OpenFiles } from "../contracts/index.js";
 import { OpenDocuments } from "./open-documents.js";
 import { createFilesQueryClient } from "./files.js";
 import { FilesTabIcon } from "./file-icons/FilesTabIcon.js";

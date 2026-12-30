@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
-import type { Pane } from "@kilo-desktop/plugin-work-sessions/contracts";
+import type { Pane, FileReadResult } from "@kilo-desktop/plugin-work-sessions/contracts";
 
 import { OpenFiles } from "../../contracts/index.js";
-import type { FileReadResult, OpenFile } from "../../contracts/models.js";
+import type { OpenFile } from "../../contracts/models.js";
 import { FILE_ENTITY } from "../../contracts/panes.js";
 import {
 	bootFilesHost,
@@ -19,7 +19,7 @@ import type { FileMethods } from "../files.js";
 
 const files = (overrides: Partial<FileMethods> = {}): Partial<FileMethods> => ({
 	list: async () => ({ paths: ["src/", "src/index.ts", "README.md"], truncated: false }),
-	gitStatus: async () => null,
+	vcsStatus: async () => null,
 	rename: async ({ relativePath, newName }) => ({
 		relativePath: [...relativePath.split("/").slice(0, -1), newName].join("/"),
 	}),

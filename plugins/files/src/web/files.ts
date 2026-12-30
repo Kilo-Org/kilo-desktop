@@ -2,7 +2,7 @@ import { QueryClient } from "@tanstack/react-query";
 
 import type { DomainObjectHandle } from "@kilo-desktop/kernel";
 
-import type { Files } from "../contracts/index.js";
+import type { Files } from "@kilo-desktop/plugin-work-sessions/contracts";
 
 export type FilesHandle = DomainObjectHandle<typeof Files>;
 export type FileMethods = FilesHandle["methods"];

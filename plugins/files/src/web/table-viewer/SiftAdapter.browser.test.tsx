@@ -260,14 +260,9 @@ describe("Sift adapter (real @nteract/sift)", () => {
 				revision: "a".repeat(64),
 			}),
 			rename: async ({ relativePath }) => ({ relativePath }),
-			open: async ({ path }) => ({
-				paneId: "pane_opened",
-				workspaceDirectory: "/workspace",
-				relativePath: path,
-			}),
 			trash: async () => ({ trashed: true }),
 			write: async () => ({ status: "saved", revision: "b".repeat(64) }),
-			gitStatus: async () => null,
+			vcsStatus: async () => null,
 		};
 		const host = await bootFilesHost({
 			files: handlers,

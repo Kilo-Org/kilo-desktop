@@ -15,7 +15,12 @@ import { useEffect, useRef, useState } from "react";
 
 import { KernelTelemetry } from "@kilo-desktop/kernel";
 import { useDomainObject, useDomainObjectState } from "@kilo-desktop/kernel/web";
-import { Panes, type Pane } from "@kilo-desktop/plugin-work-sessions/contracts";
+import {
+	Panes,
+	type Pane,
+	Files,
+	type FileReadResult,
+} from "@kilo-desktop/plugin-work-sessions/contracts";
 import { FindScope } from "@kilo-desktop/ui/components/find-bar";
 import { MediaViewer, type LightboxItem } from "@kilo-desktop/ui/components/media-lightbox";
 import { Toggle } from "@kilo-desktop/ui/components/toggle";
@@ -42,8 +47,7 @@ import {
 } from "@kilo-desktop/ui/components/empty";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@kilo-desktop/ui/components/tooltip";
 
-import { Files, FILES_TELEMETRY_EVENTS } from "../contracts/index.js";
-import type { FileReadResult } from "../contracts/models.js";
+import { FILES_TELEMETRY_EVENTS } from "../contracts/index.js";
 import {
 	absoluteFilePath,
 	FILE_ENTITY,
@@ -541,7 +545,7 @@ function FilesViewContent({
 	const gitStatusQuery = useQuery({
 		queryKey: gitStatusQueryKey,
 		queryFn: () =>
-			files?.methods.gitStatus({ workspaceDirectory: workspaceListDirectory }) ??
+			files?.methods.vcsStatus({ workspaceDirectory: workspaceListDirectory }) ??
 			filesUnavailable(),
 		enabled: shouldLoadWorkspaceList,
 		// Events missed while unmounted must not hide behind staleTime when the

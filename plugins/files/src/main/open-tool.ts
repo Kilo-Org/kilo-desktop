@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { PluginSdk } from "@kilo-desktop/kernel";
 import { defineTool, Tool, type ToolCallContext } from "@kilo-desktop/plugin-core/contracts";
 
-import { Files, OPEN_FILE_TOOL_ID } from "../contracts";
+import { OPEN_FILE_TOOL_ID, OpenFiles } from "../contracts";
 
 const NO_CALLER_SESSION =
 	"Opening files requires an originating Kilo chat session; visual focus is never used to pick the chat.";
@@ -20,7 +20,7 @@ const openFileInput = z.object({
 });
 
 /**
- * `open` (`desktop_files_open`): `files.open` for the calling chat's work
+ * `open` (`desktop_files_open`): `open-files.open` for the calling chat's work
  * session, which comes from trusted caller context, never visual focus.
  */
 export function implementOpenTool(sdk: PluginSdk): void {
@@ -37,9 +37,9 @@ export function implementOpenTool(sdk: PluginSdk): void {
 			run: async ({ path, line, column }, context: ToolCallContext) => {
 				const { workSessionId } = context;
 				if (!workSessionId) throw new Error(NO_CALLER_SESSION);
-				const files = sdk.domainObjects.get(Files);
-				if (!files) throw new Error(FILES_UNAVAILABLE);
-				const { paneId, workspaceDirectory, relativePath } = await files.methods.open({
+				const openFiles = sdk.domainObjects.get(OpenFiles);
+				if (!openFiles) throw new Error(FILES_UNAVAILABLE);
+				const { paneId, workspaceDirectory, relativePath } = await openFiles.methods.open({
 					workSessionId,
 					path,
 					line,

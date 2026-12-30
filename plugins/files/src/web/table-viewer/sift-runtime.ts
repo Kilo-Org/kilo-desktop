@@ -1,6 +1,6 @@
 import type { ComponentType } from "react";
 
-import type { BinaryTableFormat } from "../../contracts/models.js";
+import type { BinaryTableFormat } from "@kilo-desktop/plugin-work-sessions/contracts";
 import type { CsvDelimiter } from "./table-format.js";
 
 /**

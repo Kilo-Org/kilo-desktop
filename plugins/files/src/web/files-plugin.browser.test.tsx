@@ -42,7 +42,7 @@ const files = (overrides: Partial<FileMethods> = {}): Partial<FileMethods> => ({
 		revision: "a".repeat(64),
 	}),
 	write: async () => ({ status: "saved", revision: "b".repeat(64) }),
-	gitStatus: async () => null,
+	vcsStatus: async () => null,
 	...overrides,
 });
 

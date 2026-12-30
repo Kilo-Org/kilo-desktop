@@ -29,10 +29,11 @@
 		"kernel/notifications": "optional",
 		"kernel/keybindings": "optional",
 		"kernel/os": "optional",
-		"kernel/system": "optional"
+		"kernel/system": "optional",
+		"kernel/trash": "optional"
 	},
 	"permissions": {
-		"host": ["dialogs", "windows", "notifications", "clipboard", "os"]
+		"host": ["dialogs", "windows", "notifications", "clipboard", "os", "trash"]
 	},
 	"contextKeys": [
 		{
@@ -104,6 +105,11 @@
 			"id": "file-watcher",
 			"home": "main",
 			"description": "Watched workspace folders and the file changes in them."
+		},
+		{
+			"id": "files",
+			"home": "main",
+			"description": "The files and folders inside workspace folders, and what can be done with them."
 		},
 		{
 			"id": "work-sessions",

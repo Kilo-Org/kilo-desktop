@@ -1,9 +1,9 @@
 // Boots kilo.files' main entry on a real main kernel, with stand-ins under
 // the real manifests: kilo.core (only its `tool` point) and
-// kilo.work-sessions (workspaces, work sessions and panes in memory), plus a
-// `kilo.work-sessions/vcs` contribution when a status is scripted. Either
+// kilo.work-sessions (workspaces, work sessions and panes in memory, and which
+// files exist on disk). Either
 // stand-in can be left out to check kilo.files works without it.
-import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -11,36 +11,34 @@ import { vi } from "vitest";
 
 import {
 	definePlugin,
+	KernelError,
 	type DomainObjectProvider,
 	type KernelLogger,
 	type PluginEntry,
 } from "@kilo-desktop/kernel";
 import { createMainKernel, type MainKernel } from "@kilo-desktop/kernel/main";
-import { createMemoryStorage, createTestHost, testPlugin } from "@kilo-desktop/kernel/testing";
+import { createMemoryStorage, createTestHost } from "@kilo-desktop/kernel/testing";
 import coreManifest from "@kilo-desktop/plugin-core/plugin.json";
 import { CORE_DEFINITIONS, Tool, type ToolCallContext } from "@kilo-desktop/plugin-core/contracts";
 import workSessionsManifest from "@kilo-desktop/plugin-work-sessions/plugin.json";
 import {
 	EMPTY_WORK_SESSION_PANES,
+	Files,
 	Panes,
-	Vcs,
 	WORK_SESSIONS_DEFINITIONS,
 	WorkSessions,
 	Workspaces,
 	type Pane,
-	type VcsFileChange,
-	type VcsImplementation,
-	type VcsStatus,
 	type WorkSession,
 } from "@kilo-desktop/plugin-work-sessions/contracts";
 
 import manifest from "../../plugin.json";
 import {
 	ExternalEditors,
-	Files,
 	FILES_DEFINITIONS,
 	FILES_PLUGIN_ID,
 	OPEN_FILE_TOOL_ID,
+	OpenFiles,
 } from "../contracts";
 import { FILES_PANE_KIND } from "../contracts/panes";
 import { createFilesMainEntry } from "./entry";
@@ -88,12 +86,6 @@ export function workSession(id: string, patch: Partial<WorkSession> = {}): WorkS
 	};
 }
 
-export const vcsStatus = (files: readonly VcsFileChange[]): VcsStatus => ({
-	exists: true,
-	workingDirectory: { files },
-	doConflictedFilesExist: false,
-});
-
 export interface BootOptions {
 	/** Leaves kilo.work-sessions out entirely. */
 	readonly withoutWorkSessions?: boolean;
@@ -103,7 +95,6 @@ export interface BootOptions {
 	readonly withoutWorkspaces?: boolean;
 	readonly denyFolders?: boolean;
 	readonly withoutPanes?: boolean;
-	readonly vcsStatus?: VcsImplementation["status"];
 	readonly workSessions?: readonly WorkSession[];
 	readonly logger?: KernelLogger;
 }
@@ -173,6 +164,33 @@ function fakeWorkSessions(
 					},
 				}));
 			}
+			sdk.domainObjects.provide(Files, () => ({
+				initialState: {},
+				methods: {
+					list: unused,
+					listFiles: unused,
+					resolveFileLink: unused,
+					existingPaths: async ({ workspaceDirectory, relativePaths }) => {
+						if (options.denyFolders) {
+							throw new KernelError("VALIDATION", "Workspace directory is not registered.");
+						}
+						const files = await Promise.all(
+							relativePaths.map((relativePath) =>
+								stat(path.join(workspaceDirectory, relativePath)).then(
+									(entry) => (entry.isFile() ? [relativePath] : []),
+									() => [],
+								),
+							),
+						);
+						return { paths: files.flat() };
+					},
+					read: unused,
+					write: unused,
+					vcsStatus: unused,
+					rename: unused,
+					trash: unused,
+				},
+			}));
 			sdk.domainObjects.provide(WorkSessions, () => ({
 				initialState: { workSessions: [...(options.workSessions ?? [workSession("s1")])] },
 				methods: {
@@ -247,17 +265,6 @@ function fakeWorkSessions(
 	};
 }
 
-function vcsContribution(status: VcsImplementation["status"]) {
-	return testPlugin("test.vcs", {
-		manifest: { contributes: { extensions: { "kilo.work-sessions/vcs": [{ id: "git" }] } } },
-		entry: {
-			register: (sdk) => {
-				sdk.extensions.implement(Vcs, "git", { status } as unknown as VcsImplementation);
-			},
-		},
-	});
-}
-
 /** kilo.files' main entry with its stand-ins; external editors are `cursor` and `vscode`. */
 export async function bootFilesMain(options: BootOptions = {}) {
 	const { workspace, docs, root } = await workspaceOnDisk();
@@ -283,7 +290,6 @@ export async function bootFilesMain(options: BootOptions = {}) {
 						},
 					]),
 			...(options.withoutWorkSessions ? [] : [workSessions.registration]),
-			...(options.vcsStatus ? [vcsContribution(options.vcsStatus)] : []),
 			{
 				manifest,
 				definitions: FILES_DEFINITIONS,
@@ -296,7 +302,7 @@ export async function bootFilesMain(options: BootOptions = {}) {
 	kernels.push(kernel);
 	await kernel.start();
 
-	const files = kernel.kernelSdk.domainObjects.get(Files)!;
+	const openFiles = kernel.kernelSdk.domainObjects.get(OpenFiles)!;
 	const externalEditors = kernel.kernelSdk.domainObjects.get(ExternalEditors)!;
 	const tool = kernel.kernelSdk.extensions
 		.list(Tool)
@@ -318,7 +324,7 @@ export async function bootFilesMain(options: BootOptions = {}) {
 		root,
 		workspace,
 		docs,
-		files,
+		openFiles,
 		externalEditors,
 		tool,
 		callTool,

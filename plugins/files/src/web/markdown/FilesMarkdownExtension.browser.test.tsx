@@ -12,10 +12,10 @@ import {
 	ResourceAction,
 	singleResource,
 	type ResourceActionTarget,
+	type FileLinkResolution,
 } from "@kilo-desktop/plugin-work-sessions/contracts";
 import { MarkdownAnchor, MarkdownContent } from "@kilo-desktop/ui/components/markdown-content";
 
-import type { FileLinkResolution } from "../../contracts/models.js";
 import { FILE_ENTITY, FILES_PANE_KIND } from "../../contracts/panes.js";
 import {
 	bootFilesHost,
@@ -108,7 +108,7 @@ describe("kilo.files' markdown extension", () => {
 		await vi.waitFor(() =>
 			expect(host.openedObjects).toEqual([opened("notebooks/analysis.ipynb")]),
 		);
-		expect(host.updates).toEqual([]);
+		expect(host.updates.filter(({ metadata }) => metadata)).toEqual([]);
 		expect(existingPaths).not.toHaveBeenCalled();
 	});
 

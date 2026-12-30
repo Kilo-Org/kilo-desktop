@@ -2,7 +2,7 @@ import { z } from "zod";
 
 import { defineDomainObject, method } from "@kilo-desktop/kernel";
 
-import { fileInputSchema } from "./models";
+import { fileInputSchema } from "@kilo-desktop/plugin-work-sessions/contracts";
 
 export const EXTERNAL_EDITORS = [
 	{ id: "cursor", label: "Cursor", commands: ["cursor"] },

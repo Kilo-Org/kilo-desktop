@@ -104,6 +104,8 @@ export interface ChatHostOptions {
 	readonly withoutAgent?: boolean;
 	/** Fails chat creation with this message. */
 	readonly createError?: string;
+	/** Holds each first-send chat creation until it settles, as a server call still in flight does. */
+	readonly holdCreateChat?: Promise<unknown>;
 	/** kilo.core's account; signed in by default, null leaves it out. */
 	readonly identity?: AccountState | null;
 	/** kilo.core's models; `TEST_MODELS` by default, null leaves them out. */
@@ -182,6 +184,7 @@ export async function renderAgentPane(options: ChatHostOptions = {}) {
 			},
 		},
 		...(options.unavailableFolderIds ? { unavailableFolderIds: options.unavailableFolderIds } : {}),
+		...(options.holdCreateChat ? { holdCreateChat: options.holdCreateChat } : {}),
 	});
 	const core = fakeCore({
 		server,

@@ -874,6 +874,28 @@ describe("tab context menu", () => {
 		expect(state().activePaneId).toBe("a");
 	});
 
+	it("does not overwrite a title changed while the rename dialog is open", async () => {
+		rename.mockClear();
+		const { host, state } = await renderPanes({ panes: arranged([["a"]], "a") });
+		await openTabMenu("a");
+		await page.getByTestId("pane-tab-menu-rename").click();
+		const input = page.getByTestId("pane-rename-input");
+		await expect.element(input).toHaveValue("a");
+		await host.renderer.kernelSdk.domainObjects.get(Panes)!.methods.update({
+			workSessionId: SESSION.id,
+			paneId: "a",
+			title: "Changed elsewhere",
+		});
+		await expect
+			.element(page.getByTestId("chat-pane-tab-a"))
+			.toHaveTextContent("Changed elsewhere");
+		await expect.element(input).toHaveFocus();
+		await userEvent.keyboard("{Enter}");
+		await expect.element(input).not.toBeInTheDocument();
+		expect(rename).not.toHaveBeenCalled();
+		expect(state().panes[0]!.title).toBe("Changed elsewhere");
+	});
+
 	it("opens on a tab without showing it, and closes that tab", async () => {
 		const { state, calls } = await renderPanes({ panes: arranged([["a", "b"]], "a") });
 		await expect.element(page.getByTestId("terminal-a")).toBeVisible();

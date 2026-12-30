@@ -166,6 +166,20 @@ function AgentPane({
 			thread.stopCreating();
 			throw error;
 		}
+		const renamedTitle = latest.current.draftTitle;
+		if (renamedTitle && renamedTitle !== current.draftTitle) {
+			try {
+				await chats?.methods.rename({ id: chat.id, title: renamedTitle });
+			} catch (error) {
+				console.error("[kilo.chat] Could not apply the draft name to its chat", error);
+				toast.error("Could not save the chat name", {
+					description:
+						error instanceof Error && error.message
+							? error.message
+							: "The chat kept its default name.",
+				});
+			}
+		}
 		thread.created(chat.id);
 		// kilo.work-sessions lists the chat in the work session on its own
 		// (it is stamped with it), so retry transient pane-update failures here

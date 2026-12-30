@@ -96,6 +96,29 @@ describe("a draft agent pane", () => {
 		await vi.waitFor(() => expect(agent.title!.get(pane())).toBe("Final review"));
 	});
 
+	it("applies a draft name chosen while its first chat is being created", async () => {
+		let finishCreate!: () => void;
+		const holdCreateChat = new Promise<void>((resolve) => {
+			finishCreate = resolve;
+		});
+		const host = await renderChat({ holdCreateChat });
+		const pane = () => host.panes().panes[0]!;
+		const agent = host.host.renderer.extensions
+			.list(PaneKind)
+			.find((kind) => kind.key === pane().kind)!.implementation!;
+		await send("Check the changes");
+		await vi.waitFor(() => expect(host.sessions.calls.createChat).toHaveBeenCalledOnce());
+		await agent.rename!.save("wses_1", pane(), "Final review");
+		await vi.waitFor(() => expect(pane().title).toBe("Final review"));
+		finishCreate();
+		await promptsTo(host.server, "ses_new_1");
+		expect(host.agent.calls.rename).toHaveBeenCalledWith({
+			id: "ses_new_1",
+			title: "Final review",
+		});
+		await vi.waitFor(() => expect(agent.title!.get(pane())).toBe("Final review"));
+	});
+
 	it("opens as a chat with messages will look: composer docked at the bottom, focused", async () => {
 		await renderChat();
 

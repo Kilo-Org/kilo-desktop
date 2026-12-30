@@ -21,13 +21,14 @@ export function RenamePaneDialog({
 	save: (title: string) => Promise<void>;
 	close: () => void;
 }) {
-	const [value, setValue] = useState(initialTitle);
+	const [startingTitle] = useState(initialTitle);
+	const [value, setValue] = useState(startingTitle);
 	const [saving, setSaving] = useState(false);
 	const [error, setError] = useState<string>();
 	const name = value.trim();
 	const submit = async () => {
 		if (!name || saving) return;
-		if (name === initialTitle) return close();
+		if (name === startingTitle) return close();
 		setSaving(true);
 		setError(undefined);
 		try {

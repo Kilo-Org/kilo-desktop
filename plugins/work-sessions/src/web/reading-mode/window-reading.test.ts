@@ -1,15 +1,13 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import type { PluginSdk } from "@kilo-desktop/kernel";
 
 import type { ReadablePane } from "../../contracts";
 import { WindowReading } from "./window-reading";
 
-/** A window with only these domain objects, by id; every other lookup is null. */
-const window = (domainObjects: Record<string, unknown> = {}) =>
-	new WindowReading({
-		domainObjects: { get: ({ id }: { id: string }) => domainObjects[id] ?? null },
-	} as unknown as PluginSdk);
+/** A window with no other plugins: every lookup is null. */
+const window = () =>
+	new WindowReading({ domainObjects: { get: () => null } } as unknown as PluginSdk);
 
 const doc: ReadablePane = {
 	available: () => true,
@@ -35,24 +33,21 @@ describe("WindowReading", () => {
 	});
 
 	it("records a visit only when one starts, and one however often it is asked for", async () => {
-		const recordFocusEntered = vi.fn(async () => null);
-		const reading = window({
-			"kilo.shell/reading-usage": {
-				getState: () => ({ focusVisits: 0, lastFocusEnteredAt: null, lastFocusExit: null }),
-				methods: { recordFocusEntered },
-			},
-		});
+		const setItem = vi.fn();
+		vi.stubGlobal("localStorage", { getItem: () => null, setItem });
+		onTestFinished(() => void vi.unstubAllGlobals());
+		const reading = window();
 		const pane = { workSessionId: "a", paneId: "pane_1" };
 		const enter = () => reading.enter(pane, { kind: "doc", block: 0 }, "rail");
 		const stop = reading.paneReading("a", "pane_1").offer(doc);
 		stop();
 
 		await expect(enter()).resolves.toBe(false);
-		expect(recordFocusEntered).not.toHaveBeenCalled();
+		expect(setItem).not.toHaveBeenCalled();
 
 		reading.paneReading("a", "pane_1").offer(doc);
 		await expect(Promise.all([enter(), enter()])).resolves.toEqual([true, true]);
-		expect(recordFocusEntered).toHaveBeenCalledOnce();
+		expect(setItem).toHaveBeenCalledOnce();
 	});
 
 	it("keeps a pane's handle while the pane exists, and forgets it after", () => {

@@ -1,7 +1,9 @@
 import { mainHost, type KvStore, type PluginSdk } from "@kilo-desktop/kernel";
+import { DEFAULT_READING_SETTINGS } from "@kilo-desktop/ui/lib/reading/settings";
 
 import type { WorkSession, WorkSessionPanes, Workspace } from "../../contracts/model";
 import type { LayoutPresetsState } from "../../contracts/ui/layout-presets";
+import type { ReadingPreferencesState } from "../../contracts/ui/reading-preferences";
 
 /**
  * The kv namespaces kilo.work-sessions keeps in its storage folder, one per
@@ -38,6 +40,12 @@ export interface PersistedLayoutPresets extends Record<string, unknown>, LayoutP
 	importedFromOrigin: boolean;
 }
 
+export interface PersistedReadingPreferences
+	extends Record<string, unknown>, ReadingPreferencesState {
+	/** When the last daily telemetry snapshot was sent. */
+	lastSnapshotAt: number | null;
+}
+
 /** One-time moves that happened in this storage folder. */
 export interface PersistedAdoption extends Record<string, unknown> {
 	/** The kv namespaces filled from a predecessor's storage (or found to have nothing to adopt). */
@@ -58,6 +66,7 @@ export const NEW_FOLDER_LOCATION_NAMESPACE = "new-folder-location";
 export const WORK_SESSIONS_NAMESPACE = "work-sessions";
 export const PANES_NAMESPACE = "panes";
 export const LAYOUT_PRESETS_NAMESPACE = "layout-presets";
+export const READING_PREFERENCES_NAMESPACE = "reading-preferences";
 export const ADOPTION_NAMESPACE = "adoption";
 
 export function workspacesStore(sdk: PluginSdk): KvStore<PersistedWorkspaces> {
@@ -102,6 +111,18 @@ export function layoutPresetsStore(sdk: PluginSdk): KvStore<PersistedLayoutPrese
 	return mainHost(sdk).storage.kv<PersistedLayoutPresets>({
 		namespace: LAYOUT_PRESETS_NAMESPACE,
 		defaults: { presets: [], defaultPresetId: null, importedFromOrigin: false },
+	});
+}
+
+export function readingPreferencesStore(sdk: PluginSdk): KvStore<PersistedReadingPreferences> {
+	return mainHost(sdk).storage.kv<PersistedReadingPreferences>({
+		namespace: READING_PREFERENCES_NAMESPACE,
+		defaults: {
+			settings: DEFAULT_READING_SETTINGS,
+			presets: [],
+			activePresetId: null,
+			lastSnapshotAt: null,
+		},
 	});
 }
 

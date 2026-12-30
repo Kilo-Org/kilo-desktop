@@ -163,6 +163,7 @@ function contributionSdkOrNull(
 
 interface BoundaryProps {
 	readonly onError: (error: unknown) => void;
+	readonly fallback: ((retry: () => void) => ReactNode) | undefined;
 	readonly children: ReactNode;
 }
 
@@ -177,25 +178,32 @@ class ContributionBoundary extends Component<BoundaryProps, { readonly failed: b
 		this.props.onError(error);
 	}
 
+	readonly #retry = (): void => this.setState({ failed: false });
+
 	override render(): ReactNode {
-		return this.state.failed ? null : this.props.children;
+		if (!this.state.failed) return this.props.children;
+		return this.props.fallback?.(this.#retry) ?? null;
 	}
 }
 
 /**
  * Renders a contribution's component inside its plugin's sdk context and an
  * error boundary. A crash is reported to the registry, so an exclusive point
- * falls back to its next candidate.
+ * falls back to its next candidate. A crashed contribution renders nothing
+ * unless the host passes a `fallback`, whose `retry` mounts it again.
  */
 export function RenderContribution<TProps extends object>({
 	contribution,
 	props,
 	select,
+	fallback,
 }: {
 	readonly contribution: Contribution;
 	readonly props?: TProps;
 	/** Picks the component out of an implementation object (defaults to the implementation itself). */
 	readonly select?: (implementation: never) => ComponentType<TProps> | undefined;
+	/** Shown in place of a contribution that crashed. */
+	readonly fallback?: (retry: () => void) => ReactNode;
 }) {
 	const kernel = useKernel();
 	const ContributedComponent = (
@@ -208,6 +216,7 @@ export function RenderContribution<TProps extends object>({
 	return (
 		<ContributionBoundary
 			key={contribution.key}
+			fallback={fallback}
 			onError={(error) => {
 				kernel.kernelSdk.logger.error(`Contribution "${contribution.key}" crashed`, error);
 				kernel.extensions.reportFailure(

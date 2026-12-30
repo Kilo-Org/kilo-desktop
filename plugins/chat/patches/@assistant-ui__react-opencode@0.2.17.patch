@@ -136,10 +136,10 @@ index 6ccaa3d..d771176 100644
  //# sourceMappingURL=OpenCodeThreadController.d.ts.map
 \ No newline at end of file
 diff --git a/dist/OpenCodeThreadController.js b/dist/OpenCodeThreadController.js
-index 81f121b..9062774 100644
+index 81f121b..552da5c 100644
 --- a/dist/OpenCodeThreadController.js
 +++ b/dist/OpenCodeThreadController.js
-@@ -103,13 +103,56 @@ const isSupportedDelta = (state, messageId, partId, field) => {
+@@ -103,13 +103,72 @@ const isSupportedDelta = (state, messageId, partId, field) => {
  	if (!part) return false;
  	return field === "text" && (part.type === "text" || part.type === "reasoning");
  };
@@ -180,6 +180,23 @@ index 81f121b..9062774 100644
 +	}
 +	return lists;
 +};
++/*
++ * The shared event stream outlives the threads listening to it, so it holds
++ * them weakly. A thread something still shows or keeps (a hidden `<Activity>`
++ * keeps its registry) goes on applying its events with no listeners; one whose
++ * runtime is gone is freed with its transcript and subagent threads, even
++ * mid-run, and its subscription ends with the next event.
++ * `onEvent` must reach the thread only through its argument.
++ */
++const subscribeWeakly = (source, thread, onEvent) => {
++	const ref = new WeakRef(thread);
++	const unsubscribe = source.subscribe((event) => {
++		const held = ref.deref();
++		if (held) onEvent(held, event);
++		else unsubscribe();
++	});
++	return unsubscribe;
++};
  var OpenCodeThreadController = class OpenCodeThreadController {
  	state;
  	listeners = /* @__PURE__ */ new Set();
@@ -187,7 +204,6 @@ index 81f121b..9062774 100644
  	unsubscribeFromEvents = null;
 +	stopStaleWatch = null;
 +	stale = false;
-+	disposed = false;
  	loadPromise = null;
 -	reconnectSyncToken = 0;
 +	historyEpoch = 0;
@@ -197,7 +213,7 @@ index 81f121b..9062774 100644
  	childControllersById = /* @__PURE__ */ new Map();
  	childSessionIdByPartId = /* @__PURE__ */ new Map();
  	ancestorSessionIds;
-@@ -158,9 +201,13 @@ var OpenCodeThreadController = class OpenCodeThreadController {
+@@ -158,9 +217,13 @@ var OpenCodeThreadController = class OpenCodeThreadController {
  	}
  	discard() {
  		this.loadPromise = null;
@@ -212,7 +228,7 @@ index 81f121b..9062774 100644
  		for (const entry of this.childControllersById.values()) {
  			entry.unsubscribe?.();
  			entry.controller.discard();
-@@ -230,6 +277,7 @@ var OpenCodeThreadController = class OpenCodeThreadController {
+@@ -230,6 +293,7 @@ var OpenCodeThreadController = class OpenCodeThreadController {
  	syncChildSessionIndex(event) {
  		switch (event.type) {
  			case "history.loaded":
@@ -220,17 +236,17 @@ index 81f121b..9062774 100644
  			case "message.removed":
  				this.rebuildChildSessionIndex();
  				break;
-@@ -242,8 +290,24 @@ var OpenCodeThreadController = class OpenCodeThreadController {
+@@ -242,24 +306,41 @@ var OpenCodeThreadController = class OpenCodeThreadController {
  			default: break;
  		}
  	}
 +	watchForStaleness(applied) {
-+		if (this.stopStaleWatch) return;
-+		this.stopStaleWatch = this.getEventSource().subscribe((event) => {
++		if (this.stopStaleWatch || this.stale) return;
++		this.stopStaleWatch = subscribeWeakly(this.getEventSource(), this, (thread, event) => {
 +			if (event === applied) return;
-+			if (event.type !== "stream.reconnected" && event.sessionId !== this.sessionId) return;
-+			this.stale = true;
-+			this.stopWatchingForStaleness();
++			if (event.type !== "stream.reconnected" && event.sessionId !== thread.sessionId) return;
++			thread.stale = true;
++			thread.stopWatchingForStaleness();
 +		});
 +	}
 +	stopWatchingForStaleness() {
@@ -239,17 +255,21 @@ index 81f121b..9062774 100644
 +	}
  	ensureEventSubscription() {
  		if (this.unsubscribeFromEvents) return;
+-		this.unsubscribeFromEvents = this.getEventSource().subscribe((event) => {
 +		this.stopWatchingForStaleness();
 +		if (this.stale && this.state.loadState.type === "ready") this.refreshInBackground();
 +		this.stale = false;
- 		this.unsubscribeFromEvents = this.getEventSource().subscribe((event) => {
++		this.unsubscribeFromEvents = subscribeWeakly(this.getEventSource(), this, (thread, event) => {
  			if (event.type === "stream.reconnected") {
- 				this.handleStreamReconnect();
-@@ -251,15 +315,16 @@ var OpenCodeThreadController = class OpenCodeThreadController {
+-				this.handleStreamReconnect();
++				thread.handleStreamReconnect();
+ 				return;
  			}
- 			if (event.sessionId !== this.sessionId) return;
- 			this.handleServerEvent(event);
-+			this.detachFromEventsIfUnobserved(event);
+-			if (event.sessionId !== this.sessionId) return;
+-			this.handleServerEvent(event);
++			if (event.sessionId !== thread.sessionId) return;
++			thread.handleServerEvent(event);
++			thread.detachFromEventsIfUnobserved(event);
  		});
 -	}
 -	handleStreamReconnect() {
@@ -270,7 +290,7 @@ index 81f121b..9062774 100644
  			if (status) this.dispatch({
  				type: "session.status",
  				status
-@@ -269,24 +334,42 @@ var OpenCodeThreadController = class OpenCodeThreadController {
+@@ -269,24 +350,42 @@ var OpenCodeThreadController = class OpenCodeThreadController {
  				sessionId: this.sessionId
  			});
  		});
@@ -319,19 +339,12 @@ index 81f121b..9062774 100644
  				this.dispatch({
  					type: "question.asked",
  					request
-@@ -295,38 +378,68 @@ var OpenCodeThreadController = class OpenCodeThreadController {
+@@ -295,10 +394,20 @@ var OpenCodeThreadController = class OpenCodeThreadController {
  		});
  	}
  	dispose() {
-+		this.disposed = true;
 +		this.listeners.clear();
-+		this.stopWatchingForStaleness();
-+		if (isThreadRunning(this.state)) return;
- 		this.unsubscribeFromEvents?.();
- 		this.unsubscribeFromEvents = null;
-+		this.stopWatchingForStaleness();
- 		this.detachChildControllers();
--		this.listeners.clear();
++		this.detachFromEventsIfUnobserved();
 +	}
 +	/** Still applying its session's events: listened to, or running without listeners. */
 +	isAttachedToEvents() {
@@ -340,19 +353,15 @@ index 81f121b..9062774 100644
 +	detachFromEventsIfUnobserved(applied) {
 +		if (this.listeners.size > 0) return;
 +		if (this.unsubscribeFromEvents && isThreadRunning(this.state)) return;
-+		this.unsubscribeFromEvents?.();
-+		this.unsubscribeFromEvents = null;
-+		this.detachChildControllers();
-+		if (!this.disposed) this.watchForStaleness(applied);
+ 		this.unsubscribeFromEvents?.();
+ 		this.unsubscribeFromEvents = null;
+ 		this.detachChildControllers();
+-		this.listeners.clear();
++		this.watchForStaleness(applied);
  	}
  	getState = () => {
  		return this.state;
- 	};
- 	subscribe = (listener) => {
- 		const wasDetached = this.listeners.size === 0;
-+		this.disposed = false;
- 		this.listeners.add(listener);
- 		this.ensureEventSubscription();
+@@ -310,23 +419,36 @@ var OpenCodeThreadController = class OpenCodeThreadController {
  		if (wasDetached) for (const [sessionId, entry] of this.childControllersById) this.attachChildController(sessionId, entry);
  		return () => {
  			this.listeners.delete(listener);
@@ -397,7 +406,7 @@ index 81f121b..9062774 100644
  		}).catch((error) => {
  			if (this.loadPromise !== request) throw error;
  			this.dispatch({
-@@ -343,6 +456,32 @@ var OpenCodeThreadController = class OpenCodeThreadController {
+@@ -343,6 +465,32 @@ var OpenCodeThreadController = class OpenCodeThreadController {
  	refresh() {
  		return this.load(true);
  	}
@@ -430,7 +439,7 @@ index 81f121b..9062774 100644
  	createPendingMessage(message) {
  		const parts = flattenMessageParts(message);
  		return {
-@@ -358,6 +497,7 @@ var OpenCodeThreadController = class OpenCodeThreadController {
+@@ -358,6 +506,7 @@ var OpenCodeThreadController = class OpenCodeThreadController {
  		};
  	}
  	async promptMessage(message, pending, options) {
@@ -438,7 +447,7 @@ index 81f121b..9062774 100644
  		this.dispatch({ type: "run.started" });
  		try {
  			await this.client.session.promptAsync({
-@@ -424,10 +564,13 @@ var OpenCodeThreadController = class OpenCodeThreadController {
+@@ -424,10 +573,13 @@ var OpenCodeThreadController = class OpenCodeThreadController {
  	async revert(messageId) {
  		this.dispatch({ type: "run.reverting" });
  		try {
@@ -453,7 +462,7 @@ index 81f121b..9062774 100644
  		} catch (error) {
  			this.dispatch({
  				type: "run.failed",
-@@ -437,7 +580,16 @@ var OpenCodeThreadController = class OpenCodeThreadController {
+@@ -437,7 +589,16 @@ var OpenCodeThreadController = class OpenCodeThreadController {
  		}
  	}
  	async unrevert() {
@@ -471,7 +480,7 @@ index 81f121b..9062774 100644
  	}
  	async fork(messageId) {
  		const response = await this.client.session.fork({
-@@ -450,7 +602,8 @@ var OpenCodeThreadController = class OpenCodeThreadController {
+@@ -450,7 +611,8 @@ var OpenCodeThreadController = class OpenCodeThreadController {
  	async replyToPermission(permissionId, response) {
  		await this.client.permission.reply({
  			requestID: permissionId,
@@ -481,7 +490,7 @@ index 81f121b..9062774 100644
  		}, OPEN_CODE_REQUEST_OPTIONS);
  		this.dispatch({
  			type: "permission.replied",
-@@ -516,7 +669,7 @@ var OpenCodeThreadController = class OpenCodeThreadController {
+@@ -516,7 +678,7 @@ var OpenCodeThreadController = class OpenCodeThreadController {
  			case "session.error":
  				if (event.properties.error !== void 0) {
  					this.dispatch({
@@ -490,7 +499,7 @@ index 81f121b..9062774 100644
  						error: event.properties.error
  					});
  					return;
-@@ -621,6 +774,9 @@ var OpenCodeThreadController = class OpenCodeThreadController {
+@@ -621,6 +783,9 @@ var OpenCodeThreadController = class OpenCodeThreadController {
  		});
  	}
  	dispatch(event) {
@@ -500,7 +509,7 @@ index 81f121b..9062774 100644
  		const nextState = reduceOpenCodeThreadState(this.state, event);
  		if (nextState === this.state) return;
  		this.state = nextState;
-@@ -629,6 +785,6 @@ var OpenCodeThreadController = class OpenCodeThreadController {
+@@ -629,6 +794,6 @@ var OpenCodeThreadController = class OpenCodeThreadController {
  	}
  };
  //#endregion
@@ -2724,10 +2733,10 @@ index 4acaaa7..8576332 100644
          }
          if (abortController.signal.aborted || this.stopped) {
 diff --git a/src/OpenCodeThreadController.ts b/src/OpenCodeThreadController.ts
-index 5ebfe4f..c17a186 100644
+index 5ebfe4f..7f3b6d2 100644
 --- a/src/OpenCodeThreadController.ts
 +++ b/src/OpenCodeThreadController.ts
-@@ -216,13 +216,112 @@ const isSupportedDelta = (
+@@ -216,13 +216,131 @@ const isSupportedDelta = (
    );
  };
  
@@ -2799,6 +2808,28 @@ index 5ebfe4f..c17a186 100644
 +  return lists;
 +};
 +
++/*
++ * The shared event stream outlives the threads listening to it, so it holds
++ * them weakly. A thread something still shows or keeps (a hidden `<Activity>`
++ * keeps its registry) goes on applying its events with no listeners; one whose
++ * runtime is gone is freed with its transcript and subagent threads, even
++ * mid-run, and its subscription ends with the next event.
++ * `onEvent` must reach the thread only through its argument.
++ */
++const subscribeWeakly = <T extends object>(
++  source: ReturnType<OpenCodeEventSourceProvider>,
++  thread: T,
++  onEvent: (thread: T, event: OpenCodeServerEvent) => void,
++): (() => void) => {
++  const ref = new WeakRef(thread);
++  const unsubscribe = source.subscribe((event) => {
++    const held = ref.deref();
++    if (held) onEvent(held, event);
++    else unsubscribe();
++  });
++  return unsubscribe;
++};
++
  export class OpenCodeThreadController implements OpenCodeThreadControllerLike {
    private state: OpenCodeThreadState;
    private readonly listeners = new Set<() => void>();
@@ -2813,9 +2844,6 @@ index 5ebfe4f..c17a186 100644
 +   */
 +  private stopStaleWatch: (() => void) | null = null;
 +  private stale = false;
-+  // Set by `dispose` until a listener returns: a disposed thread whose run
-+  // ends lets go of the event source entirely, as no one can read `stale`.
-+  private disposed = false;
 +  /*
 +   * A running thread keeps applying its session's events after its last
 +   * listener leaves (and after `dispose`), and only lets go once its run ends.
@@ -2841,7 +2869,7 @@ index 5ebfe4f..c17a186 100644
    private readonly childControllersById = new Map<
      string,
      ChildControllerEntry
-@@ -304,9 +403,13 @@ export class OpenCodeThreadController implements OpenCodeThreadControllerLike {
+@@ -304,9 +422,13 @@ export class OpenCodeThreadController implements OpenCodeThreadControllerLike {
  
    private discard() {
      this.loadPromise = null;
@@ -2856,7 +2884,7 @@ index 5ebfe4f..c17a186 100644
      for (const entry of this.childControllersById.values()) {
        entry.unsubscribe?.();
        entry.controller.discard();
-@@ -403,6 +506,7 @@ export class OpenCodeThreadController implements OpenCodeThreadControllerLike {
+@@ -403,6 +525,7 @@ export class OpenCodeThreadController implements OpenCodeThreadControllerLike {
    private syncChildSessionIndex(event: OpenCodeStateEvent) {
      switch (event.type) {
        case "history.loaded":
@@ -2864,24 +2892,24 @@ index 5ebfe4f..c17a186 100644
        case "message.removed":
          this.rebuildChildSessionIndex();
          break;
-@@ -417,8 +521,35 @@ export class OpenCodeThreadController implements OpenCodeThreadControllerLike {
+@@ -417,74 +540,137 @@ export class OpenCodeThreadController implements OpenCodeThreadControllerLike {
      }
    }
  
 +  // `applied` is the event being handled when the watch starts: a source may
 +  // deliver it to a listener added during its delivery.
 +  private watchForStaleness(applied?: OpenCodeServerEvent) {
-+    if (this.stopStaleWatch) return;
-+    this.stopStaleWatch = this.getEventSource().subscribe((event) => {
++    if (this.stopStaleWatch || this.stale) return;
++    this.stopStaleWatch = subscribeWeakly(this.getEventSource(), this, (thread, event) => {
 +      if (event === applied) return;
 +      if (
 +        event.type !== STREAM_RECONNECTED_EVENT_TYPE &&
-+        event.sessionId !== this.sessionId
++        event.sessionId !== thread.sessionId
 +      ) {
 +        return;
 +      }
-+      this.stale = true;
-+      this.stopWatchingForStaleness();
++      thread.stale = true;
++      thread.stopWatchingForStaleness();
 +    });
 +  }
 +
@@ -2898,13 +2926,18 @@ index 5ebfe4f..c17a186 100644
 +    }
 +    this.stale = false;
  
-     this.unsubscribeFromEvents = this.getEventSource().subscribe((event) => {
+-    this.unsubscribeFromEvents = this.getEventSource().subscribe((event) => {
++    this.unsubscribeFromEvents = subscribeWeakly(this.getEventSource(), this, (thread, event) => {
        if (event.type === STREAM_RECONNECTED_EVENT_TYPE) {
-@@ -427,64 +558,106 @@ export class OpenCodeThreadController implements OpenCodeThreadControllerLike {
+-        this.handleStreamReconnect();
++        thread.handleStreamReconnect();
+         return;
        }
-       if (event.sessionId !== this.sessionId) return;
-       this.handleServerEvent(event);
-+      this.detachFromEventsIfUnobserved(event);
+-      if (event.sessionId !== this.sessionId) return;
+-      this.handleServerEvent(event);
++      if (event.sessionId !== thread.sessionId) return;
++      thread.handleServerEvent(event);
++      thread.detachFromEventsIfUnobserved(event);
      });
 +    // Status only arrives as live events; any missed while unsubscribed (never
 +    // opened, thread switched away, reload mid-run) must be fetched.
@@ -3018,15 +3051,8 @@ index 5ebfe4f..c17a186 100644
    }
  
    public dispose() {
-+    this.disposed = true;
 +    this.listeners.clear();
-+    this.stopWatchingForStaleness();
-+    if (isThreadRunning(this.state)) return;
-     this.unsubscribeFromEvents?.();
-     this.unsubscribeFromEvents = null;
-+    this.stopWatchingForStaleness();
-     this.detachChildControllers();
--    this.listeners.clear();
++    this.detachFromEventsIfUnobserved();
 +  }
 +
 +  /** Still applying its session's events: listened to, or running without listeners. */
@@ -3037,22 +3063,15 @@ index 5ebfe4f..c17a186 100644
 +  private detachFromEventsIfUnobserved(applied?: OpenCodeServerEvent) {
 +    if (this.listeners.size > 0) return;
 +    if (this.unsubscribeFromEvents && isThreadRunning(this.state)) return;
-+    this.unsubscribeFromEvents?.();
-+    this.unsubscribeFromEvents = null;
-+    this.detachChildControllers();
-+    if (!this.disposed) this.watchForStaleness(applied);
+     this.unsubscribeFromEvents?.();
+     this.unsubscribeFromEvents = null;
+     this.detachChildControllers();
+-    this.listeners.clear();
++    this.watchForStaleness(applied);
    }
  
    public getState = () => {
-@@ -493,6 +666,7 @@ export class OpenCodeThreadController implements OpenCodeThreadControllerLike {
- 
-   public subscribe = (listener: () => void) => {
-     const wasDetached = this.listeners.size === 0;
-+    this.disposed = false;
-     this.listeners.add(listener);
-     this.ensureEventSubscription();
-     if (wasDetached) {
-@@ -503,11 +677,7 @@ export class OpenCodeThreadController implements OpenCodeThreadControllerLike {
+@@ -503,11 +689,7 @@ export class OpenCodeThreadController implements OpenCodeThreadControllerLike {
  
      return () => {
        this.listeners.delete(listener);
@@ -3065,7 +3084,7 @@ index 5ebfe4f..c17a186 100644
      };
    };
  
-@@ -515,6 +685,7 @@ export class OpenCodeThreadController implements OpenCodeThreadControllerLike {
+@@ -515,6 +697,7 @@ export class OpenCodeThreadController implements OpenCodeThreadControllerLike {
      if (this.loadPromise && !force) return this.loadPromise;
  
      this.dispatch({ type: "history.loading" });
@@ -3073,7 +3092,7 @@ index 5ebfe4f..c17a186 100644
  
      const request = Promise.all([
        this.client.session.get(
-@@ -522,19 +693,36 @@ export class OpenCodeThreadController implements OpenCodeThreadControllerLike {
+@@ -522,19 +705,36 @@ export class OpenCodeThreadController implements OpenCodeThreadControllerLike {
          OPEN_CODE_REQUEST_OPTIONS,
        ),
        this.client.session.messages(
@@ -3116,7 +3135,7 @@ index 5ebfe4f..c17a186 100644
        })
        .catch((error) => {
          if (this.loadPromise !== request) throw error;
-@@ -555,6 +743,33 @@ export class OpenCodeThreadController implements OpenCodeThreadControllerLike {
+@@ -555,6 +755,33 @@ export class OpenCodeThreadController implements OpenCodeThreadControllerLike {
      return this.load(true);
    }
  
@@ -3150,7 +3169,7 @@ index 5ebfe4f..c17a186 100644
    private createPendingMessage(message: AppendMessage): PendingUserMessage {
      const parts = flattenMessageParts(
        message,
-@@ -578,6 +793,11 @@ export class OpenCodeThreadController implements OpenCodeThreadControllerLike {
+@@ -578,6 +805,11 @@ export class OpenCodeThreadController implements OpenCodeThreadControllerLike {
      pending: PendingUserMessage,
      options?: OpenCodeUserMessageOptions,
    ) {
@@ -3162,7 +3181,7 @@ index 5ebfe4f..c17a186 100644
      this.dispatch({ type: "run.started" });
  
      try {
-@@ -675,13 +895,23 @@ export class OpenCodeThreadController implements OpenCodeThreadControllerLike {
+@@ -675,13 +907,23 @@ export class OpenCodeThreadController implements OpenCodeThreadControllerLike {
    public async revert(messageId: string) {
      this.dispatch({ type: "run.reverting" });
      try {
@@ -3187,7 +3206,7 @@ index 5ebfe4f..c17a186 100644
      } catch (error) {
        this.dispatch({ type: "run.failed", error });
        throw error;
-@@ -689,12 +919,23 @@ export class OpenCodeThreadController implements OpenCodeThreadControllerLike {
+@@ -689,12 +931,23 @@ export class OpenCodeThreadController implements OpenCodeThreadControllerLike {
    }
  
    public async unrevert() {
@@ -3217,7 +3236,7 @@ index 5ebfe4f..c17a186 100644
    }
  
    public async fork(messageId: string) {
-@@ -719,6 +960,13 @@ export class OpenCodeThreadController implements OpenCodeThreadControllerLike {
+@@ -719,6 +972,13 @@ export class OpenCodeThreadController implements OpenCodeThreadControllerLike {
        {
          requestID: permissionId,
          reply: response,
@@ -3231,7 +3250,7 @@ index 5ebfe4f..c17a186 100644
        },
        OPEN_CODE_REQUEST_OPTIONS,
      );
-@@ -803,7 +1051,7 @@ export class OpenCodeThreadController implements OpenCodeThreadControllerLike {
+@@ -803,7 +1063,7 @@ export class OpenCodeThreadController implements OpenCodeThreadControllerLike {
        case "session.error":
          if (event.properties.error !== undefined) {
            this.dispatch({
@@ -3240,7 +3259,7 @@ index 5ebfe4f..c17a186 100644
              error: event.properties.error,
            });
            return;
-@@ -963,6 +1211,10 @@ export class OpenCodeThreadController implements OpenCodeThreadControllerLike {
+@@ -963,6 +1223,10 @@ export class OpenCodeThreadController implements OpenCodeThreadControllerLike {
    }
  
    private dispatch(event: Parameters<typeof reduceOpenCodeThreadState>[1]) {

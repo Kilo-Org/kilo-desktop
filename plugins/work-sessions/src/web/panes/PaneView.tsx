@@ -1,9 +1,11 @@
-import { PuzzleIcon } from "lucide-react";
+import { CircleAlertIcon, PuzzleIcon } from "lucide-react";
 import { memo } from "react";
 
 import { RenderContribution } from "@kilo-desktop/kernel/web";
+import { Button } from "@kilo-desktop/ui/components/button";
 import {
 	Empty,
+	EmptyContent,
 	EmptyDescription,
 	EmptyHeader,
 	EmptyMedia,
@@ -33,6 +35,27 @@ function UnavailablePane({ title }: { readonly title: string }) {
 					The plugin that provides this pane isn't installed, or didn't load.
 				</EmptyDescription>
 			</EmptyHeader>
+		</Empty>
+	);
+}
+
+function CrashedPane({ title, onRetry }: { readonly title: string; readonly onRetry: () => void }) {
+	return (
+		<Empty data-qa-id="pane-crashed">
+			<EmptyHeader>
+				<EmptyMedia variant="icon">
+					<CircleAlertIcon />
+				</EmptyMedia>
+				<EmptyTitle>{title} stopped working</EmptyTitle>
+				<EmptyDescription>
+					Something went wrong while showing this pane. Work running in it isn't affected.
+				</EmptyDescription>
+			</EmptyHeader>
+			<EmptyContent>
+				<Button size="sm" variant="outline" onClick={onRetry}>
+					Retry
+				</Button>
+			</EmptyContent>
 		</Empty>
 	);
 }
@@ -74,6 +97,7 @@ export const PaneView = memo(function PaneView({
 			contribution={kind}
 			props={props}
 			select={selectComponent}
+			fallback={(retry) => <CrashedPane title={pane.title} onRetry={retry} />}
 		/>
 	);
 });

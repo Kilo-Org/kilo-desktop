@@ -1,4 +1,4 @@
-import { ReadonlyThreadProvider, useAuiState } from "@assistant-ui/react";
+import { ReadonlyThreadProvider, useAuiState, type ThreadMessage } from "@assistant-ui/react";
 import { BotIcon, CircleAlertIcon } from "lucide-react";
 import type { FC, ReactNode } from "react";
 
@@ -20,8 +20,10 @@ import { useOptionalOpenCodeRuntimeExtras } from "../runtime/use-optional-openco
 import { ReadonlyThread } from "../thread/thread";
 import { TranscriptProviders } from "../thread/transcript-scope";
 import { childSessionIdForToolCall, selectSubagentTranscript } from "./subagent-state";
+import { useThrottledValue } from "./use-throttled-value";
 
 const EMPTY_MESSAGES: readonly never[] = [];
+const TRANSCRIPT_UPDATE_INTERVAL_MS = 100;
 
 export const SubagentIcon: FC<{ className?: string }> = ({ className }) => (
 	<BotIcon className={className} />
@@ -162,9 +164,19 @@ function SubagentTranscript({ childSessionId }: { childSessionId: string | undef
 		);
 	}
 
+	return <LiveTranscript key={childSessionId} messages={transcript.messages} />;
+}
+
+/**
+ * `ReadonlyThreadProvider` hands new messages to its store in an effect, which
+ * renders again. When messages arrive faster than that settles, React hits its
+ * nested-update limit and throws, so they reach it at a bounded rate.
+ */
+function LiveTranscript({ messages }: { messages: readonly ThreadMessage[] }) {
+	const shown = useThrottledValue(messages, TRANSCRIPT_UPDATE_INTERVAL_MS);
 	return (
 		<div className="flex min-h-0 flex-1 flex-col" data-qa-id="subagent-pane-transcript">
-			<ReadonlyThreadProvider messages={transcript.messages}>
+			<ReadonlyThreadProvider messages={shown}>
 				<ReadonlyThread />
 			</ReadonlyThreadProvider>
 		</div>

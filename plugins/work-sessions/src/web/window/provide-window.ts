@@ -17,7 +17,12 @@ import {
 import { requestLauncherFocus } from "../home/launcher-focus";
 import { matchesWorkspaceFocus } from "../shared/workspace-focus";
 import { detachedViewWindows } from "../views/view-windows";
-import { readSavedWindow, writeSavedWindow } from "./saved-window";
+import {
+	readOpenWorkSession,
+	readSavedWindow,
+	writeOpenWorkSession,
+	writeSavedWindow,
+} from "./saved-window";
 
 export interface WindowControls {
 	readonly provider: DomainObjectProvider<typeof WorkSessionsWindow>;
@@ -42,7 +47,8 @@ export interface WindowOptions {
 /**
  * The window's `WorkSessionsWindow`: what it is looking at. Only the
  * workspace focus is remembered (per window, in localStorage); every launch
- * opens on the New Session page with no work session or view shown. Opening
+ * opens on the New Session page with no work session or view shown. Only a
+ * reload of the same window reopens the work session it had open. Opening
  * or closing a work session, or showing a work sessions view, also brings the
  * window back to the home view. Opening a work session the list's workspace
  * focus hides (one started in another workspace from the New Session page, or
@@ -66,7 +72,7 @@ export function provideWorkSessionsWindow(sdk: PluginSdk, options: WindowOptions
 			return {
 				initialState: {
 					...readSavedWindow(windowId),
-					activeWorkSessionId: null,
+					activeWorkSessionId: readOpenWorkSession(windowId),
 					view: null,
 					detachedViews: [],
 				},
@@ -180,6 +186,7 @@ export function provideWorkSessionsWindow(sdk: PluginSdk, options: WindowOptions
 		const next = { ...windowCtx!.state, ...patch };
 		windowCtx!.setState(next);
 		writeSavedWindow(windowId, { focus: next.focus });
+		writeOpenWorkSession(windowId, next.activeWorkSessionId);
 		publishKeys(next);
 	}
 	function viewShown(view: string | null): boolean {

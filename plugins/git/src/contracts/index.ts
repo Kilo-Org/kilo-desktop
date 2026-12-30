@@ -7,10 +7,7 @@ import {
 	type PluginDefinitions,
 } from "@kilo-desktop/kernel";
 
-import { workspaceSchema } from "@kilo-desktop/plugin-work-sessions/contracts";
-
 import {
-	cloneSourceSchema,
 	githubCliStatusSchema,
 	githubRepositoryListingSchema,
 	githubRepositorySchema,
@@ -60,35 +57,6 @@ export const pullRequestContextSchema = z.object({
 	pullRequestTemplate: z.string().nullable(),
 });
 export type PullRequestContext = z.output<typeof pullRequestContextSchema>;
-
-/**
- * Cloning a repository into a new workspace. Unlike `kilo.git/repositories`,
- * its directory is outside every workspace: it makes the workspace. Absent
- * where git can't run (the browser).
- */
-export const Clone = defineDomainObject({
-	id: "kilo.git/clone",
-	home: "main",
-	description: "Cloning a repository into a new workspace.",
-	state: z.object({}),
-	methods: {
-		/**
-		 * Clones `source` into a new folder `<parentPath>/<name>` (which must not
-		 * exist yet) and creates a workspace of it, named `name`, through
-		 * kilo.work-sessions. The clone is removed again when the workspace
-		 * can't be created. BUSINESS while workspaces are absent.
-		 */
-		cloneWorkspace: method(
-			z.object({
-				source: cloneSourceSchema,
-				name: z.string().trim().min(1).max(255),
-				color: z.string().optional(),
-				parentPath: path,
-			}),
-			workspaceSchema,
-		),
-	},
-});
 
 /**
  * Every repository the signed-in GitHub CLI user owns, collaborates on or
@@ -271,7 +239,6 @@ export const GIT_DEFINITIONS: PluginDefinitions = {
 	domainObjects: [
 		Repositories,
 		PullRequests,
-		Clone,
 		GithubRepositories,
 		BranchNamer,
 		WorktreeCleanup,

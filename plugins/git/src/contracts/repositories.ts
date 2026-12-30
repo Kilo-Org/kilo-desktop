@@ -1,9 +1,10 @@
 import { z } from "zod";
 
 import { defineDomainObject, defineEntity, method } from "@kilo-desktop/kernel";
+import { workspaceSchema } from "@kilo-desktop/plugin-work-sessions/contracts";
 
 import { diffModeSchema } from "./changes";
-import { gitBranchesResultSchema, gitWorktreeEntrySchema } from "./models";
+import { cloneSourceSchema, gitBranchesResultSchema, gitWorktreeEntrySchema } from "./models";
 
 const path = z.string().min(1).max(32_768);
 const branchName = z.string().min(1).max(255);
@@ -77,7 +78,8 @@ export type RepositoryEntry = z.output<typeof repositoryEntrySchema>;
  * the folder; a worktree has an entry of its own.
  *
  * The methods run git in any folder inside a workspace folder (VALIDATION
- * otherwise), followed or not. Absent where git can't run (the browser).
+ * otherwise), followed or not; only `clone` works outside them, since it
+ * makes the workspace. Absent where git can't run (the browser).
  */
 export const Repositories = defineDomainObject({
 	id: "kilo.git/repositories",
@@ -111,6 +113,21 @@ export const Repositories = defineDomainObject({
 				mode: diffModeSchema.optional(),
 			}),
 			z.object({ oldContents: z.string().nullable(), newContents: z.string().nullable() }),
+		),
+		/**
+		 * Clones `source` into a new folder `<parentPath>/<name>` (which must not
+		 * exist yet) and creates a workspace of it, named `name`, through
+		 * kilo.work-sessions. The clone is removed again when the workspace
+		 * can't be created. BUSINESS while workspaces are absent.
+		 */
+		clone: method(
+			z.object({
+				source: cloneSourceSchema,
+				name: z.string().trim().min(1).max(255),
+				color: z.string().optional(),
+				parentPath: path,
+			}),
+			workspaceSchema,
 		),
 		/** Makes `directory` an unborn repository on the configured default branch; idempotent. */
 		init: method(directoryInput, nothing),

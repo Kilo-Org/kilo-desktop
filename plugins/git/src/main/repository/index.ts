@@ -29,7 +29,7 @@ export interface RepositoryArea {
 	/** Reads of a repository's state through the same git service. */
 	readonly repositorySource: RepositorySource;
 	/** What `kilo.git/repositories` runs in a repository. */
-	readonly repositoryActions: RepositoryActions;
+	readonly repositoryActions: Omit<RepositoryActions, "clone">;
 }
 
 export const productionRepositoryOptions: RepositoryOptions = {};
@@ -60,7 +60,7 @@ function actionsOf(
 	service: GitService,
 	acting: Acting,
 	fetching: (directory: string) => Promise<void>,
-): RepositoryActions {
+): Omit<RepositoryActions, "clone"> {
 	return {
 		branches: ({ directory }) => service.branches(directory),
 		worktrees: ({ directory }) => service.worktrees(directory),

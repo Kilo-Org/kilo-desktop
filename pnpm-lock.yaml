@@ -217,8 +217,8 @@ catalogs:
       specifier: ^45.8.1
       version: 45.8.1
     electron-log:
-      specifier: ^5.4.3
-      version: 5.4.4
+      specifier: ^5.5.0
+      version: 5.5.0
     execa:
       specifier: ^10.2.1
       version: 10.2.1
@@ -424,7 +424,7 @@ importers:
         version: 5.0.0
       electron-log:
         specifier: 'catalog:'
-        version: 5.4.4
+        version: 5.5.0
       electron-squirrel-startup:
         specifier: ^1.0.1
         version: 1.0.1(supports-color@11.0.0)
@@ -7679,8 +7679,8 @@ packages:
     resolution: {integrity: sha512-8TjjAh8Ec51hUi3o4TaU0mD3GMTOESi866oRNavj9A3IQJ7pmv+MJVmdZBFGw4GFT36X7bkqnuDNYvkQgvyI8Q==}
     engines: {node: '>=18'}
 
-  electron-log@5.4.4:
-    resolution: {integrity: sha512-istWgaXjBfURBSS8LWVW9C3jsc6+ac+tY1lXrQEOTp0lVj+a4OlO1Tmqb36GgnEUDv92DGC9VI1HNXwJinWpgA==}
+  electron-log@5.5.0:
+    resolution: {integrity: sha512-a5igrpgWxweHRMxH1UXtULXfuaPkD492sBXNZmtBtjD2z0KXc5lzHCYPmpmehbC2aaR5VIhdnLvYEL3KzXxEuA==}
     engines: {node: '>= 14'}
 
   electron-squirrel-startup@1.0.1:
@@ -14735,7 +14735,7 @@ snapshots:
 
   electron-is-dev@3.0.1: {}
 
-  electron-log@5.4.4: {}
+  electron-log@5.5.0: {}
 
   electron-squirrel-startup@1.0.1(supports-color@11.0.0):
     dependencies:

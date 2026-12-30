@@ -185,6 +185,7 @@ function fakeWorkSessions(
 						return { paths: files.flat() };
 					},
 					read: unused,
+					create: unused,
 					write: unused,
 					vcsStatus: unused,
 					rename: unused,

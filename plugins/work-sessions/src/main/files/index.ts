@@ -53,6 +53,8 @@ export function activateFiles(sdk: PluginSdk): void {
 				}),
 				read: ({ workspaceDirectory, relativePath }) =>
 					service.read(workspaceDirectory, relativePath),
+				create: ({ workspaceDirectory, relativePath, contents }) =>
+					service.create(workspaceDirectory, relativePath, contents),
 				write: ({ workspaceDirectory, relativePath, contents, expectedRevision, force }) =>
 					service.write(workspaceDirectory, relativePath, contents, expectedRevision, force),
 				vcsStatus: async ({ workspaceDirectory }) => {

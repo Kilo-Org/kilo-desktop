@@ -3,7 +3,6 @@ import type { PluginDefinitions } from "@kilo-desktop/kernel";
 import { AutoApprove } from "./auto-approve";
 import { ClientSlashCommand, Composer, ComposerAction, ComposerMention } from "./composer";
 import { Drafts } from "./drafts";
-import { HtmlPages } from "./html-pages";
 import { MediaViewers } from "./media-viewers";
 import { MessageAction } from "./message-actions";
 import { ModelSource } from "./model-sources";
@@ -38,9 +37,7 @@ export * from "./transcript";
  * `composer-mention` and `client-slash-command` points and the
  * `composerFocused` key), its
  * transcript (the `tool-renderer`, `mcp-app`, `markdown-extension`,
- * `message-action`, `reply-highlight` and `selection-action` points, and
- * `html-pages` for saving
- * the agent's pages), its permission
+ * `message-action`, `reply-highlight` and `selection-action` points), its permission
  * and question cards (the `permission-renderer` point), local model servers
  * in the model picker and before prompts (the `model-source` point), unsent text
  * (`drafts`), queued prompts (`prompt-queues`) and the approval mode
@@ -67,14 +64,5 @@ export const CHAT_DEFINITIONS: PluginDefinitions = {
 		PermissionRenderer,
 		ModelSource,
 	],
-	domainObjects: [
-		Composer,
-		Drafts,
-		PromptQueues,
-		AutoApprove,
-		HtmlPages,
-		MediaViewers,
-		ChatPanes,
-		ChatWindow,
-	],
+	domainObjects: [Composer, Drafts, PromptQueues, AutoApprove, MediaViewers, ChatPanes, ChatWindow],
 };

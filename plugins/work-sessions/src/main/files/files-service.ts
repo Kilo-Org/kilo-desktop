@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import fs from "node:fs";
-import { lstat, open, readdir, realpath, rename, stat } from "node:fs/promises";
+import { lstat, open, readdir, realpath, rename, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import { writeFile as atomicWriteFile } from "atomically";
@@ -17,6 +17,8 @@ import {
 	TABLE_LIMIT_BYTES,
 } from "../../contracts/model";
 
+/** Names `create` tries before giving up: `Chart.html`, `Chart 2.html`, … */
+const MAX_NAME_ATTEMPTS = 100;
 const DEFAULT_SCAN_LIMIT = 25_000;
 const DEFAULT_RESOLVE_SCAN_LIMIT = 1000;
 /**
@@ -184,6 +186,17 @@ interface ScanResult {
 	readonly truncated: boolean;
 }
 
+/** Creates the file unless something, even a symlink, has its name; false when something does. */
+async function createExclusively(target: string, contents: string): Promise<boolean> {
+	try {
+		await writeFile(target, contents, { encoding: "utf8", flag: "wx" });
+		return true;
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException | undefined)?.code === "EEXIST") return false;
+		throw error;
+	}
+}
+
 function featureErrorForFilesystem(error: unknown, message: string): KernelError {
 	if (error instanceof KernelError) return error;
 	if ((error as NodeJS.ErrnoException | undefined)?.code === "ENOENT") {
@@ -203,6 +216,9 @@ function featureErrorForFilesystem(error: unknown, message: string): KernelError
  * Version control status is the one best-effort operation: it shares the authorization
  * boundary (authorization failures still reject), while a failure of the
  * injected lookup itself degrades to `null` instead of failing the operation.
+ * Create resolves only the new file's folder and creates the file
+ * exclusively, so an existing file, or a symlink planted in its place, is
+ * never written through: the name moves on instead.
  * Rename and trash act on the entry itself rather than what a symlink points
  * at: only its folder is canonicalized and kept inside the root. They refuse
  * the root itself, git metadata and `.kilo/worktrees` with what it holds, so
@@ -516,6 +532,44 @@ export class FilesService {
 			throw featureErrorForFilesystem(error, "The item could not be renamed.");
 		}
 		return { relativePath: path.relative(root, destination).split(path.sep).join("/") };
+	}
+
+	/** Creates a text file in an existing folder, numbering its name while one is taken. */
+	async create(
+		workspaceDirectory: string,
+		relativePath: string,
+		contents: string,
+	): Promise<{ relativePath: string }> {
+		const segments = relativePath.split(/[\\/]+/u).filter((segment) => segment !== ".");
+		const name = segments.at(-1);
+		if (
+			!validRelativePath(relativePath) ||
+			name === undefined ||
+			!validEntryName(name, this.platform) ||
+			(this.platform === "win32" && segments.some(isAmbiguousWindowsName))
+		) {
+			throw new KernelError("VALIDATION", "File path is invalid.");
+		}
+		const root = await this.authorizedRoot(workspaceDirectory);
+		try {
+			const folder = await realpath(path.resolve(root, ...segments.slice(0, -1)));
+			if (!inside(root, folder)) {
+				throw new KernelError("VALIDATION", "File path escapes the workspace.");
+			}
+			const { name: stem, ext } = path.parse(name);
+			for (let attempt = 1; attempt <= MAX_NAME_ATTEMPTS; attempt += 1) {
+				const target = path.join(folder, attempt === 1 ? name : `${stem} ${attempt}${ext}`);
+				if (isProtectedEntry(root, target, this.platform)) {
+					throw new KernelError("VALIDATION", "A file can't be created there.");
+				}
+				if (await createExclusively(target, contents)) {
+					return { relativePath: path.relative(root, target).split(path.sep).join("/") };
+				}
+			}
+		} catch (error) {
+			throw featureErrorForFilesystem(error, "The file could not be created.");
+		}
+		throw new KernelError("BUSINESS", `Too many files named "${name}" already exist.`);
 	}
 
 	async trash(workspaceDirectory: string, relativePath: string): Promise<{ trashed: true }> {

@@ -70,6 +70,7 @@ function baseHandlers(read: FileMethods["read"]): FileMethods {
 		read,
 		rename: async ({ relativePath }) => ({ relativePath }),
 		trash: async () => ({ trashed: true }),
+		create: async ({ relativePath }) => ({ relativePath }),
 		write: async () => ({ status: "saved", revision: REVISION_B }),
 		vcsStatus: async () => null,
 	};

@@ -339,3 +339,80 @@ describe("FilesService entry names as stored", () => {
 		expect(trash).not.toHaveBeenCalled();
 	});
 });
+
+describe("FilesService creating", () => {
+	it("creates a file at the root or in an existing folder, and gives its path", async () => {
+		const { workspace, service } = await setUp();
+
+		await expect(service.create(workspace, "Chart.html", "<p>é</p>")).resolves.toEqual({
+			relativePath: "Chart.html",
+		});
+		await expect(service.create(workspace, "src/lib/c.ts", "c")).resolves.toEqual({
+			relativePath: "src/lib/c.ts",
+		});
+		await expect(readFile(path.join(workspace, "Chart.html"), "utf8")).resolves.toBe("<p>é</p>");
+		await expect(readFile(path.join(workspace, "src", "lib", "c.ts"), "utf8")).resolves.toBe("c");
+	});
+
+	it("numbers a taken name instead of overwriting it or writing through a link", async () => {
+		const { workspace, service } = await setUp();
+		const outside = path.join(await temporaryDirectory(), "outside.txt");
+		await writeFile(outside, "keep");
+		await writeFile(path.join(workspace, "Chart.html"), "first");
+		await symlink(outside, path.join(workspace, "Chart 2.html"));
+
+		await expect(service.create(workspace, "Chart.html", "third")).resolves.toEqual({
+			relativePath: "Chart 3.html",
+		});
+
+		await expect(readFile(path.join(workspace, "Chart.html"), "utf8")).resolves.toBe("first");
+		await expect(readFile(outside, "utf8")).resolves.toBe("keep");
+		await expect(readFile(path.join(workspace, "Chart 3.html"), "utf8")).resolves.toBe("third");
+	});
+
+	it("gives up after a hundred taken names", async () => {
+		const { workspace, service } = await setUp();
+		await writeFile(path.join(workspace, "a.txt"), "");
+		await Promise.all(
+			Array.from({ length: 99 }, (_, index) =>
+				writeFile(path.join(workspace, `a ${index + 2}.txt`), ""),
+			),
+		);
+
+		await expect(service.create(workspace, "a.txt", "x")).rejects.toMatchObject({
+			code: "BUSINESS",
+		});
+	});
+
+	it("creates nothing outside the folder, in protected folders or in a missing one", async () => {
+		const { workspace, service } = await setUp();
+		const outside = await temporaryDirectory();
+		await symlink(outside, path.join(workspace, "out"), "junction");
+		await mkdir(path.join(workspace, ".git"));
+		await mkdir(path.join(workspace, ".kilo", "worktrees"), { recursive: true });
+
+		for (const relativePath of [
+			"../escape.txt",
+			"out/escape.txt",
+			".git/config",
+			".kilo/worktrees/file.txt",
+			"src/a.ts/child.txt",
+			"src/",
+		]) {
+			await expect(service.create(workspace, relativePath, "x")).rejects.toMatchObject({
+				code: "VALIDATION",
+			});
+		}
+		await expect(service.create(workspace, "missing/a.txt", "x")).rejects.toMatchObject({
+			code: "NOT_FOUND",
+		});
+		await expect(exists(path.join(outside, "escape.txt"))).resolves.toBe(false);
+	});
+
+	it("refuses folders that aren't authorized", async () => {
+		const { workspace, service } = await setUp({ authorized: false });
+
+		await expect(service.create(workspace, "Chart.html", "x")).rejects.toThrow();
+		await expect(exists(path.join(workspace, "Chart.html"))).resolves.toBe(false);
+	});
+});

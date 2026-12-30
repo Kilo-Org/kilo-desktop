@@ -84,6 +84,7 @@ export const fileInputSchema = fileRequestSchema;
 const existingPathsInputSchema = workspaceRequestSchema.extend({
 	relativePaths: z.array(z.string().min(1).max(32_768)).min(1).max(FILE_EXISTENCE_BATCH_LIMIT),
 });
+const createInputSchema = fileRequestSchema.extend({ contents: z.string() });
 const writeInputSchema = fileRequestSchema.extend({
 	contents: z.string(),
 	expectedRevision: z.string().regex(/^[a-f\d]{64}$/u),
@@ -118,6 +119,11 @@ export const Files = defineDomainObject({
 		/** Which of the paths are files inside the folder. */
 		existingPaths: method(existingPathsInputSchema, z.object({ paths: z.array(z.string()) })),
 		read: method(fileInputSchema, fileReadResultSchema),
+		/**
+		 * Creates a text file in an existing folder. Never overwrites: a taken
+		 * name gets a number (`Chart 2.html`), so use the path it returns.
+		 */
+		create: method(createInputSchema, z.object({ relativePath: z.string() })),
 		/** Saves text over the revision the caller read, unless `force`. */
 		write: method(writeInputSchema, fileWriteResultSchema),
 		/** Version control status of the folder's files; null outside a repository root. */

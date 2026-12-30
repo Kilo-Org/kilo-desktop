@@ -35,7 +35,7 @@ import { WORK_SESSIONS_DEFINITIONS } from "@kilo-desktop/plugin-work-sessions/co
 import manifest from "../../plugin.json";
 import { CHAT_DEFINITIONS, CHAT_PLUGIN_ID } from "../contracts";
 import { fakeWorkSessionsMain, type FakeWorkSessionsMainOptions } from "../test/fake-work-sessions";
-import { createChatMainEntry, type ChatMainOptions } from "./entry";
+import { createChatMainEntry } from "./entry";
 import type { ModelChoices } from "../shared/agent-models";
 
 export type MemoryStorage = ReturnType<typeof createMemoryStorage>;
@@ -324,7 +324,7 @@ function coreGate() {
 	return { registration, set: (on: boolean) => set(on) };
 }
 
-export interface BootOptions extends ChatMainOptions {
+export interface BootOptions {
 	readonly chats?: readonly ChatSummary[];
 	readonly ready?: boolean;
 	readonly signedIn?: boolean;
@@ -338,7 +338,7 @@ export interface BootOptions extends ChatMainOptions {
 	readonly storage?: MemoryStorage;
 	/** More host services for kilo.chat (e.g. `embeddedHosts`). */
 	readonly chatHostServices?: Readonly<Record<string, unknown>>;
-	/** kilo.chat's main entry; `createChatMainEntry(options)` by default. */
+	/** kilo.chat's main entry; `createChatMainEntry()` by default. */
 	readonly entry?: PluginEntry;
 	/** More main-side plugins, registered before kilo.chat. */
 	readonly plugins?: readonly PluginRegistration[];
@@ -378,7 +378,7 @@ export async function bootChatMain(options: BootOptions = {}) {
 			{
 				manifest,
 				definitions: CHAT_DEFINITIONS,
-				entry: options.entry ?? createChatMainEntry(options),
+				entry: options.entry ?? createChatMainEntry(),
 			},
 		],
 		hostServices: (pluginId) =>

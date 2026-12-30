@@ -13,11 +13,13 @@ class FakeContents extends EventEmitter {
 function setup(options: { quitting?: boolean; confirm?: boolean } = {}) {
 	const contents = new FakeContents();
 	const close = vi.fn();
+	const log = vi.fn();
+	const isQuitting = vi.fn(() => options.quitting ?? false);
 	const confirmReload = vi.fn(async () => options.confirm ?? true);
 	let now = 0;
 	recoverRenderer(contents as unknown as WebContents, {
-		log: () => {},
-		isQuitting: () => options.quitting ?? false,
+		log,
+		isQuitting,
 		confirmReload,
 		close,
 		now: () => now,
@@ -26,7 +28,15 @@ function setup(options: { quitting?: boolean; confirm?: boolean } = {}) {
 		contents.emit("render-process-gone", {}, { reason, exitCode: 5 });
 		await vi.runAllTimersAsync();
 	};
-	return { contents, close, confirmReload, crash, advance: (ms: number) => (now += ms) };
+	return {
+		contents,
+		close,
+		log,
+		isQuitting,
+		confirmReload,
+		crash,
+		advance: (ms: number) => (now += ms),
+	};
 }
 
 describe("recoverRenderer", () => {
@@ -60,6 +70,35 @@ describe("recoverRenderer", () => {
 		expect(contents.reload).toHaveBeenCalledTimes(3);
 		expect(confirmReload).toHaveBeenCalledTimes(1);
 		expect(close).toHaveBeenCalledTimes(1);
+	});
+
+	it.each([true, false])(
+		"leaves the window alone when the app quits while asking (answer: %s)",
+		async (answer) => {
+			const { contents, close, confirmReload, crash, isQuitting } = setup();
+			confirmReload.mockImplementation(async () => {
+				isQuitting.mockReturnValue(true);
+				return answer;
+			});
+			for (let i = 0; i < 4; i++) await crash();
+			expect(confirmReload).toHaveBeenCalledTimes(1);
+			expect(contents.reload).toHaveBeenCalledTimes(3);
+			expect(close).not.toHaveBeenCalled();
+		},
+	);
+
+	it("logs a recovery that fails", async () => {
+		const asking = setup();
+		asking.confirmReload.mockRejectedValue(new Error("no dialog"));
+		for (let i = 0; i < 4; i++) await asking.crash();
+		expect(asking.log).toHaveBeenLastCalledWith(expect.stringContaining("no dialog"));
+
+		const reloading = setup();
+		reloading.contents.reload.mockImplementation(() => {
+			throw new Error("no contents");
+		});
+		await reloading.crash();
+		expect(reloading.log).toHaveBeenLastCalledWith(expect.stringContaining("no contents"));
 	});
 
 	it("keeps reloading on its own when crashes are far apart", async () => {

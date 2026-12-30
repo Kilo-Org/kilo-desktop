@@ -183,6 +183,22 @@ describe("the window object", () => {
 			.toBeVisible();
 	});
 
+	it("moves the focus to the work session it reopens after a reload", async () => {
+		const { window } = await renderWorkSessions({
+			workSessions: [workSession("docs", { title: "Docs work", workspaceId: "w-docs" })],
+			workspaces: [workspace("w-app", "App"), workspace("w-docs", "Docs")],
+			localStorage: saved({ focus: "w-app" }),
+			sessionStorage: { "kilo.work-sessions.open-work-session:main": "docs" },
+		});
+
+		await vi.waitFor(() =>
+			expect(window().getState()).toMatchObject({
+				activeWorkSessionId: "docs",
+				focus: "w-docs",
+			}),
+		);
+	});
+
 	it("opens on the New Session page when the work session is gone after a reload", async () => {
 		const { window } = await renderWorkSessions({
 			workSessions: [workSession("b")],

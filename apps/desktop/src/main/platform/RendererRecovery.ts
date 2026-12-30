@@ -31,12 +31,13 @@ export function recoverRenderer(
 ): void {
 	const now = options.now ?? Date.now;
 	let reloads: number[] = [];
+	const unneeded = () => contents.isDestroyed() || options.isQuitting();
 
 	const recover = async () => {
 		reloads = reloads.filter((at) => now() - at < RELOAD_WINDOW_MS);
 		if (reloads.length >= MAX_RELOADS) {
 			const reload = await options.confirmReload();
-			if (contents.isDestroyed()) return;
+			if (unneeded()) return;
 			if (!reload) return options.close();
 			reloads = [];
 		}
@@ -48,8 +49,10 @@ export function recoverRenderer(
 		if (details.reason === "clean-exit" || options.isQuitting()) return;
 		options.log(`Renderer process gone (${details.reason}, exit code ${details.exitCode}).`);
 		setImmediate(() => {
-			if (contents.isDestroyed() || options.isQuitting()) return;
-			void recover();
+			if (unneeded()) return;
+			recover().catch((error: unknown) => {
+				options.log(`Could not recover the window: ${String(error)}`);
+			});
 		});
 	});
 }

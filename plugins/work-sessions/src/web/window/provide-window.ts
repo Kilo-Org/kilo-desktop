@@ -48,7 +48,8 @@ export interface WindowOptions {
  * The window's `WorkSessionsWindow`: what it is looking at. Only the
  * workspace focus is remembered (per window, in localStorage); every launch
  * opens on the New Session page with no work session or view shown. Only a
- * reload of the same window reopens the work session it had open. Opening
+ * reload of the same window reopens the work session it had open, moving the
+ * focus as opening it does. Opening
  * or closing a work session, or showing a work sessions view, also brings the
  * window back to the home view. Opening a work session the list's workspace
  * focus hides (one started in another workspace from the New Session page, or
@@ -69,10 +70,11 @@ export function provideWorkSessionsWindow(sdk: PluginSdk, options: WindowOptions
 		WorkSessionsWindow,
 		(ctx) => {
 			windowCtx = ctx;
+			let reopened = readOpenWorkSession(windowId);
 			return {
 				initialState: {
 					...readSavedWindow(windowId),
-					activeWorkSessionId: readOpenWorkSession(windowId),
+					activeWorkSessionId: reopened,
 					view: null,
 					detachedViews: [],
 				},
@@ -119,6 +121,10 @@ export function provideWorkSessionsWindow(sdk: PluginSdk, options: WindowOptions
 								}
 							};
 							forgetMissing(workSessions.getState());
+							if (reopened && ctx.state.activeWorkSessionId === reopened) {
+								update(revealing(reopened));
+							}
+							reopened = null;
 							workSessions.subscribe(forgetMissing);
 							workSessions.on("open-requested", ({ workSessionId }) =>
 								openWorkSession(workSessionId),
@@ -160,7 +166,7 @@ export function provideWorkSessionsWindow(sdk: PluginSdk, options: WindowOptions
 
 	/** The focus that shows `workSessionId` in the list, when the current one hides it. */
 	function revealing(workSessionId: string): Partial<WorkSessionsWindowState> {
-		const { focus } = provider.state;
+		const { focus } = windowCtx!.state;
 		const workSession = windowCtx!.domainObjects
 			.get(WorkSessions)
 			?.getState()

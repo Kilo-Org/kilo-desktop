@@ -1,3 +1,4 @@
+import { act } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 
@@ -7,7 +8,6 @@ import { assistantMessage, FakeKiloServer, userMessage } from "../../test/fake-k
 import { longSession } from "../../test/long-session";
 import { renderChat } from "../../test/render-chat";
 import { toolPart } from "../../test/transcript";
-import { TRANSCRIPT_UPDATE_INTERVAL_MS } from "./SubagentPane";
 
 const TURNS = 60;
 const LAST_REPLY = `Final answer for turn ${TURNS}.`;
@@ -60,17 +60,22 @@ async function openSubagentPane() {
 	return { server, pane };
 }
 
-const historyReads = (server: FakeKiloServer) =>
-	server.requests.filter(
-		(request) => request.method === "GET" && request.path.endsWith("/ses_c1/message"),
-	).length;
+/** Loads of the subagent's history, not counting the older pages each one goes on to read. */
+const historyLoads = (server: FakeKiloServer) =>
+	server
+		.requestsTo("GET", "/session/ses_c1/message")
+		.filter((request) => !request.search.has("before")).length;
 
 describe("the subagent pane", () => {
-	afterEach(() => vi.unstubAllGlobals());
+	afterEach(() => {
+		vi.useRealTimers();
+		vi.unstubAllGlobals();
+	});
 
 	it("keeps the transcript while the conversation reloads", async () => {
 		const { server, pane } = await openSubagentPane();
-		const before = historyReads(server);
+		// The chat's thread and the pane's each load it once.
+		await vi.waitFor(() => expect(historyLoads(server)).toBe(2));
 		server.historyReadDelayMs = 10_000_000;
 
 		// A turn that ends with no reply makes every thread read its history again.
@@ -78,35 +83,32 @@ describe("the subagent pane", () => {
 		server.emit("session.status", { sessionID: "ses_c1", status: { type: "busy" } });
 		server.emit("session.status", { sessionID: "ses_c1", status: { type: "idle" } });
 
-		await vi.waitFor(() => expect(historyReads(server)).toBeGreaterThan(before));
+		await vi.waitFor(() => expect(historyLoads(server)).toBe(4));
 		await expect.element(pane.getByText(LAST_REPLY)).toBeInTheDocument();
 		await expect.element(page.getByTestId("subagent-pane-loading")).not.toBeInTheDocument();
 	});
 
 	// Output arriving faster than the pane renders reaches React's nested-update limit, which
-	// throws. How much that takes depends on the machine, so this checks the rate that prevents it.
-	it("shows fast output at a bounded rate, ending on the last of it", async () => {
+	// throws. How much that takes depends on the machine, so this checks what prevents it.
+	it("holds fast output back, then shows all of it at once", async () => {
+		// From before the pane opens, so no wait it starts while loading runs on real time.
+		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
 		const { server, pane } = await openSubagentPane();
-		const sizes = new Set<number>();
-		const observer = new MutationObserver(() => {
-			const prompts = (pane.element().textContent ?? "").matchAll(/Streamed prompt (\d+)\./g);
-			sizes.add(Math.max(0, ...[...prompts].map(([, n]) => Number(n))));
-		});
-		observer.observe(pane.element(), { childList: true, characterData: true, subtree: true });
-		const startedAt = performance.now();
 
-		const PROMPTS = 60;
-		for (let n = 1; n <= PROMPTS; n++) {
+		for (let n = 1; n <= 5; n++) {
 			const { info, parts } = userMessage("ses_c1", `msg_zz_${n}`, `Streamed prompt ${n}.`);
 			const created = Date.now() + 1e6 + n;
 			server.emit("message.updated", { info: { ...info, time: { created } } });
 			for (const part of parts) server.emit("message.part.updated", { part });
-			await new Promise(requestAnimationFrame);
 		}
-		await expect.element(pane.getByText(`Streamed prompt ${PROMPTS}.`)).toBeInTheDocument();
-		observer.disconnect();
+		// Prompts aren't held back, so this one showing means the output before it arrived.
+		server.askPermission("ses_c1", { id: "per_1", permission: "bash" });
+		await expect.element(pane.getByTestId("subagent-pane-prompt")).toBeVisible();
+		await act(() => vi.advanceTimersByTime(50));
+		expect(pane.getByText(/Streamed prompt/).elements()).toHaveLength(0);
 
-		const intervals = (performance.now() - startedAt) / TRANSCRIPT_UPDATE_INTERVAL_MS;
-		expect(sizes.size).toBeLessThanOrEqual(intervals + 2);
+		await act(() => vi.advanceTimersByTime(100));
+		await expect.element(pane.getByText("Streamed prompt 5.")).toBeInTheDocument();
+		expect(pane.getByText(/Streamed prompt/).elements()).toHaveLength(5);
 	});
 });

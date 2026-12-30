@@ -89,6 +89,8 @@ export interface ShellHost {
 	readonly renderer: RendererKernel;
 	/** kilo.shell's main-process storage. */
 	readonly storage: ReturnType<typeof createMemoryStorage>;
+	/** Another plugin's main-process storage. */
+	readonly storageOf: (pluginId: string) => ReturnType<typeof createMemoryStorage>;
 	/** Boots another window's renderer kernel (a pop-out); render into it yourself. */
 	readonly openWindow: (
 		windowId: string,
@@ -136,6 +138,12 @@ export async function renderShell(
 		localStorage.setItem(key, value);
 	const storage = createMemoryStorage("/data/kilo.shell");
 	options.beforeStart?.(storage);
+	const storages = new Map([[manifest.id, storage]]);
+	const storageOf = (pluginId: string) => {
+		const known = storages.get(pluginId) ?? createMemoryStorage(`/data/${pluginId}`);
+		storages.set(pluginId, known);
+		return known;
+	};
 	const core = options.core ?? acceptTerms;
 	const everyGuest = core
 		? [
@@ -177,10 +185,7 @@ export async function renderShell(
 			{ manifest, definitions: SHELL_DEFINITIONS, entry: options.shellWeb ?? shellWebEntry },
 			...everyGuest.map((guest) => registration(guest, guest.web)),
 		],
-		mainHostServices: (pluginId) =>
-			pluginId === manifest.id
-				? { storage }
-				: { storage: createMemoryStorage(`/data/${pluginId}`) },
+		mainHostServices: (pluginId) => ({ storage: storageOf(pluginId) }),
 		...(options.pathForFile ? { pathForFile: options.pathForFile } : {}),
 	});
 	if (!options.onboarding)
@@ -199,7 +204,7 @@ export async function renderShell(
 		return opened;
 	};
 	previousHost = { main, renderers };
-	return { main, renderer, storage, openWindow };
+	return { main, renderer, storage, storageOf, openWindow };
 }
 
 /**

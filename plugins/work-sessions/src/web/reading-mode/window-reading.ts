@@ -1,5 +1,5 @@
 import type { PluginSdk } from "@kilo-desktop/kernel";
-import { Navigation, Reading, ReadingUsage, Theme } from "@kilo-desktop/plugin-shell/contracts";
+import { Navigation, Theme } from "@kilo-desktop/plugin-shell/contracts";
 import type { FocusVisitSummary } from "@kilo-desktop/ui/components/reading/focus-reader";
 import {
 	countBucket,
@@ -18,8 +18,14 @@ import {
 import { resolveReadingBackground } from "@kilo-desktop/ui/lib/reading/reading-theme";
 import { DEFAULT_READING_SETTINGS } from "@kilo-desktop/ui/lib/reading/settings";
 
-import type { PaneReading, PaneReadingView, ReadablePane } from "../../contracts";
+import {
+	ReadingPreferences,
+	type PaneReading,
+	type PaneReadingView,
+	type ReadablePane,
+} from "../../contracts";
 import { trackerFor, type Track } from "../shared/telemetry";
+import { countVisit, noteVisitEnded } from "./visit-tally";
 
 export const READING_TAKEOVER = "kilo.work-sessions/reading-mode";
 const MAX_VISIT_SECONDS = 4 * 3600;
@@ -95,21 +101,22 @@ export class WindowReading {
 		if (!offer) return false;
 		const context = offer.entryContext(target);
 		this.#extras = newExtras();
-		const readingUsage = this.sdk.domainObjects.get(ReadingUsage);
-		const usage = readingUsage?.getState();
-		void readingUsage?.methods.recordFocusEntered(undefined).catch(() => {});
-		const settings = this.sdk.domainObjects.get(Reading)?.getState() ?? DEFAULT_READING_SETTINGS;
+		const settings =
+			this.sdk.domainObjects.get(ReadingPreferences)?.getState().settings ??
+			DEFAULT_READING_SETTINGS;
 		const appMode = this.sdk.domainObjects.get(Theme)?.getState().mode ?? "dark";
 		const now = Date.now();
+		const visits = countVisit(now);
 		this.track("focus-entered", {
 			surface: target.kind,
 			source,
-			isFirstTime: (usage?.focusVisits ?? 0) === 0,
-			lifetimeVisits: countBucket((usage?.focusVisits ?? 0) + 1),
-			daysSinceLastVisit: daysSince(usage?.lastFocusEnteredAt ?? null, now),
-			secondsSinceLastExit: usage?.lastFocusExit
-				? Math.min(86_400, Math.round((now - usage.lastFocusExit.at) / 1000))
-				: null,
+			isFirstTime: visits.count === 0,
+			lifetimeVisits: countBucket(visits.count + 1),
+			daysSinceLastVisit: daysSince(visits.lastEnteredAt, now),
+			secondsSinceLastExit:
+				visits.lastExitedAt === null
+					? null
+					: Math.min(86_400, Math.round((now - visits.lastExitedAt) / 1000)),
 			blockCount: countBucket(context.blockCount),
 			startBlockPct:
 				context.blockCount === 0 ? 0 : roundToTen(((target.block + 1) / context.blockCount) * 100),
@@ -243,10 +250,7 @@ export class WindowReading {
 			findAttempts: countBucket(summary?.findAttempts ?? 0),
 			replyFinishedWhileReading: finishedWhileReading,
 		});
-		void this.sdk.domainObjects
-			.get(ReadingUsage)
-			?.methods.recordFocusExited(undefined)
-			.catch(() => {});
+		noteVisitEnded(Date.now());
 		this.onEnded(session, reason, (summary?.copies ?? 0) > 0);
 	}
 }

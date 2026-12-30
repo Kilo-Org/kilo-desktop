@@ -38,7 +38,7 @@ export interface ReadingControlProps {
 	readonly onChange: (patch: ReadingSettingsPatch, setting: ReadingSettingName) => void;
 	/** The app's active light/dark scheme, used as the default background when none is chosen. */
 	readonly appMode: ResolvedColorScheme;
-	/** Saved reading presets, when kilo.shell provides `kilo.shell/reading-presets`. */
+	/** Saved reading presets, when the host keeps any. */
 	readonly presets?: ReadingPresetsControl;
 	readonly onOpenChange?: (open: boolean) => void;
 	readonly className?: string;

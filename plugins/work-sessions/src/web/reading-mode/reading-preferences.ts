@@ -1,18 +1,11 @@
 import { useDomainObject, useDomainObjectState } from "@kilo-desktop/kernel/web";
-import {
-	Notifications,
-	Reading,
-	ReadingPresets,
-	Theme,
-	type ReadingPatch,
-} from "@kilo-desktop/plugin-shell/contracts";
+import { Notifications, Theme } from "@kilo-desktop/plugin-shell/contracts";
 import type { ReadingSettingName } from "@kilo-desktop/ui/components/reading/reading-control";
 import {
 	readingPresetSavedTitle,
 	readingPresetsControl,
 	type ReadingPresetsControl,
 } from "@kilo-desktop/ui/components/reading/reading-presets";
-import type { ReadingPresetsState } from "@kilo-desktop/ui/lib/reading/presets";
 import {
 	DEFAULT_READING_SETTINGS,
 	type ReadingSettings,
@@ -20,34 +13,37 @@ import {
 } from "@kilo-desktop/ui/lib/reading/settings";
 import type { ResolvedColorScheme } from "@kilo-desktop/ui/themes/theme-tokens";
 
+import {
+	ReadingPreferences,
+	type ReadingPreferencesPatch,
+	type ReadingPreferencesState,
+} from "../../contracts";
 import type { WindowReading } from "./window-reading";
 
-const selectReading = (state: ReadingSettings) => state;
+const selectPreferences = (state: ReadingPreferencesState) => state;
 const selectMode = (state: { mode: ResolvedColorScheme }) => state.mode;
-const selectPresets = (state: ReadingPresetsState) => state;
 
-export interface ReadingPreferences {
+export interface ReadingLook {
 	readonly settings: ReadingSettings;
 	readonly appMode: ResolvedColorScheme;
 	readonly update: (patch: ReadingSettingsPatch, setting: ReadingSettingName) => void;
-	/** Saved reading presets; undefined without the presets domain object. */
+	/** Saved reading presets; undefined without main's reading preferences. */
 	readonly presets: ReadingPresetsControl | undefined;
 }
 
 /** The reading preferences and changing them, with telemetry. */
-export function useReadingPreferences(reading: WindowReading): ReadingPreferences {
-	const handle = useDomainObject(Reading);
-	const settings = useDomainObjectState(Reading, selectReading) ?? DEFAULT_READING_SETTINGS;
+export function useReadingPreferences(reading: WindowReading): ReadingLook {
+	const handle = useDomainObject(ReadingPreferences);
+	const preferences = useDomainObjectState(ReadingPreferences, selectPreferences);
+	const settings = preferences?.settings ?? DEFAULT_READING_SETTINGS;
 	const appMode = useDomainObjectState(Theme, selectMode) ?? "dark";
-	const presetsHandle = useDomainObject(ReadingPresets);
-	const presetsState = useDomainObjectState(ReadingPresets, selectPresets);
 	const notifications = useDomainObject(Notifications);
 	const toast = (level: "error" | "success", title: string) =>
 		void notifications?.methods.toast({ level, title }).catch(() => {});
 	const notifyFailed = () => toast("error", "Couldn't save the reading setting");
 	const update = (patch: ReadingSettingsPatch, setting: ReadingSettingName) => {
 		// Reported once it's saved: a failed write changes nothing, and says so.
-		void handle?.methods.update(patch as ReadingPatch).then(() => {
+		void handle?.methods.update(patch as ReadingPreferencesPatch).then(() => {
 			reading.noteSettingChanged();
 			reading.track("reading-setting-changed", {
 				setting,
@@ -57,10 +53,16 @@ export function useReadingPreferences(reading: WindowReading): ReadingPreference
 		}, notifyFailed);
 	};
 	const presets =
-		presetsHandle && presetsState
+		handle && preferences
 			? readingPresetsControl({
-					state: presetsState,
-					methods: presetsHandle.methods,
+					state: { presets: preferences.presets, activeId: preferences.activePresetId },
+					methods: {
+						save: handle.methods.savePreset,
+						apply: handle.methods.applyPreset,
+						update: handle.methods.updatePreset,
+						rename: handle.methods.renamePreset,
+						remove: handle.methods.removePreset,
+					},
 					live: settings,
 					appMode,
 					onSaved: (preset) => toast("success", readingPresetSavedTitle(preset)),

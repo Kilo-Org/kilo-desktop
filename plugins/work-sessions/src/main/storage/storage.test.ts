@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { createMemoryStorage } from "@kilo-desktop/kernel/testing";
 
-import type { LayoutTemplate } from "../../contracts";
+import { ReadingPreferences, type LayoutTemplate } from "../../contracts";
 import { bootWorkSessions, type MemoryStorage } from "../test-boot";
 
 let root: string;
@@ -77,6 +77,52 @@ const TEMPLATE: LayoutTemplate = {
 };
 
 describe("adopting the predecessors' storage", () => {
+	it("takes over kilo.shell's reading settings and presets, opening with the latest preset", async () => {
+		const settings = {
+			background: "sepia",
+			dimOtherParagraphs: true,
+			font: "serif",
+			textSizeStep: 2,
+			lineSpacing: 2,
+			columnWidth: 1,
+		};
+		const evening = { id: "p1", name: "Evening", settings, updatedAt: 2_000 };
+		const day = {
+			id: "p2",
+			name: "Day",
+			settings: { ...settings, background: "light" },
+			updatedAt: 1_000,
+		};
+		await legacy("kilo.shell", "reading", {
+			preferences: { ...settings, textSizeStep: 5 },
+			presets: { presets: [evening, day, { id: 3 }], activeId: "p2" },
+			usage: { focusVisits: 4 },
+			lastSnapshotAt: 7_000,
+		});
+
+		const { get, storage } = await boot();
+
+		expect(get.get(ReadingPreferences)!.getState()).toEqual({
+			settings,
+			presets: [evening, day],
+			activePresetId: "p1",
+		});
+		expect(storage.saved.get("reading-preferences")).toMatchObject({ lastSnapshotAt: 7_000 });
+		expect(storage.saved.get("reading-preferences")).not.toHaveProperty("usage");
+	});
+
+	it("takes over kilo.shell's reading settings without presets, once", async () => {
+		await legacy("kilo.shell", "reading", { preferences: { font: "serif", textSizeStep: 3 } });
+		const first = await boot();
+		const preferences = first.get.get(ReadingPreferences)!;
+		expect(preferences.getState().settings).toMatchObject({ font: "serif", textSizeStep: 3 });
+
+		await preferences.methods.applyPreset({ id: null });
+		const second = await boot(first.storage);
+
+		expect(second.get.get(ReadingPreferences)!.getState().settings.font).toBe("sans");
+	});
+
 	it("takes over kilo.workspaces' workspaces and the active one", async () => {
 		await legacy("kilo.workspaces", "workspaces", {
 			workspaces: [WORKSPACE, { id: "broken" }],
@@ -240,6 +286,7 @@ describe("adopting the predecessors' storage", () => {
 				"kilo.sessions/sessions",
 				"kilo.sessions/panes",
 				"kilo.workbench/layouts",
+				"kilo.shell/reading",
 			],
 		});
 	});

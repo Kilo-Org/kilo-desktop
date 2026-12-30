@@ -33,7 +33,10 @@ import {
 	type WorkSessionPanes,
 	type Workspace,
 } from "@kilo-desktop/plugin-work-sessions/contracts";
-import { activateReadingMode } from "@kilo-desktop/plugin-work-sessions/testing";
+import {
+	activateReadingMode,
+	activateReadingPreferences,
+} from "@kilo-desktop/plugin-work-sessions/testing";
 
 import { AGENT_PANE_KIND } from "../contracts";
 
@@ -401,6 +404,7 @@ export function fakeWorkSessionsMain(options: FakeWorkSessionsMainOptions = {}) 
 
 	const entry: PluginEntry = definePlugin({
 		register(sdk) {
+			activateReadingPreferences(sdk);
 			provideWorkspaces(sdk);
 			provideWorkSessions(sdk);
 			providePanes(sdk);

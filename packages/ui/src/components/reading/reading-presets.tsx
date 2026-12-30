@@ -33,7 +33,7 @@ import { useFocusLayer, useFocusPortalContainer } from "./focus-context";
 
 /**
  * Saved reading presets as the Aa control shows them. The host owns the
- * presets (`kilo.shell/reading-presets`) and works out `unsaved`; every action
+ * presets (`kilo.work-sessions/reading-preferences`) and works out `unsaved`; every action
  * answers a promise so inline forms can surface validation or write errors.
  */
 export interface ReadingPresetsControl {
@@ -48,7 +48,7 @@ export interface ReadingPresetsControl {
 	readonly reportFailure: (error?: unknown) => void;
 }
 
-/** The `kilo.shell/reading-presets` methods, as a window holds them. */
+/** The preset methods of `kilo.work-sessions/reading-preferences`, as a window holds them. */
 export interface ReadingPresetsMethods {
 	readonly save: (input: {
 		name: string;
@@ -62,7 +62,7 @@ export interface ReadingPresetsMethods {
 
 /**
  * Builds the `ReadingPresetsControl` passed to `ReadingControl` over the
- * `kilo.shell/reading-presets` domain object.
+ * `kilo.work-sessions/reading-preferences` domain object.
  */
 export function readingPresetsControl({
 	state,

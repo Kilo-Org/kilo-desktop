@@ -1,11 +1,11 @@
 // Test host for kilo.local-inference's window: main and a window linked in
-// memory, with `local-models` and `model-server` answered by the test's
+// memory, with `local-models`, `model-catalogs` and `model-server` answered by the test's
 // handlers (main's real entry needs Node), and stand-ins under their real
 // manifests and definitions for kilo.core (its account and `signedIn` key),
 // kilo.shell (its points and navigation), kilo.chat (its `model-source`
 // point) and kilo.work-sessions (which kilo.chat requires); the kernel's
 // flags (`flagOverrides`), a telemetry sink with consent, and its os and
-// clipboard. `model-server`'s `catalog` stands in for a `model-catalog`
+// clipboard. `model-catalogs`' first catalog stands in for a `model-catalog`
 // contribution titled "Anaconda".
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, render } from "@testing-library/react";
@@ -47,10 +47,12 @@ import {
 	LOCAL_INFERENCE_DEFINITIONS,
 	LocalModels,
 	MODEL_CATALOG_FLAG,
+	ModelCatalogs,
 	ModelServer,
 	type LocalInferenceStatus,
 	type LocalModel,
 	type LocalModelsState,
+	type ModelCatalogsState,
 	type ModelCatalogSummary,
 	type ModelDownload,
 	type ModelServerState,
@@ -127,7 +129,9 @@ export interface TrackedEvent {
 	readonly data: Readonly<Record<string, unknown>>;
 }
 
-export type LocalInferenceHostState = Partial<LocalModelsState & ModelServerState>;
+export type LocalInferenceHostState = Partial<
+	LocalModelsState & ModelCatalogsState & ModelServerState
+>;
 
 export interface LocalInferenceHostOptions {
 	/** Method fakes, keyed by method (`listModels`) or origin's key (`models.list`). */
@@ -172,6 +176,7 @@ export async function bootLocalInferenceHost(options: LocalInferenceHostOptions 
 	const showItemInFolder = vi.fn((_input: { path: string }) => undefined);
 	const writeText = vi.fn((_input: { text: string }) => undefined);
 	let models!: DomainObjectProvider<typeof LocalModels>;
+	let catalogs!: DomainObjectProvider<typeof ModelCatalogs>;
 	let server!: DomainObjectProvider<typeof ModelServer>;
 	let navigation!: DomainObjectProvider<typeof Navigation>;
 	const accountState = options.identity === undefined ? SIGNED_IN : options.identity;
@@ -204,11 +209,16 @@ export async function bootLocalInferenceHost(options: LocalInferenceHostOptions 
 				initialState: { models: initial.models ?? [] },
 				methods: methodsFor(LocalModels),
 			}));
+			catalogs = sdk.domainObjects.provide(ModelCatalogs, () => ({
+				initialState: {
+					catalogs: initial.catalogs ?? [ANACONDA_CATALOG],
+					downloads: initial.downloads ?? [],
+				},
+				methods: methodsFor(ModelCatalogs),
+			}));
 			server = sdk.domainObjects.provide(ModelServer, () => ({
 				initialState: {
 					status: initial.status ?? { status: "idle" },
-					downloads: initial.downloads ?? [],
-					catalogs: initial.catalogs ?? [ANACONDA_CATALOG],
 				},
 				methods: methodsFor(ModelServer),
 			}));
@@ -353,9 +363,12 @@ export async function bootLocalInferenceHost(options: LocalInferenceHostOptions 
 	const update = (patch: LocalInferenceHostState) =>
 		act(async () => {
 			if (patch.models !== undefined) models.setState({ models: patch.models });
-			const { models: _models, ...serverPatch } = patch;
-			if (Object.keys(serverPatch).length > 0) {
-				server.setState({ ...server.state, ...serverPatch });
+			if (patch.status !== undefined) server.setState({ status: patch.status });
+			if (patch.catalogs !== undefined || patch.downloads !== undefined) {
+				catalogs.setState({
+					catalogs: patch.catalogs ?? catalogs.state.catalogs,
+					downloads: patch.downloads ?? catalogs.state.downloads,
+				});
 			}
 			await main.flush();
 		});
@@ -386,9 +399,9 @@ export async function bootLocalInferenceHost(options: LocalInferenceHostOptions 
 				}));
 				await main.flush();
 			}),
-		/** `model-server`'s provider, for handlers that change its state as main would. */
-		get modelServer() {
-			return server;
+		/** `model-catalogs`' provider, for handlers that change its state as main would. */
+		get modelCatalogs() {
+			return catalogs;
 		},
 		/** Main's server status changed (origin's `status-changed`). */
 		setStatus: (status: LocalInferenceStatus) => update({ status }),
@@ -401,7 +414,7 @@ export async function bootLocalInferenceHost(options: LocalInferenceHostOptions 
 		emitDownload: (download: ModelDownload) =>
 			update({
 				downloads: [
-					...server.state.downloads.filter(
+					...catalogs.state.downloads.filter(
 						(entry) =>
 							entry.modelId !== download.modelId ||
 							entry.quantizationId !== download.quantizationId,

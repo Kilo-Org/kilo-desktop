@@ -55,14 +55,15 @@ export type { LocalModelSettings } from "../shared/settings/model-settings";
 export type { LocalServerSettings } from "../shared/settings/server-settings";
 
 /**
- * kilo.local-inference's public surface: the Local Model Server — GGUF
- * models served by a managed llama.cpp router behind an OpenAI-compatible
- * proxy, offered to Kilo as the `kilo-desktop-model-server` AI provider. Its
- * installed models are `local-models`; the server, its settings and catalog
- * downloads are `model-server`. Where models can be downloaded from
- * (`model-catalog`), how a model is launched (`launch-recipe`) and where
- * llama.cpp comes from (`llama-runtime`) are extension points other plugins
- * fill; it knows nothing about Anaconda or NVIDIA.
+ * kilo.local-inference's public surface: the Local Model Server — GGUF models
+ * served by a managed llama.cpp router behind an OpenAI-compatible proxy,
+ * offered to Kilo as the `kilo-desktop-model-server` AI provider. Its
+ * installed models are `local-models`; where new ones come from, and
+ * downloading them, is `model-catalogs`; the server and its settings are
+ * `model-server`. Where models can be downloaded from (`model-catalog`), how a
+ * model is launched (`launch-recipe`) and where llama.cpp comes from
+ * (`llama-runtime`) are extension points other plugins fill; it knows nothing
+ * about Anaconda or NVIDIA.
  */
 export const LOCAL_INFERENCE_PLUGIN_ID = "kilo.local-inference";
 
@@ -198,7 +199,7 @@ export const modelCatalogSignInResultSchema = z.union([
 ]);
 export type ModelCatalogSignInResult = z.output<typeof modelCatalogSignInResultSchema>;
 
-/** One contributed model catalog as `model-server` shows it. */
+/** One contributed model catalog as `model-catalogs` shows it. */
 export const modelCatalogSummarySchema = z.object({
 	/** The contribution key; pass it as `source` to read this catalog or download from it. */
 	source: z.string().min(1),
@@ -261,6 +262,41 @@ export const ModelCatalogPoint = defineExtensionPoint({
 	implementation: implementation<ModelCatalogSource>("main"),
 });
 
+export const modelCatalogsStateSchema = z.object({
+	/** Every contributed catalog, highest priority first. */
+	catalogs: z.array(modelCatalogSummarySchema),
+	/** Catalog models being downloaded, and how earlier downloads ended. */
+	downloads: z.array(modelDownloadSchema),
+});
+export type ModelCatalogsState = z.output<typeof modelCatalogsStateSchema>;
+
+/**
+ * Where people get new local models: the contributed catalogs, who each is
+ * read for, what they offer and recommend, and downloading from them. A
+ * finished download is an installed model (`kilo.local-inference/local-models`).
+ * Methods without a `source` act on the first catalog.
+ */
+export const ModelCatalogs = defineDomainObject({
+	id: "kilo.local-inference/model-catalogs",
+	home: "main",
+	description: "The catalogs people get new local models from, and downloads from them.",
+	state: modelCatalogsStateSchema,
+	lookup: (state, source) => state.catalogs.find((catalog) => catalog.source === source),
+	methods: {
+		/** Every model a catalog offers. */
+		listCatalog: method(modelCatalogSourceInputSchema, modelCatalogSchema),
+		/** The catalog's models that suit this machine best, as its "Recommended Models" ranks them. */
+		recommendedModels: method(modelCatalogSourceInputSchema, recommendedModelsSchema),
+		/** Asks the catalog to work out its access (the catalog UI calls it when shown). */
+		resolveAccess: method(modelCatalogSourceInputSchema, z.undefined()),
+		signIn: method(modelCatalogSourceInputSchema, modelCatalogSignInResultSchema),
+		cancelSignIn: method(modelCatalogSourceInputSchema, z.undefined()),
+		listDownloads: method(z.undefined(), z.array(modelDownloadSchema)),
+		startDownload: method(modelDownloadIdentitySchema, modelDownloadSchema),
+		cancelDownload: method(modelDownloadIdentitySchema, modelDownloadSchema),
+	},
+});
+
 // --- Launch recipes ---
 
 export { modelLaunchRecipeSchema, modelLaunchSamplingSchema, type ModelLaunchRecipe };
@@ -311,21 +347,17 @@ export const LlamaRuntime = defineExtensionPoint({
 
 export const modelServerStateSchema = z.object({
 	status: localInferenceStatusSchema,
-	downloads: z.array(modelDownloadSchema),
-	/** Every contributed catalog, highest priority first. */
-	catalogs: z.array(modelCatalogSummarySchema).default([]),
 });
 export type ModelServerState = z.output<typeof modelServerStateSchema>;
 
 /**
- * The Local Model Server: its status, catalog downloads and the catalog's
- * access (state), what can be done with them (origin's contract, one method
- * per channel), and `prepare`, which loads a model before a prompt uses it.
+ * The Local Model Server: whether it runs, its settings and what this machine
+ * can run, and `prepare`, which loads a model before a prompt uses it.
  */
 export const ModelServer = defineDomainObject({
 	id: "kilo.local-inference/model-server",
 	home: "main",
-	description: "The Local Model Server: status, settings, the model catalog and its downloads.",
+	description: "The server that runs models on this machine: its status, settings and usage.",
 	state: modelServerStateSchema,
 	methods: {
 		status: method(z.undefined(), localInferenceStatusSchema),
@@ -337,21 +369,11 @@ export const ModelServer = defineDomainObject({
 		updateSettings: method(localServerSettingsSchema, localServerSettingsSchema),
 		usage: method(z.undefined(), localInferenceUsageSchema),
 		hardwareProfile: method(z.undefined(), localInferenceHardwareProfileSchema),
-		listCatalog: method(modelCatalogSourceInputSchema, modelCatalogSchema),
-		/** The catalog's models that suit this machine best, as its "Recommended Models" ranks them. */
-		recommendedModels: method(modelCatalogSourceInputSchema, recommendedModelsSchema),
-		/** Asks the catalog to work out its access (the catalog UI calls it when shown). */
-		resolveCatalogAccess: method(modelCatalogSourceInputSchema, z.undefined()),
-		signInToCatalog: method(modelCatalogSourceInputSchema, modelCatalogSignInResultSchema),
-		cancelCatalogSignIn: method(modelCatalogSourceInputSchema, z.undefined()),
-		listDownloads: method(z.undefined(), z.array(modelDownloadSchema)),
-		startDownload: method(modelDownloadIdentitySchema, modelDownloadSchema),
-		cancelDownload: method(modelDownloadIdentitySchema, modelDownloadSchema),
 	},
 });
 
 export const LOCAL_INFERENCE_DEFINITIONS: PluginDefinitions = {
 	extensionPoints: [ModelCatalogPoint, ModelLaunchRecipePoint, LlamaRuntime],
-	domainObjects: [LocalModels, ModelServer],
+	domainObjects: [LocalModels, ModelCatalogs, ModelServer],
 	entities: [LocalModelEntity],
 };

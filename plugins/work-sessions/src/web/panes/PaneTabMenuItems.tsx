@@ -68,17 +68,20 @@ export function PaneTabMenuItems({
 	workSessionId,
 	tab,
 	canPopOut,
+	onRename,
 }: {
 	readonly workSessionId: string;
 	readonly tab: PaneTabMenuTarget;
 	/** Panes can open in windows of their own (the desktop app). */
 	readonly canPopOut: boolean;
+	readonly onRename: (paneId: string) => void;
 }) {
 	const kernel = useKernel();
 	const paneId = tab.pane.id;
 	const pane = useWorkSessionPanes(workSessionId).panes.find((entry) => entry.id === paneId);
 	const kind = useExtensions(PaneKind).find((entry) => entry.key === pane?.kind);
-	const path = pane && paneFilePath(pane, implementationOf(kind));
+	const implementation = implementationOf(kind);
+	const path = pane && paneFilePath(pane, implementation);
 	const run = (command: string, args?: object) =>
 		void kernel.commands.execute(command, { paneId, ...args }).catch(() => undefined);
 	// The group as the strip shows it, which may not be saved yet.
@@ -88,6 +91,14 @@ export function PaneTabMenuItems({
 
 	return (
 		<>
+			{implementation?.rename && (
+				<>
+					<DropdownMenuItem data-qa-id="pane-tab-menu-rename" onClick={() => onRename(paneId)}>
+						{implementation.rename.label}…
+					</DropdownMenuItem>
+					<DropdownMenuSeparator />
+				</>
+			)}
 			<DropdownMenuGroup>
 				<DropdownMenuItem data-qa-id="pane-tab-menu-close" onClick={() => run(CLOSE_PANE_COMMAND)}>
 					Close

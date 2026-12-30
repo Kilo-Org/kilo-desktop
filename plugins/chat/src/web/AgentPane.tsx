@@ -80,6 +80,7 @@ export interface AgentPaneServices {
 }
 
 interface ChatContext {
+	readonly draftTitle: string | undefined;
 	readonly workSessionId: string;
 	readonly paneId: string;
 	readonly workspaceId: string | null;
@@ -133,6 +134,7 @@ function AgentPane({
 
 	const chatId = paneChatId(pane);
 	const context: ChatContext = {
+		draftTitle: pane.metadata.namedDraft === "true" ? pane.title : undefined,
 		workSessionId,
 		paneId: pane.id,
 		workspaceId,
@@ -156,7 +158,10 @@ function AgentPane({
 		thread.startCreating();
 		let chat;
 		try {
-			chat = await workSessions.methods.createChat({ id: current.workSessionId });
+			chat = await workSessions.methods.createChat({
+				id: current.workSessionId,
+				...(current.draftTitle ? { title: current.draftTitle } : {}),
+			});
 		} catch (error) {
 			thread.stopCreating();
 			throw error;

@@ -4,6 +4,7 @@ import { definePlugin, KernelCommand, type DomainObjectAccess } from "@kilo-desk
 import { Chats, KiloServer } from "@kilo-desktop/plugin-core/contracts";
 import {
 	PaneKind,
+	Panes,
 	WorkSessionAction,
 	WorkSessionStarter,
 } from "@kilo-desktop/plugin-work-sessions/contracts";
@@ -78,6 +79,26 @@ export const chatWebEntry = definePlugin({
 			component: createAgentPane({ chat, focus, queries, reading }),
 			icon: AgentIcon,
 			title: createAgentPaneTitleSource(sdk),
+			rename: {
+				label: "Rename chat",
+				async save(workSessionId, pane, title) {
+					const id = paneChatId(pane);
+					if (id) {
+						const chats = sdk.domainObjects.get(Chats);
+						if (!chats) throw new Error("Kilo chats aren't available.");
+						await chats.methods.rename({ id, title });
+						return;
+					}
+					const panes = sdk.domainObjects.get(Panes);
+					if (!panes) throw new Error("Panes aren't available.");
+					await panes.methods.update({
+						workSessionId,
+						paneId: pane.id,
+						title,
+						metadata: { ...pane.metadata, namedDraft: "true" },
+					});
+				},
+			},
 			// Loads the chat the pane would show, so opening the work session shows it at once.
 			prefetch: ({ workSession, pane }) => {
 				const chatId = paneChatId(pane);

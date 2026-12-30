@@ -542,7 +542,7 @@ surface is built or changed.
 | `kilo.work-sessions` | `work-session-activity`      | A    | Later  | Live state feeding a session's status and attention (today only its chats)            | terminal (command running); notebook (kernel busy)                                   |
 | `kilo.work-sessions` | `notification-cue`           | A    | Later  | Cues the notifier sounds and shows                                                    | terminal (long command finished); git (checks finished)                              |
 | `kilo.work-sessions` | `project-detector`           | A    | Later  | Facts and suggestions about a workspace                                               | environments ("create env from environment.yml")                                     |
-| `kilo.work-sessions` | `pane-tab-menu`              | A    | Next   | A pane tab's right-click menu (today kilo.work-sessions' own tab commands)            | files (reveal in Finder); git (open changes); browser (copy URL)                     |
+| `kilo.work-sessions` | `pane-tab-menu`              | A    | Next   | Other plugins' actions beyond tab commands, pane-kind rename and file actions         | git (open changes); browser (copy URL)                                               |
 | `kilo.core`          | `helper-model`               | X    | Later  | The small model for titles, commit messages, summaries                                | local-inference (local helper)                                                       |
 | `kilo.core`          | `usage-source`               | A    | Later  | Usage and quota meters                                                                | local-inference (tokens/s); _ext_ provider accounts                                  |
 | `kilo.shell`         | `theme`                      | A    | Later  | Colour themes                                                                         | _ext_ community themes                                                               |
@@ -591,6 +591,8 @@ and `kernel/window-close`
 ---
 
 ## Open decisions and follow-ups
+
+Pane kinds can opt into the tab menu's rename dialog through `PaneImplementation.rename`. The kind saves the name: `kilo.chat` renames the underlying chat or keeps a draft name on the pane until first send. A general menu contribution point remains open for actions from plugins that do not own the pane kind.
 
 Keep these current in the same change as the work: add what a change leaves
 open, delete what it settles.

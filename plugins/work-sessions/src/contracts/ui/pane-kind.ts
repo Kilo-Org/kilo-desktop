@@ -36,6 +36,11 @@ export interface PaneImplementation {
 	readonly icon?: ComponentType<{ className?: string; iconKey?: string; status?: PaneStatus }>;
 	/** Live display titles for panes of this kind, shown in place of their saved `pane.title`. */
 	readonly title?: PaneTitleSource;
+	/** Opt into the tab's rename dialog. The kind owns persistence of the new title. */
+	readonly rename?: {
+		readonly label: string;
+		save(workSessionId: string, pane: Pane, title: string): Promise<void>;
+	};
 	/**
 	 * Asked before the person closes one of its panes (unsaved changes);
 	 * false keeps it open. Closing fails open: a guard that rejects closes it.

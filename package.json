@@ -63,7 +63,7 @@
 		"globals": "^17.15.0",
 		"husky": "^9.1.7",
 		"lint-staged": "^17.7.1",
-		"oxc-parser": "^0.163.0",
+		"oxc-parser": "^0.165.1",
 		"oxfmt": "^0.85.0",
 		"oxlint": "^1.100.0",
 		"react-doctor": "0.9.23",

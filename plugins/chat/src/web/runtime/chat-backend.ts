@@ -175,7 +175,9 @@ type TurnPhase = "active" | "finished";
  *
  * A turn only ends on a final assistant message (`error`, or a non-empty
  * `finish` other than `tool-calls` and `unknown`, matching `endsAssistantRun`
- * in `plan-projection.ts`) or a terminal `session.error`. Streamed parts
+ * in `plan-projection.ts`) or a terminal `session.error`. The server reports
+ * `busy` once more between that final message and `idle`, so `busy` never
+ * re-arms a finished turn; a new prompt or assistant message does. Streamed parts
  * (`message.part.*`) never arm a turn on their own, so late cleanup parts
  * after `idle` cannot re-arm recovery.
  *
@@ -255,7 +257,8 @@ class TurnLedger {
 			case "session.status": {
 				const status = record(event.properties.status)?.type;
 				if (status === "idle") return this.#end(chatId);
-				if (status === "busy" || status === "retry") this.#phase.set(chatId, "active");
+				const working = status === "busy" || status === "retry";
+				if (working && this.#phase.get(chatId) !== "finished") this.#phase.set(chatId, "active");
 				return false;
 			}
 			case "session.idle":

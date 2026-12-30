@@ -54,6 +54,8 @@ export interface ShellHostOptions {
 	 * the way); `false` leaves kilo.core out, as when it is removed.
 	 */
 	readonly core?: ((sdk: PluginSdk) => void) | false;
+	/** sessionStorage left by the same window before it reloaded. */
+	readonly sessionStorage?: Readonly<Record<string, string>>;
 	/** Appearance a previous version kept in localStorage. */
 	readonly localAppearance?: Readonly<Record<string, string>>;
 	/** Runs before the kernels start, with kilo.shell's storage (seed what a previous launch saved). */
@@ -134,6 +136,9 @@ export async function renderShell(
 	}
 	window.location.hash = "#/";
 	localStorage.clear();
+	sessionStorage.clear();
+	for (const [key, value] of Object.entries(options.sessionStorage ?? {}))
+		sessionStorage.setItem(key, value);
 	for (const [key, value] of Object.entries(options.localAppearance ?? {}))
 		localStorage.setItem(key, value);
 	const storage = createMemoryStorage("/data/kilo.shell");

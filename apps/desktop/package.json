@@ -97,7 +97,7 @@
 		"electron-winstaller": "5.4.4",
 		"p-defer": "^4.0.1",
 		"playwright": "catalog:",
-		"tsx": "^4.23.16",
+		"tsx": "^4.23.18",
 		"type-fest": "catalog:",
 		"typescript": "catalog:",
 		"vite": "catalog:",

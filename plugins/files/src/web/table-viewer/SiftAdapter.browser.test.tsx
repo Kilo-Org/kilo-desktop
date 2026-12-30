@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 
 import { bootFilesHost, filesPane, PaneHost } from "../../test/files-host.js";
-import type { DocumentMethods } from "../documents.js";
+import type { FileMethods } from "../files.js";
 import parquetUrl from "./fixtures/synthetic.parquet?url";
 import { siftRuntime } from "./sift-adapter.js";
 import { TABLE_LOAD_LIMITS } from "./table-limits.js";
@@ -247,7 +247,7 @@ describe("Sift adapter (real @nteract/sift)", () => {
 
 	it("renders real Sift by default for a CSV opened through FilesView", async () => {
 		const contents = "city,score\nÅre,3\nOslo,1\n";
-		const handlers: DocumentMethods = {
+		const handlers: FileMethods = {
 			list: async () => ({ paths: [], truncated: false }),
 			listFiles: async () => ({ paths: [], truncated: false }),
 			existingPaths: async ({ relativePaths }) => ({ paths: relativePaths }),
@@ -272,7 +272,7 @@ describe("Sift adapter (real @nteract/sift)", () => {
 			gitStatus: async () => null,
 		};
 		const host = await bootFilesHost({
-			documents: handlers,
+			files: handlers,
 			panes: [filesPane("files-1", { workspaceDirectory: "/workspace", relativePath: "data.csv" })],
 		});
 		host.render(

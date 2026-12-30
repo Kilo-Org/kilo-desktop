@@ -32,11 +32,11 @@
 		"zod": "catalog:"
 	},
 	"optionalDependencies": {
-		"@kilocode/cli-darwin-arm64": "7.11.2",
-		"@kilocode/cli-linux-arm64": "7.11.2",
-		"@kilocode/cli-linux-x64-baseline": "7.11.2",
-		"@kilocode/cli-windows-arm64": "7.11.2",
-		"@kilocode/cli-windows-x64-baseline": "7.11.2"
+		"@kilocode/cli-darwin-arm64": "7.11.3",
+		"@kilocode/cli-linux-arm64": "7.11.3",
+		"@kilocode/cli-linux-x64-baseline": "7.11.3",
+		"@kilocode/cli-windows-arm64": "7.11.3",
+		"@kilocode/cli-windows-x64-baseline": "7.11.3"
 	},
 	"devDependencies": {
 		"@modelcontextprotocol/client": "^2.6.0",
@@ -44,7 +44,7 @@
 		"@types/node": "^26.6.12",
 		"@types/react": "^19.3.4",
 		"@vitest/coverage-v8": "catalog:",
-		"tsx": "^4.23.16",
+		"tsx": "^4.23.18",
 		"typescript": "catalog:",
 		"vite": "catalog:",
 		"vitest": "catalog:"

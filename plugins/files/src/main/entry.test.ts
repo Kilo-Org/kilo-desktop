@@ -18,60 +18,60 @@ afterEach(stopFilesMains);
 
 const boot = bootFilesMain;
 
-describe("kilo.files' documents in main", () => {
+describe("kilo.files/files in main", () => {
 	it("lists and reads files in a workspace folder, validating input", async () => {
-		const { documents, workspace } = await boot();
+		const { files, workspace } = await boot();
 
-		await expect(documents.methods.list({ workspaceDirectory: workspace })).resolves.toEqual({
+		await expect(files.methods.list({ workspaceDirectory: workspace })).resolves.toEqual({
 			paths: ["hello.txt", "src/", "src/a.ts"],
 			truncated: false,
 		});
 		await expect(
-			documents.methods.read({ workspaceDirectory: workspace, relativePath: "hello.txt" }),
+			files.methods.read({ workspaceDirectory: workspace, relativePath: "hello.txt" }),
 		).resolves.toMatchObject({ kind: "text", contents: "hello" });
 		await expect(
-			documents.methods.existingPaths({
+			files.methods.existingPaths({
 				workspaceDirectory: workspace,
 				relativePaths: ["hello.txt", "missing.txt", "src"],
 			}),
 		).resolves.toEqual({ paths: ["hello.txt"] });
 		await expect(
-			documents.methods.resolveFileLink({ workspaceDirectory: workspace, relativePath: "a.ts" }),
+			files.methods.resolveFileLink({ workspaceDirectory: workspace, relativePath: "a.ts" }),
 		).resolves.toMatchObject({ kind: "matches", paths: ["src/a.ts"] });
 		await expect(
-			documents.methods.read({ workspaceDirectory: workspace, relativePath: "" }),
+			files.methods.read({ workspaceDirectory: workspace, relativePath: "" }),
 		).rejects.toMatchObject({ code: "VALIDATION" });
 	});
 
 	it("refuses folders outside the workspaces, and everything without kilo.work-sessions' workspaces", async () => {
-		const { documents, root } = await boot();
-		await expect(documents.methods.list({ workspaceDirectory: root })).rejects.toMatchObject({
+		const { files, root } = await boot();
+		await expect(files.methods.list({ workspaceDirectory: root })).rejects.toMatchObject({
 			code: "VALIDATION",
 			message: "Workspace directory is not registered.",
 		});
 
 		const without = await boot({ withoutWorkspaces: true });
 		await expect(
-			without.documents.methods.list({ workspaceDirectory: without.workspace }),
+			without.files.methods.list({ workspaceDirectory: without.workspace }),
 		).rejects.toMatchObject({ code: "UNAVAILABLE", message: "Workspaces are unavailable." });
 
 		const withoutWorkSessions = await boot({ withoutWorkSessions: true });
 		await expect(
-			withoutWorkSessions.documents.methods.list({
+			withoutWorkSessions.files.methods.list({
 				workspaceDirectory: withoutWorkSessions.workspace,
 			}),
 		).rejects.toMatchObject({ code: "UNAVAILABLE", message: "Workspaces are unavailable." });
 	});
 
 	it("saves over the revision read and reports conflicts", async () => {
-		const { documents, workspace } = await boot();
-		const read = await documents.methods.read({
+		const { files, workspace } = await boot();
+		const read = await files.methods.read({
 			workspaceDirectory: workspace,
 			relativePath: "hello.txt",
 		});
 		if (read.kind !== "text" || !read.revision) throw new Error("Expected a text read");
 
-		const saved = await documents.methods.write({
+		const saved = await files.methods.write({
 			workspaceDirectory: workspace,
 			relativePath: "hello.txt",
 			contents: "changed",
@@ -79,7 +79,7 @@ describe("kilo.files' documents in main", () => {
 		});
 		expect(saved.status).toBe("saved");
 		await expect(
-			documents.methods.write({
+			files.methods.write({
 				workspaceDirectory: workspace,
 				relativePath: "hello.txt",
 				contents: "again",
@@ -89,13 +89,13 @@ describe("kilo.files' documents in main", () => {
 	});
 
 	it("lists and launches external editors for files inside the folder", async () => {
-		const { documents, workspace, editorLauncher } = await boot();
+		const { files, workspace, editorLauncher } = await boot();
 
-		await expect(documents.methods.listExternalEditors(undefined)).resolves.toEqual({
+		await expect(files.methods.listExternalEditors(undefined)).resolves.toEqual({
 			editors: ["cursor", "vscode"],
 		});
 		await expect(
-			documents.methods.openExternalEditor({
+			files.methods.openExternalEditor({
 				workspaceDirectory: workspace,
 				relativePath: "hello.txt",
 				editor: "vscode",
@@ -103,7 +103,7 @@ describe("kilo.files' documents in main", () => {
 		).resolves.toEqual({ opened: true });
 		expect(editorLauncher.open).toHaveBeenCalledWith("vscode", path.join(workspace, "hello.txt"));
 		await expect(
-			documents.methods.openExternalEditor({
+			files.methods.openExternalEditor({
 				workspaceDirectory: workspace,
 				relativePath: "../outside.txt",
 				editor: "vscode",
@@ -124,27 +124,25 @@ describe("git status decorations through kilo.work-sessions/vcs", () => {
 	] as const;
 
 	it.each(KIND_CASES)("maps a %s file to %s", async (kind, expected) => {
-		const { documents, workspace } = await boot({
+		const { files, workspace } = await boot({
 			vcsStatus: async () => status([{ path: "hello.txt", status: { kind } }]),
 		});
 		await mkdir(path.join(workspace, ".git"));
 
-		await expect(documents.methods.gitStatus({ workspaceDirectory: workspace })).resolves.toEqual({
+		await expect(files.methods.gitStatus({ workspaceDirectory: workspace })).resolves.toEqual({
 			entries: [{ path: "hello.txt", status: expected }],
 		});
 	});
 
 	it("asks the provider about the folder only when it is a worktree root", async () => {
 		const vcsStatus = vi.fn(async () => status([{ path: "hello.txt", status: { kind: "New" } }]));
-		const { documents, workspace } = await boot({ vcsStatus });
+		const { files, workspace } = await boot({ vcsStatus });
 
-		await expect(
-			documents.methods.gitStatus({ workspaceDirectory: workspace }),
-		).resolves.toBeNull();
+		await expect(files.methods.gitStatus({ workspaceDirectory: workspace })).resolves.toBeNull();
 		expect(vcsStatus).not.toHaveBeenCalled();
 
 		await writeFile(path.join(workspace, ".git"), "gitdir: ../elsewhere\n");
-		await expect(documents.methods.gitStatus({ workspaceDirectory: workspace })).resolves.toEqual({
+		await expect(files.methods.gitStatus({ workspaceDirectory: workspace })).resolves.toEqual({
 			entries: [{ path: "hello.txt", status: "added" }],
 		});
 		expect(vcsStatus).toHaveBeenCalledWith(workspace);
@@ -160,7 +158,7 @@ describe("git status decorations through kilo.work-sessions/vcs", () => {
 		});
 		await mkdir(path.join(unknown.workspace, ".git"));
 		await expect(
-			unknown.documents.methods.gitStatus({ workspaceDirectory: unknown.workspace }),
+			unknown.files.methods.gitStatus({ workspaceDirectory: unknown.workspace }),
 		).resolves.toEqual({ entries: [{ path: "hello.txt", status: "modified" }] });
 
 		for (const vcsStatus of [
@@ -170,21 +168,19 @@ describe("git status decorations through kilo.work-sessions/vcs", () => {
 				throw new Error("git binary missing");
 			},
 		]) {
-			const { documents, workspace } = await boot(vcsStatus ? { vcsStatus } : {});
+			const { files, workspace } = await boot(vcsStatus ? { vcsStatus } : {});
 			await mkdir(path.join(workspace, ".git"));
-			await expect(
-				documents.methods.gitStatus({ workspaceDirectory: workspace }),
-			).resolves.toBeNull();
+			await expect(files.methods.gitStatus({ workspaceDirectory: workspace })).resolves.toBeNull();
 		}
 	});
 });
 
-describe("documents.open", () => {
+describe("files.open", () => {
 	it("opens a file for any caller, by its session, at a line", async () => {
-		const { documents, panes, workspace } = await boot();
+		const { files, panes, workspace } = await boot();
 
 		await expect(
-			documents.methods.open({ workSessionId: "s1", path: "src/a.ts", line: 3 }),
+			files.methods.open({ workSessionId: "s1", path: "src/a.ts", line: 3 }),
 		).resolves.toEqual({
 			paneId: "pane_1",
 			workspaceDirectory: workspace,
@@ -194,9 +190,9 @@ describe("documents.open", () => {
 	});
 
 	it("says why it can't open a path, opening nothing", async () => {
-		const { documents, opened } = await boot();
+		const { files, opened } = await boot();
 		const open = (path: string, workSessionId = "s1") =>
-			documents.methods.open({ workSessionId, path });
+			files.methods.open({ workSessionId, path });
 
 		await expect(open("../secret.txt")).rejects.toMatchObject({
 			code: "VALIDATION",
@@ -362,19 +358,19 @@ describe("kilo.files in main without the plugins below it", () => {
 	it("activates with no errors or warnings of its own without kilo.work-sessions and kilo.core", async () => {
 		const { logger, warnings, errors } = recordingLogger();
 
-		const { kernel, documents, workspace } = await boot({
+		const { kernel, files, workspace } = await boot({
 			withoutWorkSessions: true,
 			withoutCore: true,
 			logger,
 		});
 
 		expect(kernel.kernelSdk.extensions.list(Tool)).toEqual([]);
-		await expect(documents.methods.listExternalEditors(undefined)).resolves.toEqual({
+		await expect(files.methods.listExternalEditors(undefined)).resolves.toEqual({
 			editors: ["cursor", "vscode"],
 		});
-		await expect(
-			documents.methods.gitStatus({ workspaceDirectory: workspace }),
-		).rejects.toMatchObject({ code: "UNAVAILABLE" });
+		await expect(files.methods.gitStatus({ workspaceDirectory: workspace })).rejects.toMatchObject({
+			code: "UNAVAILABLE",
+		});
 		// The kernel reports kilo.files' manifest contributions to absent plugins; the entry says nothing.
 		const own = warnings.filter(
 			([message]) => !String(message).startsWith("[kilo.files] Contribution"),

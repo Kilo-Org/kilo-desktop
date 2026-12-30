@@ -8,7 +8,7 @@ import type {
 	MentionSearchContext,
 } from "@kilo-desktop/plugin-chat/contracts";
 
-import type { DocumentsHandle } from "../documents.js";
+import type { FilesHandle } from "../files.js";
 import { PierreFileIcon } from "../file-icons/PierreFileIcon.js";
 import {
 	fileMentionFormatter,
@@ -122,13 +122,13 @@ function toMentionItem(item: FileMentionItem): MentionItem {
  */
 export function createFileMentionSource(
 	queries: QueryClient,
-	documents: () => DocumentsHandle | null,
+	files: () => FilesHandle | null,
 ): ComposerMentionImplementation {
 	const list = (workspaceDirectory: string): Promise<FilesList> =>
 		queries.ensureQueryData({
 			queryKey: ["kilo.files", "file-mentions", workspaceDirectory],
 			queryFn: async () => {
-				const handle = documents();
+				const handle = files();
 				if (!handle) return { paths: [], truncated: false };
 				return handle.methods.listFiles({ workspaceDirectory });
 			},

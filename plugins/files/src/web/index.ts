@@ -6,9 +6,9 @@ import {
 	WorkSessionNavigation,
 } from "@kilo-desktop/plugin-work-sessions/contracts";
 
-import { Documents, FILES_PANE_KIND, filePanePath, OpenFiles } from "../contracts/index.js";
+import { Files, FILES_PANE_KIND, filePanePath, OpenFiles } from "../contracts/index.js";
 import { OpenDocuments } from "./open-documents.js";
-import { createFilesQueryClient } from "./documents.js";
+import { createFilesQueryClient } from "./files.js";
 import { FilesTabIcon } from "./file-icons/FilesTabIcon.js";
 import { FilesPane, withFilesRuntime, type FilesRuntime } from "./FilesPane.js";
 import { refetchOnWindowFocus } from "./focus-refetch.js";
@@ -76,7 +76,7 @@ export const filesWebEntry = definePlugin({
 		sdk.extensions.implement(
 			ComposerMention,
 			"files",
-			createFileMentionSource(queries, () => sdk.domainObjects.get(Documents)),
+			createFileMentionSource(queries, () => sdk.domainObjects.get(Files)),
 		);
 		implementFilesResourceActions(sdk, queries);
 		sdk.extensions.implement(
@@ -84,7 +84,7 @@ export const filesWebEntry = definePlugin({
 			"file-links",
 			createFilesMarkdownExtension({
 				queries,
-				documents: () => sdk.domainObjects.get(Documents),
+				files: () => sdk.domainObjects.get(Files),
 				panes: () => sdk.domainObjects.get(Panes),
 			}),
 		);

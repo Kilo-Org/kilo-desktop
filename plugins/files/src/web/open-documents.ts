@@ -142,7 +142,7 @@ export class OpenDocuments {
 			(registered) => registered.workSessionId === workSessionId,
 		);
 		const localPaneIds = new Set(local.map(({ paneId }) => paneId));
-		const elsewhere = (this.#shared()?.getState().documents ?? []).filter(
+		const elsewhere = (this.#shared()?.getState().files ?? []).filter(
 			(entry) => entry.workSessionId === workSessionId && !localPaneIds.has(entry.paneId),
 		);
 		const snapshots = [

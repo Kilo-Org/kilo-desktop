@@ -4,7 +4,7 @@
 // openers reduced to "files open here, notebooks in a notebook pane", and the
 // window's `work-session-navigation` object), kilo.shell's theme and toasts (recorded), kilo.chat's composer when a
 // test asks for it, a telemetry sink with
-// consent, and kilo.files' `documents` in
+// consent, and kilo.files' `files` in
 // main faked from the test's methods (its real `open-files` beside it). kilo.core and kilo.chat are present for
 // their manifests. Panes render as kilo.work-sessions' canvas renders them,
 // from the Panes state.
@@ -66,10 +66,10 @@ import { Toaster } from "@kilo-desktop/ui/components/sonner";
 import { TooltipProvider } from "@kilo-desktop/ui/components/tooltip";
 
 import manifest from "../../plugin.json";
-import { Documents, FILES_DEFINITIONS } from "../contracts/index.js";
+import { Files, FILES_DEFINITIONS } from "../contracts/index.js";
 import { basename, FILE_ENTITY, FILES_PANE_KIND } from "../contracts/panes.js";
 import { provideOpenFiles } from "../main/open-files.js";
-import type { DocumentMethods } from "../web/documents.js";
+import type { FileMethods } from "../web/files.js";
 import { filesWebEntry } from "../web/index.js";
 
 export const WORK_SESSION_ID = "wses_1";
@@ -90,8 +90,8 @@ export interface Folder {
 }
 
 export interface FilesHostOptions {
-	/** kilo.files' `documents` in main; a missing method rejects NOT_FOUND. */
-	readonly documents?: Partial<DocumentMethods>;
+	/** kilo.files' `files` in main; a missing method rejects NOT_FOUND. */
+	readonly files?: Partial<FileMethods>;
 	/** The work session's workspace folders; empty for a work session without a workspace. */
 	readonly folders?: readonly Folder[];
 	/** The work session's copy, standing in for the primary folder. */
@@ -161,7 +161,7 @@ export async function bootFilesHost(options: FilesHostOptions = {}) {
 	const tracked: TrackedEvent[] = [];
 	const revealed: string[] = [];
 	const toasts: { title: string; description?: string }[] = [];
-	let files!: DomainObjectProvider<typeof FileWatcher>;
+	let fileWatcher!: DomainObjectProvider<typeof FileWatcher>;
 	let panes!: DomainObjectProvider<typeof Panes>;
 	let workspaces!: DomainObjectProvider<typeof Workspaces>;
 	let theme: DomainObjectProvider<typeof Theme> | undefined;
@@ -226,7 +226,7 @@ export async function bootFilesHost(options: FilesHostOptions = {}) {
 					},
 				},
 			}));
-			files = sdk.domainObjects.provide(FileWatcher, () => ({
+			fileWatcher = sdk.domainObjects.provide(FileWatcher, () => ({
 				initialState: { watched: [] },
 				methods: {},
 			}));
@@ -321,12 +321,12 @@ export async function bootFilesHost(options: FilesHostOptions = {}) {
 	const documentsMain: PluginEntry = definePlugin({
 		register(sdk) {
 			provideOpenFiles(sdk);
-			const fake = options.documents ?? {};
-			sdk.domainObjects.provide(Documents, () => ({
+			const fake = options.files ?? {};
+			sdk.domainObjects.provide(Files, () => ({
 				initialState: {},
 				methods: new Proxy({} as Record<string, (input: unknown) => unknown>, {
 					get: (_target, key: string) => (input: unknown) => {
-						const method = fake[key as keyof DocumentMethods] as
+						const method = fake[key as keyof FileMethods] as
 							| ((input: unknown) => unknown)
 							| undefined;
 						if (!method) throw new KernelError("NOT_FOUND", `${key} is not faked here.`);
@@ -538,7 +538,7 @@ export async function bootFilesHost(options: FilesHostOptions = {}) {
 		/** One `kilo.work-sessions/file-watcher` change batch, delivered to the window. */
 		emitFileChanges: (root: string, changes: readonly FileChange[]) =>
 			act(async () => {
-				files.emit("changed", { root, changes: [...changes] });
+				fileWatcher.emit("changed", { root, changes: [...changes] });
 				await main.flush();
 			}),
 		setFolders: (next: readonly Folder[]) =>

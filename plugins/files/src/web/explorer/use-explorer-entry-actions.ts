@@ -2,14 +2,14 @@ import { useDomainObject } from "@kilo-desktop/kernel/web";
 import { Notifications } from "@kilo-desktop/plugin-shell/contracts";
 import { Panes } from "@kilo-desktop/plugin-work-sessions/contracts";
 
-import { Documents, OpenFiles } from "../../contracts/index.js";
+import { Files, OpenFiles } from "../../contracts/index.js";
 import { absoluteFilePath } from "../../contracts/panes.js";
 import { useOpenDocuments } from "../open-documents.js";
 import { toastError } from "../report-error.js";
 import { panesUnder, renamedPanes } from "./entry-panes.js";
 
 /**
- * Renaming and trashing the explorer's entries through main's `documents`,
+ * Renaming and trashing the explorer's entries through main's `files`,
  * as VS Code does with open editors: a rename carries the work session's
  * open documents for the entry (or files inside it), in every window, to
  * the new path with their unsaved edits, then moves their panes; a rename
@@ -26,7 +26,7 @@ export function useExplorerEntryActions({
 	readonly workSessionId: string;
 	readonly workspaceDirectory: string;
 }) {
-	const documents = useDomainObject(Documents);
+	const files = useDomainObject(Files);
 	const panes = useDomainObject(Panes);
 	const notifications = useDomainObject(Notifications);
 	const openDocuments = useOpenDocuments();
@@ -61,13 +61,13 @@ export function useExplorerEntryActions({
 			reportFailure("Could not rename", new Error("Wait for the save to finish, then rename."));
 			return false;
 		}
-		if (!documents) {
+		if (!files) {
 			reportFailure("Could not rename", new Error("Files are unavailable."));
 			return false;
 		}
 		let renamed: { relativePath: string };
 		try {
-			renamed = await documents.methods.rename({ workspaceDirectory, relativePath, newName });
+			renamed = await files.methods.rename({ workspaceDirectory, relativePath, newName });
 		} catch (error) {
 			reportFailure("Could not rename", error);
 			return false;
@@ -101,12 +101,12 @@ export function useExplorerEntryActions({
 
 	/** Moves the entry to the trash; true once main trashed it. */
 	const trash = async (relativePath: string): Promise<boolean> => {
-		if (!documents) {
+		if (!files) {
 			reportFailure("Could not move to the trash", new Error("Files are unavailable."));
 			return false;
 		}
 		try {
-			await documents.methods.trash({ workspaceDirectory, relativePath });
+			await files.methods.trash({ workspaceDirectory, relativePath });
 		} catch (error) {
 			reportFailure("Could not move to the trash", error);
 			return false;

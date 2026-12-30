@@ -1,7 +1,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 
 import { EXTERNAL_EDITORS, type ExternalEditorId } from "../../contracts/models.js";
-import { documentsUnavailable, type DocumentsHandle } from "../documents.js";
+import { filesUnavailable, type FilesHandle } from "../files.js";
 
 /**
  * The editors installed on this machine, listed once by main (found on PATH or
@@ -16,11 +16,11 @@ export const EXTERNAL_EDITORS_QUERY_KEY = ["kilo.files", "external-editors"] as 
 
 type EditorsList = { readonly editors: readonly ExternalEditorId[] };
 
-export function externalEditorsQuery(documents: DocumentsHandle | null) {
+export function externalEditorsQuery(files: FilesHandle | null) {
 	return {
 		queryKey: EXTERNAL_EDITORS_QUERY_KEY,
 		queryFn: (): Promise<EditorsList> =>
-			documents?.methods.listExternalEditors(undefined) ?? documentsUnavailable(),
+			files?.methods.listExternalEditors(undefined) ?? filesUnavailable(),
 		staleTime: Number.POSITIVE_INFINITY,
 		gcTime: Number.POSITIVE_INFINITY,
 	};

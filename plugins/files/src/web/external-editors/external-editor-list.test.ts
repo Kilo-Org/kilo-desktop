@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { createFilesQueryClient, type DocumentsHandle } from "../documents.js";
+import { createFilesQueryClient, type FilesHandle } from "../files.js";
 import { cachedInstalledEditors, externalEditorsQuery } from "./external-editor-list.js";
 
-const documents = {
+const files = {
 	methods: { listExternalEditors: async () => ({ editors: ["vscode", "cursor"] }) },
-} as unknown as DocumentsHandle;
+} as unknown as FilesHandle;
 
 afterEach(() => {
 	vi.useRealTimers();
@@ -16,7 +16,7 @@ describe("the installed editors cache", () => {
 		vi.useFakeTimers();
 		const queries = createFilesQueryClient();
 
-		await queries.prefetchQuery(externalEditorsQuery(documents));
+		await queries.prefetchQuery(externalEditorsQuery(files));
 		await vi.advanceTimersByTimeAsync(60 * 60_000);
 
 		expect(cachedInstalledEditors(queries)).toEqual(["cursor", "vscode"]);

@@ -6,7 +6,7 @@ import { page, userEvent } from "vitest/browser";
 import type { FileReadResult } from "../../contracts/models.js";
 import { bootFilesHost, filesPane, PaneHost } from "../../test/files-host.js";
 import { RELOAD_DEBOUNCE_MS } from "../document/document-watcher.js";
-import type { DocumentMethods } from "../documents.js";
+import type { FileMethods } from "../files.js";
 import {
 	configureSiftRuntime,
 	type SiftLoadState,
@@ -61,7 +61,7 @@ function csv(contents: string, extra: Partial<Extract<FileReadResult, { kind: "t
 	};
 }
 
-function baseHandlers(read: DocumentMethods["read"]): DocumentMethods {
+function baseHandlers(read: FileMethods["read"]): FileMethods {
 	return {
 		list: async () => ({ paths: [], truncated: false }),
 		listFiles: async () => ({ paths: [], truncated: false }),
@@ -100,9 +100,9 @@ function metadataOf(path: string, request: FileRequest): Record<string, string> 
 	};
 }
 
-async function renderFile(handlers: DocumentMethods, relativePath: string, line?: number) {
+async function renderFile(handlers: FileMethods, relativePath: string, line?: number) {
 	const host = await bootFilesHost({
-		documents: handlers,
+		files: handlers,
 		folders: WORKSPACE_FOLDERS,
 		panes: [
 			filesPane(
@@ -198,7 +198,7 @@ describe("FilesView table viewer", () => {
 	});
 
 	it("keeps unsaved source edits across Table/Edit toggles and saves the live draft", async () => {
-		const write = vi.fn<DocumentMethods["write"]>(async () => ({
+		const write = vi.fn<FileMethods["write"]>(async () => ({
 			status: "saved",
 			revision: REVISION_B,
 		}));
@@ -230,7 +230,7 @@ describe("FilesView table viewer", () => {
 	});
 
 	it("does not reload a dirty CSV from disk while it is shown as a table", async () => {
-		const read = vi.fn<DocumentMethods["read"]>(async () => csv("a\n1\n"));
+		const read = vi.fn<FileMethods["read"]>(async () => csv("a\n1\n"));
 		// Fake the watcher's debounce clock before mount so its timer arms on it.
 		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
 		try {
@@ -327,7 +327,7 @@ describe("FilesView table viewer", () => {
 	});
 
 	it("keeps the draft when it fails to parse as a table, and saves it from the editor", async () => {
-		const write = vi.fn<DocumentMethods["write"]>(async () => ({
+		const write = vi.fn<FileMethods["write"]>(async () => ({
 			status: "saved",
 			revision: REVISION_B,
 		}));
@@ -346,7 +346,7 @@ describe("FilesView table viewer", () => {
 	});
 
 	it("saves the dirty draft with the keyboard shortcut while in Table mode", async () => {
-		const write = vi.fn<DocumentMethods["write"]>(async () => ({
+		const write = vi.fn<FileMethods["write"]>(async () => ({
 			status: "saved",
 			revision: REVISION_B,
 		}));
@@ -368,7 +368,7 @@ describe("FilesView table viewer", () => {
 	});
 
 	it("shows Parquet bytes read-only, without an edit toggle", async () => {
-		const read = vi.fn<DocumentMethods["read"]>(async () => ({
+		const read = vi.fn<FileMethods["read"]>(async () => ({
 			kind: "table",
 			format: "parquet",
 			base64: btoa("PAR1xPAR1"),
@@ -407,7 +407,7 @@ describe("FilesView table viewer", () => {
 
 	it("reloads a Parquet table when the file changes on disk", async () => {
 		let version = 1;
-		const read = vi.fn<DocumentMethods["read"]>(async () => ({
+		const read = vi.fn<FileMethods["read"]>(async () => ({
 			kind: "table",
 			format: "parquet",
 			base64: btoa(`PAR1${String(version)}PAR1`),
@@ -425,7 +425,7 @@ describe("FilesView table viewer", () => {
 	});
 
 	it("keeps the mounted table when a watcher event leaves the Parquet revision unchanged", async () => {
-		const read = vi.fn<DocumentMethods["read"]>(async () => ({
+		const read = vi.fn<FileMethods["read"]>(async () => ({
 			kind: "table",
 			format: "parquet",
 			base64: btoa("PAR1PAR1"),
@@ -482,7 +482,7 @@ describe("FilesView table viewer", () => {
 					releaseRuntime = () => resolve({ TableView: ProbeTableView });
 				}),
 		);
-		const read: DocumentMethods["read"] = async ({ relativePath }) =>
+		const read: FileMethods["read"] = async ({ relativePath }) =>
 			relativePath.endsWith(".csv") ? csv("old\n1\n") : csv("notes", { revision: REVISION_B });
 		const view = await renderFile(baseHandlers(read), "old.csv");
 		await expect.element(page.getByTestId("files-table-loading")).toBeVisible();

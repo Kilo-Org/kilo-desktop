@@ -31,9 +31,9 @@
 	},
 	"domainObjects": [
 		{
-			"id": "documents",
+			"id": "files",
 			"home": "main",
-			"description": "Listing, reading and saving files inside workspace folders."
+			"description": "The files and folders inside workspace folders, and what can be done with them."
 		},
 		{
 			"id": "open-files",

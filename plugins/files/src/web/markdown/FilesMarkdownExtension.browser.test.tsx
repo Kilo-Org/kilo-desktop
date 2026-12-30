@@ -23,7 +23,7 @@ import {
 	type FilesHost,
 	type FilesHostOptions,
 } from "../../test/files-host.js";
-import type { DocumentMethods } from "../documents.js";
+import type { FileMethods } from "../files.js";
 
 const CONTEXT: ChatMarkdownContext = {
 	workSessionId: WORK_SESSION_ID,
@@ -46,10 +46,10 @@ function extensionOf(host: FilesHost) {
 }
 
 async function boot(
-	documents: Partial<DocumentMethods>,
-	options: Omit<FilesHostOptions, "documents" | "folders"> = {},
+	files: Partial<FileMethods>,
+	options: Omit<FilesHostOptions, "files" | "folders"> = {},
 ) {
-	return bootFilesHost({ ...options, documents, folders: CONTEXT.workspaceFolders });
+	return bootFilesHost({ ...options, files, folders: CONTEXT.workspaceFolders });
 }
 
 const opened = (path: string) => ({

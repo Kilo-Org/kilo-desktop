@@ -97,6 +97,11 @@ export class EnvironmentsPage {
 	private readonly createDialog = () => getLocatorByTestId("environments-create-dialog");
 	private readonly createNameInput = () => getLocatorByTestId("environments-create-name");
 	private readonly createLocationInput = () => getLocatorByTestId("environments-create-location");
+	private readonly createNameError = () => getLocatorByTestId("environments-create-name-error");
+	private readonly createChannelsButton = () =>
+		getLocatorByTestId("environments-create-channels-button");
+	private readonly createPackageEmpty = () =>
+		getLocatorByTestId("environments-create-package-empty");
 	private readonly createSubmit = () => getLocatorByTestId("environments-create-submit");
 	private readonly createSuccess = () => getLocatorByTestId("environments-create-success");
 	private readonly createPackageRow = (name: string) =>
@@ -125,6 +130,7 @@ export class EnvironmentsPage {
 	private readonly importPolicyNote = () => getLocatorByTestId("environments-import-policy-note");
 	private readonly importNameInput = () => getLocatorByTestId("environments-import-name");
 	private readonly importSubmitButton = () => getLocatorByTestId("environments-import-submit");
+	private readonly cloneError = () => getLocatorByTestId("environments-clone-error");
 	private readonly importCancelButton = () =>
 		this.importDialog().getByRole("button", { name: "Cancel" });
 	private readonly importRemoveFileButton = () =>
@@ -399,12 +405,12 @@ export class EnvironmentsPage {
 		);
 	}
 
-	async verifyEnvironmentListed(name: string): Promise<void> {
+	async verifyEnvironmentListed(name: string, timeoutMs?: number): Promise<void> {
 		const prefix = path.join(this.sandbox.envsDir, name);
-		await expectElementToBeVisible(
-			this.rowAt(prefix),
-			`The sandbox environment at "${prefix}" should be listed`,
-		);
+		await expectElementToBeVisible(this.rowAt(prefix), {
+			message: `The sandbox environment at "${prefix}" should be listed`,
+			...(timeoutMs ? { timeout: timeoutMs } : {}),
+		});
 		await expectElementToHaveText(this.rowName(prefix), name, {
 			message: `The environment at "${prefix}" should be named "${name}"`,
 		});
@@ -452,6 +458,20 @@ export class EnvironmentsPage {
 		});
 	}
 
+	/** Opens the Delete confirmation from the named environment's row menu. */
+	async openDeleteDialogFromRow(environmentName: string): Promise<void> {
+		const prefix = path.join(this.sandbox.envsDir, environmentName);
+		await click(this.rowActions(prefix));
+		await click(this.rowDeleteMenuItem());
+		await expectElementToBeVisible(
+			this.deleteDialog(),
+			"Delete from the row menu should open the confirmation dialog",
+		);
+		await expectElementToContainText(this.deleteDialog(), `Delete ${environmentName}?`, {
+			message: `The confirmation should ask about deleting "${environmentName}"`,
+		});
+	}
+
 	/** Opens the Clone dialog from the named environment's row menu. */
 	async openCloneDialog(sourceName: string): Promise<void> {
 		const prefix = path.join(this.sandbox.envsDir, sourceName);
@@ -468,6 +488,18 @@ export class EnvironmentsPage {
 	/** Submits the Clone dialog. */
 	async submitClone(): Promise<void> {
 		await click(this.cloneSubmit());
+	}
+
+	/** A failed clone keeps the dialog open and surfaces its inline error. */
+	async verifyCloneFailed(): Promise<void> {
+		await expectElementToBeVisible(this.cloneError(), {
+			message: "A failed clone should show its inline error",
+			timeout: environmentsData.cloneTimeoutMs,
+		});
+		await expectElementToBeVisible(
+			this.cloneDialog(),
+			"A failed clone should keep the Clone dialog open",
+		);
 	}
 
 	/** Cancels the Clone dialog and checks it closes. */
@@ -1338,6 +1370,72 @@ export class EnvironmentsPage {
 		await this.cancelCreateDialog();
 	}
 
+	/** The create dialog's inline name validation for empty and malformed names. */
+	async verifyCreateNameValidation(): Promise<void> {
+		await expectElementToBeDisabled(this.createSubmit(), {
+			message: "Create should stay disabled while the name is empty",
+		});
+		await fill(this.createNameInput(), environmentsData.edgeFlows.invalidCreateName);
+		await expectElementToContainText(
+			this.createNameError(),
+			environmentsData.importFlow.invalidNameMessage,
+			{ message: "The create dialog should show the environment name rule" },
+		);
+		await expectElementToBeDisabled(this.createSubmit(), {
+			message: "Create should stay disabled for a malformed name",
+		});
+		await fill(this.createNameInput(), "");
+		await expectElementToBeHidden(
+			this.createNameError(),
+			"Clearing an invalid name should hide its validation message",
+		);
+	}
+
+	/** Toggles the configured local channel inside the create dialog. */
+	async toggleCreateLocalChannel(expectedSelected: boolean): Promise<void> {
+		await click(this.createChannelsButton());
+		await expectElementToBeVisible(this.channelChooser(), "The channel chooser should open");
+		const option = this.localChannel();
+		await expectElementToBeVisible(option, "The configured vendored channel should be offered");
+		await click(option);
+		await expectElementToHaveAttribute(
+			option,
+			"aria-checked",
+			expectedSelected ? "true" : "false",
+			{
+				message: `The local channel should be ${expectedSelected ? "selected" : "deselected"}`,
+			},
+		);
+		await pressPageKeyboard("Escape");
+		await expectElementToBeHidden(this.channelChooser(), "The channel chooser should close");
+	}
+
+	/** With no channels selected the create dialog's package table is empty. */
+	async verifyCreatePackagesEmpty(packageName: string): Promise<void> {
+		await expectElementToBeHidden(this.createPackageRow(packageName), {
+			message: `Deselecting the local channel should hide "${packageName}"`,
+			timeout: environmentsData.packageTimeoutMs,
+		});
+		await expectElementToBeVisible(this.createPackageEmpty(), {
+			message: "No selected channels should show the create dialog's empty package state",
+			timeout: environmentsData.packageTimeoutMs,
+		});
+		await expectElementToContainText(this.createPackageEmpty(), "No packages available", {
+			message: "The empty package state should explain no packages are available",
+		});
+	}
+
+	/** Re-enabling the channel brings the package row back into the create dialog. */
+	async verifyCreatePackagesAvailable(packageName: string): Promise<void> {
+		await expectElementToBeVisible(this.createPackageRow(packageName), {
+			message: `Re-selecting the local channel should list "${packageName}"`,
+			timeout: environmentsData.packageTimeoutMs,
+		});
+		await expectElementToBeHidden(this.createPackageEmpty(), {
+			message: "The empty package state should disappear once results load",
+		});
+	}
+
 	/** Checks a package in the create dialog's package table and verifies it is selected. */
 	async selectCreatePackage(packageName: string): Promise<void> {
 		const checkbox = this.createPackageCheckbox(packageName);
@@ -1715,10 +1813,10 @@ export class EnvironmentsPage {
 	}
 
 	/** A failed import shows and dismisses its error toast, leaving the file re-staged for a retry. */
-	async verifyImportFailed(fileName: string): Promise<void> {
+	async verifyImportFailed(displayName: string): Promise<void> {
 		await expectElementToBeVisible(
-			getLocatorByText(`Could not create ${fileName}`, { exact: true }),
-			{ message: `A failed import should show a "Could not create ${fileName}" error toast` },
+			getLocatorByText(`Could not create ${displayName}`, { exact: true }),
+			{ message: `A failed import should show a "Could not create ${displayName}" error toast` },
 		);
 		await expectElementToBeVisible(
 			this.importDialog(),

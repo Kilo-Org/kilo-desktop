@@ -29,6 +29,14 @@ test.describe("Conda Environments actions", () => {
 		await environmentsPage.verifyEnvironmentDeleted(name);
 	});
 
+	test("verify cancelling delete from the row menu keeps the environment", async ({
+		environmentsPage,
+	}) => {
+		await environmentsPage.openDeleteDialogFromRow(environmentsData.seededEnvName);
+		await environmentsPage.cancelDeleteDialog();
+		await environmentsPage.verifyEnvironmentListed(environmentsData.seededEnvName);
+	});
+
 	test("verify a package can be added to an environment", async ({ environmentsPage }) => {
 		const name = uniqueEnvironmentName(packageEnvName);
 		await environmentsPage.createEmptyEnvironment(name);

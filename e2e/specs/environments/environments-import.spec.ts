@@ -144,6 +144,54 @@ test.describe("Conda Environments import", () => {
 		await environmentsPage.verifyEnvironmentHiddenByName(name);
 	});
 
+	test("verify a malformed environment file fails without closing the dialog", async ({
+		environmentsPage,
+		importFiles,
+	}) => {
+		const edge = environmentsData.edgeFlows;
+		const file = await importFiles.write(edge.malformedImportFileName, edge.malformedImportContent);
+
+		await environmentsPage.openImportDialog();
+		await environmentsPage.browseImportFile(file.path);
+		await environmentsPage.verifyImportName(edge.malformedImportName);
+		await environmentsPage.submitImport();
+		await environmentsPage.verifyImportFailed(edge.malformedImportName);
+		await environmentsPage.cancelImportDialog();
+	});
+
+	test("verify importing a file named like an existing environment fails and preserves it", async ({
+		environmentsPage,
+		importFiles,
+	}) => {
+		const existing = environmentsData.seededEnvName;
+		const file = await importFiles.write(importFlow.fileName, importEnvironmentYaml(existing));
+
+		await environmentsPage.openImportDialog();
+		await environmentsPage.browseImportFile(file.path);
+		await environmentsPage.verifyImportName(existing);
+		await environmentsPage.submitImport();
+		await environmentsPage.verifyImportFailed(existing);
+		await environmentsPage.cancelImportDialog();
+		await environmentsPage.verifyEnvironmentListed(existing);
+	});
+
+	test("verify an uppercase .YML environment file is accepted", async ({
+		environmentsPage,
+		importFiles,
+	}) => {
+		const name = uniqueEnvironmentName(importFlow.envNamePrefix);
+		const file = await importFiles.write(
+			environmentsData.edgeFlows.uppercaseImportFileName,
+			importEnvironmentYaml(name),
+		);
+
+		await environmentsPage.openImportDialog();
+		await environmentsPage.browseImportFile(file.path);
+		await environmentsPage.verifyImportName(name);
+		await environmentsPage.submitImport();
+		await environmentsPage.verifyImportSucceeded(name);
+	});
+
 	test("verify a failed import keeps the dialog open and a retry succeeds", async ({
 		environmentsPage,
 		importFiles,

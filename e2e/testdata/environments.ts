@@ -122,6 +122,16 @@ export const environmentsData = {
 			{ name: "e2e-alpha", version: "1.0.0", channel: "defaults" },
 		],
 	},
+	/** Edge-case fixtures for list, create, clone, delete, and import flows. */
+	edgeFlows: {
+		invalidCreateName: "name with space",
+		malformedImportName: "e2e-malformed",
+		malformedImportFileName: "malformed.yml",
+		malformedImportContent: "name: e2e-malformed\ndependencies: [unterminated\n",
+		uppercaseImportFileName: "ENVIRONMENT.YML",
+		cloneSourcePrefix: "e2e-clone-source",
+		clonePackagePrefix: "e2e-clone-packages",
+	},
 	/** Environment detail navigation and header actions. */
 	detailActions: {
 		cloneEnvName: "e2e-detail-clone",

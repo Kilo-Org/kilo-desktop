@@ -157,10 +157,13 @@ export function useFollowLocalInference(): void {
 	}, [server, queryClient]);
 	useEffect(() => {
 		if (!catalogs) return;
-		let previous = new Set(catalogs.getState().downloads);
+		// By value: every update brings new copies of the downloads that didn't change.
+		const valuesOf = (downloads: readonly ModelDownload[]) =>
+			new Set(downloads.map((download) => JSON.stringify(download)));
+		let previous = valuesOf(catalogs.getState().downloads);
 		return catalogs.subscribe((state) => {
-			const changed = state.downloads.filter((download) => !previous.has(download));
-			previous = new Set(state.downloads);
+			const changed = state.downloads.filter((download) => !previous.has(JSON.stringify(download)));
+			previous = valuesOf(state.downloads);
 			for (const download of changed) {
 				queryClient.setQueryData<ModelDownload[]>(
 					localInferenceQueryKey("listDownloads"),

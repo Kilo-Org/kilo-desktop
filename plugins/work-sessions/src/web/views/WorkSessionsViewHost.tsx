@@ -26,11 +26,11 @@ import {
 	SHOW_WORK_SESSIONS_VIEW_COMMAND,
 	UNSCOPED_WORKSPACE_FOCUS,
 	WorkSessionsView,
-	WorkSessionsWindow,
+	WorkSessionNavigation,
 	Workspaces,
 	type WorkSessionsViewImplementation,
 	type WorkSessionsViewProps,
-	type WorkSessionsWindowState,
+	type WorkSessionNavigationState,
 	type Workspace,
 	type WorkspacesState,
 } from "../../contracts";
@@ -38,7 +38,7 @@ import { SessionLocationBreadcrumb } from "../canvas/SessionLocationBreadcrumb";
 import { reportFailure } from "../shared/report-failure";
 import { useWorkSessionRenderers } from "../shared/work-session-renderers";
 import { resolveWorkspaceFocus } from "../shared/workspace-focus";
-import { readSavedWindow, savedWindowKey } from "../window/saved-window";
+import { readSavedFocus, savedFocusKey } from "../navigation/saved-focus";
 import { mainWindowId, popOutView } from "./view-windows";
 
 /*
@@ -53,9 +53,9 @@ type ViewContribution = Contribution<typeof WorkSessionsView>;
 const NO_WORKSPACES: readonly Workspace[] = [];
 const NO_VIEWS: readonly string[] = [];
 const selectWorkspaces = (state: WorkspacesState) => state.workspaces;
-const selectView = (state: WorkSessionsWindowState) => state.view;
-const selectDetached = (state: WorkSessionsWindowState) => state.detachedViews;
-const selectFocus = (state: WorkSessionsWindowState) => state.focus;
+const selectView = (state: WorkSessionNavigationState) => state.view;
+const selectDetached = (state: WorkSessionNavigationState) => state.detachedViews;
+const selectFocus = (state: WorkSessionNavigationState) => state.workspaceFocus;
 
 /** The work sessions view with this key, while it is contributed. */
 export function useWorkSessionsView(key: string | null | undefined): ViewContribution | null {
@@ -65,27 +65,27 @@ export function useWorkSessionsView(key: string | null | undefined): ViewContrib
 
 /** The work sessions view this window shows in place of the open work session, if any. */
 export function useShownWorkSessionsView(): ViewContribution | null {
-	return useWorkSessionsView(useDomainObjectState(WorkSessionsWindow, selectView));
+	return useWorkSessionsView(useDomainObjectState(WorkSessionNavigation, selectView));
 }
 
 /**
- * The main window's focus. A pop-out has no window object of its own, so it
+ * The main window's focus. A pop-out has no navigation of its own, so it
  * follows the main window's saved one.
  */
 function useMainWindowFocus(): string | null {
-	const navigator = useDomainObject(WorkSessionsWindow);
-	const ownFocus = useDomainObjectState(WorkSessionsWindow, selectFocus);
+	const navigator = useDomainObject(WorkSessionNavigation);
+	const ownFocus = useDomainObjectState(WorkSessionNavigation, selectFocus);
 	const mainId = useDomainObjectState(KernelWindows, mainWindowId) ?? "main";
 	const savedFocus = useSyncExternalStore(
 		(onChange) => {
 			if (navigator) return () => {};
 			const onStorage = (event: StorageEvent) => {
-				if (event.key === savedWindowKey(mainId)) onChange();
+				if (event.key === savedFocusKey(mainId)) onChange();
 			};
 			window.addEventListener("storage", onStorage);
 			return () => window.removeEventListener("storage", onStorage);
 		},
-		() => (navigator ? null : readSavedWindow(mainId, false).focus),
+		() => (navigator ? null : readSavedFocus(mainId, false)),
 	);
 	return navigator ? (ownFocus ?? null) : savedFocus;
 }
@@ -93,9 +93,9 @@ function useMainWindowFocus(): string | null {
 function useViewProps(detached: boolean): WorkSessionsViewProps {
 	const kernel = useKernel();
 	const windows = useDomainObject(KernelWindows);
-	const navigator = useDomainObject(WorkSessionsWindow);
+	const navigator = useDomainObject(WorkSessionNavigation);
 	const workspaces = useDomainObjectState(Workspaces, selectWorkspaces) ?? NO_WORKSPACES;
-	const focus = resolveWorkspaceFocus(useMainWindowFocus(), workspaces);
+	const workspaceFocus = resolveWorkspaceFocus(useMainWindowFocus(), workspaces);
 	const renderers = useWorkSessionRenderers();
 	const openWorkSession = (workSessionId: string) => {
 		if (!detached && navigator) {
@@ -107,7 +107,7 @@ function useViewProps(detached: boolean): WorkSessionsViewProps {
 			.catch(reportFailure("Could not open the session", "Please try again."));
 		void windows?.methods.focusMain(undefined).catch(() => undefined);
 	};
-	return { focus, openWorkSession, detached, renderers };
+	return { workspaceFocus, openWorkSession, detached, renderers };
 }
 
 const selectComponent = (implementation: WorkSessionsViewImplementation) =>
@@ -118,7 +118,7 @@ const selectHeaderActions = (implementation: WorkSessionsViewImplementation) =>
 /** The view in the main area, or a placeholder while it is in its own window. */
 export function WorkSessionsViewInPlace({ view }: { readonly view: ViewContribution }) {
 	const props = useViewProps(false);
-	const detached = useDomainObjectState(WorkSessionsWindow, selectDetached) ?? NO_VIEWS;
+	const detached = useDomainObjectState(WorkSessionNavigation, selectDetached) ?? NO_VIEWS;
 	return (
 		<div
 			data-qa-id="sessions-view"
@@ -206,9 +206,9 @@ const ViewTitle: FC<{
 export function WorkSessionsViewHeaderActions({ view }: { readonly view: ViewContribution }) {
 	const props = useViewProps(false);
 	const windows = useDomainObject(KernelWindows);
-	const navigator = useDomainObject(WorkSessionsWindow);
+	const navigator = useDomainObject(WorkSessionNavigation);
 	const desktop = useContextKey("kernel/desktop");
-	const detached = useDomainObjectState(WorkSessionsWindow, selectDetached) ?? NO_VIEWS;
+	const detached = useDomainObjectState(WorkSessionNavigation, selectDetached) ?? NO_VIEWS;
 	if (detached.includes(view.key)) return null;
 	const canPopOut = view.metadata.detachable && desktop && windows !== null;
 	const popOut = () => {
@@ -281,7 +281,7 @@ function WorkSessionsViewWindowContent({ view }: { readonly view: ViewContributi
 				data-qa-id="sessions-view-window-header"
 				className="drag-region border-border bg-card flex h-12 shrink-0 items-center gap-3 border-b pr-[calc(0.75rem+var(--window-controls-width))] pl-20"
 			>
-				<ViewTitle view={view} workspaces={workspaces} focus={props.focus} />
+				<ViewTitle view={view} workspaces={workspaces} focus={props.workspaceFocus} />
 				<div className="flex items-center gap-1 [-webkit-app-region:no-drag]">
 					<RenderContribution contribution={view} select={selectHeaderActions} props={props} />
 					<Button variant="ghost" size="sm" data-qa-id="sessions-view-dock" onClick={dock}>

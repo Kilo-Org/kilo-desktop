@@ -8,7 +8,7 @@ import {
 import {
 	Panes,
 	WorkSessions,
-	WorkSessionsWindow,
+	WorkSessionNavigation,
 	Workspaces,
 	type Pane,
 } from "@kilo-desktop/plugin-work-sessions/contracts";
@@ -104,7 +104,7 @@ export class ComposerFocus {
 							object: chatPaneObject(chat.id),
 						});
 						this.setDraft(workSession.id, text);
-						await ctx.domainObjects.get(WorkSessionsWindow)?.methods.openWorkSession({
+						await ctx.domainObjects.get(WorkSessionNavigation)?.methods.openWorkSession({
 							workSessionId: workSession.id,
 							applyDefaultLayout: true,
 						});
@@ -322,7 +322,7 @@ function draftKey(workSessionId: string | null, paneId: string | undefined): str
 }
 
 function activeWorkSession(sdk: { readonly domainObjects: DomainObjectAccess }): string | null {
-	return sdk.domainObjects.get(WorkSessionsWindow)?.getState().activeWorkSessionId ?? null;
+	return sdk.domainObjects.get(WorkSessionNavigation)?.getState().activeWorkSessionId ?? null;
 }
 
 /**

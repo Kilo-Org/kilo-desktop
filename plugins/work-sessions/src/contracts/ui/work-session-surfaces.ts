@@ -180,7 +180,7 @@ export interface WorkSessionRenderers {
 /** What a work sessions view is given wherever it shows: in place or in its own window. */
 export interface WorkSessionsViewProps {
 	/** The main window's workspace focus: a workspace id, `unscoped`, or null for every work session. */
-	readonly focus: string | null;
+	readonly workspaceFocus: string | null;
 	/** Opens a work session in the main window (and brings that window forward from a pop-out). */
 	readonly openWorkSession: (workSessionId: string) => void;
 	/** True in the view's own window. */
@@ -200,7 +200,7 @@ export interface WorkSessionsViewImplementation {
 /**
  * Another view of the work sessions, shown in the main area in place of the
  * open work session and toggled from the session list's header (through
- * `WorkSessionsWindow.showView`). A `detachable` view can be popped out:
+ * `WorkSessionNavigation.showView`). A `detachable` view can be popped out:
  * kilo.work-sessions opens it in its own window and docks it back.
  */
 export const WorkSessionsView = defineExtensionPoint({

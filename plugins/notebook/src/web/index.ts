@@ -5,7 +5,7 @@ import { PermissionRenderer } from "@kilo-desktop/plugin-chat/contracts";
 import { SettingsSection } from "@kilo-desktop/plugin-shell/contracts";
 import {
 	PaneKind,
-	WorkSessionsWindow,
+	WorkSessionNavigation,
 	type PaneProps,
 } from "@kilo-desktop/plugin-work-sessions/contracts";
 import { NotebookIcon } from "lucide-react";
@@ -44,7 +44,7 @@ export const notebookWebEntry = definePlugin({
 			path: notebookFileOf,
 		});
 		sdk.extensions.implement(KernelCommand, "open", () =>
-			sdk.domainObjects.get(WorkSessionsWindow)?.methods.openPane({ kind: NOTEBOOK_PANE_KIND }),
+			sdk.domainObjects.get(WorkSessionNavigation)?.methods.openPane({ kind: NOTEBOOK_PANE_KIND }),
 		);
 		sdk.extensions.implement(SettingsSection, "notebooks", {
 			component: NotebookSettings,

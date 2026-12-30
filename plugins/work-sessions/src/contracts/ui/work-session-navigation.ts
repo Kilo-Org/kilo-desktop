@@ -17,35 +17,36 @@ export const PANE_TARGET_ACTIVE_KEY = "kilo.work-sessions/paneTargetActive";
 /** Focus for work sessions with no workspace (workspace ids are UUIDs, so it can't collide). */
 export const UNSCOPED_WORKSPACE_FOCUS = "unscoped";
 
-export const workSessionsWindowStateSchema = z.object({
-	/** A workspace id, `unscoped`, or null for every work session. */
-	focus: z.string().nullable(),
+export const workSessionNavigationStateSchema = z.object({
+	/** The workspace the session list shows: its id, `unscoped`, or null for every work session. */
+	workspaceFocus: z.string().nullable(),
 	activeWorkSessionId: z.string().nullable(),
 	/** The work sessions view shown in place of the open work session (its contribution key), or null. */
 	view: z.string().nullable(),
 	/** Work sessions views this window popped out into their own windows. */
 	detachedViews: z.array(z.string()),
 });
-export type WorkSessionsWindowState = z.output<typeof workSessionsWindowStateSchema>;
+export type WorkSessionNavigationState = z.output<typeof workSessionNavigationStateSchema>;
 
 /**
- * This window's view of the work sessions: the workspace the session list is
- * focused on, the open work session or the work sessions view shown in its
- * place, and opening panes in the open work session as a person does. Each
- * window has its own; only the main window shows work sessions.
+ * Where this window is among the work sessions, and moving around them: the
+ * workspace the session list is focused on, the open work session or the work
+ * sessions view shown in its place, and opening panes in the open work session
+ * as a person does. Each window has its own; only the main window shows work
+ * sessions.
  *
  * Moving within the home view is this object's; leaving it (Settings, a
  * deep-linked page) is kilo.shell's `Navigation`. Opening a work session or a
  * work sessions view brings the window back to the home view.
  */
-export const WorkSessionsWindow = defineDomainObject({
-	id: "kilo.work-sessions/window",
+export const WorkSessionNavigation = defineDomainObject({
+	id: "kilo.work-sessions/work-session-navigation",
 	home: "renderer",
 	description:
-		"This window's view of the work sessions: focused workspace, open work session or work sessions view, and opening panes.",
-	state: workSessionsWindowStateSchema,
+		"Where this window is among the work sessions, and moving between them, their views and panes.",
+	state: workSessionNavigationStateSchema,
 	methods: {
-		setFocus: method(z.object({ focus: z.string().nullable() }), z.undefined()),
+		setWorkspaceFocus: method(z.object({ workspaceFocus: z.string().nullable() }), z.undefined()),
 		/**
 		 * Opens a work session, leaving any work sessions view. Pass
 		 * `applyDefaultLayout` for one just created: it is laid out with the

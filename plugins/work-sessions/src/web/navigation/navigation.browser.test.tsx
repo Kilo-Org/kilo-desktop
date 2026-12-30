@@ -122,7 +122,7 @@ describe("the window object", () => {
 
 		await window().methods.openWorkSession({ workSessionId: "docs" });
 
-		await vi.waitFor(() => expect(window().getState().focus).toBe("w-docs"));
+		await vi.waitFor(() => expect(window().getState().workspaceFocus).toBe("w-docs"));
 	});
 
 	it("moves the focus to unscoped work sessions for one without a workspace", async () => {
@@ -134,7 +134,7 @@ describe("the window object", () => {
 
 		await window().methods.openWorkSession({ workSessionId: "loose" });
 
-		await vi.waitFor(() => expect(window().getState().focus).toBe("unscoped"));
+		await vi.waitFor(() => expect(window().getState().workspaceFocus).toBe("unscoped"));
 	});
 
 	it("keeps the list's focus when the opened work session is already in it", async () => {
@@ -147,7 +147,7 @@ describe("the window object", () => {
 		await window().methods.openWorkSession({ workSessionId: "app" });
 
 		await vi.waitFor(() => expect(window().getState().activeWorkSessionId).toBe("app"));
-		expect(window().getState().focus).toBe("w-app");
+		expect(window().getState().workspaceFocus).toBe("w-app");
 	});
 
 	it("adopts kilo.workbench's saved focus, else origin's workspace filter, on first run", async () => {
@@ -158,13 +158,16 @@ describe("the window object", () => {
 				"kilo.workbench.navigator:main": JSON.stringify({ focus: "w-app", activeSessionId: "a" }),
 			},
 		});
-		expect(first.window().getState()).toMatchObject({ focus: "w-app", activeWorkSessionId: null });
+		expect(first.window().getState()).toMatchObject({
+			workspaceFocus: "w-app",
+			activeWorkSessionId: null,
+		});
 
 		const second = await renderWorkSessions({
 			workspaces: [workspace("w-app", "App")],
 			localStorage: { "kilo-ui.session-list-view:v1": JSON.stringify({ focus: "w-app" }) },
 		});
-		expect(second.window().getState().focus).toBe("w-app");
+		expect(second.window().getState().workspaceFocus).toBe("w-app");
 	});
 
 	it("launches on the New Session page, remembering only the workspace focus", async () => {
@@ -175,7 +178,7 @@ describe("the window object", () => {
 		});
 
 		expect(window().getState()).toMatchObject({
-			focus: "w-app",
+			workspaceFocus: "w-app",
 			activeWorkSessionId: null,
 			view: null,
 		});
@@ -191,7 +194,7 @@ describe("the window object", () => {
 		const { window } = await renderWorkSessions({
 			localStorage: { "kilo.work-sessions.window:main": "{not json" },
 		});
-		expect(window().getState()).toMatchObject({ focus: null, activeWorkSessionId: null });
+		expect(window().getState()).toMatchObject({ workspaceFocus: null, activeWorkSessionId: null });
 	});
 
 	it("forgets an open work session that was deleted elsewhere", async () => {
@@ -232,7 +235,7 @@ describe("the window object", () => {
 		]).toEqual([false, false, true]);
 
 		await window().methods.openWorkSession({ workSessionId: "a" });
-		await window().methods.setFocus({ focus: "unscoped" });
+		await window().methods.setWorkspaceFocus({ workspaceFocus: "unscoped" });
 		expect([key(WORK_SESSION_ACTIVE_KEY), key(WORKSPACE_ACTIVE_KEY)]).toEqual([true, true]);
 
 		expect(key(WORK_SESSIONS_VIEW_SHOWN_KEY)).toBe(false);

@@ -1,26 +1,26 @@
 import type { DomainObjectContext, PluginSdk } from "@kilo-desktop/kernel";
 
-import type { WorkSessionsWindow } from "../../contracts";
+import type { WorkSessionNavigation } from "../../contracts";
 import { applyDefaultLayout } from "../shared/default-layout";
 import { resetListState } from "../shared/list-state";
 import { startFromNewWorkSessionPage } from "../shared/new-work-session-start";
 import { bindFailureReports } from "../shared/report-failure";
 import { implementPaneCommands, implementWorkSessionCommands, openOrShowPane } from "./commands";
-import { provideWorkSessionsWindow } from "./provide-window";
+import { provideWorkSessionNavigation } from "./provide-navigation";
 
 /**
- * The window area: this window's `kilo.work-sessions/window` object, its
+ * The navigation area: this window's `kilo.work-sessions/work-session-navigation` object, its
  * context keys, and the commands that move between work sessions and panes.
- * Runs first: the other web areas read the window object. Only the main
+ * Runs first: the other web areas read that object. Only the main
  * window shows work sessions, so secondary windows (pop-outs) get none of it.
  */
-export function activateWindow(
+export function activateNavigation(
 	sdk: PluginSdk,
-): DomainObjectContext<typeof WorkSessionsWindow> | undefined {
+): DomainObjectContext<typeof WorkSessionNavigation> | undefined {
 	resetListState();
 	sdk.onDispose(bindFailureReports(sdk));
 	if (sdk.context.get("kernel/secondaryWindow")) return undefined;
-	const { ctx, showInPlace } = provideWorkSessionsWindow(sdk, {
+	const { ctx, showInPlace } = provideWorkSessionNavigation(sdk, {
 		openPane: (workSessionId, kind, placement) =>
 			openOrShowPane(sdk, workSessionId, kind, placement),
 		applyDefaultLayout: (workSessionId) => applyDefaultLayout(sdk, workSessionId),

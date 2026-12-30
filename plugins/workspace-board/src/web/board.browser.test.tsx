@@ -134,11 +134,11 @@ describe("the workspace board", () => {
 		expect(card("b").elements()).toHaveLength(0);
 		await expect.element(page.getByTestId("sessions-view-title").getByText("App")).toBeVisible();
 
-		await sessionsWindow().methods.setFocus({ focus: "unscoped" });
+		await sessionsWindow().methods.setWorkspaceFocus({ workspaceFocus: "unscoped" });
 		await expect.element(card("c").getByTestId("session-status")).toHaveTextContent("Idle");
 		expect(card("a").elements()).toHaveLength(0);
 
-		await sessionsWindow().methods.setFocus({ focus: null });
+		await sessionsWindow().methods.setWorkspaceFocus({ workspaceFocus: null });
 		await expect.element(card("b")).toBeVisible();
 		await card("b").getByTestId("workspace-board-card-open").click();
 		await vi.waitFor(() =>

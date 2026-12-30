@@ -1,7 +1,7 @@
 // A stand-in for kilo.work-sessions, for kilo.chat's tests: workspaces, work
 // sessions and panes in memory in main (a work session's chats are the ones
 // `createChat` made through kilo.core's chats, as kilo.work-sessions stamps
-// and records them), and each window's `window` object with one work
+// and records them), and each window's `work-session-navigation` object with one work
 // session open. kilo.work-sessions' own `fakeWorkSessionsMain` can't create
 // chats, which kilo.chat's starter and agent panes do.
 import { vi } from "vitest";
@@ -23,7 +23,7 @@ import {
 	Panes,
 	SavedItems,
 	WorkSessions,
-	WorkSessionsWindow,
+	WorkSessionNavigation,
 	Workspaces,
 	type Authorization,
 	type OpenPaneInput,
@@ -435,12 +435,12 @@ export function fakeWorkSessionsMain(options: FakeWorkSessionsMainOptions = {}) 
 export type FakeWorkSessionsMain = ReturnType<typeof fakeWorkSessionsMain>;
 
 /**
- * kilo.work-sessions' per-window `window` object with `workSessionId` open
+ * kilo.work-sessions' per-window `work-session-navigation` object with `workSessionId` open
  * (or none), and the `workSessionActive` key; `openWorkSession`,
  * `openPane` and the `edit-workspace` command are recorded. A pop-out has
  * none, as in kilo.work-sessions. Reading Mode is the real one.
  */
-export function fakeWorkSessionsWindow(workSessionId: string | null) {
+export function fakeWorkSessionNavigation(workSessionId: string | null) {
 	const calls = {
 		openWorkSession: vi.fn<(workSessionId: string) => void>(),
 		/** Work sessions `openWorkSession` was asked to lay out with the default layout. */
@@ -452,17 +452,18 @@ export function fakeWorkSessionsWindow(workSessionId: string | null) {
 		register(sdk) {
 			activateReadingMode(sdk);
 			if (sdk.context.get("kernel/secondaryWindow")) return;
-			const window: DomainObjectProvider<typeof WorkSessionsWindow> = sdk.domainObjects.provide(
-				WorkSessionsWindow,
+			const window: DomainObjectProvider<typeof WorkSessionNavigation> = sdk.domainObjects.provide(
+				WorkSessionNavigation,
 				() => ({
 					initialState: {
-						focus: null,
+						workspaceFocus: null,
 						activeWorkSessionId: workSessionId,
 						view: null,
 						detachedViews: [],
 					},
 					methods: {
-						setFocus: ({ focus }) => window.setState({ ...window.state, focus }),
+						setWorkspaceFocus: ({ workspaceFocus }) =>
+							window.setState({ ...window.state, workspaceFocus }),
 						openWorkSession: (input) => {
 							calls.openWorkSession(input.workSessionId);
 							if (input.applyDefaultLayout) calls.applyDefaultLayout(input.workSessionId);

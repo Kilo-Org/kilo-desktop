@@ -35,7 +35,7 @@ import {
 	WorkSessionMenu,
 	WorkSessionStarter,
 	WorkSessionsView,
-	WorkSessionsWindow,
+	WorkSessionNavigation,
 	WorkspaceSource,
 } from "./ui";
 
@@ -54,7 +54,7 @@ export * from "./ui";
  * and `opener` extension points, entities) carries no React, so main
  * code — this plugin's and other plugins' — imports only from it. The UI
  * (`./ui`: renderer extension points and their props, each window's
- * `window` object, layout presets, commands) sits on top. Isolation is
+ * `work-session-navigation`, layout presets, commands) sits on top. Isolation is
  * generic: a work session records `local`, `new-copy` or `existing-copy` and
  * its directory, and the `vcs` contribution (kilo.git) makes the copies.
  * Chats belong to a work session through kilo.core's chat stamp
@@ -89,7 +89,7 @@ export const WORK_SESSIONS_DEFINITIONS: PluginDefinitions = {
 		FileWatcher,
 		WorkSessions,
 		Panes,
-		WorkSessionsWindow,
+		WorkSessionNavigation,
 		ReadingMode,
 		ReadingPreferences,
 		LayoutPresets,

@@ -34,13 +34,18 @@ const selectWorkspaces = (state: { workspaces: readonly Workspace[] }) => state.
  * a second view of the same sessions. Columns take dropped sessions (cards
  * and session list rows) at the pointer, and reorder by their headers.
  */
-export function BoardView({ focus, openWorkSession, detached, renderers }: WorkSessionsViewProps) {
+export function BoardView({
+	workspaceFocus,
+	openWorkSession,
+	detached,
+	renderers,
+}: WorkSessionsViewProps) {
 	const board = useBoardState();
 	const sessions = useDomainObjectState(WorkSessions, selectSessions) ?? NO_SESSIONS;
 	const workspaces = useDomainObjectState(Workspaces, selectWorkspaces) ?? NO_WORKSPACES;
 	const naming = useSignal(columnToName);
 	const sessionsById = new Map(sessions.map((session) => [session.id, session]));
-	const columns = resolveColumns(board, sessionsById, focus);
+	const columns = resolveColumns(board, sessionsById, workspaceFocus);
 	const { stripRef, ...reorder } = useColumnReorder(columns);
 	const onNamingStarted = () => columnToName.set(null);
 

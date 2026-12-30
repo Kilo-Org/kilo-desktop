@@ -18,7 +18,8 @@ test.describe("Conda Environments actions", () => {
 		await settingsPage.verifySectionOpened(CONDA_ENVIRONMENTS_SECTION);
 	});
 
-	test.afterEach(async ({ settingsPage }) => {
+	test.afterEach(async ({ environmentsPage, settingsPage }) => {
+		await environmentsPage.dismissDeleteDialogIfOpen();
 		await settingsPage.returnToAppIfOpen();
 	});
 

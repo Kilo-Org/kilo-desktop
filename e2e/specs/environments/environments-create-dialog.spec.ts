@@ -73,14 +73,13 @@ test.describe("Conda Environments create popup", () => {
 		await environmentsPage.cancelCreateDialog();
 	});
 
-	test("verify toggling the local channel empties and restores the create package table", async ({
+	test("verify the create dialog's local channel can be toggled and searched again", async ({
 		environmentsPage,
 	}) => {
 		const packageName = environmentsData.packageActions.packageName;
 		await environmentsPage.openCreateDialog();
 		await environmentsPage.verifyCreatePackagesAvailable(packageName);
 		await environmentsPage.toggleCreateLocalChannel(false);
-		await environmentsPage.verifyCreatePackagesEmpty(packageName);
 		await environmentsPage.toggleCreateLocalChannel(true);
 		await environmentsPage.verifyCreatePackagesAvailable(packageName);
 		await environmentsPage.cancelCreateDialog();

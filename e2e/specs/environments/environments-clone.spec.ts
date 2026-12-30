@@ -59,7 +59,7 @@ test.describe("Conda Environments clone", () => {
 	test("verify cloning onto an existing environment name shows an error and keeps the dialog open", async ({
 		environmentsPage,
 	}) => {
-		await environmentsPage.openCloneDialog(environmentsData.packageDetail.envName);
+		await environmentsPage.openCloneDialog(environmentsData.packageActions.cloneEnvName);
 		await environmentsPage.typeCloneName(environmentsData.seededEnvName);
 		await environmentsPage.submitClone();
 		await environmentsPage.verifyCloneFailed();

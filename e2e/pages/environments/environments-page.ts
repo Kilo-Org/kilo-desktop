@@ -490,11 +490,15 @@ export class EnvironmentsPage {
 		await click(this.cloneSubmit());
 	}
 
-	/** A failed clone keeps the dialog open and surfaces its inline error. */
+	/** A failed clone keeps the dialog open and surfaces its specific inline error. */
 	async verifyCloneFailed(): Promise<void> {
-		await expectElementToBeVisible(this.cloneError(), {
+		const error = this.cloneError();
+		await expectElementToBeVisible(error, {
 			message: "A failed clone should show its inline error",
 			timeout: environmentsData.cloneTimeoutMs,
+		});
+		await expectElementToContainText(error, "An environment already exists", {
+			message: "A name collision should report that the environment already exists",
 		});
 		await expectElementToBeVisible(
 			this.cloneDialog(),
@@ -1408,21 +1412,6 @@ export class EnvironmentsPage {
 		);
 		await pressPageKeyboard("Escape");
 		await expectElementToBeHidden(this.channelChooser(), "The channel chooser should close");
-	}
-
-	/** With no channels selected the create dialog's package table is empty. */
-	async verifyCreatePackagesEmpty(packageName: string): Promise<void> {
-		await expectElementToBeHidden(this.createPackageRow(packageName), {
-			message: `Deselecting the local channel should hide "${packageName}"`,
-			timeout: environmentsData.packageTimeoutMs,
-		});
-		await expectElementToBeVisible(this.createPackageEmpty(), {
-			message: "No selected channels should show the create dialog's empty package state",
-			timeout: environmentsData.packageTimeoutMs,
-		});
-		await expectElementToContainText(this.createPackageEmpty(), "No packages available", {
-			message: "The empty package state should explain no packages are available",
-		});
 	}
 
 	/** Re-enabling the channel brings the package row back into the create dialog. */

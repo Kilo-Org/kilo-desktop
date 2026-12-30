@@ -56,7 +56,7 @@
 		"oxc-transform-react": "~0.164.0",
 		"playwright": "catalog:",
 		"tailwindcss": "^4.3.5",
-		"tar": "^8.1.9",
+		"tar": "^8.2.2",
 		"tsx": "^4.23.16",
 		"typescript": "catalog:",
 		"vite": "catalog:",

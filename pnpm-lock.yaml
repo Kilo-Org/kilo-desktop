@@ -1057,8 +1057,8 @@ importers:
         specifier: 0.22.4
         version: 0.22.4(react@19.3.1)
       '@lottiefiles/dotlottie-web':
-        specifier: 0.84.0
-        version: 0.84.0
+        specifier: 0.86.0
+        version: 0.86.0
       '@shadcn/react':
         specifier: ^0.3.1
         version: 0.3.1(@types/react@19.3.4)(react@19.3.1)
@@ -4143,6 +4143,10 @@ packages:
 
   '@lottiefiles/dotlottie-web@0.84.0':
     resolution: {integrity: sha512-SpJjhGKDuyNPlJynkwos7pnjqTO7qONLVuHFWAUm7VQ33M8RUQins7PMxEcsCoeFUFuPWhiQ5Aqca+hliDh6bg==}
+    engines: {node: '>=18.17.0', npm: '>=9.5.0'}
+
+  '@lottiefiles/dotlottie-web@0.86.0':
+    resolution: {integrity: sha512-bl12AOWUJSMIjRaKnAcCLRUiuAe104LvA+Lz3+nRj/W4lDHpLji5EmvqA3x65UkIENaILFgmbihzXWN7yxwghQ==}
     engines: {node: '>=18.17.0', npm: '>=9.5.0'}
 
   '@malept/cross-spawn-promise@1.1.1':
@@ -11834,6 +11838,8 @@ snapshots:
       react: 19.3.1
 
   '@lottiefiles/dotlottie-web@0.84.0': {}
+
+  '@lottiefiles/dotlottie-web@0.86.0': {}
 
   '@malept/cross-spawn-promise@1.1.1':
     dependencies:

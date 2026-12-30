@@ -1,5 +1,6 @@
 import { act, cleanup, fireEvent } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { userEvent } from "vitest/browser";
 
 import type { AccountState } from "@kilo-desktop/plugin-core/contracts";
 import type { GatewayModelDetails } from "@kilo-desktop/plugin-core/contracts";
@@ -47,7 +48,11 @@ function deferred<T>() {
 	return { promise, resolve };
 }
 
-async function renderSelector({
+async function renderSelector(options: Parameters<typeof renderSelectorHost>[0]) {
+	return (await renderSelectorHost(options)).screen;
+}
+
+async function renderSelectorHost({
 	auth = signedInAuth,
 	login,
 	navigate = () => undefined,
@@ -121,7 +126,7 @@ async function renderSelector({
 		navigate(`/settings/${section ?? ""}`, undefined),
 	);
 	onCopy?.(host.copied);
-	return host.screen;
+	return host;
 }
 
 function localSource(overrides: Partial<ActiveModelSource>): ActiveModelSource {
@@ -893,6 +898,126 @@ describe("KiloModelSelector", () => {
 			.toBeVisible();
 		await expect.element(screen.getByText("Detailed metrics are unavailable.")).toBeVisible();
 		expect(setModel).not.toHaveBeenCalled();
+	});
+
+	it.each([{ activation: "click" }, { activation: "Enter" }])(
+		"renders a markdown model description and opens its links on $activation",
+		async ({ activation }) => {
+			const setModel = vi.fn();
+			const host = await renderSelectorHost({
+				selection: {
+					model: { providerID: "kilo", modelID: "kilo-auto/free" },
+					setModel,
+					catalog: {
+						...kiloCatalog,
+						models: [
+							{
+								id: "kilo/kilo-auto/free",
+								name: "Auto Free",
+								providerID: "kilo",
+								modelID: "kilo-auto/free",
+								description:
+									"**Warning**: prompts may be logged. [Learn more](https://example.com/free-models) or see [the docs](/docs).",
+								isFree: true,
+							},
+						],
+					},
+					isCatalogPending: false,
+				},
+			});
+			const { screen } = host;
+
+			await screen.getByTestId("kilo-model-selector-trigger").click();
+			await screen.getByTestId("kilo-model-info-kilo/kilo-auto/free").click();
+			const popover = screen.getByTestId("kilo-model-info-popover-kilo/kilo-auto/free");
+			await expect.element(popover).toBeVisible();
+			expect(popover.element().querySelector("strong")?.textContent).toBe("Warning");
+			await expect.element(popover.getByText("the docs")).toBeVisible();
+			await expect.element(popover.getByRole("link", { name: "the docs" })).not.toBeInTheDocument();
+
+			const link = popover.getByRole("link", { name: "Learn more" });
+			if (activation === "click") {
+				await link.click();
+			} else {
+				link.element().focus();
+				await userEvent.keyboard("{Enter}");
+			}
+
+			await expect.poll(() => host.opened).toEqual(["https://example.com/free-models"]);
+			expect(setModel).not.toHaveBeenCalled();
+		},
+	);
+
+	it.each([{ activation: "click" }, { activation: "Enter" }])(
+		"opens the Kilo model page on $activation without selecting the model",
+		async ({ activation }) => {
+			const setModel = vi.fn();
+			const host = await renderSelectorHost({
+				selection: {
+					model: { providerID: "kilo", modelID: "auto-frontier" },
+					setModel,
+					catalog: {
+						...kiloCatalog,
+						models: [
+							...kiloCatalog.models,
+							{
+								id: "kilo/openai/gpt-5",
+								name: "OpenAI: GPT-5",
+								providerID: "kilo",
+								modelID: "openai/gpt-5",
+								details: { modelId: "openai/gpt-5", modelPageSlug: "openai-gpt-5" },
+							},
+						],
+					},
+					isCatalogPending: false,
+				},
+			});
+			const { screen } = host;
+
+			await screen.getByTestId("kilo-model-selector-trigger").click();
+			await screen.getByTestId("kilo-model-info-kilo/openai/gpt-5").click();
+			const link = screen
+				.getByTestId("kilo-model-info-popover-kilo/openai/gpt-5")
+				.getByRole("link", { name: "View on Kilo" });
+			if (activation === "click") {
+				await link.click();
+			} else {
+				link.element().focus();
+				await userEvent.keyboard("{Enter}");
+			}
+
+			await expect.poll(() => host.opened).toEqual(["https://kilo.ai/models/openai-gpt-5"]);
+			expect(setModel).not.toHaveBeenCalled();
+		},
+	);
+
+	it("closes model information on Escape from a description link", async () => {
+		const screen = await renderSelector({
+			selection: {
+				model: { providerID: "kilo", modelID: "kilo-auto/free" },
+				catalog: {
+					...kiloCatalog,
+					models: [
+						{
+							id: "kilo/kilo-auto/free",
+							name: "Auto Free",
+							providerID: "kilo",
+							modelID: "kilo-auto/free",
+							description: "[Learn more](https://example.com/free-models)",
+						},
+					],
+				},
+				isCatalogPending: false,
+			},
+		});
+
+		await screen.getByTestId("kilo-model-selector-trigger").click();
+		await screen.getByTestId("kilo-model-info-kilo/kilo-auto/free").click();
+		const popover = screen.getByTestId("kilo-model-info-popover-kilo/kilo-auto/free");
+		popover.getByRole("link", { name: "Learn more" }).element().focus();
+		await userEvent.keyboard("{Escape}");
+
+		await expect.element(popover).not.toBeInTheDocument();
 	});
 
 	it("uses the Kilo logo when a model publisher has no registered icon", async () => {

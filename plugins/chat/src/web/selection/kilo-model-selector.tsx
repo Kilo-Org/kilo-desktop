@@ -28,10 +28,12 @@ import {
 	type ReactNode,
 	type RefObject,
 } from "react";
+import type { Components } from "react-markdown";
 
 import { Badge } from "@kilo-desktop/ui/components/badge";
 import { Button, buttonVariants } from "@kilo-desktop/ui/components/button";
 import { ExternalLink } from "@kilo-desktop/ui/components/external-link";
+import { MarkdownContent } from "@kilo-desktop/ui/components/markdown-content";
 import {
 	DropdownMenu,
 	DropdownMenuCheckboxItem,
@@ -1844,9 +1846,62 @@ const EnkryptRiskIndicator: FC<{ value: number }> = ({ value }) => {
 	);
 };
 
+/** The desktop shell opens only absolute http(s) URLs; any other link would be dead. */
+function isOpenableUrl(href: string | undefined): href is string {
+	if (!href) return false;
+	try {
+		const { protocol } = new URL(href);
+		return protocol === "https:" || protocol === "http:";
+	} catch {
+		return false;
+	}
+}
+
+/**
+ * The info popover is a React child of a model row, so a link activation that
+ * bubbles would also select that row's model (cmdk selects on click and Enter).
+ * Other keys pass through so Escape still closes the popover.
+ */
+const keepLinkActivationInPopover = {
+	onClick: (event: MouseEvent<HTMLAnchorElement>) => event.stopPropagation(),
+	onKeyDown: (event: KeyboardEvent<HTMLAnchorElement>) => {
+		if (event.key === "Enter") event.stopPropagation();
+	},
+};
+
+/** Gateway descriptions are markdown; their links open in the browser, not the app window. */
+const ModelDescription: FC<{ text: string; onOpenLink: (url: string) => void }> = ({
+	text,
+	onOpenLink,
+}) => {
+	const components: Components = {
+		a: ({ node: _node, href, className, ...props }) =>
+			isOpenableUrl(href) ? (
+				<ExternalLink
+					{...props}
+					href={href}
+					onOpen={onOpenLink}
+					{...keepLinkActivationInPopover}
+					className={cn(
+						"text-primary-ink hover:text-primary-ink/80 underline underline-offset-2",
+						className,
+					)}
+				/>
+			) : (
+				<span {...props} className={className} />
+			),
+		p: ({ node: _node, className, ...props }) => (
+			<p className={cn("my-1.5 first:mt-0 last:mb-0", className)} {...props} />
+		),
+	};
+	return <MarkdownContent text={text} components={components} className="text-xs leading-normal" />;
+};
+
 const ModelInfoPopover: FC<{ model: KiloCatalogModel }> = ({ model }) => {
 	const os = useDomainObject(KernelOs);
 	const copyText = useShellCopyText();
+	const openExternal = (url: string) =>
+		void os?.methods.openExternal({ url }).catch(() => undefined);
 	const [open, setOpen] = useState(false);
 	const [copied, setCopied] = useState(false);
 	const triggerRef = useRef<HTMLButtonElement>(null);
@@ -1964,8 +2019,12 @@ const ModelInfoPopover: FC<{ model: KiloCatalogModel }> = ({ model }) => {
 						<PopoverTitle className="min-w-0 truncate text-sm">{model.name}</PopoverTitle>
 					</div>
 					{popoverDescription || model.providerID === KILO_PROVIDER_ID ? (
-						<PopoverDescription className="text-xs leading-normal">
-							{popoverDescription ?? "Model details are unavailable."}
+						// A div, not Base UI's default <p>: the markdown renders its own paragraphs.
+						<PopoverDescription render={<div />} className="text-xs leading-normal">
+							<ModelDescription
+								text={popoverDescription ?? "Model details are unavailable."}
+								onOpenLink={openExternal}
+							/>
 						</PopoverDescription>
 					) : null}
 				</PopoverHeader>
@@ -2043,7 +2102,8 @@ const ModelInfoPopover: FC<{ model: KiloCatalogModel }> = ({ model }) => {
 				{modelPageUrl ? (
 					<ExternalLink
 						href={modelPageUrl}
-						onOpen={(url) => void os?.methods.openExternal({ url }).catch(() => undefined)}
+						onOpen={openExternal}
+						{...keepLinkActivationInPopover}
 						className={buttonVariants({ variant: "ghost", size: "xs", className: "ml-auto" })}
 					>
 						View on Kilo <ArrowRightIcon data-icon="inline-end" />

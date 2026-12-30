@@ -36,24 +36,32 @@ test("switching models while a turn is busy applies to the next turn @packaged",
 	await chatModelSelectorPage.selectModel(MODEL_SWITCH_ALPHA_OPTION_ID);
 	await chatModelSelectorPage.verifyTriggerLabel(MODEL_SWITCH_ALPHA_DISPLAY_NAME);
 	await chatComposerPage.send(gatedPrompt);
-	await chatComposerPage.verifyChatStarted(gatedPrompt);
-	await chatComposerPage.verifyChatBusy();
-	await chatStubProviderPage.verifyCapturedRequestedModel(gatedMarker, MODEL_SWITCH_ALPHA_MODEL_ID);
+	try {
+		await chatComposerPage.verifyChatStarted(gatedPrompt);
+		await chatComposerPage.verifyChatBusy();
+		await chatStubProviderPage.verifyCapturedRequestedModel(
+			gatedMarker,
+			MODEL_SWITCH_ALPHA_MODEL_ID,
+		);
 
-	await chatModelSelectorPage.openModelSelector();
-	await chatModelSelectorPage.selectCustomProviderRail(MODEL_SWITCH_PROVIDER_ID);
-	await chatModelSelectorPage.selectModel(MODEL_SWITCH_BETA_OPTION_ID);
-	await chatModelSelectorPage.verifyTriggerLabel(MODEL_SWITCH_BETA_DISPLAY_NAME);
-	await chatComposerPage.verifyChatBusy();
-	await chatStubProviderPage.verifyMatchingRequestCount(followUpMarker, 0);
+		await chatModelSelectorPage.openModelSelector();
+		await chatModelSelectorPage.selectCustomProviderRail(MODEL_SWITCH_PROVIDER_ID);
+		await chatModelSelectorPage.selectModel(MODEL_SWITCH_BETA_OPTION_ID);
+		await chatModelSelectorPage.verifyTriggerLabel(MODEL_SWITCH_BETA_DISPLAY_NAME);
+		await chatComposerPage.verifyChatBusy();
+		await chatStubProviderPage.verifyMatchingRequestCount(gatedMarker, 1);
 
-	await chatStubProviderPage.releaseGatedReply(gatedMarker);
-	await chatComposerPage.verifyAssistantReplyVisible(data.gated.reply);
-	await chatComposerPage.verifyChatIdle();
+		await chatStubProviderPage.releaseGatedReply(gatedMarker);
+		await chatComposerPage.verifyAssistantReplyVisible(data.gated.reply);
+		await chatComposerPage.verifyChatIdle();
+	} finally {
+		await chatStubProviderPage.releaseGatedReply(gatedMarker);
+	}
 	await chatComposerPage.verifySessionTitled(data.title);
 	await chatModelSelectorPage.verifyTriggerLabel(MODEL_SWITCH_BETA_DISPLAY_NAME);
 
 	await chatComposerPage.sendFollowUp(followUpPrompt, data.followUp.reply);
+	await chatComposerPage.verifyChatIdle();
 	await chatComposerPage.verifyConversationOrder([gatedTurn, followUpTurn]);
 	await chatStubProviderPage.verifyCapturedRequestedModel(
 		followUpMarker,
@@ -66,6 +74,10 @@ test("switching models while a turn is busy applies to the next turn @packaged",
 	await chatStubProviderPage.verifyMatchingRequestCount(gatedMarker, 1);
 	await chatStubProviderPage.verifyMatchingRequestCount(followUpMarker, 1);
 	await chatStubProviderPage.verifyCapturedRequestedModel(gatedMarker, MODEL_SWITCH_ALPHA_MODEL_ID);
+	await chatComposerPage.verifyRecordedTurnModels(data.title, [
+		MODEL_SWITCH_ALPHA_OPTION_ID,
+		MODEL_SWITCH_BETA_OPTION_ID,
+	]);
 	await chatComposerPage.verifySessionListedOnce(data.title);
 	await chatComposerPage.verifySingleActiveChat();
 	await chatComposerPage.verifyUniqueTranscript([gatedPrompt, followUpPrompt], data.followUp.reply);

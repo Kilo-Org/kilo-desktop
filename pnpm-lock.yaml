@@ -1638,20 +1638,20 @@ importers:
         version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(@vitest/browser-playwright@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))
     optionalDependencies:
       '@kilocode/cli-darwin-arm64':
-        specifier: 7.11.2
-        version: 7.11.2
+        specifier: 7.11.3
+        version: 7.11.3
       '@kilocode/cli-linux-arm64':
-        specifier: 7.11.2
-        version: 7.11.2
+        specifier: 7.11.3
+        version: 7.11.3
       '@kilocode/cli-linux-x64-baseline':
-        specifier: 7.11.2
-        version: 7.11.2
+        specifier: 7.11.3
+        version: 7.11.3
       '@kilocode/cli-windows-arm64':
-        specifier: 7.11.2
-        version: 7.11.2
+        specifier: 7.11.3
+        version: 7.11.3
       '@kilocode/cli-windows-x64-baseline':
-        specifier: 7.11.2
-        version: 7.11.2
+        specifier: 7.11.3
+        version: 7.11.3
 
   plugins/developer:
     dependencies:
@@ -3792,28 +3792,28 @@ packages:
   '@jridgewell/trace-mapping@0.3.31':
     resolution: {integrity: sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw==}
 
-  '@kilocode/cli-darwin-arm64@7.11.2':
-    resolution: {integrity: sha512-cbo6cVBXJK6xw4NBKRKavxHlJx2pAmh6+L1wsUZqDTJk/NtQUwvVAfE6qrdwsKLrF/VXFZS7Kw9pNLLDenMwVg==}
+  '@kilocode/cli-darwin-arm64@7.11.3':
+    resolution: {integrity: sha512-rQcDAUcYXhb3lq98MIDu9FAhXToY5HHCPDHwO1JDrj/hphzaRNqnJoInhhL9HcSSWZNH7LYRveQGLXtr3rXLGQ==}
     cpu: [arm64]
     os: [darwin]
 
-  '@kilocode/cli-linux-arm64@7.11.2':
-    resolution: {integrity: sha512-3LvxGXGy3PttwCRp1Qs9cal+if8NapfN9gnKnwhSo7f+V6m7hevUaejYT+BIVJ6vFPXasDrEP+9p+LQSefxRvA==}
+  '@kilocode/cli-linux-arm64@7.11.3':
+    resolution: {integrity: sha512-GeoAEHM0ZUe5wWFUiF64WDd/TAGtl38P70ItxVH/rePjhdQOwZ0ZabNVjYOGRRpUiHKjPrQq/lor3Qn0qq2PuQ==}
     cpu: [arm64]
     os: [linux]
 
-  '@kilocode/cli-linux-x64-baseline@7.11.2':
-    resolution: {integrity: sha512-6FsPfxHyBXhXN2/tQc8yxiWYSWCA0bRsgQZLuQwXljQXp4I80g5c9+ZqKBEW/gCLgpfnOuC2eeyxRXrNA0nVuQ==}
+  '@kilocode/cli-linux-x64-baseline@7.11.3':
+    resolution: {integrity: sha512-4Vl9imtttlG6T2zFsBSfa0jErJucOVLV7BNdEhOjUWJoil2/myqwuQEHQP8xoxqsUh1AwegIz1BJ5bxRlJXCgQ==}
     cpu: [x64]
     os: [linux]
 
-  '@kilocode/cli-windows-arm64@7.11.2':
-    resolution: {integrity: sha512-xjUwMTVOH0BDZhJdfcj9BjZGTKAo+ggW8aq4GRFBCNUWU65B1ex66u+rbliK3FM8q3tBv+59ud9V2kT8EZoOaw==}
+  '@kilocode/cli-windows-arm64@7.11.3':
+    resolution: {integrity: sha512-4KB9AUKltJC3oEedOaQnBQB2L8H01mX2+lvbH/8rsv5y/Q9sPb0k3Ud0UzsndikNONGwxPayxufeCUjxmrr9pg==}
     cpu: [arm64]
     os: [win32]
 
-  '@kilocode/cli-windows-x64-baseline@7.11.2':
-    resolution: {integrity: sha512-SPpQ/Vbpq+gLOMKCU8rZF/NW40V1++HjJhOozNVWIUeqiiV781m8U/fbhSF7gHAZZOp1Q6rj6ZyBrQ9PXVJAkg==}
+  '@kilocode/cli-windows-x64-baseline@7.11.3':
+    resolution: {integrity: sha512-uhDTwGSSJcFegTk/JQzmElX1TX0iDBLaNB3H/31D3mlXoXAY6m0pixo7z30PCZAlSBxWl65z29qt5fmXpqAk4g==}
     cpu: [x64]
     os: [win32]
 
@@ -11495,19 +11495,19 @@ snapshots:
       '@jridgewell/resolve-uri': 3.1.2
       '@jridgewell/sourcemap-codec': 1.6.0
 
-  '@kilocode/cli-darwin-arm64@7.11.2':
+  '@kilocode/cli-darwin-arm64@7.11.3':
     optional: true
 
-  '@kilocode/cli-linux-arm64@7.11.2':
+  '@kilocode/cli-linux-arm64@7.11.3':
     optional: true
 
-  '@kilocode/cli-linux-x64-baseline@7.11.2':
+  '@kilocode/cli-linux-x64-baseline@7.11.3':
     optional: true
 
-  '@kilocode/cli-windows-arm64@7.11.2':
+  '@kilocode/cli-windows-arm64@7.11.3':
     optional: true
 
-  '@kilocode/cli-windows-x64-baseline@7.11.2':
+  '@kilocode/cli-windows-x64-baseline@7.11.3':
     optional: true
 
   '@kilocode/sdk@7.11.2(patch_hash=3d84c37c76fc71250f0b956e181c37b200835525a0b8bdf8fe05017fa38032f5)':

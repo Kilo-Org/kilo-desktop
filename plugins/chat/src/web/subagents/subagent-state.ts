@@ -1,8 +1,4 @@
-import type { ThreadMessage } from "@assistant-ui/react";
-import {
-	projectOpenCodeThreadRepository,
-	type OpenCodeThreadState,
-} from "@assistant-ui/react-opencode";
+import type { OpenCodeThreadState } from "@assistant-ui/react-opencode";
 
 const asRecord = (value: unknown): Record<string, unknown> | undefined =>
 	value && typeof value === "object" ? (value as Record<string, unknown>) : undefined;
@@ -87,50 +83,17 @@ export function childSessionIdForToolCall(parts: unknown, toolCallId: string): s
 	return undefined;
 }
 
-export type SubagentTranscript =
-	| { type: "loading" }
-	| { type: "unavailable" }
-	| { type: "error" }
-	| {
-			type: "ready";
-			messages: readonly ThreadMessage[];
-			state: OpenCodeThreadState;
-	  };
-
-const heldMessagesByState = new WeakMap<OpenCodeThreadState, readonly ThreadMessage[]>();
-
 /**
- * The messages a child still holds while it reloads. react-opencode leaves
- * them out of the parent's `task` part until the child is `ready` again.
+ * Whether a subagent's own thread has a transcript to show. Once loaded it
+ * stays `ready` through later reloads, even one that fails or never answers:
+ * the thread keeps its messages meanwhile.
  */
-function heldMessages(child: OpenCodeThreadState): readonly ThreadMessage[] {
-	const cached = heldMessagesByState.get(child);
-	if (cached) return cached;
-	const messages = projectOpenCodeThreadRepository(child).messages.map(({ message }) => message);
-	heldMessagesByState.set(child, messages);
-	return messages;
-}
-
-/**
- * What the subagent pane shows. A child that has loaded once keeps showing
- * its messages through later reloads, even one that fails or never answers.
- */
-export function selectSubagentTranscript(
-	parentState: OpenCodeThreadState | undefined,
-	childSessionId: string,
-	messages: readonly ThreadMessage[] = [],
-): SubagentTranscript {
-	if (!parentState) return { type: "loading" };
-	const child = parentState.childSessionsById[childSessionId];
-	if (!child) {
-		if (parentState.loadState.type === "error") return { type: "error" };
-		return parentState.loadState.type === "ready" ? { type: "unavailable" } : { type: "loading" };
-	}
-	if (child.loadState.type === "ready") return { type: "ready", messages, state: child };
-	if (child.sync.lastHistoryLoadAt !== undefined) {
-		return { type: "ready", messages: heldMessages(child), state: child };
-	}
-	return { type: child.loadState.type === "error" ? "error" : "loading" };
+export function transcriptAvailability(
+	state: OpenCodeThreadState,
+): "loading" | "unavailable" | "ready" {
+	if (state.loadState.type === "ready" || state.sync.lastHistoryLoadAt !== undefined)
+		return "ready";
+	return state.loadState.type === "error" ? "unavailable" : "loading";
 }
 
 export type SubagentDisplayStatus = "working" | "waiting" | "done" | "failed" | "cancelled";

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 
 import { useLatestRef } from "@kilo-desktop/ui/hooks/use-latest-ref";
 
@@ -6,23 +6,15 @@ import { useLatestRef } from "@kilo-desktop/ui/hooks/use-latest-ref";
 export function useThrottledValue<T>(value: T, intervalMs: number): T {
 	const [shown, setShown] = useState(value);
 	const latest = useLatestRef(value);
-	const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+	const behind = !Object.is(value, shown);
 
+	// Not keyed on `value`: a new one must join the running wait, not restart it.
+	// Keyed on `shown`: one that arrives as the wait ends starts the next.
 	useEffect(() => {
-		if (Object.is(value, shown)) return;
-		timer.current ??= setTimeout(() => {
-			timer.current = undefined;
-			setShown(() => latest.current);
-		}, intervalMs);
-	}, [value, shown, intervalMs, latest]);
-
-	useEffect(
-		() => () => {
-			clearTimeout(timer.current);
-			timer.current = undefined;
-		},
-		[],
-	);
+		if (!behind || Object.is(latest.current, shown)) return;
+		const timer = setTimeout(() => setShown(() => latest.current), intervalMs);
+		return () => clearTimeout(timer);
+	}, [behind, shown, intervalMs, latest]);
 
 	return shown;
 }

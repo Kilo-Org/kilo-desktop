@@ -1,5 +1,9 @@
 import { definePlugin, KernelCommand, type PluginSdk } from "@kilo-desktop/kernel";
-import { PaneKind, Panes, WorkSessionsWindow } from "@kilo-desktop/plugin-work-sessions/contracts";
+import {
+	PaneKind,
+	Panes,
+	WorkSessionNavigation,
+} from "@kilo-desktop/plugin-work-sessions/contracts";
 
 import { TERMINAL_PANE_KIND } from "../contracts";
 import { clearFocusedTerminal } from "./terminal-focus";
@@ -19,14 +23,16 @@ export const terminalWebEntry = definePlugin({
 		sdk.extensions.implement(KernelCommand, "clear", clearFocusedTerminal);
 		sdk.extensions.implement(KernelCommand, "new", () => openTerminal(sdk));
 		sdk.extensions.implement(KernelCommand, "open", () =>
-			sdk.domainObjects.get(WorkSessionsWindow)?.methods.openPane({ kind: TERMINAL_PANE_KIND }),
+			sdk.domainObjects.get(WorkSessionNavigation)?.methods.openPane({ kind: TERMINAL_PANE_KIND }),
 		);
 	},
 });
 
 /** Opens a terminal pane in the work session this window has open. */
 async function openTerminal(sdk: PluginSdk): Promise<void> {
-	const workSessionId = sdk.domainObjects.get(WorkSessionsWindow)?.getState().activeWorkSessionId;
+	const workSessionId = sdk.domainObjects
+		.get(WorkSessionNavigation)
+		?.getState().activeWorkSessionId;
 	if (!workSessionId) return;
 	await sdk.domainObjects.get(Panes)?.methods.open({ workSessionId, kind: TERMINAL_PANE_KIND });
 }

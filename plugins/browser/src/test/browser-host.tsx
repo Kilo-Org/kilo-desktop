@@ -1,7 +1,7 @@
 // Test host for kilo.browser's web entry: main and a window linked in memory,
 // with kilo.browser's real main entry on a fake embedded browser, stand-ins
 // (their real manifests and definitions) for kilo.work-sessions (panes and
-// openers in main, the window's `window` object), a telemetry sink with
+// openers in main, the window's `work-session-navigation` object), a telemetry sink with
 // consent and the kernel's os, and kilo.core's and kilo.chat's points. Panes
 // render as kilo.work-sessions' canvas renders them.
 import { cleanup, render } from "@testing-library/react";
@@ -29,7 +29,7 @@ import workSessionsManifest from "@kilo-desktop/plugin-work-sessions/plugin.json
 import {
 	PaneKind,
 	WORK_SESSIONS_DEFINITIONS,
-	WorkSessionsWindow,
+	WorkSessionNavigation,
 	type Pane,
 	type PaneImplementation,
 	type PaneProps,
@@ -58,7 +58,7 @@ export interface BrowserHostOptions {
 	/** Leaves kilo.work-sessions' panes out of main. */
 	readonly withoutSessions?: boolean;
 	readonly activeSessionId?: string | null;
-	/** What kilo.work-sessions' `WorkSessionsWindow.openPane` does. */
+	/** What kilo.work-sessions' `WorkSessionNavigation.openPane` does. */
 	readonly openPane?: (input: { kind: string }) => void;
 }
 
@@ -87,16 +87,16 @@ export async function bootBrowserHost(options: BrowserHostOptions = {}) {
 	});
 	const workSessionsWeb: PluginEntry = definePlugin({
 		register(sdk) {
-			sdk.domainObjects.provide(WorkSessionsWindow, () => ({
+			sdk.domainObjects.provide(WorkSessionNavigation, () => ({
 				initialState: {
-					focus: null,
+					workspaceFocus: null,
 					activeWorkSessionId:
 						options.activeSessionId === undefined ? SESSION_ID : options.activeSessionId,
 					view: null,
 					detachedViews: [],
 				},
 				methods: {
-					setFocus: () => undefined,
+					setWorkspaceFocus: () => undefined,
 					openWorkSession: () => undefined,
 					closeWorkSession: () => undefined,
 					showView: () => undefined,

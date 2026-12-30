@@ -7,7 +7,7 @@ import {
 	READING_AVAILABLE_KEY,
 	ReadingMode,
 	SavedItems,
-	WorkSessionsWindow,
+	WorkSessionNavigation,
 	type ReadingNow,
 } from "../../contracts";
 import { bindPaneReading } from "../shared/pane-reading";
@@ -60,7 +60,7 @@ export function activateReadingMode(sdk: PluginSdk): void {
 
 	/** The active pane of the work session on screen, when it can be read. */
 	const activePane = () => {
-		const window = sdk.domainObjects.get(WorkSessionsWindow)?.getState();
+		const window = sdk.domainObjects.get(WorkSessionNavigation)?.getState();
 		const workSessionId = window?.activeWorkSessionId;
 		if (!workSessionId || window?.view) return undefined;
 		const paneId = sdk.domainObjects.get(Panes)?.getState().byWorkSession[
@@ -103,7 +103,7 @@ export function activateReadingMode(sdk: PluginSdk): void {
 				);
 			}
 			const session = controller.session();
-			const window = ctx.domainObjects.get(WorkSessionsWindow)?.getState();
+			const window = ctx.domainObjects.get(WorkSessionNavigation)?.getState();
 			const onScreen = window?.activeWorkSessionId === session?.workSessionId && !window?.view;
 			if (session && window && !onScreen) void controller.exit("session-switched");
 			publish();
@@ -120,7 +120,7 @@ export function activateReadingMode(sdk: PluginSdk): void {
 				exit: () => controller.exit("other"),
 			},
 			start() {
-				for (const domain of [WorkSessionsWindow, Panes] as const) {
+				for (const domain of [WorkSessionNavigation, Panes] as const) {
 					let stop: (() => void) | undefined;
 					ctx.domainObjects.track(domain, {
 						added: (handle) => {

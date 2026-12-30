@@ -77,12 +77,12 @@ import {
 	WorkSessionListAction,
 	WorkSessionEntity,
 	WorkSessions,
-	WorkSessionsWindow,
+	WorkSessionNavigation,
 	Workspaces,
 	type Workspace,
 	type WorkSession,
 	type SavedItemsState,
-	type WorkSessionsWindowState,
+	type WorkSessionNavigationState,
 } from "../../contracts";
 import { lastVisitedOf, useLastVisits, type LastVisited } from "../attention/last-visited";
 import { useSessionActivities } from "../attention/live-activity";
@@ -147,7 +147,7 @@ import { WorkspaceFilter } from "./WorkspaceFilter";
  * entries, the workspace filter and view menu, then sessions grouped into
  * shelves — pinned, by status, workspace or day, and archived last. Rows are
  * virtualised; work sessions come from `work-sessions`, the window's focus and open
- * work session from `window`.
+ * work session from `work-session-navigation`.
  */
 
 /**
@@ -187,8 +187,8 @@ const SESSION_SECTION_GAP_PX = 5;
 const DEFAULT_EXPANDED_SECTIONS: Readonly<Record<string, boolean>> = { archived: false };
 const NO_SESSIONS: readonly WorkSession[] = [];
 const NO_WORKSPACES: readonly Workspace[] = [];
-const EMPTY_NAVIGATOR: WorkSessionsWindowState = {
-	focus: null,
+const EMPTY_NAVIGATOR: WorkSessionNavigationState = {
+	workspaceFocus: null,
 	activeWorkSessionId: null,
 	view: null,
 	detachedViews: [],
@@ -196,7 +196,7 @@ const EMPTY_NAVIGATOR: WorkSessionsWindowState = {
 
 const selectWorkSessions = (state: { workSessions: readonly WorkSession[] }) => state.workSessions;
 const selectWorkspaces = (state: { workspaces: readonly Workspace[] }) => state.workspaces;
-const selectNavigator = (state: WorkSessionsWindowState) => state;
+const selectNavigator = (state: WorkSessionNavigationState) => state;
 
 type SessionsHandle = DomainObjectHandle<typeof WorkSessions>;
 
@@ -492,12 +492,12 @@ function SessionListContent() {
 	const sessions = useDomainObjectState(WorkSessions, selectWorkSessions) ?? NO_SESSIONS;
 	const workspaceSource = useWorkspacePickerSource();
 	const workspaces = useDomainObjectState(Workspaces, selectWorkspaces) ?? NO_WORKSPACES;
-	const navigatorHandle = useDomainObject(WorkSessionsWindow);
-	const navigator = useDomainObjectState(WorkSessionsWindow, selectNavigator) ?? EMPTY_NAVIGATOR;
+	const navigatorHandle = useDomainObject(WorkSessionNavigation);
+	const navigator = useDomainObjectState(WorkSessionNavigation, selectNavigator) ?? EMPTY_NAVIGATOR;
 
-	const view = { ...storedView, focus: navigator.focus };
+	const view = { ...storedView, focus: navigator.workspaceFocus };
 	const setFocus = (focus: string | null) => {
-		void navigatorHandle?.methods.setFocus({ focus });
+		void navigatorHandle?.methods.setWorkspaceFocus({ workspaceFocus: focus });
 		workspaceSource.setActiveWorkspaceId(workspaceIdForFocus(focus));
 	};
 	const updateView = (patch: Partial<SessionListView>) => {
@@ -833,7 +833,7 @@ function SavedButton({ active }: { active: boolean }) {
 
 function NewSessionButton() {
 	const workSessions = useDomainObject(WorkSessions);
-	const window = useDomainObject(WorkSessionsWindow);
+	const window = useDomainObject(WorkSessionNavigation);
 	const workspaces = useDomainObject(Workspaces);
 	return (
 		<SidebarMenuButton

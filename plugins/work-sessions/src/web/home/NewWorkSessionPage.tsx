@@ -15,7 +15,7 @@ import {
 	NewWorkSessionOption,
 	Panes,
 	WorkSessions,
-	WorkSessionsWindow,
+	WorkSessionNavigation,
 	WorkSessionStarter,
 	Workspaces,
 	type NewWorkSessionOptionProps,
@@ -234,7 +234,7 @@ function LocationRow({
  */
 export function NewWorkSessionPage() {
 	const panes = useDomainObject(Panes);
-	const navigator = useDomainObject(WorkSessionsWindow);
+	const navigator = useDomainObject(WorkSessionNavigation);
 	const kinds = usePaneKinds();
 	const { activeWorkspaceId } = useWorkspacePickerSource();
 	const isolation = useLauncherIsolation(activeWorkspaceId);
@@ -262,7 +262,7 @@ export function NewWorkSessionPage() {
 			.finally(() => setStartingKind(null));
 	};
 
-	// A tool's open shortcut starts it from this page (WorkSessionsWindow.openPane has no session to open it in).
+	// A tool's open shortcut starts it from this page (WorkSessionNavigation.openPane has no session to open it in).
 	const startWithRef = useLatestRef(startWith);
 	useEffect(
 		() =>
@@ -403,7 +403,7 @@ function startedSession(
 	/** The workspace's primary folder: where a session without its own directory works. */
 	workspaceDirectory: string | null,
 	sessions: NonNullable<ReturnType<typeof useDomainObject<typeof WorkSessions>>>,
-	navigator: ReturnType<typeof useDomainObject<typeof WorkSessionsWindow>>,
+	navigator: ReturnType<typeof useDomainObject<typeof WorkSessionNavigation>>,
 	/** Lets the New Session page take input again, once the session is open or gone. */
 	release: () => void,
 ): StartedWorkSession {

@@ -694,7 +694,7 @@ describe("layout telemetry", () => {
 	});
 });
 
-describe("WorkSessionsWindow.openPane (for other plugins' commands)", () => {
+describe("WorkSessionNavigation.openPane (for other plugins' commands)", () => {
 	it("opens the kind once, then shows the pane it already has", async () => {
 		const { window, state, calls } = await renderPanes({
 			panes: withPanes([pane("a"), pane("g", "test.panes/guarded", "notes.md")], "g"),

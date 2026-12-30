@@ -2,7 +2,7 @@ import type { PluginSdk } from "@kilo-desktop/kernel";
 import { Chats } from "@kilo-desktop/plugin-core/contracts";
 import { Navigation } from "@kilo-desktop/plugin-shell/contracts";
 
-import { WorkSessions, WorkSessionsWindow } from "../../contracts";
+import { WorkSessions, WorkSessionNavigation } from "../../contracts";
 import { lastVisitedOf, type LastVisitedStore } from "./last-visited";
 import { sessionActivities } from "./session-chats";
 import { watchDomain } from "./live-activity";
@@ -12,7 +12,7 @@ import { watchDomain } from "./live-activity";
  * is up and no sessions view covers it.
  */
 export function visibleSessionId(sdk: PluginSdk): string | null {
-	const navigator = sdk.domainObjects.get(WorkSessionsWindow)?.getState();
+	const navigator = sdk.domainObjects.get(WorkSessionNavigation)?.getState();
 	const path =
 		sdk.domainObjects.get(Navigation)?.getState().windows[sdk.windowId ?? "main"]?.path ?? "/";
 	return path === "/" && !navigator?.view ? (navigator?.activeWorkSessionId ?? null) : null;
@@ -45,7 +45,7 @@ export function trackVisits(sdk: PluginSdk, visits: LastVisitedStore): void {
 		const visitedAt = lastVisitedOf(visits.snapshot(), session) ?? -Infinity;
 		if (completedAt !== undefined && completedAt > visitedAt) visits.mark(sessionId, completedAt);
 	};
-	watchDomain(sdk, WorkSessionsWindow, check);
+	watchDomain(sdk, WorkSessionNavigation, check);
 	watchDomain(sdk, Navigation, check);
 	watchDomain(sdk, WorkSessions, check);
 	watchDomain(sdk, Chats, check);

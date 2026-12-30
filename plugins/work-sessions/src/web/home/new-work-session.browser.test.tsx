@@ -65,7 +65,7 @@ describe("the New Session page and its commands", () => {
 		await row("Fix login").getByTestId("session-list-item-trigger").click();
 		await page.getByTestId("session-list-workspace-filter").click();
 		await page.getByRole("option", { name: /Docs/ }).click();
-		await vi.waitFor(() => expect(window().getState().focus).toBe("w-docs"));
+		await vi.waitFor(() => expect(window().getState().workspaceFocus).toBe("w-docs"));
 
 		await run("new-work-session");
 
@@ -104,7 +104,7 @@ describe("the New Session page and its commands", () => {
 		await page.getByTestId("session-list-search").click();
 		await page.getByTestId("session-search-filter-workspaces").click();
 		await page.getByTestId("session-search-workspace-w-app").click();
-		await vi.waitFor(() => expect(window().getState().focus).toBe("w-app"));
+		await vi.waitFor(() => expect(window().getState().workspaceFocus).toBe("w-app"));
 	});
 
 	it("pins and unpins the open session", async () => {

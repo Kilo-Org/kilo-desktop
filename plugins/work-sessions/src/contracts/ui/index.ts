@@ -8,7 +8,7 @@ export * from "./pane-kind";
 export * from "./reading-mode";
 export * from "./reading-preferences";
 export * from "./resource-actions";
-export * from "./window";
+export * from "./work-session-navigation";
 export * from "./work-session-surfaces";
 export * from "./pane-windows";
 export * from "./workspace-source";

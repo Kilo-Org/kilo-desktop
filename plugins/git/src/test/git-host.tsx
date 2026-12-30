@@ -1,7 +1,7 @@
 // Test host for kilo.git's window areas: main and a window linked in memory,
 // with stand-ins (their real manifests and contracts) for kilo.work-sessions
 // (workspaces, file changes, the `hasVcs` key, work sessions, panes and each
-// window's `window` object), kilo.shell's theme and kilo.git's own main
+// window's `work-session-navigation` object), kilo.shell's theme and kilo.git's own main
 // (repository and pull requests; its
 // repositories are real, over the faked repository), plus the host's `kernel/os` and
 // `kernel/clipboard` and, on request, kilo.files' file opener. Pieces of
@@ -41,7 +41,7 @@ import {
 	Panes,
 	WORK_SESSIONS_DEFINITIONS,
 	WorkSessions,
-	WorkSessionsWindow,
+	WorkSessionNavigation,
 	Workspaces,
 	type NewWorkSessionOptionProps,
 	type OpenPaneInput,
@@ -236,7 +236,7 @@ export interface GitHostOptions {
 	readonly activeWorkSessionId?: string | null;
 	/** The work sessions view shown over the open work session. */
 	readonly view?: string;
-	/** What `WorkSessionsWindow.openPane` does; by default it opens the pane in the open work session. */
+	/** What `WorkSessionNavigation.openPane` does; by default it opens the pane in the open work session. */
 	readonly openPane?: (input: { kind: string; placement?: "tab" | "group" | undefined }) => void;
 	readonly theme?: ThemeState;
 	/** kilo.git's pull requests in main; its methods are recorded. */
@@ -482,15 +482,15 @@ export async function bootGitHost(options: GitHostOptions = {}) {
 		options.activeWorkSessionId === undefined ? WORK_SESSION_ID : options.activeWorkSessionId;
 	const workSessionsWeb: PluginEntry = definePlugin({
 		register(sdk) {
-			sdk.domainObjects.provide(WorkSessionsWindow, () => ({
+			sdk.domainObjects.provide(WorkSessionNavigation, () => ({
 				initialState: {
-					focus: null,
+					workspaceFocus: null,
 					activeWorkSessionId,
 					view: options.view ?? null,
 					detachedViews: [],
 				},
 				methods: {
-					setFocus: () => undefined,
+					setWorkspaceFocus: () => undefined,
 					openWorkSession: () => undefined,
 					closeWorkSession: () => undefined,
 					showView: () => undefined,

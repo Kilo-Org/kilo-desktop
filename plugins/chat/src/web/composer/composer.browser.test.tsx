@@ -11,7 +11,7 @@ import {
 } from "@kilo-desktop/kernel";
 import {
 	EMPTY_WORK_SESSION_PANES,
-	WorkSessionsWindow,
+	WorkSessionNavigation,
 } from "@kilo-desktop/plugin-work-sessions/contracts";
 import { testWebEntry } from "@kilo-desktop/plugin-work-sessions/testing";
 import { toast } from "@kilo-desktop/ui/components/sonner";
@@ -784,7 +784,7 @@ describe("a kept work session's composer", () => {
 				},
 			},
 		});
-		const window = host.host.renderer.kernelSdk.domainObjects.get(WorkSessionsWindow)!;
+		const window = host.host.renderer.kernelSdk.domainObjects.get(WorkSessionNavigation)!;
 		await expect.poll(shownInputElement).toBeTruthy();
 		const shownCanvas = () => shownInputElement()?.closest('[data-qa-id="session-canvas"]');
 		const canvasA = shownCanvas();

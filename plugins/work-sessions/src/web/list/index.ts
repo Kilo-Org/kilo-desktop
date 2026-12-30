@@ -1,7 +1,7 @@
 import { KernelCommand, type PluginSdk } from "@kilo-desktop/kernel";
 import { LeftSidebar } from "@kilo-desktop/plugin-shell/contracts";
 
-import { WorkSessions, WorkSessionsWindow } from "../../contracts";
+import { WorkSessions, WorkSessionNavigation } from "../../contracts";
 import { sessionsNeedingAttention } from "../attention/live-activity";
 import { visibleWorkSessions, workSessionSearch } from "../shared/list-state";
 import { nextCandidateId } from "../shared/numbered";
@@ -24,7 +24,7 @@ export function activateList(sdk: PluginSdk): void {
 }
 
 function implementListCommands(sdk: PluginSdk): void {
-	const window = () => sdk.domainObjects.get(WorkSessionsWindow);
+	const window = () => sdk.domainObjects.get(WorkSessionNavigation);
 	const activeWorkSessionId = () => window()?.getState().activeWorkSessionId ?? undefined;
 	const command = (id: string, handler: () => void) =>
 		sdk.extensions.implement(KernelCommand, id, handler);

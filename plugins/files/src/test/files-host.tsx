@@ -2,7 +2,7 @@
 // with stand-ins (their real manifests and contracts) for kilo.work-sessions
 // (workspaces, file changes, the `hasVcs` key, work sessions, panes, their
 // openers reduced to "files open here, notebooks in a notebook pane", and the
-// window's `window` object), kilo.shell's theme and toasts (recorded), kilo.chat's composer when a
+// window's `work-session-navigation` object), kilo.shell's theme and toasts (recorded), kilo.chat's composer when a
 // test asks for it, a telemetry sink with
 // consent, and kilo.files' `documents` in
 // main faked from the test's methods (its real `open-files` beside it). kilo.core and kilo.chat are present for
@@ -53,7 +53,7 @@ import {
 	Panes,
 	WORK_SESSIONS_DEFINITIONS,
 	WorkSessions,
-	WorkSessionsWindow,
+	WorkSessionNavigation,
 	Workspaces,
 	type FileChange,
 	type Pane,
@@ -103,7 +103,7 @@ export interface FilesHostOptions {
 	readonly notebookOpener?: boolean;
 	/** `openObject` rejects with this message. */
 	readonly openFails?: string;
-	/** What `WorkSessionsWindow.openPane` does; by default it opens the pane in the work session. */
+	/** What `WorkSessionNavigation.openPane` does; by default it opens the pane in the work session. */
 	readonly openPane?: (input: { kind: string }) => void;
 	/** Boots as the desktop app (`kernel/desktop`). */
 	readonly desktop?: boolean;
@@ -408,15 +408,15 @@ export async function bootFilesHost(options: FilesHostOptions = {}) {
 
 	const workSessionsWeb: PluginEntry = definePlugin({
 		register(sdk) {
-			sdk.domainObjects.provide(WorkSessionsWindow, () => ({
+			sdk.domainObjects.provide(WorkSessionNavigation, () => ({
 				initialState: {
-					focus: null,
+					workspaceFocus: null,
 					activeWorkSessionId: WORK_SESSION_ID,
 					view: null,
 					detachedViews: [],
 				},
 				methods: {
-					setFocus: () => undefined,
+					setWorkspaceFocus: () => undefined,
 					openWorkSession: () => undefined,
 					closeWorkSession: () => undefined,
 					showView: () => undefined,

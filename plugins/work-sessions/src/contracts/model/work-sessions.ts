@@ -194,7 +194,7 @@ export const WorkSessions = defineDomainObject({
 		/**
 		 * Asks the main window to show the work session (`open-requested`), for
 		 * callers in main and in pop-outs, which can't reach the main window's
-		 * `kilo.work-sessions/window`. It doesn't bring that window to the front.
+		 * `kilo.work-sessions/work-session-navigation`. It doesn't bring that window to the front.
 		 * Does nothing while no main window is open.
 		 */
 		requestOpen: method(workSessionIdInput, z.undefined()),

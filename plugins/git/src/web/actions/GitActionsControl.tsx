@@ -13,7 +13,7 @@ import { Fragment, useEffect, useState, type ComponentType } from "react";
 import { useDomainObject } from "@kilo-desktop/kernel/web";
 import { Composer } from "@kilo-desktop/plugin-chat/contracts";
 import {
-	WorkSessionsWindow,
+	WorkSessionNavigation,
 	type WorkSessionActionProps,
 } from "@kilo-desktop/plugin-work-sessions/contracts";
 
@@ -89,7 +89,7 @@ function GitSessionActions({
 	window,
 }: WorkSessionActionProps & { readonly window: GitActionsWindow }) {
 	const directory = useWorkSessionDirectory(workSession);
-	const workSessionsWindow = useDomainObject(WorkSessionsWindow);
+	const workSessionNavigation = useDomainObject(WorkSessionNavigation);
 	const composer = useDomainObject(Composer);
 	if (!directory) return null;
 	return (
@@ -100,7 +100,7 @@ function GitSessionActions({
 			progress={window.progress}
 			requests={window.requests}
 			onOpenChanges={() =>
-				void workSessionsWindow?.methods
+				void workSessionNavigation?.methods
 					.openPane({ kind: CHANGES_PANE_KIND, placement: "group" })
 					.catch(() => undefined)
 			}

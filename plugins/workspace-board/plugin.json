@@ -8,7 +8,7 @@
 	"web": "./src/web/index.ts",
 	"requires": {
 		"kilo.work-sessions/work-sessions": "optional",
-		"kilo.work-sessions/window": "optional",
+		"kilo.work-sessions/work-session-navigation": "optional",
 		"kilo.work-sessions/work-session-menu": "optional",
 		"kilo.work-sessions/work-session-list-action": "optional",
 		"kilo.work-sessions/work-session-grouping": "optional",

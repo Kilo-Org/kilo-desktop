@@ -8,7 +8,7 @@ import { testManifest } from "@kilo-desktop/kernel/testing";
 import {
 	PaneKind,
 	WorkSessions,
-	WorkSessionsWindow,
+	WorkSessionNavigation,
 	WorkSessionStarter,
 	type IsolationOptions,
 	type StartedWorkSession,
@@ -115,7 +115,7 @@ const kindsPlugin = {
 		register(sdk: PluginSdk) {
 			sdk.extensions.implement(KernelCommand, "open-terminal", () =>
 				sdk.domainObjects
-					.get(WorkSessionsWindow)
+					.get(WorkSessionNavigation)
 					?.methods.openPane({ kind: "test.kinds/terminal" }),
 			);
 			sdk.extensions.implement(PaneKind, "agent", { component: () => null });

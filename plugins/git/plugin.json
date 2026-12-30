@@ -16,7 +16,7 @@
 		"kilo.work-sessions/file-watcher": "optional",
 		"kilo.work-sessions/work-sessions": "optional",
 		"kilo.work-sessions/panes": "optional",
-		"kilo.work-sessions/window": "optional",
+		"kilo.work-sessions/work-session-navigation": "optional",
 		"kilo.work-sessions/vcs": "optional",
 		"kilo.work-sessions/pane-kind": "optional",
 		"kilo.work-sessions/work-sessions-view": "optional",

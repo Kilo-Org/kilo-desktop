@@ -2,7 +2,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 
 /*
  * Window-local requests for the New Session page's starter to take focus.
- * `WorkSessionsWindow.closeWorkSession` (New session, ⌘N, a workspace's "+") requests it;
+ * `WorkSessionNavigation.closeWorkSession` (New session, ⌘N, a workspace's "+") requests it;
  * the New Session page hands the request to the starter as `focusRequest`. Each
  * request is handed over once: a page mounted again for another reason
  * (the open session was deleted, back from Settings) gets 0, so it doesn't

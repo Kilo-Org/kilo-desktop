@@ -234,7 +234,7 @@ describe("session list", () => {
 
 		await list().getByTestId("session-list-workspace-filter").click();
 		await page.getByRole("option", { name: /Docs/ }).click();
-		await vi.waitFor(() => expect(window().getState().focus).toBe("w-docs"));
+		await vi.waitFor(() => expect(window().getState().workspaceFocus).toBe("w-docs"));
 		await expect.element(row("Docs work")).toBeVisible();
 		await expect.element(row("App work")).not.toBeInTheDocument();
 		expect(workspaces.setActive).toHaveBeenCalledWith("w-docs");

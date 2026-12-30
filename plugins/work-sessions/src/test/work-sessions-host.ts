@@ -43,7 +43,7 @@ import {
 	WORK_SESSIONS_DEFINITIONS,
 	WORK_SESSIONS_PLUGIN_ID,
 	WorkSessions,
-	WorkSessionsWindow,
+	WorkSessionNavigation,
 	Workspaces,
 	type SessionCleanupState,
 	type IsolationOptions,
@@ -819,7 +819,7 @@ export async function renderWorkSessions(options: RenderWorkSessionsOptions = {}
 	);
 	const run = (command: string, args?: unknown) =>
 		host.renderer.commands.execute(`${WORK_SESSIONS_PLUGIN_ID}/${command}`, args);
-	const window = () => host.renderer.kernelSdk.domainObjects.get(WorkSessionsWindow)!;
+	const window = () => host.renderer.kernelSdk.domainObjects.get(WorkSessionNavigation)!;
 	const panesState = (workSessionId: string) =>
 		main.panes().state.byWorkSession[workSessionId] ?? EMPTY_WORK_SESSION_PANES;
 	if (options.open) await window().methods.openWorkSession({ workSessionId: options.open });

@@ -2,8 +2,8 @@ import { SquareKanbanIcon } from "lucide-react";
 
 import { useDomainObject, useDomainObjectState } from "@kilo-desktop/kernel/web";
 import {
-	WorkSessionsWindow,
-	type WorkSessionsWindowState,
+	WorkSessionNavigation,
+	type WorkSessionNavigationState,
 } from "@kilo-desktop/plugin-work-sessions/contracts";
 import { Button } from "@kilo-desktop/ui/components/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@kilo-desktop/ui/components/tooltip";
@@ -11,8 +11,9 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@kilo-desktop/ui/compon
 import { BOARD_TITLE, BOARD_VIEW } from "../contracts";
 import { toggleBoard } from "./board-actions";
 
-const selectShown = (state: WorkSessionsWindowState) => state.view === BOARD_VIEW;
-const selectDetached = (state: WorkSessionsWindowState) => state.detachedViews.includes(BOARD_VIEW);
+const selectShown = (state: WorkSessionNavigationState) => state.view === BOARD_VIEW;
+const selectDetached = (state: WorkSessionNavigationState) =>
+	state.detachedViews.includes(BOARD_VIEW);
 
 /**
  * Toggles between the board and the open session from the session list's
@@ -20,9 +21,9 @@ const selectDetached = (state: WorkSessionsWindowState) => state.detachedViews.i
  * board shows. While the board is popped out it brings that window forward instead.
  */
 export function BoardToggle() {
-	const window = useDomainObject(WorkSessionsWindow);
-	const shown = useDomainObjectState(WorkSessionsWindow, selectShown) ?? false;
-	const detached = useDomainObjectState(WorkSessionsWindow, selectDetached) ?? false;
+	const window = useDomainObject(WorkSessionNavigation);
+	const shown = useDomainObjectState(WorkSessionNavigation, selectShown) ?? false;
+	const detached = useDomainObjectState(WorkSessionNavigation, selectDetached) ?? false;
 	if (!window) return null;
 	const label = detached
 		? `Bring ${BOARD_TITLE} to front`

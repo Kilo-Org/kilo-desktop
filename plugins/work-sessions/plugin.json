@@ -118,9 +118,9 @@
 			"entity": "kilo.work-sessions/pane"
 		},
 		{
-			"id": "window",
+			"id": "work-session-navigation",
 			"home": "renderer",
-			"description": "This window's view of the work sessions: focused workspace, open work session or work sessions view, and opening panes."
+			"description": "Where this window is among the work sessions, and moving between them, their views and panes."
 		},
 		{
 			"id": "reading-mode",

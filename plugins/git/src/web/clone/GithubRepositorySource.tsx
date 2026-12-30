@@ -35,9 +35,9 @@ import { Spinner } from "@kilo-desktop/ui/components/spinner";
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
 import {
-	Clone,
 	GithubRepositories,
 	PullRequests,
+	Repositories,
 	type GithubCliStatus,
 	type GithubRepository,
 } from "../../contracts";
@@ -75,7 +75,7 @@ function selection(repository: GithubRepository): SelectedRepository {
 
 /** Clones a GitHub repository with the GitHub CLI: pick one, then name and place it. */
 function GithubRepositorySource({ NewFolderForm, appearance, children }: WorkspaceSourceProps) {
-	const clone = useDomainObject(Clone);
+	const repositories = useDomainObject(Repositories);
 	const [selected, setSelected] = useState<SelectedRepository | null>(null);
 	if (!selected) {
 		return <RepositoryPicker appearance={appearance} present={children} onSelect={setSelected} />;
@@ -94,7 +94,7 @@ function GithubRepositorySource({ NewFolderForm, appearance, children }: Workspa
 			pendingLabel="Cloning…"
 			errorTitle="Couldn't clone the repository"
 			create={async (details) =>
-				(clone ?? gitUnavailable()).methods.cloneWorkspace({
+				(repositories ?? gitUnavailable()).methods.clone({
 					...details,
 					source: { kind: "github", repository: selected.repository },
 				})

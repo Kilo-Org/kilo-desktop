@@ -57,7 +57,6 @@ import { TooltipProvider } from "@kilo-desktop/ui/components/tooltip";
 import manifest from "../../plugin.json";
 import {
 	CHANGES_PANE_KIND,
-	Clone,
 	DEFAULT_WORKTREE_CLEANUP_STATE,
 	GIT_DEFINITIONS,
 	GithubRepositories,
@@ -270,8 +269,8 @@ export interface GitHostOptions {
 	readonly newFolderLocation?: string | null;
 	/** Fakes for `kilo.git/github-repositories`, by method name; absent leaves it unprovided. */
 	readonly githubRepositories?: GithubRepositoriesFake;
-	/** `kilo.git/clone`'s `cloneWorkspace`, recorded as `cloneWorkspace`; absent leaves it unprovided. */
-	readonly cloneWorkspace?: (input: never) => unknown;
+	/** What `Repositories.clone` answers; NOT_FOUND by default. */
+	readonly clone?: (input: never) => unknown;
 	/** Initial state of `kilo.git/worktree-cleanup` in main. */
 	readonly worktreeCleanup?: Partial<WorktreeCleanupState>;
 }
@@ -407,34 +406,28 @@ export async function bootGitHost(options: GitHostOptions = {}) {
 			const fake = options.repository ?? {};
 			repositories = activateRepositories(sdk, {
 				source: repositorySource(fake),
-				actions: Object.fromEntries(
-					[...READS, ...ACTIONS].map((key) => [
-						key,
-						async (input: { directory: string }) => {
-							record(key, input);
-							const method = fake[key];
-							if (!method) return unused(key)();
-							try {
-								return await method(input as never);
-							} finally {
-								if (!READS.has(key)) repositories?.refresh(input.directory);
-							}
-						},
-					]),
-				) as unknown as RepositoryActions,
-			});
-			const cloneFake = options.cloneWorkspace;
-			if (cloneFake) {
-				sdk.domainObjects.provide(Clone, () => ({
-					initialState: {},
-					methods: {
-						cloneWorkspace: (input) => {
-							record("cloneWorkspace", input);
-							return cloneFake(input as never) as never;
-						},
+				actions: {
+					clone: (input) => {
+						record("clone", input);
+						return (options.clone ?? unused("clone"))(input as never) as never;
 					},
-				}));
-			}
+					...(Object.fromEntries(
+						[...READS, ...ACTIONS].map((key) => [
+							key,
+							async (input: { directory: string }) => {
+								record(key, input);
+								const method = fake[key];
+								if (!method) return unused(key)();
+								try {
+									return await method(input as never);
+								} finally {
+									if (!READS.has(key)) repositories?.refresh(input.directory);
+								}
+							},
+						]),
+					) as unknown as Omit<RepositoryActions, "clone">),
+				},
+			});
 			const githubFake = options.githubRepositories;
 			if (githubFake) {
 				githubRepositories = sdk.domainObjects.provide(GithubRepositories, () => ({

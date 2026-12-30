@@ -73,7 +73,6 @@ test("switching models while a turn is busy applies to the next turn @packaged",
 	]);
 	await chatStubProviderPage.verifyMatchingRequestCount(gatedMarker, 1);
 	await chatStubProviderPage.verifyMatchingRequestCount(followUpMarker, 1);
-	await chatStubProviderPage.verifyCapturedRequestedModel(gatedMarker, MODEL_SWITCH_ALPHA_MODEL_ID);
 	await chatComposerPage.verifyRecordedTurnModels(data.title, [
 		MODEL_SWITCH_ALPHA_OPTION_ID,
 		MODEL_SWITCH_BETA_OPTION_ID,

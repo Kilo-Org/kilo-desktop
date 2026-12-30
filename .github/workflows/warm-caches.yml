@@ -25,7 +25,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Linux tests, and PR e2e (which restores the native caches too).
+          # Linux ARM64 tests and static checks.
+          - os: blacksmith-4vcpu-ubuntu-2404-arm
+            native: false
+          # PR e2e (x64, restores the native caches too).
           - os: blacksmith-4vcpu-ubuntu-2404
             native: true
           # Merge-queue e2e and the Windows test leg.

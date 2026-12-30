@@ -2,7 +2,7 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import type { FileReadResult } from "../../contracts/models.js";
-import type { ReadFile, WriteFile } from "../documents.js";
+import type { ReadFile, WriteFile } from "../files.js";
 import { useFileSession } from "./file-session.js";
 
 const text = (contents: string): FileReadResult => ({

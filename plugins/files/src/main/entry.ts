@@ -9,7 +9,7 @@ import {
 } from "@kilo-desktop/kernel";
 import { Panes, Vcs, Workspaces } from "@kilo-desktop/plugin-work-sessions/contracts";
 
-import { Documents } from "../contracts";
+import { Files } from "../contracts";
 import type { ExternalEditorId } from "../contracts/models";
 import { basename, FILE_ENTITY, FILES_PANE_KIND } from "../contracts/panes";
 import { ExternalEditorService } from "./external-editors";
@@ -71,10 +71,10 @@ function nameOpenedFilePanes(
 }
 
 /**
- * kilo.files in main. `documents` is origin's file service: every call
+ * kilo.files in main. `files` is origin's file service: every call
  * re-authorizes its folder with `kilo.work-sessions/workspaces` and keeps
  * file targets inside it after resolving symlinks; tree decorations come
- * from `kilo.work-sessions/vcs`. `documents.open`, and the `open` agent tool
+ * from `kilo.work-sessions/vcs`. `files.open`, and the `open` agent tool
  * over it, show a work session's file through kilo.work-sessions' openers; file
  * panes any opener creates are titled with their file's name. `open-files`
  * tracks what every window's Files panes show (see `provideOpenFiles`).
@@ -85,7 +85,7 @@ export function createFilesMainEntry(options: FilesMainOptions = {}): PluginEntr
 			const editorLauncher = options.editorLauncher ?? new ExternalEditorService();
 			let service!: FilesService;
 
-			sdk.domainObjects.provide(Documents, (ctx) => {
+			sdk.domainObjects.provide(Files, (ctx) => {
 				service = new FilesService({
 					authorize: authorizeFolder(ctx),
 					trash: async (absolutePath) => {

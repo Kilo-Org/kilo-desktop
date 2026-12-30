@@ -11,7 +11,7 @@ import {
 	type ResourceActionTarget,
 } from "@kilo-desktop/plugin-work-sessions/contracts";
 
-import { Documents } from "../contracts/index.js";
+import { Files } from "../contracts/index.js";
 import { externalEditorIdSchema } from "../contracts/models.js";
 import { basename, FILE_ENTITY } from "../contracts/panes.js";
 import {
@@ -40,7 +40,7 @@ function located(sdk: PluginSdk, target: ResourceActionTarget) {
  * kilo.files' resource actions, offered wherever a file or folder is shown
  * (the explorer's menu, a tab's menu): open it in an installed external
  * editor, and add it to the work session's composer as an `@` mention.
- * The editors are listed once, when `documents` arrives, so the menu can
+ * The editors are listed once, when `files` arrives, so the menu can
  * offer them at once: `choices` only reads that cache, as menus call it
  * while rendering.
  */
@@ -48,8 +48,8 @@ export function implementFilesResourceActions(sdk: PluginSdk, queries: QueryClie
 	const toast = (title: string) => (error: unknown) =>
 		toastError(sdk.domainObjects.get(Notifications), title, error);
 	sdk.extensions.implementWith(ResourceAction, "open-with", (ctx) => {
-		ctx.domainObjects.track(Documents, {
-			added: (documents) => void queries.prefetchQuery(externalEditorsQuery(documents)),
+		ctx.domainObjects.track(Files, {
+			added: (files) => void queries.prefetchQuery(externalEditorsQuery(files)),
 			removed: () => {},
 		});
 		return {
@@ -62,9 +62,9 @@ export function implementFilesResourceActions(sdk: PluginSdk, queries: QueryClie
 			run: async (target, choiceId) => {
 				const inFolder = located(sdk, target)?.inFolder;
 				const editor = externalEditorIdSchema.safeParse(choiceId);
-				const documents = ctx.domainObjects.get(Documents);
-				if (!inFolder || !editor.success || !documents) return;
-				await documents.methods
+				const files = ctx.domainObjects.get(Files);
+				if (!inFolder || !editor.success || !files) return;
+				await files.methods
 					.openExternalEditor({ ...inFolder, editor: editor.data })
 					.catch(toast(`Could not open in ${externalEditorLabel(editor.data)}`));
 			},

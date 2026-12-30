@@ -30,7 +30,7 @@ export * from "./panes";
 /**
  * kilo.files' public surface: the Files pane kind (`kilo.files/files`), an
  * opener for `kilo.work-sessions/file` objects, `@` file mentions, file links
- * in the agent's replies, the `open` agent tool, and `documents` — listing,
+ * in the agent's replies, the `open` agent tool, and `files` — listing,
  * reading and saving files inside workspace folders, checked against
  * `kilo.work-sessions/workspaces` on every call.
  */
@@ -50,11 +50,11 @@ export const FILES_TELEMETRY_EVENTS = {
 	notebookOpened: "notebook-opened",
 } as const;
 
-/** Files inside workspace folders, read, written, renamed and trashed in main. */
-export const Documents = defineDomainObject({
-	id: "kilo.files/documents",
+/** The files and folders on disk inside workspace folders, read, written, renamed and trashed in main. */
+export const Files = defineDomainObject({
+	id: "kilo.files/files",
 	home: "main",
-	description: "Listing, reading and saving files inside workspace folders.",
+	description: "The files and folders inside workspace folders, and what can be done with them.",
 	state: z.object({}),
 	methods: {
 		/** Every path in the folder (folders end in `/`), sorted; capped. */
@@ -108,7 +108,7 @@ export const OpenFiles = defineDomainObject({
 	id: "kilo.files/open-files",
 	home: "main",
 	description: "The files Files panes show in every window, and whether they hold unsaved edits.",
-	state: z.object({ documents: z.array(openFileSchema) }),
+	state: z.object({ files: z.array(openFileSchema) }),
 	methods: {
 		/** Records what one of the calling window's panes shows. */
 		report: method(openFileReportSchema, z.undefined()),
@@ -125,5 +125,5 @@ export const OpenFiles = defineDomainObject({
 });
 
 export const FILES_DEFINITIONS: PluginDefinitions = {
-	domainObjects: [Documents, OpenFiles],
+	domainObjects: [Files, OpenFiles],
 };

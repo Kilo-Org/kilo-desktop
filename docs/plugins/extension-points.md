@@ -171,6 +171,8 @@ sdk.extensions.implement(StatusBarItem, "server", {
    `RenderContribution` mounts each one inside its plugin's sdk and an error
    boundary, so one crashing contribution doesn't take the host down. Pass
    `select={(impl) => impl.component}` when the implementation is an object.
+   A crashed contribution renders nothing; pass `fallback={(retry) => …}` where
+   that would leave a hole (kilo.work-sessions' panes offer a Retry).
 
 Guidelines:
 

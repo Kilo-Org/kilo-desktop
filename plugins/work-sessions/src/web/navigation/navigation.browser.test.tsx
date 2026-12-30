@@ -170,6 +170,47 @@ describe("the window object", () => {
 		expect(second.window().getState().workspaceFocus).toBe("w-app");
 	});
 
+	it("reopens its work session after the window reloads", async () => {
+		const before = await renderWorkSessions({ workSessions: [workSession("a")], open: "a" });
+		await vi.waitFor(() => expect(before.window().getState().activeWorkSessionId).toBe("a"));
+		const left = { ...sessionStorage } as Record<string, string>;
+
+		const after = await renderWorkSessions({
+			workSessions: [workSession("a", { title: "Fix login" })],
+			sessionStorage: left,
+		});
+
+		expect(after.window().getState().activeWorkSessionId).toBe("a");
+		await expect
+			.element(page.getByTestId("session-breadcrumb").getByText("Fix login"))
+			.toBeVisible();
+	});
+
+	it("moves the focus to the work session it reopens after a reload", async () => {
+		const { window } = await renderWorkSessions({
+			workSessions: [workSession("docs", { title: "Docs work", workspaceId: "w-docs" })],
+			workspaces: [workspace("w-app", "App"), workspace("w-docs", "Docs")],
+			localStorage: saved({ focus: "w-app" }),
+			sessionStorage: { "kilo.work-sessions.open-work-session:main": "docs" },
+		});
+
+		await vi.waitFor(() =>
+			expect(window().getState()).toMatchObject({
+				activeWorkSessionId: "docs",
+				workspaceFocus: "w-docs",
+			}),
+		);
+	});
+
+	it("opens on the New Session page when the work session is gone after a reload", async () => {
+		const { window } = await renderWorkSessions({
+			workSessions: [workSession("b")],
+			sessionStorage: { "kilo.work-sessions.open-work-session:main": "a" },
+		});
+
+		await vi.waitFor(() => expect(window().getState().activeWorkSessionId).toBeNull());
+	});
+
 	it("launches on the New Session page, remembering only the workspace focus", async () => {
 		const { window } = await renderWorkSessions({
 			workSessions: [workSession("a", { workspaceId: "w-app" })],

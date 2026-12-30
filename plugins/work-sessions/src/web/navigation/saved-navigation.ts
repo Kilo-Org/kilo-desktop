@@ -1,7 +1,9 @@
 /*
  * What a window remembers across launches: only the list's workspace focus.
  * The open work session and work sessions view are not remembered, so every
- * launch starts on the New Session page.
+ * launch starts on the New Session page. A reload of the same window (main
+ * reloads one whose renderer died) does reopen its work session: that is kept
+ * in sessionStorage, which lives exactly as long as the window.
  */
 
 /** The key and its `{ focus }` value predate `work-session-navigation`; renaming them would lose what is saved. */
@@ -40,5 +42,25 @@ export function writeSavedFocus(windowId: string, focus: string | null): void {
 		localStorage.setItem(savedFocusKey(windowId), JSON.stringify({ focus }));
 	} catch {
 		// The window keeps its state in memory when storage is unavailable.
+	}
+}
+
+const openWorkSessionKey = (windowId: string) => `kilo.work-sessions.open-work-session:${windowId}`;
+
+/** The work session this window had open before it reloaded. */
+export function readOpenWorkSession(windowId: string): string | null {
+	try {
+		return sessionStorage.getItem(openWorkSessionKey(windowId));
+	} catch {
+		return null;
+	}
+}
+
+export function writeOpenWorkSession(windowId: string, workSessionId: string | null): void {
+	try {
+		if (workSessionId === null) sessionStorage.removeItem(openWorkSessionKey(windowId));
+		else sessionStorage.setItem(openWorkSessionKey(windowId), workSessionId);
+	} catch {
+		// A reload opens on the New Session page when storage is unavailable.
 	}
 }

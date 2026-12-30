@@ -38,7 +38,7 @@ import { SessionLocationBreadcrumb } from "../canvas/SessionLocationBreadcrumb";
 import { reportFailure } from "../shared/report-failure";
 import { useWorkSessionRenderers } from "../shared/work-session-renderers";
 import { resolveWorkspaceFocus } from "../shared/workspace-focus";
-import { readSavedFocus, savedFocusKey } from "../navigation/saved-focus";
+import { readSavedFocus, savedFocusKey } from "../navigation/saved-navigation";
 import { mainWindowId, popOutView } from "./view-windows";
 
 /*

@@ -17,7 +17,12 @@ import {
 import { requestLauncherFocus } from "../home/launcher-focus";
 import { matchesWorkspaceFocus } from "../shared/workspace-focus";
 import { detachedViewWindows } from "../views/view-windows";
-import { readSavedFocus, writeSavedFocus } from "./saved-focus";
+import {
+	readOpenWorkSession,
+	readSavedFocus,
+	writeOpenWorkSession,
+	writeSavedFocus,
+} from "./saved-navigation";
 
 export interface NavigationControls {
 	readonly provider: DomainObjectProvider<typeof WorkSessionNavigation>;
@@ -42,7 +47,9 @@ export interface NavigationOptions {
 /**
  * The window's `WorkSessionNavigation`: where it is. Only the
  * workspace focus is remembered (per window, in localStorage); every launch
- * opens on the New Session page with no work session or view shown. Opening
+ * opens on the New Session page with no work session or view shown. Only a
+ * reload of the same window reopens the work session it had open, moving the
+ * focus as opening it does. Opening
  * or closing a work session, or showing a work sessions view, also brings the
  * window back to the home view. Opening a work session the list's workspace
  * focus hides (one started in another workspace from the New Session page, or
@@ -66,10 +73,11 @@ export function provideWorkSessionNavigation(
 		WorkSessionNavigation,
 		(ctx) => {
 			windowCtx = ctx;
+			let reopened = readOpenWorkSession(windowId);
 			return {
 				initialState: {
 					workspaceFocus: readSavedFocus(windowId),
-					activeWorkSessionId: null,
+					activeWorkSessionId: reopened,
 					view: null,
 					detachedViews: [],
 				},
@@ -116,6 +124,10 @@ export function provideWorkSessionNavigation(
 								}
 							};
 							forgetMissing(workSessions.getState());
+							if (reopened && ctx.state.activeWorkSessionId === reopened) {
+								update(revealing(reopened));
+							}
+							reopened = null;
 							workSessions.subscribe(forgetMissing);
 							workSessions.on("open-requested", ({ workSessionId }) =>
 								openWorkSession(workSessionId),
@@ -157,7 +169,7 @@ export function provideWorkSessionNavigation(
 
 	/** The focus that shows `workSessionId` in the list, when the current one hides it. */
 	function revealing(workSessionId: string): Partial<WorkSessionNavigationState> {
-		const { workspaceFocus } = provider.state;
+		const { workspaceFocus } = windowCtx!.state;
 		const workSession = windowCtx!.domainObjects
 			.get(WorkSessions)
 			?.getState()
@@ -183,6 +195,7 @@ export function provideWorkSessionNavigation(
 		const next = { ...windowCtx!.state, ...patch };
 		windowCtx!.setState(next);
 		writeSavedFocus(windowId, next.workspaceFocus);
+		writeOpenWorkSession(windowId, next.activeWorkSessionId);
 		publishKeys(next);
 	}
 	function viewShown(view: string | null): boolean {

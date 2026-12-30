@@ -766,6 +766,8 @@ export interface RenderWorkSessionsOptions extends WorkSessionsMainState {
 	readonly guests?: readonly GuestPlugin[];
 	/** localStorage seeded before the kernels start (a window's saved state). */
 	readonly localStorage?: Readonly<Record<string, string>>;
+	/** sessionStorage left by the same window before it reloaded. */
+	readonly sessionStorage?: Readonly<Record<string, string>>;
 	/** Opens this work session in the main window once it has rendered. */
 	readonly open?: string;
 	readonly beforeRender?: (main: MainKernel) => void;
@@ -805,6 +807,7 @@ export async function renderWorkSessions(options: RenderWorkSessionsOptions = {}
 			},
 			// Seeded before the kernels start, so the window reads it at activation.
 			localAppearance: storage,
+			...(options.sessionStorage ? { sessionStorage: options.sessionStorage } : {}),
 			beforeRender: (mainKernel) => {
 				if (options.clipboard !== false) fakeClipboard(mainKernel, copied);
 				options.beforeRender?.(mainKernel);

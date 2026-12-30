@@ -435,11 +435,55 @@ describe("subagent panes", () => {
 
 		fake.askPermission("ses_c1", { id: "per_child", permission: "bash", patterns: ["ls"] });
 
-		await expect.element(page.getByTestId("subagent-pane-prompt"), WAIT).toBeVisible();
+		const prompt = page.getByTestId("subagent-pane-prompt");
+		await expect.element(prompt, WAIT).toBeVisible();
+		await expect.element(prompt.getByText("Subagent permission request")).toBeVisible();
+		await expect
+			.element(prompt.getByText("The subagent “Audit login” is requesting permission to use bash."))
+			.toBeVisible();
 		await page.getByTestId("subagent-pane-prompt").getByTestId("kilo-permission-once").click();
 		await expect
 			.poll(() => fake.requestsTo("POST", "/permission/per_child/reply")[0]?.body, WAIT)
 			.toMatchObject({ reply: "once" });
+	});
+
+	it("reads only the child's history, whatever became of the chat that delegated it", async () => {
+		const fake = server([], { ses_c1: childReply("ses_c1", "Reading login.ts") });
+		fake.chats.delete("ses_a");
+		await show(fake, { pane: subagentPaneRecord("ses_c1", { chatId: "ses_a" }), chats: [] });
+
+		await expect.element(subagentPane().getByText("Reading login.ts"), WAIT).toBeVisible();
+		const histories = fake.requests.filter(({ path }) => path.endsWith("/message"));
+		expect(new Set(histories.map(({ path }) => path))).toEqual(
+			new Set(["/session/ses_c1/message"]),
+		);
+	});
+
+	it("shows a prompt from a subagent the child delegated to", async () => {
+		const fake = server(planTurn([task("call_t1", "ses_c1", "Audit login")]), {
+			ses_c1: [
+				userMessage("ses_c1", "ses_c1_u", "Look into it"),
+				assistantMessage("ses_c1", "ses_c1_a", "ses_c1_u", [
+					task("call_n1", "ses_n1", "Check the tests", "running"),
+				]),
+			],
+			ses_n1: childReply("ses_n1", "Checking"),
+		});
+		await show(fake, { pane: subagentPaneRecord("ses_c1", { chatId: "ses_a" }) });
+		await vi.waitFor(
+			() => expect(fake.requestsTo("GET", "/session/ses_n1/message").length).toBeGreaterThan(0),
+			WAIT,
+		);
+
+		fake.askPermission("ses_n1", { id: "per_nested", permission: "bash", patterns: ["ls"] });
+
+		const prompt = page.getByTestId("subagent-pane-prompt");
+		await expect
+			.element(
+				prompt.getByText("The subagent “Check the tests” is requesting permission to use bash."),
+				WAIT,
+			)
+			.toBeVisible();
 	});
 
 	it("offers no fork on the child's messages", async () => {
@@ -460,7 +504,7 @@ describe("subagent panes", () => {
 		expect(subagentPane().getByTestId("kilo-fork-from-here-button").elements()).toHaveLength(0);
 	});
 
-	it("finds the delegating chat of origin's pane through kilo.core", async () => {
+	it("shows the child an adopted pane of origin's names in its metadata", async () => {
 		const fake = server(planTurn([task("call_t1", "ses_c1", "Audit login")]), {
 			ses_c1: childReply("ses_c1", "Origin's child"),
 		});

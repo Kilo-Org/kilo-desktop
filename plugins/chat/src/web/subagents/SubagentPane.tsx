@@ -19,7 +19,7 @@ import { TranscriptProviders } from "../thread/transcript-scope";
 import { transcriptAvailability } from "./subagent-state";
 import { useThrottledValue } from "./use-throttled-value";
 
-const TRANSCRIPT_UPDATE_INTERVAL_MS = 100;
+export const TRANSCRIPT_UPDATE_INTERVAL_MS = 100;
 
 export const SubagentIcon: FC<{ className?: string }> = ({ className }) => (
 	<BotIcon className={className} />

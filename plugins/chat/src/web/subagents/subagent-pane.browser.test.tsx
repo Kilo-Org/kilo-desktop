@@ -7,6 +7,7 @@ import { assistantMessage, FakeKiloServer, userMessage } from "../../test/fake-k
 import { longSession } from "../../test/long-session";
 import { renderChat } from "../../test/render-chat";
 import { toolPart } from "../../test/transcript";
+import { TRANSCRIPT_UPDATE_INTERVAL_MS } from "./SubagentPane";
 
 const TURNS = 60;
 const LAST_REPLY = `Final answer for turn ${TURNS}.`;
@@ -82,43 +83,30 @@ describe("the subagent pane", () => {
 		await expect.element(page.getByTestId("subagent-pane-loading")).not.toBeInTheDocument();
 	});
 
-	it("survives output arriving faster than it can render", async () => {
+	// Output arriving faster than the pane renders reaches React's nested-update limit, which
+	// throws. How much that takes depends on the machine, so this checks the rate that prevents it.
+	it("shows fast output at a bounded rate, ending on the last of it", async () => {
 		const { server, pane } = await openSubagentPane();
-		const { finish: _finish, ...info } = assistantMessage("ses_c1", "msg_zz", `msg_${TURNS}_u`, [])
-			.info as Record<string, unknown>;
-		server.emit("session.status", { sessionID: "ses_c1", status: { type: "busy" } });
-		server.emit("message.updated", { info: { ...info, time: { created: Date.now() + 1e6 } } });
-
-		const base = { sessionID: "ses_c1", messageID: "msg_zz" };
-		const EVENTS = 6000;
-		for (let n = 1; n <= EVENTS; n++) {
-			const partID = `prt_${Math.floor(n / 25)}`;
-			if (n === 1 || n % 25 === 0) {
-				server.emit("message.part.updated", {
-					part: { ...base, id: partID, type: "text", text: "" },
-				});
-			} else if (n % 5 === 0) {
-				server.emit("message.part.updated", {
-					part: {
-						...base,
-						...toolPart(
-							"bash",
-							{ status: "running", input: { command: `echo ${n}` } },
-							`call_${n}`,
-						),
-						id: `prt_tool_${n}`,
-					},
-				});
-			} else {
-				server.emit("message.part.delta", { ...base, partID, field: "text", delta: `word ${n} ` });
-			}
-			// Lets the stream deliver without giving the page time to settle.
-			if (n % 50 === 0) await scheduler.postTask(() => {});
-		}
-		server.emit("message.part.updated", {
-			part: { ...base, id: "prt_zz", type: "text", text: "The stream ended." },
+		const sizes = new Set<number>();
+		const observer = new MutationObserver(() => {
+			const prompts = (pane.element().textContent ?? "").matchAll(/Streamed prompt (\d+)\./g);
+			sizes.add(Math.max(0, ...[...prompts].map(([, n]) => Number(n))));
 		});
+		observer.observe(pane.element(), { childList: true, characterData: true, subtree: true });
+		const startedAt = performance.now();
 
-		await expect.element(pane.getByText("The stream ended.")).toBeInTheDocument();
+		const PROMPTS = 60;
+		for (let n = 1; n <= PROMPTS; n++) {
+			const { info, parts } = userMessage("ses_c1", `msg_zz_${n}`, `Streamed prompt ${n}.`);
+			const created = Date.now() + 1e6 + n;
+			server.emit("message.updated", { info: { ...info, time: { created } } });
+			for (const part of parts) server.emit("message.part.updated", { part });
+			await new Promise(requestAnimationFrame);
+		}
+		await expect.element(pane.getByText(`Streamed prompt ${PROMPTS}.`)).toBeInTheDocument();
+		observer.disconnect();
+
+		const intervals = (performance.now() - startedAt) / TRANSCRIPT_UPDATE_INTERVAL_MS;
+		expect(sizes.size).toBeLessThanOrEqual(intervals + 2);
 	});
 });

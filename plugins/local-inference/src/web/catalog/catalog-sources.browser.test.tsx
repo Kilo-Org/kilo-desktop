@@ -66,7 +66,7 @@ describe("several model catalogs", () => {
 			handlers: {
 				listCatalog,
 				startDownload,
-				resolveCatalogAccess: async () => undefined,
+				resolveAccess: async () => undefined,
 				listDownloads: async () => [],
 				listModels: async () => [],
 				status: async () => ({ status: "idle" }),
@@ -143,7 +143,7 @@ describe("several model catalogs", () => {
 					input?.source === NVIDIA.source
 						? { models: [model("nemotron", "Nemotron")], total: 1 }
 						: { models: [model("llama", "Llama")], total: 1 },
-				resolveCatalogAccess: async () => undefined,
+				resolveAccess: async () => undefined,
 				listDownloads: async () => [],
 				listModels: async () => [],
 				status: async () => ({ status: "idle" }),

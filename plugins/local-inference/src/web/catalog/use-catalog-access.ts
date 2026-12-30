@@ -9,7 +9,7 @@ import type {
 import {
 	localInferenceQueryKey,
 	useLocalInference,
-	useModelServerState,
+	useModelCatalogsState,
 	type LocalInferenceClient,
 } from "../local-inference";
 
@@ -21,15 +21,15 @@ const selectCatalogs = (state: { catalogs?: readonly ModelCatalogSummary[] }) =>
 const sameCatalogs = (a: readonly ModelCatalogSummary[], b: readonly ModelCatalogSummary[]) =>
 	JSON.stringify(a) === JSON.stringify(b);
 
-/** Every `model-catalog` contribution `model-server` reports, highest priority first. */
+/** Every `model-catalog` contribution `model-catalogs` reports, highest priority first. */
 export function useCatalogs(): readonly ModelCatalogSummary[] {
-	return useModelServerState(selectCatalogs, sameCatalogs) ?? NO_CATALOGS;
+	return useModelCatalogsState(selectCatalogs, sameCatalogs) ?? NO_CATALOGS;
 }
 
 /**
  * Refetches the catalogs whenever who one is read for changes (a sign-in,
  * sign-out, another account, or a catalog coming or going) — origin's
- * Anaconda account boundary, now over `model-server`'s `catalogs` state.
+ * Anaconda account boundary, now over `model-catalogs`' state.
  */
 export function CatalogAccessBoundary({ children }: { children: ReactNode }) {
 	const catalogs = useCatalogs();
@@ -88,7 +88,7 @@ export function useCatalogAccess(source?: string): CatalogAccess {
 
 	useEffect(() => {
 		if (catalogSource === undefined) return;
-		void client.resolveCatalogAccess({ source: catalogSource }).catch(() => undefined);
+		void client.resolveAccess({ source: catalogSource }).catch(() => undefined);
 	}, [catalogSource, client]);
 
 	const signIn = async (): Promise<ModelCatalogSignInResult> => {
@@ -100,7 +100,7 @@ export function useCatalogAccess(source?: string): CatalogAccess {
 
 	const cancelSignIn = async (): Promise<void> => {
 		await client
-			.cancelCatalogSignIn(catalogSource === undefined ? undefined : { source: catalogSource })
+			.cancelSignIn(catalogSource === undefined ? undefined : { source: catalogSource })
 			.catch(() => undefined);
 	};
 
@@ -121,7 +121,7 @@ async function signInToCatalog(
 	source: string | undefined,
 ): Promise<ModelCatalogSignInResult> {
 	try {
-		return await client.signInToCatalog(source === undefined ? undefined : { source });
+		return await client.signIn(source === undefined ? undefined : { source });
 	} catch (cause) {
 		return { ok: false, reason: cause instanceof Error ? cause.message : String(cause) };
 	}

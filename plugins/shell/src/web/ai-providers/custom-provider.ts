@@ -1,7 +1,9 @@
 import {
 	CUSTOM_AI_PROVIDER_API_FORMATS,
+	CUSTOM_MODEL_LIMIT_RANGE,
 	CUSTOM_MODEL_MAX_OUTPUT_SHARE,
 	customAiProviderSchema,
+	isWithinCustomModelLimitRange,
 	KILO_AI_PROVIDER_ID,
 	type CustomAiProvider,
 	type CustomAiProviderApiFormat,
@@ -137,10 +139,10 @@ export function formFromCustomAiProvider(provider: CustomAiProvider): CustomProv
 	};
 }
 
-/** The limits a person may type, as the Local Model Server's settings take them. */
+/** The limits a person may type, matching `kilo.core`'s custom-provider range. */
 const LIMIT_FIELDS = {
-	contextWindow: { name: "Context", min: 256, max: 1_048_576 },
-	maxOutputTokens: { name: "Max output", min: 1, max: 1_048_576 },
+	contextWindow: { name: "Context", ...CUSTOM_MODEL_LIMIT_RANGE.contextWindow },
+	maxOutputTokens: { name: "Max output", ...CUSTOM_MODEL_LIMIT_RANGE.maxOutputTokens },
 } as const;
 export type LimitField = keyof typeof LIMIT_FIELDS;
 const LIMIT_FIELD_NAMES = Object.keys(LIMIT_FIELDS) as LimitField[];
@@ -155,8 +157,7 @@ export function parseTokenLimit(text: string, field: LimitField): number | undef
 	const match = /^(\d+|\d{1,3}(?:[,_ ]\d{3})+)\s*(k?)$/i.exec(text.trim());
 	if (!match) return null;
 	const tokens = Number(match[1]!.replace(/\D/g, "")) * (match[2] ? 1_024 : 1);
-	const { min, max } = LIMIT_FIELDS[field];
-	return tokens >= min && tokens <= max ? tokens : null;
+	return isWithinCustomModelLimitRange(tokens, field) ? tokens : null;
 }
 
 export function withTypedLimit(model: ModelRow, field: LimitField, text: string): ModelRow {

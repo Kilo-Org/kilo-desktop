@@ -161,6 +161,10 @@ describe("parseTokenLimit", () => {
 		["128 k", 131_072],
 		["256", 256],
 		["1048576", 1_048_576],
+		["1048577", 1_048_577],
+		["2,000,000", 2_000_000],
+		["65536k", 67_108_864],
+		["100000000", 100_000_000],
 	])("reads %s", (text, tokens) => {
 		expect(parseTokenLimit(text, "contextWindow")).toBe(tokens);
 	});
@@ -169,7 +173,7 @@ describe("parseTokenLimit", () => {
 		expect(parseTokenLimit("  ", "contextWindow")).toBeUndefined();
 	});
 
-	it.each(["1.5", "1,5", "abc", "6553x", "k", "-1", "0", "255", "1048577", "65536k"])(
+	it.each(["1.5", "1,5", "abc", "6553x", "k", "-1", "0", "255", "100000001", "100000k"])(
 		"refuses %s as a context",
 		(text) => {
 			expect(parseTokenLimit(text, "contextWindow")).toBeNull();

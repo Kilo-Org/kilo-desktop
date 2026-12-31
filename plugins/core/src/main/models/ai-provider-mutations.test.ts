@@ -49,7 +49,7 @@ describe("disconnectAiProvider", () => {
 		await disconnectAiProvider(fake.client, "vllm");
 		expect(fake.calls.remove).toEqual(["vllm"]);
 		expect(fake.calls.update).toEqual([{ provider: { vllm: null } }]);
-		expect(fake.calls.dispose).toBe(1);
+		expect(fake.calls.dispose).toBe(2);
 	});
 
 	it("keeps the custom entry when removing the key fails", async () => {
@@ -86,7 +86,7 @@ describe("saveCustomAiProvider", () => {
 		expect(JSON.stringify(fake.calls.update)).not.toContain("sk-test");
 		expect(fake.calls.set).toEqual([{ aiProviderId: "my-provider", key: "sk-test" }]);
 		expect(fake.calls.order).toEqual(["set", "update"]);
-		expect(fake.calls.dispose).toBe(1);
+		expect(fake.calls.dispose).toBe(2);
 	});
 
 	it("doesn't write config when storing the key fails", async () => {
@@ -122,7 +122,7 @@ describe("saveCustomAiProvider", () => {
 		expect(patch.models.gone).toBeNull();
 		expect(fake.calls.set).toEqual([]);
 		expect(fake.calls.remove).toEqual([]);
-		expect(fake.calls.dispose).toBe(2);
+		expect(fake.calls.dispose).toBe(3);
 	});
 
 	it("removes the stored key when the key is emptied", async () => {
@@ -130,7 +130,7 @@ describe("saveCustomAiProvider", () => {
 		await saveCustomAiProvider(fake.client, { ...custom, apiKey: "" });
 		expect(fake.calls.set).toEqual([]);
 		expect(fake.calls.remove).toEqual(["my-provider"]);
-		expect(fake.calls.dispose).toBe(1);
+		expect(fake.calls.dispose).toBe(2);
 	});
 
 	it("refuses to keep a stored key or saved headers when the server origin changes", async () => {

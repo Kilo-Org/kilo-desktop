@@ -29,7 +29,7 @@ describe("kilo.files/external-editors in main", () => {
 		expect(editorLauncher.open).toHaveBeenLastCalledWith("vscode", path.join(workspace, "src"));
 	});
 
-	it("opens nothing outside the folder, not even through a symlink into another workspace folder", async () => {
+	it("opens nothing outside the folder or at a malformed path, not even through a symlink into another workspace folder", async () => {
 		const { externalEditors, root, workspace, docs, editorLauncher } = await boot();
 		const open = (workspaceDirectory: string, relativePath: string) =>
 			externalEditors.methods.open({ workspaceDirectory, relativePath, editor: "vscode" });
@@ -42,12 +42,20 @@ describe("kilo.files/external-editors in main", () => {
 			"../docs/guide.md",
 			"up/outside.txt",
 			"docs-link/guide.md",
+			path.join(workspace, "hello.txt"),
+			"/hello.txt",
+			"src/../hello.txt",
+			"src/",
+			"hello.txt/child",
 		]) {
 			await expect(open(workspace, relativePath)).rejects.toMatchObject({ code: "VALIDATION" });
 		}
 		await expect(open(root, "outside.txt")).rejects.toMatchObject({
 			code: "VALIDATION",
 			message: "Workspace directory is not registered.",
+		});
+		await expect(open(path.join(root, "gone"), "a.txt")).rejects.toMatchObject({
+			code: "NOT_FOUND",
 		});
 		await expect(open(workspace, "missing.txt")).rejects.toMatchObject({ code: "NOT_FOUND" });
 		expect(editorLauncher.open).not.toHaveBeenCalled();

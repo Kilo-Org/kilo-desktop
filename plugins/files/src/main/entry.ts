@@ -104,6 +104,9 @@ export function createFilesMainEntry(options: FilesMainOptions = {}): PluginEntr
 						existingPaths: async ({ workspaceDirectory, relativePaths }) => ({
 							paths: await service.existingPaths(workspaceDirectory, relativePaths),
 						}),
+						resolve: async ({ workspaceDirectory, relativePath }) => ({
+							path: await service.resolveEntryPath(workspaceDirectory, relativePath),
+						}),
 						read: ({ workspaceDirectory, relativePath }) =>
 							service.read(workspaceDirectory, relativePath),
 						write: ({ workspaceDirectory, relativePath, contents, expectedRevision, force }) =>

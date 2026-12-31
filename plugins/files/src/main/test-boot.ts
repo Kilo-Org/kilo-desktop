@@ -152,17 +152,12 @@ function fakeWorkSessions(
 						update: unused,
 						remove: unused,
 						setActive: unused,
-						authorize: async ({ path: candidate, rule }) => {
-							const resolved = await realpath(candidate).catch(() => path.resolve(candidate));
-							const allowed =
+						authorize: ({ path: candidate, rule }) => ({
+							allowed:
 								!options.denyFolders &&
-								folders.some(
-									(folder) =>
-										resolved === folder.path ||
-										(rule === "inside" && resolved.startsWith(folder.path + path.sep)),
-								);
-							return allowed ? { allowed, path: resolved } : { allowed };
-						},
+								rule === "folder" &&
+								folders.some((folder) => folder.path === candidate),
+						}),
 						checkFolders: unused,
 						newFolderLocation: () => ({ path: null }),
 						newFolderPath: () => {

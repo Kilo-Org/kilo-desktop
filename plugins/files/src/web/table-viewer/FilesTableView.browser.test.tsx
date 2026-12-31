@@ -66,6 +66,7 @@ function baseHandlers(read: FileMethods["read"]): FileMethods {
 		list: async () => ({ paths: [], truncated: false }),
 		listFiles: async () => ({ paths: [], truncated: false }),
 		existingPaths: async ({ relativePaths }) => ({ paths: relativePaths }),
+		resolve: async ({ relativePath }) => ({ path: `/workspace/${relativePath}` }),
 		resolveFileLink: async () => ({ kind: "none", paths: [], truncated: false }),
 		read,
 		rename: async ({ relativePath }) => ({ relativePath }),

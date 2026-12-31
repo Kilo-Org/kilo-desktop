@@ -4,6 +4,7 @@ import path from "node:path";
 import {
 	KernelError,
 	type DomainObjectHandle,
+	type DomainObjectMethodImpls,
 	type DomainObjectProvider,
 	type KernelLogger,
 	type PluginSdk,
@@ -20,6 +21,7 @@ import workSessionsManifest from "@kilo-desktop/plugin-work-sessions/plugin.json
 import {
 	Vcs,
 	WORK_SESSIONS_DEFINITIONS,
+	WorkSessions,
 	Workspaces,
 	type VcsImplementation,
 	type Workspace,
@@ -34,6 +36,7 @@ import {
 	GithubRepositories,
 } from "../../contracts";
 import { createGitMainEntry, type GitMainOptions } from "../entry";
+import { workSession } from "../test-boot";
 
 /* Boots kilo.git's whole main entry on a real main kernel, with stand-ins for kilo.work-sessions' workspaces and kilo.shell's notifications. */
 
@@ -67,13 +70,14 @@ function workspaceOf(folder: string, index: number): Workspace {
 }
 
 /**
- * kilo.work-sessions under its real manifest, providing only its workspaces
- * with the given folders; `authorize` resolves symlinks and short names on
+ * kilo.work-sessions under its real manifest, providing its workspaces with
+ * the given folders, and a work session on screen once one is shown; `authorize` resolves symlinks and short names on
  * both sides like the real one. New workspaces (`newFolderPath`, `create`,
  * `rememberNewFolderLocation`) are recorded, not added to the folders.
  */
 function fakeWorkSessions(folders: readonly string[]) {
 	let provider: DomainObjectProvider<typeof Workspaces> | undefined;
+	let workSessions: DomainObjectProvider<typeof WorkSessions> | undefined;
 	const created: Workspace[] = [];
 	const rememberedLocations: string[] = [];
 	return {
@@ -84,6 +88,10 @@ function fakeWorkSessions(folders: readonly string[]) {
 			definitions: WORK_SESSIONS_DEFINITIONS,
 			entry: {
 				register: (sdk: PluginSdk) => {
+					workSessions = sdk.domainObjects.provide(WorkSessions, () => ({
+						initialState: { workSessions: [], onScreen: {} },
+						methods: {} as DomainObjectMethodImpls<typeof WorkSessions>,
+					}));
 					provider = sdk.domainObjects.provide(Workspaces, () => ({
 						initialState: { workspaces: [], activeId: null, unavailableFolderIds: [] },
 						methods: {
@@ -124,6 +132,11 @@ function fakeWorkSessions(folders: readonly string[]) {
 				},
 			},
 		},
+		show: (directory: string) =>
+			workSessions?.setState({
+				workSessions: [workSession("shown", { directory })],
+				onScreen: { main: { workSessionId: "shown", visible: true } },
+			}),
 		publish: () =>
 			provider?.setState({
 				workspaces: folders.map(workspaceOf),
@@ -180,6 +193,8 @@ export interface BootedGit {
 	readonly toasts: readonly NotificationContent[];
 	/** Registers a folder the guard then accepts, as renderers only pass workspace folder paths. */
 	addWorkspaceFolder(folder: string): void;
+	/** The main window shows a work session working in `directory`. */
+	show(directory: string): void;
 }
 
 const kernels: MainKernel[] = [];
@@ -247,6 +262,7 @@ export async function bootGit(options: BootOptions = {}): Promise<BootedGit> {
 			},
 		},
 		toasts,
+		show: workSessions.show,
 		addWorkspaceFolder: (folder) => {
 			folders.push(folder);
 			workSessions.publish();

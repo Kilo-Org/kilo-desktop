@@ -130,6 +130,7 @@ export function fakeWorkSessionsMain(options: FakeWorkSessionsMainOptions = {}) 
 		if (!before) throw new KernelError("NOT_FOUND", `No work session ${id}.`);
 		const after = { ...before, ...patch };
 		workSessions.setState({
+			...workSessions.state,
 			workSessions: workSessions.state.workSessions.map((candidate) =>
 				candidate.id === id ? after : candidate,
 			),
@@ -194,7 +195,7 @@ export function fakeWorkSessionsMain(options: FakeWorkSessionsMainOptions = {}) 
 
 	function provideWorkSessions(sdk: PluginSdk) {
 		workSessions = sdk.domainObjects.provide(WorkSessions, () => ({
-			initialState: { workSessions: [...(options.workSessions ?? [workSession()])] },
+			initialState: { onScreen: {}, workSessions: [...(options.workSessions ?? [workSession()])] },
 			methods: {
 				create: (input) => {
 					calls.create(input);
@@ -210,6 +211,7 @@ export function fakeWorkSessionsMain(options: FakeWorkSessionsMainOptions = {}) 
 						...(input.createdByChatId ? { createdByChatId: input.createdByChatId } : {}),
 					});
 					workSessions.setState({
+						...workSessions.state,
 						workSessions: [...workSessions.state.workSessions, created],
 					});
 					workSessions.emit("created", { workSession: created });
@@ -252,6 +254,7 @@ export function fakeWorkSessionsMain(options: FakeWorkSessionsMainOptions = {}) 
 					attachChat(chat);
 					return chat;
 				},
+				reportOnScreen: () => undefined,
 				requestOpen: ({ id }) => workSessions.emit("open-requested", { workSessionId: id }),
 				forkChat: async ({ id, chatId, messageId }, caller) => {
 					calls.forkChat({ id, chatId, messageId, caller: caller.pluginId });
@@ -281,6 +284,7 @@ export function fakeWorkSessionsMain(options: FakeWorkSessionsMainOptions = {}) 
 					calls.remove({ id, removeCopy });
 					const removed = workSessions.state.workSessions.find((candidate) => candidate.id === id);
 					workSessions.setState({
+						...workSessions.state,
 						workSessions: workSessions.state.workSessions.filter(
 							(candidate) => candidate.id !== id,
 						),

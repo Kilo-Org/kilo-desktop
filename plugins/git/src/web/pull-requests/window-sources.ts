@@ -1,8 +1,6 @@
 import type { AnyDomainObject, DomainObjectHandle, PluginSdk } from "@kilo-desktop/kernel";
 import {
 	WorkSessions,
-	WorkSessionsView,
-	WorkSessionNavigation,
 	Workspaces,
 	type WorkSession,
 	type WorkSessionFacetSource,
@@ -10,7 +8,7 @@ import {
 	type Workspace,
 } from "@kilo-desktop/plugin-work-sessions/contracts";
 
-import { PullRequests, Repositories, workSessionPullRequestEntry } from "../../contracts";
+import { PullRequests, workSessionPullRequestEntry } from "../../contracts";
 import { workSessionDirectory } from "./select";
 
 interface Watched<TDomain extends AnyDomainObject> {
@@ -99,74 +97,4 @@ export function createPullRequestFacet(
 			return () => listeners.delete(listener);
 		},
 	};
-}
-
-/**
- * Tells main which work session this window has open, its directory, and
- * whether the window is visible, whenever any of them changes:
- * `kilo.git/repositories` keeps that directory's changes current, and
- * `kilo.git/pull-requests` polls its pull request on the short interval.
- */
-export function reportShownDirectories(sdk: PluginSdk, windowId: string): void {
-	const sources: Partial<
-		Sources & {
-			window: Watched<typeof WorkSessionNavigation>;
-			repositories: Watched<typeof Repositories>;
-		}
-	> = {};
-	/** Sends `input` unless `handle` already has it. */
-	const reporter = <TDomain extends AnyDomainObject, Input>(
-		send: (handle: DomainObjectHandle<TDomain>, input: Input) => Promise<unknown>,
-	) => {
-		let reported: { to: DomainObjectHandle<TDomain>; key: string } | null = null;
-		return (handle: DomainObjectHandle<TDomain> | null | undefined, input: Input) => {
-			const key = JSON.stringify(input);
-			if (!handle || (reported?.to === handle && reported.key === key)) return;
-			const sent = { to: handle, key };
-			reported = sent;
-			void send(handle, input).catch(() => {
-				if (reported === sent) reported = null;
-			});
-		};
-	};
-	const reportRepositories = reporter<
-		typeof Repositories,
-		{ windowId: string; directories: string[]; visible: boolean }
-	>((handle, input) => handle.methods.setShown(input));
-	const reportPullRequests = reporter<
-		typeof PullRequests,
-		{ windowId: string; directories: string[]; visible: boolean; workSessionId?: string }
-	>((handle, input) => handle.methods.setActive(input));
-
-	const report = () => {
-		const window = sources.window?.current()?.getState();
-		// A work sessions view replaces the open work session on screen, while its plugin is there.
-		const covered = sdk.extensions.list(WorkSessionsView).some(({ key }) => key === window?.view);
-		const activeId = covered ? null : window?.activeWorkSessionId;
-		const workSession = sources.workSessions
-			?.current()
-			?.getState()
-			.workSessions.find(({ id }) => id === activeId);
-		const folders = sources.workspaces?.current()?.getState().workspaces ?? NO_WORKSPACES;
-		const directory = workSession ? workSessionDirectory(workSession, folders) : null;
-		const shown = {
-			windowId,
-			directories: directory ? [directory] : [],
-			visible: globalThis.document?.visibilityState !== "hidden",
-		};
-		reportRepositories(sources.repositories?.current(), shown);
-		reportPullRequests(sources.pullRequests?.current(), {
-			...shown,
-			...(workSession ? { workSessionId: workSession.id } : {}),
-		});
-	};
-	sources.window = watch(sdk, WorkSessionNavigation, report);
-	sources.workSessions = watch(sdk, WorkSessions, report);
-	sources.workspaces = watch(sdk, Workspaces, report);
-	sources.repositories = watch(sdk, Repositories, report);
-	sources.pullRequests = watch(sdk, PullRequests, report);
-	sdk.extensions.subscribe(WorkSessionsView, report);
-	report();
-	globalThis.document?.addEventListener("visibilitychange", report);
-	sdk.onDispose(() => globalThis.document?.removeEventListener("visibilitychange", report));
 }

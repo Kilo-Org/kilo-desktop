@@ -799,7 +799,9 @@ describe("origin's pins", () => {
 		await expect.element(list()).toBeVisible();
 		expect(workSessions.calls.setPinned).not.toHaveBeenCalled();
 
-		workSessions.workSessions().setState({ workSessions: [workSession("a")] });
+		workSessions
+			.workSessions()
+			.setState({ ...workSessions.workSessions().state, workSessions: [workSession("a")] });
 
 		await vi.waitFor(() => expect(workSessions.calls.setPinned).toHaveBeenCalledWith("a", true));
 	});

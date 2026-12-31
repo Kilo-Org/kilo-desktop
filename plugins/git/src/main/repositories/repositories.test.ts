@@ -112,8 +112,7 @@ async function boot(options: { sessions?: WorkSession[]; git?: FakeGit } = {}) {
 		repositories,
 		changes,
 		at: (directory: string) => repositories.getState().byDirectory[directory],
-		show: (directories: string[], visible = true) =>
-			repositories.methods.setShown({ windowId: "main", directories, visible }),
+		show: host.workSessions!.show,
 		changeFiles: (...paths: string[]) =>
 			files.emit("changed", {
 				root: "/app",
@@ -126,7 +125,7 @@ async function boot(options: { sessions?: WorkSession[]; git?: FakeGit } = {}) {
 type Host = Awaited<ReturnType<typeof boot>>;
 
 async function showWorktree(host: Host) {
-	await host.show([WORKTREE]);
+	host.show("worktree");
 	await vi.waitFor(() => {
 		expect(host.at(WORKTREE)?.workingTree?.lines).toBeTruthy();
 		expect(host.at("/app")).toBeDefined();
@@ -137,7 +136,7 @@ describe("kilo.git/repositories", () => {
 	it("reads nothing before a window is visible", async () => {
 		const host = await boot();
 
-		await host.show([WORKTREE], false);
+		host.show("worktree", false);
 		host.changeFiles("/app/.git/HEAD");
 		await settle(QUIET_MS);
 
@@ -187,7 +186,7 @@ describe("kilo.git/repositories", () => {
 
 	it("sees a background worktree's HEAD change in its main repository", async () => {
 		const host = await boot();
-		await host.show([]);
+		host.show(null);
 		await vi.waitFor(() => expect(host.at(WORKTREE)).toBeDefined(), WAIT);
 
 		host.git.branches.set(WORKTREE, null);
@@ -261,7 +260,7 @@ describe("kilo.git/repositories", () => {
 		const git = new FakeGit();
 		git.failType = WORKTREE;
 		const host = await boot({ git });
-		await host.show([]);
+		host.show(null);
 		await vi.waitFor(() => expect(host.at(WORKTREE)?.kind).toBe("unavailable"), WAIT);
 
 		git.failType = null;
@@ -273,7 +272,7 @@ describe("kilo.git/repositories", () => {
 	it("says nothing new about a folder that still isn't a repository", async () => {
 		const host = await boot();
 		host.git.branches.delete(WORKTREE);
-		await host.show([]);
+		host.show(null);
 		await vi.waitFor(() => expect(host.at(WORKTREE)?.kind).toBe("missing"), WAIT);
 		const before = host.at(WORKTREE);
 
@@ -290,7 +289,7 @@ describe("kilo.git/repositories", () => {
 	it("doesn't ask again about a bare repository when another's branch changes", async () => {
 		const host = await boot();
 		host.git.bare = WORKTREE;
-		await host.show([]);
+		host.show(null);
 		await vi.waitFor(() => expect(host.at(WORKTREE)?.kind).toBe("bare"), WAIT);
 
 		host.git.branches.set("/app", "feature");
@@ -313,10 +312,10 @@ describe("kilo.git/repositories", () => {
 	it("catches up on every branch when a window becomes visible again", async () => {
 		const host = await boot();
 		await showWorktree(host);
-		await host.show([WORKTREE], false);
+		host.show("worktree", false);
 
 		host.git.branches.set("/app", "while-away");
-		await host.show([WORKTREE]);
+		host.show("worktree");
 
 		await vi.waitFor(() => expect(host.at("/app")?.branch).toBe("while-away"), WAIT);
 	});
@@ -325,7 +324,7 @@ describe("kilo.git/repositories", () => {
 		const git = new FakeGit();
 		git.branches.delete("/app");
 		const host = await boot({ sessions: [workSession("local")], git });
-		await host.show(["/app"]);
+		host.show("local");
 		await vi.waitFor(() => expect(host.at("/app")?.kind).toBe("missing"), WAIT);
 
 		git.branches.set("/app", "main");
@@ -337,7 +336,7 @@ describe("kilo.git/repositories", () => {
 
 	it("drops a folder once its session is archived, and follows new ones", async () => {
 		const host = await boot({ sessions: [workSession("local")] });
-		await host.show([]);
+		host.show(null);
 		await vi.waitFor(() => expect(host.at("/app")).toBeDefined(), WAIT);
 
 		host.setSessions(SESSIONS);

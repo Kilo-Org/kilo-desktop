@@ -54,6 +54,7 @@ import {
 	type PaneKindMetadata,
 	type PaneProps,
 	type SavedItem,
+	type WindowOnScreen,
 	type WorkSession,
 	type WorkSessionPanes,
 	type Workspace,
@@ -167,6 +168,7 @@ export function fakeWorkSessionsMain(initial: WorkSessionsMainState = {}) {
 		remove: vi.fn(),
 		removeCopy: vi.fn(),
 		isolationOptions: vi.fn(),
+		reportOnScreen: vi.fn<(shown: WindowOnScreen) => void>(),
 		setActiveWorkspace: vi.fn(),
 		openPane: vi.fn(),
 		activatePane: vi.fn(),
@@ -197,7 +199,7 @@ export function fakeWorkSessionsMain(initial: WorkSessionsMainState = {}) {
 		const provider: DomainObjectProvider<typeof WorkSessions> = sdk.domainObjects.provide(
 			WorkSessions,
 			() => ({
-				initialState: { workSessions: [...(initial.workSessions ?? [])] },
+				initialState: { onScreen: {}, workSessions: [...(initial.workSessions ?? [])] },
 				methods: {
 					create: async (input) => {
 						calls.create(input);
@@ -212,13 +214,17 @@ export function fakeWorkSessionsMain(initial: WorkSessionsMainState = {}) {
 							createdAt: Date.now(),
 							updatedAt: Date.now(),
 						});
-						provider.setState({ workSessions: [...provider.state.workSessions, created] });
+						provider.setState({
+							...provider.state,
+							workSessions: [...provider.state.workSessions, created],
+						});
 						provider.emit("created", { workSession: created });
 						return created;
 					},
 					createChat: () => {
 						throw new KernelError("UNAVAILABLE", "No chats in this test.");
 					},
+					reportOnScreen: (shown) => void calls.reportOnScreen(shown),
 					requestOpen: ({ id }) => provider.emit("open-requested", { workSessionId: id }),
 					forkChat: () => {
 						throw new KernelError("UNAVAILABLE", "No chats in this test.");
@@ -233,6 +239,7 @@ export function fakeWorkSessionsMain(initial: WorkSessionsMainState = {}) {
 						fail();
 						const removed = provider.state.workSessions.find((entry) => entry.id === id);
 						provider.setState({
+							...provider.state,
 							workSessions: provider.state.workSessions.filter((entry) => entry.id !== id),
 						});
 						if (removed) provider.emit("deleted", { workSession: removed });
@@ -258,6 +265,7 @@ export function fakeWorkSessionsMain(initial: WorkSessionsMainState = {}) {
 			if (!before) throw new KernelError("NOT_FOUND", `No work session ${id}.`);
 			const after = { ...before, ...patch };
 			provider.setState({
+				...provider.state,
 				workSessions: provider.state.workSessions.map((entry) => (entry.id === id ? after : entry)),
 			});
 			provider.emit("updated", { before, after });

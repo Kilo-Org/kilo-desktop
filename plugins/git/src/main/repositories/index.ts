@@ -1,7 +1,6 @@
 import pLimit from "p-limit";
 
 import {
-	KernelWindows,
 	type AnyDomainObject,
 	type DomainObjectContext,
 	type DomainObjectHandle,
@@ -27,6 +26,8 @@ import {
 	type RepositoryChanges,
 } from "../../shared/repository-changes";
 import {
+	foldersOnScreen,
+	NOTHING_ON_SCREEN,
 	primaryFolderByWorkspace,
 	workSessionPullRequestDirectory,
 } from "../shared/pull-request-source";
@@ -91,11 +92,6 @@ const BRANCH: readonly Part[] = ["branch"];
 const WORKING_TREE: readonly Part[] = ["workingTree"];
 const EVERYTHING: readonly Part[] = ["branch", "details", "workingTree"];
 
-interface WindowReport {
-	readonly directories: readonly string[];
-	readonly visible: boolean;
-}
-
 function withoutRepository(kind: RepositoryEntry["kind"], observedAt: number): RepositoryEntry {
 	return {
 		kind,
@@ -156,14 +152,14 @@ function checkoutsMoved(gitPaths: readonly string[]): ReadonlySet<string> {
  * what is read about each when.
  *
  * - Followed: every workspace folder, every unarchived work session's folder,
- *   the folders windows show, and up to `MAX_REQUESTED` asked for with
+ *   the folders of the work sessions on screen, and up to `MAX_REQUESTED` asked for with
  *   `refresh`. A folder no longer followed loses its entry.
- * - Shown (by a visible window): read in full on any `.git` change, and its
+ * - On screen (`kilo.work-sessions/work-sessions`): read in full on any `.git` change, and its
  *   working tree on an edit inside it. Any `.git` change counts, not only its
  *   own: a worktree's HEAD, refs and index live in the main repository's.
  * - In the background: only the branch, and only when a HEAD of its
  *   repository changes, so agents editing and committing there cost nothing.
- *   Becoming visible reads every branch again, for changes the file watcher
+ *   A window becoming visible reads every branch again, for changes the file watcher
  *   missed.
  * - Reads are single-flight per folder: a change during one is remembered and
  *   read once when it settles, since git processes can't be taken back.
@@ -194,8 +190,6 @@ export function activateRepositories(
 		return {
 			initialState: { byDirectory: {} },
 			methods: {
-				setShown: ({ windowId, directories, visible }) =>
-					follower.setShown(windowId, { directories, visible }),
 				refresh: ({ directory }) => follower.refresh(directory),
 				...actions,
 			},
@@ -216,7 +210,7 @@ function createFollower(
 	now: () => number,
 ) {
 	const limit = pLimit(CONCURRENT_READS);
-	const reports = new Map<string, WindowReport>();
+	let screen = NOTHING_ON_SCREEN;
 	const requested = new Set<string>();
 	/** Folders being read, with what to read again once that settles. */
 	const reading = new Map<string, Set<Part>>();
@@ -231,9 +225,6 @@ function createFollower(
 
 	const entryOf = (directory: string): RepositoryEntry | undefined =>
 		ctx.state.byDirectory[directory];
-	const isVisible = () => [...reports.values()].some(({ visible }) => visible);
-	const shown = () =>
-		new Set([...reports.values()].flatMap((report) => (report.visible ? report.directories : [])));
 
 	function publish(directory: string, entry: RepositoryEntry): void {
 		if (disposed || !followed.has(directory)) return;
@@ -267,7 +258,7 @@ function createFollower(
 			});
 	}
 	const readFully = (directory: string) =>
-		read(directory, shown().has(directory) ? EVERYTHING : BRANCH);
+		read(directory, screen.directories.has(directory) ? EVERYTHING : BRANCH);
 
 	/** Origin and default branch; what is known of the repository unless `fresh`. */
 	async function details(main: string, directory: string, fresh: boolean) {
@@ -302,7 +293,7 @@ function createFollower(
 		if (!checkout) return;
 
 		const lines =
-			parts.has("workingTree") && shown().has(directory)
+			parts.has("workingTree") && screen.directories.has(directory)
 				? source.lines(directory).catch(() => null)
 				: null;
 		const status = lines
@@ -353,7 +344,7 @@ function createFollower(
 
 	/** Brings `followed` and the entries in line with what is open; returns the folders it started to read. */
 	function follow(): ReadonlySet<string> {
-		const next = new Set([...openFolders(), ...shown(), ...requested]);
+		const next = new Set([...openFolders(), ...screen.directories, ...requested]);
 		const added = new Set([...next].filter((directory) => !followed.has(directory)));
 		followed = next;
 		const entries = Object.entries(ctx.state.byDirectory);
@@ -368,20 +359,20 @@ function createFollower(
 		return added;
 	}
 
-	function setShown(windowId: string, report: WindowReport): void {
-		const before = shown();
-		const wasVisible = isVisible();
-		reports.set(windowId, report);
-		const visible = isVisible();
-		const starting = visible && !started;
-		started ||= visible;
+	/** What is open or on screen may have changed. */
+	function lookAgain(): void {
+		const before = screen;
+		screen = workSessions
+			? foldersOnScreen(workSessions.getState(), workspaces?.getState().workspaces ?? [])
+			: NOTHING_ON_SCREEN;
+		const starting = screen.visible && !started;
+		started ||= screen.visible;
 		const added = follow();
-		if (!visible) return;
-		const nowShown = shown();
+		if (!screen.visible) return;
 		for (const directory of followed) {
 			if (added.has(directory)) continue;
-			const appeared = nowShown.has(directory) && !before.has(directory);
-			if (starting || !wasVisible || appeared) readFully(directory);
+			const appeared = screen.directories.has(directory) && !before.directories.has(directory);
+			if (starting || !before.visible || appeared) readFully(directory);
 		}
 	}
 
@@ -396,7 +387,7 @@ function createFollower(
 
 	function filesChanged({ gitPaths, otherPaths }: RepositoryChanges): void {
 		if (!started) return;
-		const onScreen = shown();
+		const onScreen = screen.directories;
 		if (gitPaths.length > 0) for (const directory of onScreen) read(directory, EVERYTHING);
 		else {
 			for (const directory of onScreen) {
@@ -445,8 +436,8 @@ function createFollower(
 	function start(): void {
 		whilePresent(Workspaces, (handle) => {
 			workspaces = handle;
-			follow();
-			const stop = handle.subscribe(() => void follow());
+			lookAgain();
+			const stop = handle.subscribe(lookAgain);
 			return () => {
 				stop();
 				workspaces = null;
@@ -454,26 +445,18 @@ function createFollower(
 		});
 		whilePresent(WorkSessions, (handle) => {
 			workSessions = handle;
-			follow();
-			const stop = handle.subscribe(() => void follow());
+			lookAgain();
+			const stop = handle.subscribe(lookAgain);
 			return () => {
 				stop();
 				workSessions = null;
 			};
 		});
 		whilePresent(FileWatcher, (files) => onRepositoryChanges(files, filesChanged));
-		whilePresent(KernelWindows, (windows) =>
-			windows.subscribe(({ windows: open }) => {
-				const closed = [...reports.keys()].filter((windowId) => !open[windowId]);
-				for (const windowId of closed) reports.delete(windowId);
-				if (closed.length > 0) follow();
-			}),
-		);
 	}
 
 	return {
 		start,
-		setShown,
 		refresh,
 		acted: (directory: string) => {
 			if (followed.has(directory)) read(directory, EVERYTHING);

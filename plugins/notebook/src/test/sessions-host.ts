@@ -145,7 +145,7 @@ export function createSessionsHost(initialPanes: readonly Pane[] = []): Sessions
 		register(sdk) {
 			sdkRef = sdk;
 			workSessions = sdk.domainObjects.provide(WorkSessions, () => ({
-				initialState: { workSessions: [session()] },
+				initialState: { onScreen: {}, workSessions: [session()] },
 				methods: {
 					create: unused,
 					createChat: unused,
@@ -157,6 +157,7 @@ export function createSessionsHost(initialPanes: readonly Pane[] = []): Sessions
 					remove: unused,
 					restoreCopy: unused,
 					isolationOptions: () => null,
+					reportOnScreen: () => undefined,
 					requestOpen: () => undefined,
 				},
 			}));
@@ -245,7 +246,7 @@ export function createSessionsHost(initialPanes: readonly Pane[] = []): Sessions
 			await sdkRef.domainObjects.get(Panes)!.methods.close({ workSessionId, paneId });
 		},
 		deleteSession: (workSessionId = SESSION_ID) => {
-			workSessions.setState({ workSessions: [] });
+			workSessions.setState({ ...workSessions.state, workSessions: [] });
 			workSessions.emit("deleted", { workSession: session(workSessionId) });
 		},
 		updates,

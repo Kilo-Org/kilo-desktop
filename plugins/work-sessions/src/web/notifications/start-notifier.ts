@@ -4,7 +4,7 @@ import { Chats } from "@kilo-desktop/plugin-core/contracts";
 import { PermissionAutoAnswer, WorkSessions } from "../../contracts";
 import { watchDomain } from "../attention/live-activity";
 import { sessionOfChat } from "../attention/session-chats";
-import { visibleSessionId } from "../attention/visits";
+import { workSessionOnScreen } from "../shared/on-screen";
 import { createChatNotifier, type AlertReason } from "./chat-notifier";
 import { notificationPreferences } from "./notification-preferences";
 import { playNotificationSound } from "./notification-sounds";
@@ -55,7 +55,7 @@ export function startChatNotifier(sdk: PluginSdk): void {
 			if (!windowFocused()) return false;
 			const sessions = sdk.domainObjects.get(WorkSessions)?.getState().workSessions ?? [];
 			const sessionId = sessionOfChat(sessions, chats(), chatId);
-			return sessionId !== null && sessionId === visibleSessionId(sdk);
+			return sessionId !== null && sessionId === workSessionOnScreen(sdk);
 		},
 		playSound: playNotificationSound,
 		showNotification: (reason) => {

@@ -1,6 +1,11 @@
 import { randomUUID } from "node:crypto";
 
-import { KernelError, type DomainObjectContext, type PluginSdk } from "@kilo-desktop/kernel";
+import {
+	KernelError,
+	KernelWindows,
+	type DomainObjectContext,
+	type PluginSdk,
+} from "@kilo-desktop/kernel";
 
 import {
 	defaultWorkSessionTitle,
@@ -10,6 +15,7 @@ import {
 	Workspaces,
 	type WorkSession,
 } from "../../contracts/model";
+import { WORK_SESSIONS_PLUGIN_ID } from "../../contracts";
 import type { SqliteLoader } from "../origin-database";
 import { workSessionsStore } from "../storage/stores";
 import { followChats } from "./chats";
@@ -36,6 +42,21 @@ export interface WorkSessionsOptions {
 }
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+/** A closed window shows nothing. */
+function forgetClosedWindows(ctx: DomainObjectContext<typeof WorkSessions>): void {
+	let stop: (() => void) | undefined;
+	ctx.onDispose(() => stop?.());
+	ctx.domainObjects.track(KernelWindows, {
+		added: (windows) => {
+			stop = windows.on("closed", ({ windowId }) => {
+				const { [windowId]: closed, ...onScreen } = ctx.state.onScreen;
+				if (closed) ctx.setState({ ...ctx.state, onScreen });
+			});
+		},
+		removed: () => stop?.(),
+	});
+}
 
 /**
  * Work sessions in main, persisted as one kv value (`WorkSessionRegistry`).
@@ -71,7 +92,7 @@ export function activateWorkSessions(sdk: PluginSdk, options: WorkSessionsOption
 	const provider = sdk.domainObjects.provide(WorkSessions, (ctx) => {
 		wsCtx = ctx;
 		return {
-			initialState: { workSessions: initial.workSessions },
+			initialState: { workSessions: initial.workSessions, onScreen: {} },
 			methods: {
 				create: async ({ workspaceId, title, isolation, createdByChatId, panes = [] }) => {
 					const newPanes = new NewSessionPanes(ctx, workspaceId ?? null, panes);
@@ -149,6 +170,15 @@ export function activateWorkSessions(sdk: PluginSdk, options: WorkSessionsOption
 				requestOpen: ({ id }) => {
 					provider.emit("open-requested", { workSessionId: requireWorkSession(id).id });
 				},
+				reportOnScreen: (shown, { pluginId, windowId }) => {
+					if (pluginId !== WORK_SESSIONS_PLUGIN_ID || !windowId) {
+						throw new KernelError(
+							"PERMISSION_DENIED",
+							"Only kilo.work-sessions' windows say what they show.",
+						);
+					}
+					ctx.setState({ ...ctx.state, onScreen: { ...ctx.state.onScreen, [windowId]: shown } });
+				},
 				forkChat: async ({ id, chatId, messageId }) => {
 					const workSession = requireWorkSession(id);
 					if (!workSession.chatIds.includes(chatId)) {
@@ -194,6 +224,7 @@ export function activateWorkSessions(sdk: PluginSdk, options: WorkSessionsOption
 				remove: removeWorkSession,
 				isolationOptions: ({ workspaceId }) => isolationOptions(ctx, workspaceId),
 			},
+			start: () => forgetClosedWindows(ctx),
 		};
 	});
 	const registry = new WorkSessionRegistry(store, provider, initial);

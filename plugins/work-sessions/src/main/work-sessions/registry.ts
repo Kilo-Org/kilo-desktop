@@ -154,7 +154,7 @@ export class WorkSessionRegistry {
 		this.#rawById = nextRaw;
 		this.#unknownIsolationById = nextUnknownIsolation;
 		this.#workSessions = next;
-		this.#provider.setState({ workSessions: next });
+		this.#provider.setState({ ...this.#provider.state, workSessions: next });
 	}
 
 	add(workSession: WorkSession): void {

@@ -64,7 +64,7 @@ function workSessionsStandIn(initial: readonly WorkSession[]) {
 		entry: definePlugin({
 			register(sdk) {
 				provider = sdk.domainObjects.provide(WorkSessions, () => ({
-					initialState: { workSessions: [...initial] },
+					initialState: { onScreen: {}, workSessions: [...initial] },
 					methods: {
 						create: unused,
 						createChat: unused,
@@ -76,6 +76,7 @@ function workSessionsStandIn(initial: readonly WorkSession[]) {
 						remove: unused,
 						restoreCopy: unused,
 						isolationOptions: unused,
+						reportOnScreen: () => undefined,
 						requestOpen: () => undefined,
 					},
 				}));
@@ -85,11 +86,12 @@ function workSessionsStandIn(initial: readonly WorkSession[]) {
 	return {
 		registration,
 		set(workSessions: WorkSession[]) {
-			provider!.setState({ workSessions });
+			provider!.setState({ ...provider!.state, workSessions });
 		},
 		delete(id: string) {
 			const deleted = provider!.state.workSessions.find((candidate) => candidate.id === id)!;
 			provider!.setState({
+				...provider!.state,
 				workSessions: provider!.state.workSessions.filter((candidate) => candidate.id !== id),
 			});
 			provider!.emit("deleted", { workSession: deleted });

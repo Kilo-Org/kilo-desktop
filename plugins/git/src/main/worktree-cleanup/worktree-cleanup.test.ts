@@ -308,7 +308,7 @@ describe("kilo.git worktree cleanup", () => {
 		// No window has been visible, so no pull request is known yet.
 		await expect(cleanup.methods.preview(inactive)).resolves.toEqual({ matchCount: 0 });
 
-		await pullRequests.methods.setActive({ windowId: "main", directories: [], visible: true });
+		host.workSessions!.show(null);
 		await vi.waitFor(
 			() => expect(Object.keys(pullRequests.getState().byDirectory)).toHaveLength(3),
 			WAIT,
@@ -381,7 +381,7 @@ describe("kilo.git worktree cleanup", () => {
 				},
 			});
 			const pullRequests = host.kernel.kernelSdk.domainObjects.get(PullRequests)!;
-			await pullRequests.methods.setActive({ windowId: "main", directories: [], visible: true });
+			host.workSessions!.show(null);
 			await vi.waitFor(
 				() => expect(Object.keys(pullRequests.getState().byDirectory)).toHaveLength(2),
 				WAIT,
@@ -498,7 +498,7 @@ describe("kilo.git worktree cleanup", () => {
 		});
 
 		const pullRequests = host.kernel.kernelSdk.domainObjects.get(PullRequests)!;
-		await pullRequests.methods.setActive({ windowId: "main", directories: [], visible: true });
+		host.workSessions!.show(null);
 		await vi.waitFor(
 			() =>
 				expect(
@@ -647,7 +647,7 @@ describe("kilo.git worktree cleanup", () => {
 		});
 
 		const pullRequests = host.kernel.kernelSdk.domainObjects.get(PullRequests)!;
-		await pullRequests.methods.setActive({ windowId: "main", directories: [], visible: true });
+		host.workSessions!.show(null);
 		await vi.waitFor(
 			() =>
 				expect(pullRequests.getState().byDirectory[dirtyDir]?.snapshot.pullRequest?.state).toBe(
@@ -744,7 +744,7 @@ describe("kilo.git worktree cleanup", () => {
 		});
 
 		const pullRequests = host.kernel.kernelSdk.domainObjects.get(PullRequests)!;
-		await pullRequests.methods.setActive({ windowId: "main", directories: [], visible: true });
+		host.workSessions!.show(null);
 		await vi.waitFor(
 			() => expect(pullRequests.getState().byDirectory[ancestorDir]).toBeDefined(),
 			WAIT,

@@ -3,6 +3,7 @@ import { page } from "vitest/browser";
 
 import { definePlugin, type PluginSdk } from "@kilo-desktop/kernel";
 import { testManifest } from "@kilo-desktop/kernel/testing";
+import { Navigation } from "@kilo-desktop/plugin-shell/contracts";
 
 import { NOW, paneKindPlugin, renderWorkSessions, workSession, workspace } from "../../testing";
 import {
@@ -245,7 +246,7 @@ describe("the window object", () => {
 		});
 		expect(window().getState().activeWorkSessionId).toBe("a");
 
-		main.workSessions().setState({ workSessions: [] });
+		main.workSessions().setState({ ...main.workSessions().state, workSessions: [] });
 
 		await vi.waitFor(() => expect(window().getState().activeWorkSessionId).toBeNull());
 	});
@@ -403,5 +404,53 @@ describe("header actions", () => {
 			.map((element) => element.textContent);
 		expect(buttons.indexOf("Commit")).toBe(0);
 		expect(buttons.indexOf("Commit")).toBeLessThan(buttons.indexOf("Push"));
+	});
+});
+
+describe("the work session on screen", () => {
+	const lastReport = (rendered: Awaited<ReturnType<typeof renderWorkSessions>>) =>
+		rendered.calls.reportOnScreen.mock.lastCall?.[0];
+
+	it("is the open one, until a work sessions view or another page covers it", async () => {
+		const rendered = await renderWorkSessions({
+			workSessions: [workSession("a")],
+			guests: [boardPlugin],
+		});
+		const { window, host } = rendered;
+		await vi.waitFor(() =>
+			expect(lastReport(rendered)).toEqual({ workSessionId: null, visible: true }),
+		);
+
+		await window().methods.openWorkSession({ workSessionId: "a" });
+		await vi.waitFor(() => expect(lastReport(rendered)).toMatchObject({ workSessionId: "a" }));
+
+		await window().methods.showView({ view: "test.board/board" });
+		await vi.waitFor(() => expect(lastReport(rendered)).toMatchObject({ workSessionId: null }));
+
+		await window().methods.showView({ view: null });
+		await vi.waitFor(() => expect(lastReport(rendered)).toMatchObject({ workSessionId: "a" }));
+
+		await host.renderer.kernelSdk.domainObjects.get(Navigation)!.methods.openSettings({});
+		await vi.waitFor(() => expect(lastReport(rendered)).toMatchObject({ workSessionId: null }));
+	});
+
+	it("is still the open one when the shown view's plugin is off", async () => {
+		const rendered = await renderWorkSessions({ workSessions: [workSession("a")], open: "a" });
+
+		await rendered.window().methods.showView({ view: "test.board/board" });
+
+		await expect.element(page.getByTestId("session-workbench")).toBeVisible();
+		expect(lastReport(rendered)).toMatchObject({ workSessionId: "a" });
+	});
+
+	it("is none in a pop-out, which still says it is visible", async () => {
+		const rendered = await renderWorkSessions({ workSessions: [workSession("a")], open: "a" });
+		await vi.waitFor(() => expect(lastReport(rendered)).toMatchObject({ workSessionId: "a" }));
+
+		await rendered.host.openWindow("pop", { role: "secondary", params: {} });
+
+		await vi.waitFor(() =>
+			expect(lastReport(rendered)).toEqual({ workSessionId: null, visible: true }),
+		);
 	});
 });

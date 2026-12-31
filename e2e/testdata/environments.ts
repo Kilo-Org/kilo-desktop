@@ -137,8 +137,6 @@ export const environmentsData = {
 		conflictPackage: "e2e-conflict",
 		conflictPackageVersion: "1.0.0",
 		rowUpdateEnvName: "e2e-package-row-update",
-		backupUpdateEnvName: "e2e-package-backup-update",
-		backupNamePrefix: "e2e-update-backup",
 		filterUpgradableEnvName: "e2e-package-upgradable-filter",
 		filterNonUpgradableName: "e2e-alpha",
 		filterNonUpgradableVersion: "1.0.0",

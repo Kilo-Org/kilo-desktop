@@ -248,10 +248,6 @@ export class EnvironmentsPage {
 		getLocatorByTestId("environments-conda-add-pkg-selected-item").filter({ hasText: name });
 	private readonly addPackagePreviewError = () =>
 		getLocatorByTestId("environments-conda-add-pkg-preview-error");
-	private readonly updateBackupCheckbox = () =>
-		getLocatorByTestId("environments-conda-update-confirm-backup-check");
-	private readonly updateBackupName = () =>
-		getLocatorByTestId("environments-conda-update-confirm-backup-name");
 	private readonly detailViewMenu = () => getLocatorByTestId("environments-conda-detail-view-menu");
 	private readonly updateDialog = () =>
 		getLocatorByTestId("environments-conda-update-confirm-dialog");
@@ -1151,6 +1147,11 @@ export class EnvironmentsPage {
 		installedVersion: string,
 		targetVersion: string,
 	): Promise<void> {
+		// Update… stays disabled until the repodata check marks this row upgradable.
+		await expectElementToBeVisible(this.detailPackageUpgradeBadge(packageName), {
+			message: `"${packageName}" should show an update badge before opening Update…`,
+			timeout: environmentsData.packageTimeoutMs,
+		});
 		await click(this.detailPackageActions(packageName));
 		await click(getLocatorByRole("menuitem", { name: /^Update…$/ }));
 		await this.verifyUpdateDialog(packageName, installedVersion, targetVersion);
@@ -1185,29 +1186,18 @@ export class EnvironmentsPage {
 		});
 	}
 
-	/** Enables backup in the open update dialog and submits Back up and update. */
-	async updateWithBackup(backupName: string): Promise<void> {
-		await click(this.updateBackupCheckbox());
-		const input = this.updateBackupName();
-		await expectElementToBeVisible(input, {
-			message: "Enabling backup should reveal the backup name field",
-		});
-		await fill(input, backupName);
-		await expectElementToContainText(this.updateConfirm(), "Back up and update", {
-			message: "The submit action should say Back up and update",
-		});
-		await expectElementToBeEnabled(this.updateConfirm(), {
-			message: "A valid unused backup name should keep Back up and update enabled",
-		});
-		await click(this.updateConfirm());
-		await expectElementToBeHidden(
-			this.updateDialog(),
-			"Confirming a backup update should close the dialog",
-		);
-	}
-
 	/** Row Update… is disabled when the package has no newer version. */
 	async verifyRowUpdateDisabled(packageName: string): Promise<void> {
+		// The header action shows "Checking for updates…" until the repodata lookup settles, then
+		// disappears when nothing is upgradable; an error would leave the check-error card shown.
+		await expectElementToBeHidden(this.environmentDetailUpdateAll(), {
+			message: `The update check for "${packageName}" should finish before asserting Update… is disabled`,
+			timeout: environmentsData.packageTimeoutMs,
+		});
+		await expectElementToBeHidden(
+			getLocatorByTestId("environments-conda-detail-update-check-error"),
+			{ message: "The update check should not fail before asserting an up-to-date package" },
+		);
 		await click(this.detailPackageActions(packageName));
 		const item = getLocatorByRole("menuitem", { name: /^Update…$/ });
 		await expectElementToBeVisible(item, {
@@ -1224,6 +1214,9 @@ export class EnvironmentsPage {
 		await expectElementToBeVisible(this.detailPackageUpgradeBadge(updatableName), {
 			message: `"${updatableName}" should show an update-available badge before filtering`,
 			timeout: environmentsData.packageTimeoutMs,
+		});
+		await expectElementToBeVisible(this.detailPackageRow(nonUpdatableName), {
+			message: `"${nonUpdatableName}" should be listed before applying the updatable-only filter`,
 		});
 		await click(this.detailViewMenu());
 		const filter = getLocatorByRole("menuitemcheckbox", {
@@ -1486,7 +1479,7 @@ export class EnvironmentsPage {
 		});
 	}
 
-	/** Emits an install link through the app's deep-link channel and returns its URL. */
+	/** Emits an install link through the app's deep-link channel. */
 	async sendInstallLink(params: { packageName?: string; version?: string }): Promise<void> {
 		const url = new URL("kilo-desktop://packages/install");
 		if (params.packageName) url.searchParams.set("package", params.packageName);

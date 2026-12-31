@@ -88,12 +88,6 @@ async function createCondaSandbox(): Promise<CondaSandbox> {
 		version: environmentsData.packageDetail.updateInstalledVersion,
 		channel: "defaults",
 	});
-	await seedEnvironment(envsDir, environmentsData.packageEdges.backupUpdateEnvName);
-	await seedPackage(envsDir, environmentsData.packageEdges.backupUpdateEnvName, {
-		name: environmentsData.packageActions.packageName,
-		version: environmentsData.packageDetail.updateInstalledVersion,
-		channel: "defaults",
-	});
 	await seedEnvironment(envsDir, environmentsData.packageEdges.filterUpgradableEnvName);
 	await seedPackage(envsDir, environmentsData.packageEdges.filterUpgradableEnvName, {
 		name: environmentsData.packageActions.packageName,

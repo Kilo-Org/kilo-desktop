@@ -186,6 +186,7 @@ function fakeWorkSessions(
 						return { path: path.join(workspaceDirectory, relativePath) };
 					},
 					read: unused,
+					create: unused,
 					write: unused,
 					vcsStatus: unused,
 					rename: unused,

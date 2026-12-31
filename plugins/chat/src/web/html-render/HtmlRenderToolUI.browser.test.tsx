@@ -4,17 +4,12 @@ import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
-import { definePlugin } from "@kilo-desktop/kernel";
+import { KernelError } from "@kilo-desktop/kernel";
 import { Toaster } from "@kilo-desktop/ui/components/sonner";
 
-import {
-	HtmlPages,
-	htmlPageFileStem,
-	MCP_APP_SHELL_HTML_MESSAGE,
-	MCP_APP_SHELL_READY_MESSAGE,
-	type SaveHtmlPageInput,
-} from "../../contracts";
+import { MCP_APP_SHELL_HTML_MESSAGE, MCP_APP_SHELL_READY_MESSAGE } from "../../contracts";
 import { mcpAppShellHtml } from "../../main/html-render/mcp-app-host";
+import type { CreateFileInput } from "../../test/fake-work-sessions";
 import { renderInKernel } from "../../test/kernel-harness";
 import type { ToolCallView } from "../tools/tool-call";
 import { ChatMarkdownProvider } from "../thread/chat-markdown";
@@ -22,39 +17,16 @@ import { TurnWorkFoldContext } from "../tools/turn-work-fold-context";
 import { HtmlRenderFrame } from "./HtmlRenderFrame";
 import { HtmlRenderToolUI } from "./HtmlRenderToolUI";
 
-type WriteNewFile = (path: string, content: string) => Promise<boolean>;
-
-/** kilo.chat's `html-pages` in main, writing through `writeNewFile` (false: the name is taken). */
-const htmlPagesMain = (writeNewFile: WriteNewFile) =>
-	definePlugin({
-		register(sdk) {
-			sdk.domainObjects.provide(HtmlPages, () => ({
-				initialState: {},
-				methods: {
-					save: async ({ workspaceDirectory, title, html }: SaveHtmlPageInput) => {
-						const stem = htmlPageFileStem(title);
-						for (let index = 1; ; index++) {
-							const relativePath = index === 1 ? `${stem}.html` : `${stem} ${index}.html`;
-							if (await writeNewFile(`${workspaceDirectory}/${relativePath}`, html)) {
-								return { relativePath };
-							}
-						}
-					},
-				},
-			}));
-		},
-	});
-
 async function renderTool(
 	props: Partial<ToolCallView>,
 	{
 		inFold = false,
 		workspaceDirectory,
-		writeNewFile = vi.fn(async () => true),
+		createFile,
 	}: {
 		inFold?: boolean;
 		workspaceDirectory?: string;
-		writeNewFile?: WriteNewFile;
+		createFile?: (input: CreateFileInput) => { relativePath: string };
 	} = {},
 ) {
 	const toolProps = {
@@ -84,7 +56,7 @@ async function renderTool(
 				tool
 			)}
 		</>,
-		{ chatMain: htmlPagesMain(writeNewFile) },
+		createFile ? { workSessions: { createFile } } : {},
 	);
 	return { ...host.view, opened: host.opened };
 }
@@ -102,23 +74,41 @@ describe("HtmlRenderToolUI", () => {
 		await waitFor(() => expect(frameHeight("Chart")).toBe("500px"));
 	});
 
-	it("saves a standalone copy of the page to the chat's workspace, never overwriting", async () => {
-		const existing = new Set(["/workspace/project/Chart.html"]);
-		const writeNewFile = vi.fn(async (path: string) => !existing.has(path));
+	it("saves a standalone copy of the page to the chat's workspace, and names the file it became", async () => {
+		const createFile = vi.fn((_input: CreateFileInput) => ({ relativePath: "Sales Q1 2.html" }));
+		await renderTool(
+			{ args: { title: "Sales/Q1", html: "<p>chart</p>" } },
+			{ workspaceDirectory: "/workspace/project", createFile },
+		);
+
+		fireEvent.click(screen.getByRole("button", { name: "Save Sales/Q1 to workspace" }));
+
+		await waitFor(() => expect(screen.getByText("Saved Sales Q1 2.html")).toBeTruthy(), {
+			timeout: 5_000,
+		});
+		expect(createFile).toHaveBeenCalledOnce();
+		expect(createFile.mock.calls[0]![0]).toEqual({
+			workspaceDirectory: "/workspace/project",
+			relativePath: "Sales Q1.html",
+			contents: expect.stringMatching(/html\{background:var\(--background\)\}[\s\S]*<p>chart<\/p>/),
+		});
+	});
+
+	it("says why a page couldn't be saved", async () => {
 		await renderTool(
 			{ args: { title: "Chart", html: "<p>chart</p>" } },
-			{ workspaceDirectory: "/workspace/project", writeNewFile },
+			{
+				workspaceDirectory: "/workspace/project",
+				createFile: () => {
+					throw new KernelError("VALIDATION", "Workspace directory is not registered.");
+				},
+			},
 		);
 
 		fireEvent.click(screen.getByRole("button", { name: "Save Chart to workspace" }));
 
-		await waitFor(() => expect(screen.getByText("Saved Chart 2.html")).toBeTruthy(), {
-			timeout: 5_000,
-		});
-		expect(writeNewFile).toHaveBeenLastCalledWith(
-			"/workspace/project/Chart 2.html",
-			expect.stringMatching(/html\{background:var\(--background\)\}[\s\S]*<p>chart<\/p>/),
-		);
+		expect(await screen.findByText("Couldn't save the page")).toBeTruthy();
+		expect(screen.getByText("Workspace directory is not registered.")).toBeTruthy();
 	});
 
 	it("offers no save outside a chat with a workspace", async () => {

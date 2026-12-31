@@ -156,6 +156,7 @@ const handlers = (): FileMethods => ({
 		relativePath: [...relativePath.split("/").slice(0, -1), newName].join("/"),
 	}),
 	trash: async () => ({ trashed: true }),
+	create: async ({ relativePath }) => ({ relativePath }),
 	write: async () => ({ status: "saved", revision: "b".repeat(64) }),
 	vcsStatus: async () => null,
 });

@@ -262,6 +262,7 @@ describe("Sift adapter (real @nteract/sift)", () => {
 			}),
 			rename: async ({ relativePath }) => ({ relativePath }),
 			trash: async () => ({ trashed: true }),
+			create: async ({ relativePath }) => ({ relativePath }),
 			write: async () => ({ status: "saved", revision: "b".repeat(64) }),
 			vcsStatus: async () => null,
 		};

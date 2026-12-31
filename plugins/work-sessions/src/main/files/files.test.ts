@@ -108,6 +108,18 @@ describe("kilo.work-sessions/files in main", () => {
 		).resolves.toMatchObject({ status: "conflict" });
 	});
 
+	it("creates a file without overwriting one", async () => {
+		const { files, workspace } = await boot();
+
+		await expect(
+			files.methods.create({
+				workspaceDirectory: workspace,
+				relativePath: "hello.txt",
+				contents: "new",
+			}),
+		).resolves.toEqual({ relativePath: "hello 2.txt" });
+	});
+
 	it("resolves files and folders, but nothing outside the folder or at a malformed path", async () => {
 		const { files, root, workspace, docs } = await boot();
 		const resolve = (workspaceDirectory: string, relativePath: string) =>

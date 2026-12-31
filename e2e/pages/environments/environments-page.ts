@@ -800,7 +800,18 @@ export class EnvironmentsPage {
 		await expectElementToBeDisabled(this.addPackageInstall(), {
 			message: "Install should stay disabled while the solver preview fails",
 		});
-		await click(card.getByRole("button", { name: "Try again" }));
+		await this.armPreviewRetryObserver();
+		try {
+			await click(card.getByRole("button", { name: "Try again" }));
+			await expect
+				.poll(() => this.readPreviewRetryStates(), {
+					message: "Try again should run a fresh solve: error → resolving → error",
+					timeout: environmentsData.packageTimeoutMs,
+				})
+				.toEqual(["error", "resolving", "error"]);
+		} finally {
+			await this.disconnectPreviewRetryObserver();
+		}
 		await expectElementToBeVisible(card, {
 			message: "Retrying a conflicting solve should show the preview error again",
 			timeout: environmentsData.packageTimeoutMs,
@@ -809,6 +820,57 @@ export class EnvironmentsPage {
 			message: "Install should stay disabled after the failed retry",
 		});
 		await this.cancelAddPackageDialog();
+	}
+
+	/**
+	 * Observes the preview section before clicking Try again so even a fast second solve records
+	 * its error → resolving → error transition instead of matching the first solve's error card.
+	 */
+	private async armPreviewRetryObserver(): Promise<void> {
+		await getPage().evaluate(() => {
+			const section = document.querySelector('[data-qa-id="environments-conda-add-pkg-preview"]');
+			if (!section) throw new Error("The Add Package preview section is not mounted");
+			type Observation = { states: string[]; observer: MutationObserver | null };
+			const target = window as unknown as { __environmentsPreviewRetry?: Observation };
+			target.__environmentsPreviewRetry?.observer?.disconnect();
+			const observation: Observation = { states: [], observer: null };
+			target.__environmentsPreviewRetry = observation;
+			const snapshot = (): void => {
+				const state = section.querySelector(
+					'[data-qa-id="environments-conda-add-pkg-preview-error"]',
+				)
+					? "error"
+					: Array.from(section.querySelectorAll("p")).some((node) =>
+								node.textContent?.includes("Resolving dependencies"),
+						  )
+						? "resolving"
+						: "other";
+				if (observation.states[observation.states.length - 1] !== state) {
+					observation.states.push(state);
+				}
+			};
+			snapshot();
+			const observer = new MutationObserver(snapshot);
+			observer.observe(section, { childList: true, subtree: true, characterData: true });
+			observation.observer = observer;
+		});
+	}
+
+	private async readPreviewRetryStates(): Promise<string[]> {
+		return getPage().evaluate(() => {
+			const target = window as unknown as { __environmentsPreviewRetry?: { states: string[] } };
+			return target.__environmentsPreviewRetry?.states ?? [];
+		});
+	}
+
+	private async disconnectPreviewRetryObserver(): Promise<void> {
+		await getPage().evaluate(() => {
+			const target = window as unknown as {
+				__environmentsPreviewRetry?: { observer: MutationObserver | null };
+			};
+			target.__environmentsPreviewRetry?.observer?.disconnect();
+			delete target.__environmentsPreviewRetry;
+		});
 	}
 
 	/** Installs the local channel's package through the Add Package dialog. */

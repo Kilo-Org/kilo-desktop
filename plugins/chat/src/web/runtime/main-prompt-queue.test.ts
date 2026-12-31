@@ -5,6 +5,7 @@ import type { DomainObjectHandle } from "@kilo-desktop/kernel";
 
 import type { ChatQueue, PromptQueues } from "../../contracts";
 import { createMainPromptQueue, type MainPromptQueueOptions } from "./main-prompt-queue";
+import { PromptPrepareStoppedError } from "./prompt-options";
 
 type Handle = DomainObjectHandle<typeof PromptQueues>;
 
@@ -397,5 +398,81 @@ describe("createMainPromptQueue", () => {
 
 		expect(queues.call).not.toHaveBeenCalled();
 		expect(queue.adapter.items).toEqual([]);
+	});
+
+	it("returns a prompt stopped during model preparation to the composer without queuing a failure", async () => {
+		const onStoppedBeforeSend = vi.fn();
+		const { queue, queues, send, onError } = setup({ onStoppedBeforeSend });
+		send.mockRejectedValueOnce(new PromptPrepareStoppedError());
+		const msg = message("Hold on");
+
+		queue.adapter.enqueue(msg);
+
+		await vi.waitFor(() => expect(onStoppedBeforeSend).toHaveBeenCalledWith(msg));
+		expect(onError).not.toHaveBeenCalled();
+		expect(queues.call).not.toHaveBeenCalled();
+	});
+
+	it("queues a prompt in main with holdForModel instead of sending directly when the selected model is downloading", async () => {
+		const pendingModel = {
+			aiProviderId: "kilo-desktop-model-server",
+			modelId: "catalog:nvidia:qwen:q4_k_m",
+		};
+		const { queue, queues, send } = setup({
+			holdForModel: () => pendingModel,
+			prompt: () => ({
+				getAgent: () => "code",
+				getModel: () => ({
+					providerID: pendingModel.aiProviderId,
+					modelID: pendingModel.modelId,
+				}),
+			}),
+		});
+
+		queue.adapter.enqueue(message("Wait for model"));
+
+		await vi.waitFor(() =>
+			expect(queues.call).toHaveBeenCalledWith(
+				"enqueue",
+				expect.objectContaining({
+					chatId: "ses_a",
+					holdForModel: pendingModel,
+					prompt: expect.objectContaining({ text: "Wait for model", model: pendingModel }),
+				}),
+			),
+		);
+		expect(send).not.toHaveBeenCalled();
+	});
+
+	it("creates the chat first and queues with holdForModel when sending from a draft with a downloading model", async () => {
+		const pendingModel = {
+			aiProviderId: "kilo-desktop-model-server",
+			modelId: "catalog:nvidia:qwen:q4_k_m",
+		};
+		let currentChatId: string | null = null;
+		const onQueuedFromDraft = vi.fn();
+		const ensureChatForQueue = vi.fn(async () => {
+			currentChatId = "ses_created";
+			return "ses_created";
+		});
+		const { queue, queues, send } = setup({
+			chatId: () => currentChatId,
+			holdForModel: () => pendingModel,
+			ensureChatForQueue,
+			onQueuedFromDraft,
+		});
+
+		queue.adapter.enqueue(message("First message"));
+
+		await vi.waitFor(() => expect(onQueuedFromDraft).toHaveBeenCalledWith("ses_created"));
+		expect(ensureChatForQueue).toHaveBeenCalledOnce();
+		expect(queues.call).toHaveBeenCalledWith(
+			"enqueue",
+			expect.objectContaining({
+				chatId: "ses_created",
+				holdForModel: pendingModel,
+			}),
+		);
+		expect(send).not.toHaveBeenCalled();
 	});
 });

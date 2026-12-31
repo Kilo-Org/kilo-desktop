@@ -58,7 +58,7 @@ export type PromptQueueItem = z.output<typeof queueItemSchema>;
 export const chatQueueSchema = z.object({
 	/** Waiting, in the order they will be sent; the one being sent is not listed. */
 	items: z.array(queueItemSchema),
-	/** Nothing is sent on its own; Send now still works. */
+	/** Nothing is sent on its own; Send now still works unless `heldForModel` is set. */
 	paused: z.boolean(),
 	/** The item held back for an edit, and the edit's unsaved text. */
 	editing: z.object({ id: z.string(), draft: z.string() }).nullable(),
@@ -67,6 +67,8 @@ export const chatQueueSchema = z.object({
 	 * sends meanwhile is queued behind it rather than sent past it.
 	 */
 	sending: z.boolean(),
+	/** Present while waiting prompts are held until a downloading model is ready (or switched). */
+	heldForModel: modelRefSchema.optional(),
 	/** Why the chat's missing folder couldn't be recreated, when that paused the queue. */
 	folderProblem: z.string().optional(),
 });
@@ -107,6 +109,7 @@ export const PromptQueues = defineDomainObject({
 				prompt: queuedPromptSchema,
 				steer: z.boolean().optional(),
 				failed: z.boolean().optional(),
+				holdForModel: modelRefSchema.optional(),
 			}),
 			nothing,
 		),
@@ -119,6 +122,16 @@ export const PromptQueues = defineDomainObject({
 		clear: method(chatTarget, nothing),
 		pause: method(chatTarget, nothing),
 		resume: method(chatTarget, nothing),
+		/** Pauses a model-held queue when its download is canceled or fails. */
+		pauseModelHold: method(chatTarget, nothing),
+		/** Rewrites model-held prompts to `model` (and `variant`) and dispatches once ready. */
+		releaseModelHold: method(
+			chatTarget.extend({
+				model: modelRefSchema,
+				variant: z.string().min(1).optional(),
+			}),
+			nothing,
+		),
 		/** The chat's folder is back: drops `folderProblem`; the queue stays paused. */
 		folderRestored: method(chatTarget, nothing),
 		/** Reorders waiting prompts; unknown ids are ignored. */

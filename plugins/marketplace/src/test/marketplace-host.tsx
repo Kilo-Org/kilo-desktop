@@ -141,7 +141,7 @@ const chatWeb = (startNewChat: NonNullable<MarketplaceHostOptions["startNewChat"
 	definePlugin({
 		register(sdk) {
 			sdk.domainObjects.provide(Composer, () => ({
-				initialState: { focusedWorkSessionId: null },
+				initialState: { focusedWorkSessionId: null, activeModel: null, waitingOnModel: null },
 				methods: {
 					focus: unused,
 					insert: unused,
@@ -150,6 +150,7 @@ const chatWeb = (startNewChat: NonNullable<MarketplaceHostOptions["startNewChat"
 						await startNewChat({ text: input.text });
 						return { workSessionId: "wses_1" };
 					},
+					selectModel: unused,
 				},
 			}));
 		},

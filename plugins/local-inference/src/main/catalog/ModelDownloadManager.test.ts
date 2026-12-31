@@ -2318,4 +2318,20 @@ describe("ModelDownloadManager", () => {
 			expect(renewalAborted).toBe(true);
 		});
 	});
+
+	it("records the registered localModelId on completed download entries", async () => {
+		const { manager, events } = await setup();
+
+		await manager.start(partIdentity);
+		await waitForStatus(manager, "completed");
+
+		expect(manager.list()[0]).toMatchObject({
+			status: "completed",
+			localModelId: "downloaded-model",
+		});
+		expect(events.at(-1)).toMatchObject({
+			status: "completed",
+			localModelId: "downloaded-model",
+		});
+	});
 });

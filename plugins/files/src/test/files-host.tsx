@@ -452,12 +452,13 @@ export async function bootFilesHost(options: FilesHostOptions = {}) {
 		register(sdk) {
 			if (!insertMention) return;
 			sdk.domainObjects.provide(Composer, () => ({
-				initialState: { focusedWorkSessionId: null },
+				initialState: { focusedWorkSessionId: null, activeModel: null, waitingOnModel: null },
 				methods: {
 					focus: unused("focus"),
 					insert: unused("insert"),
 					insertMention: (input) => insertMention(input),
 					startChat: unused("startChat"),
+					selectModel: unused("selectModel"),
 				},
 			}));
 		},

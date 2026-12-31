@@ -13,12 +13,14 @@ import {
 import { Reorder, useDragControls, useReducedMotion } from "motion/react";
 import { useEffect, useRef, useState, type FC, type KeyboardEvent, type PointerEvent } from "react";
 
+import { useDomainObjectState } from "@kilo-desktop/kernel/web";
 import { Button } from "@kilo-desktop/ui/components/button";
 import { Item, ItemActions, ItemContent } from "@kilo-desktop/ui/components/item";
 import { Textarea } from "@kilo-desktop/ui/components/textarea";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@kilo-desktop/ui/components/tooltip";
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
+import { PromptQueues } from "../../contracts";
 import { useSendModifierLabel, useSendMode } from "../composer/send-key";
 import { useMessageQueueControls } from "../runtime/use-message-queue-controls";
 import {
@@ -94,8 +96,18 @@ const QueuePromptText: FC<{ text: string }> = ({ text }) => {
 	);
 };
 
-const QueuePauseButton: FC<{ controls: OpenCodeMessageQueueControls }> = ({ controls }) => {
-	const label = controls.paused ? "Resume queue" : "Pause queue";
+const QueuePauseButton: FC<{
+	controls: OpenCodeMessageQueueControls;
+	resumeDisabled: boolean;
+}> = ({ controls, resumeDisabled }) => {
+	// A queue held for a model can't be resumed until a ready model is chosen, so
+	// name the way out instead of offering "Resume queue" on a dead button.
+	const blocked = controls.paused && resumeDisabled;
+	const label = blocked
+		? "Choose a model to send these"
+		: controls.paused
+			? "Resume queue"
+			: "Pause queue";
 	return (
 		<TooltipIconButton
 			tooltip={label}
@@ -105,6 +117,7 @@ const QueuePauseButton: FC<{ controls: OpenCodeMessageQueueControls }> = ({ cont
 			size="icon-xs"
 			className="text-muted-foreground hover:text-foreground size-6"
 			aria-label={label}
+			disabled={blocked}
 			onClick={controls.paused ? controls.resume : controls.pause}
 			data-qa-id="kilo-composer-queue-pause"
 		>
@@ -133,7 +146,13 @@ function moveId(ids: readonly string[], id: string, delta: number): string[] | u
 
 export const ComposerQueue: FC<{ steerOnEnter: boolean }> = ({ steerOnEnter }) => {
 	const items = useAuiState((s) => s.composer.queue);
+	const chatId = useAuiState((s) => s.threadListItem.remoteId);
 	const controls = useMessageQueueControls();
+	const queueHeldForModel =
+		useDomainObjectState(PromptQueues, (s) =>
+			chatId ? Boolean(s.queues[chatId]?.heldForModel) : false,
+		) ?? false;
+	const heldOnModel = queueHeldForModel;
 	const [collapsed, setCollapsed] = useState(false);
 	const [dragOrder, setDragOrder] = useState<readonly string[] | null>(null);
 	const [announcement, setAnnouncement] = useState("");
@@ -174,7 +193,8 @@ export const ComposerQueue: FC<{ steerOnEnter: boolean }> = ({ steerOnEnter }) =
 				<QueueItemRow
 					queueItem={item}
 					isFirst={index === 0}
-					showEnterHint={steerOnEnter}
+					showEnterHint={steerOnEnter && !heldOnModel}
+					sendNowDisabled={heldOnModel}
 					controls={controls}
 					canReorder={canReorder}
 					reducedMotion={reducedMotion ?? false}
@@ -196,11 +216,19 @@ export const ComposerQueue: FC<{ steerOnEnter: boolean }> = ({ steerOnEnter }) =
 				aria-controls="kilo-composer-queue-items"
 				onClick={() => setCollapsed((value) => !value)}
 				data-qa-id="kilo-composer-queue-toggle"
-				{...(controls ? { actions: <QueuePauseButton controls={controls} /> } : {})}
+				{...(controls
+					? { actions: <QueuePauseButton controls={controls} resumeDisabled={heldOnModel} /> }
+					: {})}
 			>
 				<span>
 					{items.length} queued
-					{controls?.paused ? <span data-qa-id="kilo-composer-queue-paused"> · Paused</span> : null}
+					{queueHeldForModel ? (
+						// A download that stopped leaves the queue paused and held: saying
+						// "Paused" alone would hide why nothing can be sent or resumed.
+						<span data-qa-id="kilo-composer-queue-waiting-model"> · Waiting for model</span>
+					) : controls?.paused ? (
+						<span data-qa-id="kilo-composer-queue-paused"> · Paused</span>
+					) : null}
 					{controls?.editingId ? (
 						<span data-qa-id="kilo-composer-queue-editing"> · Editing</span>
 					) : null}
@@ -243,6 +271,7 @@ type QueueItemRowProps = {
 	queueItem: QueueItemState;
 	isFirst: boolean;
 	showEnterHint: boolean;
+	sendNowDisabled: boolean;
 	controls: OpenCodeMessageQueueControls | undefined;
 	canReorder: boolean;
 	reducedMotion: boolean;
@@ -255,6 +284,7 @@ const QueueItemRow: FC<QueueItemRowProps> = ({
 	queueItem,
 	isFirst,
 	showEnterHint,
+	sendNowDisabled,
 	controls,
 	canReorder,
 	reducedMotion,
@@ -378,6 +408,8 @@ const QueueItemRow: FC<QueueItemRowProps> = ({
 									type="button"
 									size="xs"
 									variant="ghost"
+									disabled={sendNowDisabled}
+									{...(sendNowDisabled ? { title: "Choose a model to send these" } : {})}
 									className={cn(
 										"text-muted-foreground hover:text-foreground text-[11px]",
 										ROW_ACTION_REVEAL_CLASS,

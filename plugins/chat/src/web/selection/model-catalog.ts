@@ -11,6 +11,8 @@ import type {
 	ModelRef,
 	ModelsState,
 } from "@kilo-desktop/plugin-core/contracts";
+import type { ModelSourceQuantizationDownload } from "../../contracts";
+import type { ActiveModelSource } from "./ChatModelSelectionContext";
 import { modelCostTier, type ModelCostTier } from "./model-cost";
 
 /** Selection shape accepted by `useKiloRuntime` / Kilo `session.prompt`. */
@@ -58,6 +60,10 @@ export type KiloCatalogModel = ModelOption & {
 	 * as authoritative and let it supersede the Free badge.
 	 */
 	hasByok?: boolean;
+	/** Catalog quantization not yet registered in `kilo.core/models` (needs or is downloading). */
+	uninstalled?: boolean;
+	/** Live download state while this quantization is queued, downloading, or verifying. */
+	download?: ModelSourceQuantizationDownload;
 };
 
 export type KiloModelCatalog = {
@@ -72,6 +78,11 @@ export type KiloModelCatalog = {
 	organizationId?: string | null;
 	/** Kilo stopped accepting the sign-in; it may list no Kilo models meanwhile. */
 	kiloSignInExpired?: boolean;
+	/**
+	 * Model ids that now mean another model (`modelRefToId` → its replacement):
+	 * a downloaded quantization's pending id → its installed model.
+	 */
+	aliases?: Readonly<Record<string, KiloModelRef>>;
 };
 
 const EFFORT_LABELS: Record<string, string> = {
@@ -241,6 +252,99 @@ export function attachGatewayModelDetails(
 	};
 }
 
+/**
+ * Merges a `model-source`'s downloadable catalog quantizations into the picker
+ * catalog as `uninstalled: true` entries so an explicitly chosen pending model
+ * stays selected while downloading, without ever becoming an automatic default.
+ */
+export function mergeModelSourceCatalog(
+	catalog: KiloModelCatalog | undefined,
+	source: ActiveModelSource | undefined,
+): KiloModelCatalog | undefined {
+	if (!catalog || !source) return catalog;
+	const hasCatalogContent =
+		(source.catalogModels?.length ?? 0) > 0 ||
+		(source.catalogNotices?.length ?? 0) > 0 ||
+		source.catalogLoading === true;
+	if (!hasCatalogContent) return catalog;
+
+	const providerName = source.title || LOCAL_MODEL_SERVER_PROVIDER_NAME;
+	const hasProvider = catalog.providers.some((provider) => provider.id === source.providerId);
+	const providers = hasProvider
+		? catalog.providers
+		: sortProvidersForRail([
+				...catalog.providers,
+				{ id: source.providerId, name: providerName, connected: true },
+			]);
+	const connectedSet = new Set(catalog.connected ?? providers.map((p) => p.id));
+	connectedSet.add(source.providerId);
+
+	const existingIds = new Set(catalog.models.map((entry) => entry.id));
+	const extraModels: KiloCatalogModel[] = [];
+	const aliases: Record<string, KiloModelRef> = { ...catalog.aliases };
+	for (const entry of source.catalogModels ?? []) {
+		for (const quant of entry.quantizations) {
+			let modelID = quant.targetModelId;
+			if (quant.installedModelId) {
+				if (!quant.pendingModelId) continue;
+				const installed = { providerID: source.providerId, modelID: quant.installedModelId };
+				// Until Kilo lists the installed model, its pending id stays selectable.
+				if (existingIds.has(modelRefToId(installed))) {
+					aliases[modelRefToId({ providerID: source.providerId, modelID: quant.pendingModelId })] =
+						installed;
+					continue;
+				}
+				modelID = quant.pendingModelId;
+			}
+			const id = modelRefToId({ providerID: source.providerId, modelID });
+			if (existingIds.has(id)) continue;
+			existingIds.add(id);
+			extraModels.push({
+				id,
+				name: `${entry.name} (${quant.label})`,
+				description: entry.description?.trim() || providerName,
+				keywords: [
+					providerName,
+					source.providerId,
+					entry.name,
+					...(entry.sourceTitle ? [entry.sourceTitle] : []),
+					...(entry.sourceIcon ? [entry.sourceIcon] : []),
+					quant.label,
+					modelID,
+				],
+				providerID: source.providerId,
+				modelID,
+				providerName,
+				disabled: false,
+				uninstalled: true,
+				...(quant.download ? { download: quant.download } : {}),
+				...(entry.recommendedIndex === undefined
+					? {}
+					: { recommendedIndex: entry.recommendedIndex }),
+				...(entry.subtitle ? { subtitle: entry.subtitle } : {}),
+				...(entry.facts && entry.facts.length > 0 ? { facts: entry.facts } : {}),
+			});
+		}
+	}
+
+	return {
+		...catalog,
+		providers,
+		connected: [...connectedSet],
+		models: extraModels.length > 0 ? [...catalog.models, ...extraModels] : catalog.models,
+		...(Object.keys(aliases).length > 0 ? { aliases } : {}),
+	};
+}
+
+/** What `model` means now: its replacement when the catalog aliases it, else itself. */
+export function resolveModelAlias<T extends KiloModelRef | undefined>(
+	catalog: KiloModelCatalog | undefined,
+	model: T,
+): T | KiloModelRef {
+	if (!model || !catalog?.aliases) return model;
+	return catalog.aliases[modelRefToId(model)] ?? model;
+}
+
 /** Kilo Gateway Auto Free virtual model — preferred first-run default. */
 export const AUTO_FREE_MODEL_ID = "kilo-auto/free";
 
@@ -274,6 +378,7 @@ export function pickDefaultModel(catalog: KiloModelCatalog | undefined): KiloMod
 	const autoFree = catalog.models.find(
 		(model) =>
 			!model.disabled &&
+			!model.uninstalled &&
 			(model.modelID === AUTO_FREE_MODEL_ID ||
 				model.id === AUTO_FREE_MODEL_ID ||
 				/^auto\s*free$/i.test(model.name.trim())),
@@ -282,17 +387,23 @@ export function pickDefaultModel(catalog: KiloModelCatalog | undefined): KiloMod
 	const kiloAuto = catalog.models.find(
 		(model) =>
 			!model.disabled &&
+			!model.uninstalled &&
 			(model.modelID.startsWith("kilo-auto/") || model.id.startsWith("kilo-auto/")),
 	);
 	if (kiloAuto) return { providerID: kiloAuto.providerID, modelID: kiloAuto.modelID };
-	const firstConnected = catalog.providers.find((provider) => provider.connected);
-	if (!firstConnected) return undefined;
-	const defaultModelID = catalog.defaults[firstConnected.id];
-	const offered = catalog.models.filter(
-		(candidate) => candidate.providerID === firstConnected.id && !candidate.disabled,
-	);
-	const model =
-		offered.find((candidate) => candidate.modelID === defaultModelID) ??
-		offered.toSorted(byRecommendation)[0];
-	return model ? { providerID: model.providerID, modelID: model.modelID } : undefined;
+	for (const connectedProvider of catalog.providers) {
+		if (!connectedProvider.connected) continue;
+		const defaultModelID = catalog.defaults[connectedProvider.id];
+		const offered = catalog.models.filter(
+			(candidate) =>
+				candidate.providerID === connectedProvider.id &&
+				!candidate.disabled &&
+				!candidate.uninstalled,
+		);
+		const model =
+			offered.find((candidate) => candidate.modelID === defaultModelID) ??
+			offered.toSorted(byRecommendation)[0];
+		if (model) return { providerID: model.providerID, modelID: model.modelID };
+	}
+	return undefined;
 }

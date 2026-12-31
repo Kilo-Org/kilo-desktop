@@ -879,8 +879,8 @@ export class ModelDownloadManager {
 		signal.throwIfAborted();
 		if (current.every(Boolean)) {
 			record.committing = true;
-			await this.#register(record, plan);
-			this.#complete(record);
+			const added = await this.#register(record, plan);
+			this.#complete(record, added.id);
 			return;
 		}
 
@@ -910,10 +910,10 @@ export class ModelDownloadManager {
 		signal.throwIfAborted();
 		record.committing = true;
 		if (!plan.folder) record.cleanupPath = plan.main.destination;
-		await this.#register(record, plan);
+		const added = await this.#register(record, plan);
 		record.cleanupPath = undefined;
 		record.cleanupRecursive = false;
-		this.#complete(record);
+		this.#complete(record, added.id);
 	}
 
 	/** Downloads one file to `<destination>.part`, verifies it, then moves it into place. */
@@ -1471,12 +1471,12 @@ export class ModelDownloadManager {
 		}
 	}
 
-	async #register(record: DownloadRecord, plan: DownloadPlan): Promise<void> {
+	async #register(record: DownloadRecord, plan: DownloadPlan): Promise<LocalModel> {
 		const { artifact } = record;
 		const files = plan.files
 			.filter((file) => file.role !== "shard")
 			.map((file) => ({ role: file.role as ModelCatalogFile["role"], path: file.destination }));
-		await this.#options.addModel({
+		return this.#options.addModel({
 			path: plan.main.destination,
 			name: `${artifact.modelName} (${artifact.quantization})`,
 			catalog: {
@@ -1508,12 +1508,13 @@ export class ModelDownloadManager {
 		if (changed) this.#emit(record);
 	}
 
-	#complete(record: DownloadRecord): void {
+	#complete(record: DownloadRecord, localModelId: string): void {
 		record.state = {
 			...record.state,
 			status: "completed",
 			transferredBytes: record.state.totalBytes,
 			percentage: 100,
+			localModelId,
 		};
 		this.#emit(record);
 	}

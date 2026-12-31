@@ -44,6 +44,7 @@ import { WindowedMessages } from "./message-window";
 import { ThreadMessage, UnansweredTurnError } from "./messages";
 import { OlderHistoryStatus } from "./older-history-status";
 import { TooltipIconButton } from "./tooltip-icon-button";
+import { TranscriptItemsReader } from "./transcript-items";
 
 import "./composer.css";
 
@@ -305,17 +306,25 @@ export const Thread: FC = () => {
  */
 const TranscriptMessages: FC<{ activeReplyMessageIds?: readonly string[] }> = ({
 	activeReplyMessageIds,
-}) => (
-	<ManualDisclosureMemoryProvider>
-		<OlderHistoryStatus />
-		<WindowedMessages
-			Message={ThreadMessage}
-			disabled={useFindScopeOpen()}
-			activeMessageIds={activeReplyMessageIds ?? []}
-		/>
-		<UnansweredTurnError />
-	</ManualDisclosureMemoryProvider>
-);
+}) => {
+	const findOpen = useFindScopeOpen();
+	return (
+		<ManualDisclosureMemoryProvider>
+			<OlderHistoryStatus />
+			<TranscriptItemsReader>
+				{(entries) => (
+					<WindowedMessages
+						Message={ThreadMessage}
+						disabled={findOpen}
+						activeMessageIds={activeReplyMessageIds ?? []}
+						timelineEntries={entries}
+					/>
+				)}
+			</TranscriptItemsReader>
+			<UnansweredTurnError />
+		</ManualDisclosureMemoryProvider>
+	);
+};
 
 // The fill under the dock is exactly the footer's pb-1.5, so it reaches the
 // pane's bottom edge without overflowing it.

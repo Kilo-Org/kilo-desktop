@@ -25,15 +25,27 @@ import {
 	type PluginEntry,
 	type PluginRegistration,
 } from "@kilo-desktop/kernel";
-import { createTestHost, createTestKernelPair, testPlugin } from "@kilo-desktop/kernel/testing";
+import {
+	createMemoryStorage,
+	createTestHost,
+	createTestKernelPair,
+	testPlugin,
+} from "@kilo-desktop/kernel/testing";
 import { KernelProvider } from "@kilo-desktop/kernel/web";
 import chatManifest from "@kilo-desktop/plugin-chat/plugin.json";
-import { CHAT_DEFINITIONS } from "@kilo-desktop/plugin-chat/contracts";
+import {
+	CHAT_DEFINITIONS,
+	Composer,
+	type ComposerState,
+} from "@kilo-desktop/plugin-chat/contracts";
 import coreManifest from "@kilo-desktop/plugin-core/plugin.json";
 import {
 	CORE_DEFINITIONS,
 	KiloAccount,
+	Models,
 	type AccountState,
+	type ModelRef,
+	type ModelsState,
 } from "@kilo-desktop/plugin-core/contracts";
 import shellManifest from "@kilo-desktop/plugin-shell/plugin.json";
 import { Navigation, SHELL_DEFINITIONS } from "@kilo-desktop/plugin-shell/contracts";
@@ -49,6 +61,7 @@ import {
 	MODEL_CATALOG_FLAG,
 	ModelCatalogs,
 	ModelServer,
+	type AttachDownloadToChatInput,
 	type LocalInferenceStatus,
 	type LocalModel,
 	type LocalModelsState,
@@ -56,7 +69,9 @@ import {
 	type ModelCatalogSummary,
 	type ModelDownload,
 	type ModelServerState,
+	type StartDownloadInput,
 } from "../contracts/index";
+import { ChatDownloadStore, type PersistedChatDownloads } from "../main/catalog/ChatDownloadStore";
 
 /** Origin's channel keys, by method. */
 const ORIGIN_KEYS: Readonly<Record<string, string>> = {
@@ -147,6 +162,16 @@ export interface LocalInferenceHostOptions {
 	readonly initialState?: LocalInferenceHostState;
 	/** kilo.local-inference's renderer entry (an empty one by default). */
 	readonly webEntry?: PluginEntry;
+	/** Optional kilo.core/models initial state when testing model registration. */
+	readonly kiloModels?: ModelsState;
+	/** Optional kilo.chat/composer initial state & selectModel spy when testing composer integration. */
+	readonly composer?: {
+		readonly initialState?: Partial<ComposerState>;
+		readonly selectModel?: (input: {
+			workSessionId?: string | undefined;
+			model: ModelRef;
+		}) => Promise<{ switched: boolean }> | { switched: boolean };
+	};
 	readonly plugins?: readonly PluginRegistration[];
 	readonly logger?: KernelLogger;
 }
@@ -179,12 +204,36 @@ export async function bootLocalInferenceHost(options: LocalInferenceHostOptions 
 	let catalogs!: DomainObjectProvider<typeof ModelCatalogs>;
 	let server!: DomainObjectProvider<typeof ModelServer>;
 	let navigation!: DomainObjectProvider<typeof Navigation>;
+	let kiloModelsProvider: DomainObjectProvider<typeof Models> | undefined;
+	let composerProvider: DomainObjectProvider<typeof Composer> | undefined;
+	const chatDownloadsStore = new ChatDownloadStore(
+		createMemoryStorage().kv<PersistedChatDownloads>({
+			namespace: "chat-downloads",
+			defaults: { records: options.initialState?.chatDownloads ?? [] },
+		}),
+	);
 	const accountState = options.identity === undefined ? SIGNED_IN : options.identity;
 
 	const handlerFor = (method: string): Handler | undefined =>
 		handlers[method] ??
 		handlers[ORIGIN_KEYS[method] ?? ""] ??
-		(method === "listModels" || method === "listDownloads" ? empty : undefined);
+		(method === "listModels" || method === "listDownloads"
+			? empty
+			: method === "attachDownloadToChat"
+				? async (input: unknown) => {
+						const attachInput = input as AttachDownloadToChatInput;
+						chatDownloadsStore.attach(
+							attachInput,
+							catalogs.state.downloads,
+							catalogs.state.catalogs[0]?.source,
+						);
+						catalogs.setState({
+							...catalogs.state,
+							chatDownloads: [...chatDownloadsStore.list()],
+						});
+						return { ok: true as const };
+					}
+				: undefined);
 
 	const methodsFor = (definition: { readonly methods: object }) =>
 		Object.fromEntries(
@@ -194,7 +243,32 @@ export async function bootLocalInferenceHost(options: LocalInferenceHostOptions 
 					const handler = handlerFor(method);
 					if (!handler) throw new KernelError("NOT_FOUND", `${method} is not implemented in test`);
 					try {
-						return await handler(input);
+						const result = await handler(input);
+						if (method === "startDownload") {
+							const startInput = input as StartDownloadInput;
+							if (startInput?.chatId) {
+								chatDownloadsStore.attach(
+									{
+										...(startInput.source ? { source: startInput.source } : {}),
+										chatId: startInput.chatId,
+										modelId: startInput.modelId,
+										quantizationId: startInput.quantizationId,
+										label:
+											startInput.label ?? `${startInput.modelId} (${startInput.quantizationId})`,
+										...(startInput.sourceTitle ? { sourceTitle: startInput.sourceTitle } : {}),
+										...(startInput.sourceIcon ? { sourceIcon: startInput.sourceIcon } : {}),
+										startedAt: startInput.startedAt ?? Date.now(),
+									},
+									catalogs.state.downloads,
+									catalogs.state.catalogs[0]?.source,
+								);
+								catalogs.setState({
+									...catalogs.state,
+									chatDownloads: [...chatDownloadsStore.list()],
+								});
+							}
+						}
+						return result;
 					} catch (error) {
 						throw asKernelError(error);
 					}
@@ -213,6 +287,7 @@ export async function bootLocalInferenceHost(options: LocalInferenceHostOptions 
 				initialState: {
 					catalogs: initial.catalogs ?? [ANACONDA_CATALOG],
 					downloads: initial.downloads ?? [],
+					chatDownloads: [...chatDownloadsStore.list()],
 				},
 				methods: methodsFor(ModelCatalogs),
 			}));
@@ -227,8 +302,14 @@ export async function bootLocalInferenceHost(options: LocalInferenceHostOptions 
 
 	const coreMain = definePlugin({
 		register(sdk) {
-			if (!accountState) return;
 			const unused = () => undefined;
+			if (options.kiloModels) {
+				kiloModelsProvider = sdk.domainObjects.provide(Models, () => ({
+					initialState: options.kiloModels!,
+					methods: methodsFor(Models),
+				}));
+			}
+			if (!accountState) return;
 			sdk.context.set("signedIn", accountState.signedIn === true);
 			sdk.domainObjects.provide(KiloAccount, () => ({
 				initialState: accountState,
@@ -294,6 +375,27 @@ export async function bootLocalInferenceHost(options: LocalInferenceHostOptions 
 		definitions: WORK_SESSIONS_DEFINITIONS,
 	};
 	const chat: PluginRegistration = { manifest: chatManifest, definitions: CHAT_DEFINITIONS };
+	const chatWeb = definePlugin({
+		register(sdk) {
+			if (!options.composer) return;
+			const unused = () => undefined;
+			composerProvider = sdk.domainObjects.provide(Composer, () => ({
+				initialState: {
+					focusedWorkSessionId: null,
+					activeModel: null,
+					waitingOnModel: null,
+					...options.composer!.initialState,
+				},
+				methods: {
+					focus: unused,
+					insert: unused,
+					insertMention: unused,
+					startChat: () => ({ workSessionId: "wses_1" }),
+					selectModel: (input) => options.composer!.selectModel?.(input) ?? { switched: true },
+				},
+			}));
+		},
+	});
 	const rawFlags: Record<string, boolean | string | number | undefined> = {
 		[MODEL_CATALOG_FLAG]: true,
 		...options.flags,
@@ -318,7 +420,7 @@ export async function bootLocalInferenceHost(options: LocalInferenceHostOptions 
 			core,
 			shell,
 			workSessions,
-			chat,
+			{ ...chat, entry: chatWeb },
 			...(options.plugins ?? []).map(({ entry: _entry, ...registration }) => registration),
 			{
 				manifest,
@@ -364,10 +466,22 @@ export async function bootLocalInferenceHost(options: LocalInferenceHostOptions 
 		act(async () => {
 			if (patch.models !== undefined) models.setState({ models: patch.models });
 			if (patch.status !== undefined) server.setState({ status: patch.status });
-			if (patch.catalogs !== undefined || patch.downloads !== undefined) {
+			if (
+				patch.catalogs !== undefined ||
+				patch.downloads !== undefined ||
+				patch.chatDownloads !== undefined
+			) {
+				const nextCatalogs = patch.catalogs ?? catalogs.state.catalogs;
+				const nextDownloads = patch.downloads ?? catalogs.state.downloads;
+				let nextChatDownloads = patch.chatDownloads ?? catalogs.state.chatDownloads;
+				if (patch.downloads !== undefined && patch.chatDownloads === undefined) {
+					chatDownloadsStore.syncDownloads(nextDownloads, nextCatalogs[0]?.source);
+					nextChatDownloads = [...chatDownloadsStore.list()];
+				}
 				catalogs.setState({
-					catalogs: patch.catalogs ?? catalogs.state.catalogs,
-					downloads: patch.downloads ?? catalogs.state.downloads,
+					catalogs: nextCatalogs,
+					downloads: nextDownloads,
+					...(nextChatDownloads !== undefined ? { chatDownloads: nextChatDownloads } : {}),
 				});
 			}
 			await main.flush();
@@ -402,6 +516,12 @@ export async function bootLocalInferenceHost(options: LocalInferenceHostOptions 
 		/** `model-catalogs`' provider, for handlers that change its state as main would. */
 		get modelCatalogs() {
 			return catalogs;
+		},
+		get kiloModels() {
+			return kiloModelsProvider;
+		},
+		get composer() {
+			return composerProvider;
 		},
 		/** Main's server status changed (origin's `status-changed`). */
 		setStatus: (status: LocalInferenceStatus) => update({ status }),

@@ -1,10 +1,17 @@
+import { useSyncExternalStore } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import type { PluginEntry } from "@kilo-desktop/kernel";
 import { modelKey, type ModelInfo, type ModelsState } from "@kilo-desktop/plugin-core/contracts";
 
-import { ModelSource, type ModelSourceImplementation, type ModelSourceState } from "../contracts";
+import {
+	Composer,
+	ComposerBanner,
+	ModelSource,
+	type ModelSourceImplementation,
+	type ModelSourceState,
+} from "../contracts";
 import { TEST_MODELS } from "../test/fake-core";
 import { renderChat as renderAgentPane } from "../test/render-chat";
 
@@ -110,7 +117,14 @@ describe("the model-source point", () => {
 		await page.getByRole("option", { name: /Qwen/ }).click();
 		await send("Hello local");
 
-		await vi.waitFor(() => expect(prepare).toHaveBeenCalledWith("qwen"), { timeout: 10_000 });
+		await vi.waitFor(
+			() =>
+				expect(prepare).toHaveBeenCalledWith(
+					"qwen",
+					expect.objectContaining({ signal: expect.any(AbortSignal) }),
+				),
+			{ timeout: 10_000 },
+		);
 		expect(host.server.requestsTo("POST", "/session/ses_new_1/prompt_async")).toHaveLength(0);
 		loading.resolve();
 		await vi.waitFor(
@@ -369,5 +383,519 @@ describe("the model-source point", () => {
 		await expect
 			.element(page.getByTestId("kilo-model-selector-trigger"))
 			.toHaveAttribute("aria-label", "Select model");
+	});
+
+	it("dispatches a waiting prompt immediately when the user switches to a ready model", async () => {
+		const loading = deferred();
+		const prepare = vi.fn(() => loading.promise);
+		const host = await renderAgentPane({
+			models: {
+				...TEST_MODELS,
+				aiProviders: {
+					...TEST_MODELS.aiProviders,
+					...modelsWithLocalModel.aiProviders,
+				},
+				models: {
+					...TEST_MODELS.models,
+					...modelsWithLocalModel.models,
+				},
+			},
+			plugins: [
+				localSource({ State: ({ children }) => children(state({ modelIds: ["qwen"] })), prepare }),
+			],
+		});
+
+		await page.getByTestId("kilo-model-selector-trigger").click();
+		await page.getByTestId(`kilo-model-selector-rail-${LOCAL}`).click();
+		await page.getByRole("option", { name: /Qwen/ }).click();
+		await send("Switch while waiting");
+
+		await vi.waitFor(() => expect(prepare).toHaveBeenCalledOnce(), { timeout: 10_000 });
+		expect(host.server.requestsTo("POST", "/session/ses_new_1/prompt_async")).toHaveLength(0);
+
+		await page.getByTestId("kilo-model-selector-trigger").click();
+		await page.getByTestId("kilo-model-selector-rail-acme").click();
+		await page.getByRole("option", { name: /Deep Two/ }).click();
+
+		await vi.waitFor(
+			() => {
+				const sent = host.server.requestsTo("POST", "/session/ses_new_1/prompt_async");
+				expect(sent).toHaveLength(1);
+				expect(sent[0]?.body).toMatchObject({
+					model: { providerID: "acme", modelID: "deep-2" },
+				});
+			},
+			{ timeout: 10_000 },
+		);
+	});
+
+	it("renders composer-banner contributions and switches the active composer model via Composer.selectModel", async () => {
+		const web: PluginEntry = {
+			register(sdk) {
+				sdk.extensions.implement(ComposerBanner, "banner", {
+					Component: ({ workSessionId }) => (
+						<div data-qa-id="test-composer-banner">Banner for {workSessionId}</div>
+					),
+				});
+			},
+		};
+		const bannerPlugin = {
+			manifest: {
+				manifestVersion: 1 as const,
+				id: "test.banner",
+				displayName: "Test Banner",
+				version: "1.0.0",
+				requires: { "kilo.chat/composer-banner": "optional" as const },
+				contributes: {
+					extensions: { "kilo.chat/composer-banner": [{ id: "banner" }] },
+				},
+			},
+			web,
+		};
+		const host = await renderAgentPane({
+			models: {
+				...TEST_MODELS,
+				aiProviders: {
+					...TEST_MODELS.aiProviders,
+					...modelsWithLocalModel.aiProviders,
+				},
+				models: {
+					...TEST_MODELS.models,
+					...modelsWithLocalModel.models,
+				},
+			},
+			plugins: [
+				bannerPlugin,
+				localSource({ State: ({ children }) => children(state({ modelIds: ["qwen"] })) }),
+			],
+		});
+
+		await expect.element(page.getByTestId("test-composer-banner")).toBeVisible();
+
+		const composer = host.host.renderer.kernelSdk.domainObjects.get(Composer)!;
+		const result = await composer.methods.selectModel({
+			model: { aiProviderId: LOCAL, modelId: "qwen" },
+		});
+		expect(result).toEqual({ switched: true });
+		await expect.element(page.getByTestId("kilo-model-selector-trigger")).toHaveTextContent("Qwen");
+		expect(composer.getState().activeModel).toEqual({
+			aiProviderId: LOCAL,
+			modelId: "qwen",
+		});
+	});
+
+	it("surfaces downloadable catalog models in the Local rail and search, with sign-in notices and inline quantization selection", async () => {
+		const onSignInNotice = vi.fn();
+		const selectCatalogQuantization = vi.fn(
+			async (_catalogModelId: string, quantizationId: string) => ({
+				modelId: quantizationId === "q8_0" ? "llama3-8b-q8-0" : "llama3-8b-q4-k-m",
+			}),
+		);
+		await renderAgentPane({
+			models: {
+				...TEST_MODELS,
+				aiProviders: {
+					...TEST_MODELS.aiProviders,
+					...modelsWithLocalModel.aiProviders,
+				},
+				models: {
+					...TEST_MODELS.models,
+					...modelsWithLocalModel.models,
+				},
+			},
+			plugins: [
+				localSource({
+					State: ({ children }) =>
+						children(
+							state({
+								modelIds: ["qwen"],
+								catalogNotices: [
+									{
+										id: "anaconda",
+										title: "Sign in to Anaconda",
+										description: "Browse curated local models",
+										actionLabel: "Sign in",
+										onAction: onSignInNotice,
+									},
+								],
+								catalogModels: [
+									{
+										id: "nvidia:llama3-8b",
+										name: "Llama 3.1 8B",
+										subtitle: "Meta · 8B",
+										sourceTitle: "NVIDIA",
+										sourceIcon: "nvidia",
+										defaultQuantizationId: "q4_k_m",
+										quantizations: [
+											{
+												id: "q4_k_m",
+												label: "Q4_K_M",
+												sizeBytes: 4_900_000_000,
+												recommended: true,
+												targetModelId: "llama3-8b-q4-k-m",
+											},
+											{
+												id: "q8_0",
+												label: "Q8_0",
+												sizeBytes: 8_500_000_000,
+												targetModelId: "llama3-8b-q8-0",
+											},
+										],
+									},
+									{
+										id: "nvidia:qwen2-1.5b",
+										name: "Qwen2.5 1.5B",
+										subtitle: "Qwen · 1.5B",
+										sourceTitle: "NVIDIA",
+										sourceIcon: "nvidia",
+										defaultQuantizationId: "q4_k_m",
+										quantizations: [
+											{
+												id: "q4_k_m",
+												label: "Q4_K_M",
+												sizeBytes: 986_000_000,
+												recommended: true,
+												targetModelId: "qwen2-1.5b-q4-k-m",
+											},
+											{
+												id: "q8_0",
+												label: "Q8_0",
+												sizeBytes: 1_650_000_000,
+												targetModelId: "qwen2-1.5b-q8-0",
+											},
+										],
+									},
+								],
+							}),
+						),
+					selectCatalogQuantization,
+				}),
+			],
+		});
+
+		// Cross-provider search by catalog source ("nvidia") finds NVIDIA catalog models.
+		await page.getByTestId("kilo-model-selector-trigger").click();
+		await page.getByPlaceholder("Search models").fill("nvidia");
+		await expect
+			.element(page.getByTestId("kilo-model-section-available-to-download"))
+			.toBeVisible();
+		await expect
+			.element(page.getByTestId("kilo-model-catalog-option-nvidia:llama3-8b"))
+			.toBeVisible();
+
+		// Clear search and switch to Local rail: shows Downloaded, Sign-in notice, NVIDIA logo, and Available to download.
+		await page.getByPlaceholder("Search models").fill("");
+		await page.getByTestId(`kilo-model-selector-rail-${LOCAL}`).click();
+		await expect.element(page.getByTestId("kilo-model-section-downloaded")).toBeVisible();
+		await expect
+			.element(page.getByTestId("kilo-model-section-available-to-download"))
+			.toBeVisible();
+		await expect
+			.element(page.getByTestId("kilo-model-selector-catalog-notice-anaconda"))
+			.toBeVisible();
+		await expect
+			.element(page.getByTestId("kilo-model-catalog-source-icon-nvidia:llama3-8b"))
+			.toBeVisible();
+
+		// Dropdowns show only size (not quantization), have identical width, and show quantization on hover.
+		const llamaTrigger = page.getByTestId("kilo-model-catalog-quant-trigger-nvidia:llama3-8b");
+		const qwenTrigger = page.getByTestId("kilo-model-catalog-quant-trigger-nvidia:qwen2-1.5b");
+		await expect.element(llamaTrigger).toHaveTextContent("4.9 GB");
+		await expect.element(qwenTrigger).toHaveTextContent("986 MB");
+		expect(Math.round(llamaTrigger.element().getBoundingClientRect().width)).toBe(
+			Math.round(qwenTrigger.element().getBoundingClientRect().width),
+		);
+
+		await llamaTrigger.hover();
+		await expect
+			.element(page.getByTestId("kilo-model-catalog-quant-tooltip-nvidia:llama3-8b"))
+			.toHaveTextContent("Q4_K_M");
+
+		// Clicking the row directly starts downloading the default quantization and selects it.
+		await page.getByTestId("kilo-model-catalog-option-nvidia:llama3-8b").click();
+		await vi.waitFor(() =>
+			expect(selectCatalogQuantization).toHaveBeenCalledWith(
+				"nvidia:llama3-8b",
+				"q4_k_m",
+				expect.objectContaining({ workSessionId: expect.any(String) }),
+			),
+		);
+		await expect
+			.element(page.getByTestId("kilo-model-selector-trigger"))
+			.toHaveTextContent("Llama 3.1 8B (Q4_K_M)");
+
+		// Re-open picker and choose Q8_0 from the inline quantization dropdown.
+		await page.getByTestId("kilo-model-selector-trigger").click();
+		await page.getByTestId("kilo-model-catalog-quant-trigger-nvidia:llama3-8b").click();
+		await page.getByTestId("kilo-model-catalog-quant-nvidia:llama3-8b-q8_0").click();
+		await vi.waitFor(() =>
+			expect(selectCatalogQuantization).toHaveBeenCalledWith(
+				"nvidia:llama3-8b",
+				"q8_0",
+				expect.objectContaining({ workSessionId: expect.any(String) }),
+			),
+		);
+		await expect
+			.element(page.getByTestId("kilo-model-selector-trigger"))
+			.toHaveTextContent("Llama 3.1 8B (Q8_0)");
+	});
+
+	it("keeps saying it waits for the model when a queue held for it is paused", async () => {
+		const pendingModelId = "catalog:nvidia:qwen2-1.5b:q4_k_m";
+		const selectCatalogQuantization = vi.fn(async () => ({ modelId: pendingModelId }));
+		await renderAgentPane({
+			models: {
+				...TEST_MODELS,
+				aiProviders: {
+					...TEST_MODELS.aiProviders,
+					...modelsWithLocalModel.aiProviders,
+				},
+				models: {
+					...TEST_MODELS.models,
+					...modelsWithLocalModel.models,
+				},
+			},
+			plugins: [
+				localSource({
+					State: ({ children }) =>
+						children(
+							state({
+								modelIds: ["qwen"],
+								catalogModels: [
+									{
+										id: "nvidia:qwen2-1.5b",
+										name: "Qwen2.5 1.5B",
+										sourceTitle: "NVIDIA",
+										sourceIcon: "nvidia",
+										defaultQuantizationId: "q4_k_m",
+										quantizations: [
+											{
+												id: "q4_k_m",
+												label: "Q4_K_M",
+												sizeBytes: 986_000_000,
+												recommended: true,
+												targetModelId: pendingModelId,
+											},
+										],
+									},
+								],
+							}),
+						),
+					selectCatalogQuantization,
+					prepare: () => new Promise<never>(() => {}),
+				}),
+			],
+		});
+
+		await page.getByTestId("kilo-model-selector-trigger").click();
+		await page.getByTestId(`kilo-model-selector-rail-${LOCAL}`).click();
+		await page.getByTestId("kilo-model-catalog-option-nvidia:qwen2-1.5b").click();
+		await expect
+			.element(page.getByTestId("kilo-model-selector-trigger"))
+			.toHaveTextContent("Qwen2.5 1.5B (Q4_K_M)");
+
+		await send("Hello local");
+		const toggle = page.getByTestId("kilo-composer-queue-toggle");
+		await expect.element(toggle).toHaveTextContent("1 queued · Waiting for model");
+
+		// Pausing a held queue must not claim it is merely "Paused": nothing can be
+		// sent or resumed until a ready model is chosen, and the button says so.
+		await page.getByTestId("kilo-composer-queue-pause").click();
+		await expect.element(toggle).toHaveTextContent("1 queued · Waiting for model");
+		await expect.element(page.getByTestId("kilo-composer-queue-paused")).not.toBeInTheDocument();
+		await expect
+			.element(page.getByRole("button", { name: "Choose a model to send these" }))
+			.toBeDisabled();
+	});
+
+	it("still offers a catalog model's uninstalled quantizations once another one is installed", async () => {
+		const selectCatalogQuantization = vi.fn(async () => ({ modelId: "llama3-8b-q8-0" }));
+		await renderAgentPane({
+			models: {
+				...TEST_MODELS,
+				aiProviders: {
+					...TEST_MODELS.aiProviders,
+					...modelsWithLocalModel.aiProviders,
+				},
+				models: {
+					...TEST_MODELS.models,
+					...modelsWithLocalModel.models,
+				},
+			},
+			plugins: [
+				localSource({
+					State: ({ children }) =>
+						children(
+							state({
+								modelIds: ["qwen"],
+								catalogModels: [
+									{
+										id: "nvidia:llama3-8b",
+										name: "Llama 3.1 8B",
+										sourceTitle: "NVIDIA",
+										sourceIcon: "nvidia",
+										defaultQuantizationId: "q4_k_m",
+										quantizations: [
+											{
+												id: "q4_k_m",
+												label: "Q4_K_M",
+												sizeBytes: 4_900_000_000,
+												recommended: true,
+												targetModelId: "llama3-8b-q4-k-m",
+												installedModelId: "llama3-8b-q4-k-m",
+												pendingModelId: "catalog:nvidia:llama3-8b:q4_k_m",
+											},
+											{
+												id: "q8_0",
+												label: "Q8_0",
+												sizeBytes: 8_500_000_000,
+												targetModelId: "llama3-8b-q8-0",
+											},
+										],
+									},
+								],
+							}),
+						),
+					selectCatalogQuantization,
+				}),
+			],
+		});
+
+		await page.getByTestId("kilo-model-selector-trigger").click();
+		await page.getByTestId(`kilo-model-selector-rail-${LOCAL}`).click();
+		const row = page.getByTestId("kilo-model-catalog-option-nvidia:llama3-8b");
+		await expect.element(row).toBeVisible();
+		// The installed size is gone from the row; the remaining one is what it offers.
+		await expect
+			.element(page.getByTestId("kilo-model-catalog-quant-badge-nvidia:llama3-8b"))
+			.toHaveTextContent("8.5 GB");
+
+		await row.click();
+		await vi.waitFor(() =>
+			expect(selectCatalogQuantization).toHaveBeenCalledWith(
+				"nvidia:llama3-8b",
+				"q8_0",
+				expect.objectContaining({ workSessionId: expect.any(String) }),
+			),
+		);
+	});
+
+	it("shows the Local rail even when zero local models are installed yet", async () => {
+		const onSignInNotice = vi.fn();
+		await renderAgentPane({
+			models: TEST_MODELS,
+			plugins: [
+				localSource({
+					State: ({ children }) =>
+						children(
+							state({
+								modelIds: [],
+								catalogNotices: [
+									{
+										id: "anaconda",
+										title: "Sign in to Anaconda",
+										description: "Browse curated local models",
+										actionLabel: "Sign in",
+										onAction: onSignInNotice,
+									},
+								],
+							}),
+						),
+				}),
+			],
+		});
+
+		await page.getByTestId("kilo-model-selector-trigger").click();
+		await page.getByTestId(`kilo-model-selector-rail-${LOCAL}`).click();
+		await page.getByTestId("kilo-model-selector-catalog-notice-anaconda").click();
+		expect(onSignInNotice).toHaveBeenCalledOnce();
+	});
+
+	it("sends a prompt queued for a downloading model on that model once it's installed, keeping it selected", async () => {
+		await page.viewport(1200, 800);
+		const PENDING = "catalog:nvidia:lfm3:q4_k_m";
+		const INSTALLED = "lfm3-installed";
+		let installed = false;
+		const listeners = new Set<() => void>();
+		const finished = deferred();
+		const quantization = () =>
+			installed
+				? { targetModelId: INSTALLED, installedModelId: INSTALLED, pendingModelId: PENDING }
+				: { targetModelId: PENDING };
+		const prepare = vi.fn(async (modelId: string) => {
+			if (modelId !== PENDING) return;
+			await finished.promise;
+			return { modelId: INSTALLED };
+		});
+		const host = await renderAgentPane({
+			plugins: [
+				localSource({
+					State: ({ children }) => {
+						useSyncExternalStore(
+							(listener) => {
+								listeners.add(listener);
+								return () => listeners.delete(listener);
+							},
+							() => installed,
+						);
+						return children(
+							state({
+								modelIds: installed ? [INSTALLED] : [],
+								catalogModels: [
+									{
+										id: "nvidia:lfm3",
+										name: "LFM3-1.7B",
+										defaultQuantizationId: "q4_k_m",
+										quantizations: [
+											{
+												id: "q4_k_m",
+												label: "Q4_K_M",
+												sizeBytes: 1_000_000_000,
+												...quantization(),
+											},
+										],
+									},
+								],
+							}),
+						);
+					},
+					selectCatalogQuantization: async () => ({ modelId: PENDING }),
+					prepare,
+				}),
+			],
+		});
+
+		await page.getByTestId("kilo-model-selector-trigger").click();
+		await page.getByTestId(`kilo-model-selector-rail-${LOCAL}`).click();
+		await page.getByTestId("kilo-model-catalog-option-nvidia:lfm3").click();
+		await send("Hey");
+		await expect.element(page.getByTestId("kilo-composer-queue")).toBeVisible();
+
+		// The download finishes: Kilo lists the installed model and the source reports it.
+		const lfm3: ModelInfo = { ...qwen, modelId: INSTALLED, name: "LFM3-1.7B (Q4_K_M)" };
+		const models = host.core.models();
+		models.setState({
+			...models.state,
+			aiProviders: { ...models.state.aiProviders, ...modelsWithLocalModel.aiProviders },
+			models: { ...models.state.models, [modelKey(lfm3)]: lfm3 },
+		});
+		installed = true;
+		for (const listener of listeners) listener();
+		// Kilo lists it before its weights finish loading: the pick must hold meanwhile.
+		const composer = host.host.renderer.kernelSdk.domainObjects.get(Composer)!;
+		await vi.waitFor(() =>
+			expect(composer.getState().activeModel).toEqual({ aiProviderId: LOCAL, modelId: INSTALLED }),
+		);
+		expect(host.server.requestsTo("POST", "/session/ses_new_1/prompt_async")).toHaveLength(0);
+		finished.resolve();
+
+		await vi.waitFor(() => {
+			const sent = host.server.requestsTo("POST", "/session/ses_new_1/prompt_async");
+			expect(sent).toHaveLength(1);
+			expect(sent[0]?.body).toMatchObject({ model: { providerID: LOCAL, modelID: INSTALLED } });
+		});
+		await expect
+			.element(page.getByTestId("kilo-model-selector-trigger"))
+			.toHaveTextContent("LFM3-1.7B (Q4_K_M)");
 	});
 });

@@ -88,6 +88,12 @@ describe("kilo.local-inference manifest", () => {
 		expect(contributions("kilo.shell/status-bar-item")).toEqual([
 			expect.objectContaining({ id: MODEL_LOADING_STATUS_ITEM, kind: "view" }),
 		]);
+		expect(contributions("kilo.chat/composer-banner")).toEqual([
+			expect.objectContaining({ id: "download-progress" }),
+		]);
+		expect(contributions("kilo.chat/transcript-item")).toEqual([
+			expect.objectContaining({ id: "chat-downloads" }),
+		]);
 		expect(contributions("kernel/flag")).toEqual([
 			expect.objectContaining({ id: MODEL_CATALOG_FLAG, default: false }),
 		]);

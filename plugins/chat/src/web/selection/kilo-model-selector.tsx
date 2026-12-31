@@ -8,6 +8,7 @@ import {
 	ChevronDownIcon,
 	ChevronUpIcon,
 	CopyIcon,
+	DownloadIcon,
 	InfoIcon,
 	ListFilterIcon,
 	PlusIcon,
@@ -16,6 +17,7 @@ import {
 	ServerIcon,
 } from "lucide-react";
 import {
+	useContext,
 	useEffect,
 	useLayoutEffect,
 	useRef,
@@ -52,6 +54,7 @@ import {
 	EmptyMedia,
 	EmptyTitle,
 } from "@kilo-desktop/ui/components/empty";
+import { Spinner } from "@kilo-desktop/ui/components/spinner";
 import { Skeleton } from "@kilo-desktop/ui/components/skeleton";
 import {
 	Popover,
@@ -62,6 +65,7 @@ import {
 	PopoverTrigger,
 } from "@kilo-desktop/ui/components/popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@kilo-desktop/ui/components/tooltip";
+import { toast } from "@kilo-desktop/ui/components/sonner";
 import { CommandItem } from "@kilo-desktop/ui/components/command";
 import { cn } from "@kilo-desktop/ui/lib/utils";
 import { KernelOs } from "@kilo-desktop/kernel";
@@ -72,10 +76,19 @@ import type {
 	ComposerActionPopoverProps,
 	ComposerActionStateProps,
 	ComposerActionTrigger,
+	ComposerContext,
+	ModelSourceCatalogBadge,
+	ModelSourceCatalogModel,
+	ModelSourceCatalogNotice,
 } from "../../contracts";
+import { ComposerContextContext } from "../composer/composer-actions";
 import { useShellCopyText } from "../thread/use-shell-copy-text";
 import { KILO_PROVIDER_ID, TINKER_PROVIDER_ID } from "./provider-ids";
-import { isChatOnlyModel, useChatModelSelection } from "./ChatModelSelectionContext";
+import {
+	isChatOnlyModel,
+	useChatModelSelection,
+	type ActiveModelSource,
+} from "./ChatModelSelectionContext";
 import {
 	isKiloGatewayProvider,
 	modelRefToId,
@@ -171,6 +184,16 @@ function isListNavigationKey(key: string): key is ListNavigationKey {
 	return key === "ArrowUp" || key === "ArrowDown" || key === "Home" || key === "End";
 }
 
+type DownloadableCatalogItem = {
+	id: string;
+	name: string;
+	description: string;
+	keywords: string[];
+	providerID: string;
+	providerName: string;
+	entry: ModelSourceCatalogModel;
+};
+
 type CatalogModelSection = {
 	id: string;
 	label: string;
@@ -179,7 +202,53 @@ type CatalogModelSection = {
 
 type CatalogListEntry =
 	| { kind: "section"; id: string; label: string }
-	| { kind: "model"; model: KiloCatalogModel };
+	| { kind: "model"; model: KiloCatalogModel }
+	| { kind: "downloadable"; item: DownloadableCatalogItem };
+
+function buildDownloadableCatalogItems(
+	source: ActiveModelSource | undefined,
+): readonly DownloadableCatalogItem[] {
+	if (!source?.catalogModels?.length) return [];
+	const items: DownloadableCatalogItem[] = [];
+	for (const entry of source.catalogModels) {
+		// Installing one quantization must not take the model's other sizes out of the
+		// picker: offer only the ones that aren't installed here, and drop the model
+		// once every one of them is.
+		const quantizations = entry.quantizations.filter((quant) => !quant.installedModelId);
+		if (quantizations.length === 0) continue;
+		const defaultQuantizationId = quantizations.some(
+			(quant) => quant.id === entry.defaultQuantizationId,
+		)
+			? entry.defaultQuantizationId
+			: quantizations[0]!.id;
+		items.push({
+			id: `catalog:${source.providerId}:${entry.id}`,
+			name: entry.name,
+			description: entry.description ?? source.title,
+			keywords: [
+				source.title,
+				source.providerId,
+				entry.name,
+				...(entry.sourceTitle ? [entry.sourceTitle] : []),
+				...(entry.sourceIcon ? [entry.sourceIcon] : []),
+				...(entry.subtitle ? [entry.subtitle] : []),
+				...quantizations.map((quant) => quant.label),
+			],
+			providerID: source.providerId,
+			providerName: source.title,
+			entry: { ...entry, quantizations, defaultQuantizationId },
+		});
+	}
+	return items;
+}
+
+function formatCatalogBytes(bytes: number): string {
+	if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
+	const gb = bytes / 1_000_000_000;
+	if (gb >= 1) return `${gb >= 10 ? gb.toFixed(0) : gb.toFixed(1)} GB`;
+	const mb = bytes / 1_000_000;
+	return `${Math.max(1, Math.round(mb))} MB`;
+}
 
 function isKiloAutoModel(model: KiloCatalogModel): boolean {
 	return (
@@ -645,12 +714,13 @@ function useCatalogView(
 	const kiloRailSelected = providers.some(
 		(provider) => provider.id === activeRail && isKiloGatewayProvider(provider),
 	);
-	const models = catalog?.models ?? NO_MODELS;
+	const allModels = catalog?.models ?? NO_MODELS;
+	const installedModels = allModels.filter((entry) => !entry.uninstalled);
 	const isSearching = searchQuery.trim().length > 0;
-	const gatewayPublishers = gatewayPublisherOptions(models);
+	const gatewayPublishers = gatewayPublisherOptions(installedModels);
 	const activePublishers = selectedPublisherIds(gatewayPublishers, view.selectedPublishers);
 	const hasGatewayFilters = selectedCosts.size > 0 || activePublishers.size > 0;
-	const visibleModels = filterVisibleModels(models, {
+	const visibleModels = filterVisibleModels(installedModels, {
 		activeRail,
 		activePublishers,
 		favoriteIds,
@@ -659,6 +729,17 @@ function useCatalogView(
 		searchQuery,
 		selectedCosts,
 	});
+	const sourceRailSelected = sourceProviderId !== undefined && activeRail === sourceProviderId;
+	const allDownloadableItems = buildDownloadableCatalogItems(modelSource);
+	const visibleDownloadableItems = isSearching
+		? filterModelsBySearchQuery(allDownloadableItems, searchQuery)
+		: sourceRailSelected
+			? allDownloadableItems
+			: [];
+	const sourceNotices: readonly ModelSourceCatalogNotice[] =
+		!isCatalogPending && !isSearching && sourceRailSelected
+			? (modelSource?.catalogNotices ?? [])
+			: [];
 	const modelSections = !isSearching
 		? kiloRailSelected && !hasGatewayFilters
 			? kiloGatewayModelSections(visibleModels)
@@ -667,18 +748,35 @@ function useCatalogView(
 				: undefined
 		: undefined;
 	const displayedModels = modelSections?.flatMap((section) => section.models) ?? visibleModels;
+	const sourceCatalogActive =
+		modelSource?.catalogModels !== undefined || (modelSource?.catalogNotices?.length ?? 0) > 0;
+	const listEntries = buildPickerListEntries({
+		displayedModels,
+		modelSections,
+		downloadableItems: visibleDownloadableItems,
+		sourceRailSelected: sourceRailSelected && !isSearching,
+		sourceCatalogActive,
+	});
 	const showSignInItem = view.needsSignIn && !isCatalogPending && !isSearching && kiloRailSelected;
-	const sourceRailSelected = sourceProviderId !== undefined && activeRail === sourceProviderId;
-	const catalogHasLocalModels = models.some((entry) => entry.providerID === sourceProviderId);
+	const catalogHasLocalModels =
+		installedModels.some((entry) => entry.providerID === sourceProviderId) ||
+		allDownloadableItems.length > 0;
 	const awaitingLocalCatalog =
 		sourceRailSelected &&
 		!catalogHasLocalModels &&
-		(modelSource?.pending === true || (modelSource?.hasModels === true && isCatalogFetching));
+		(modelSource?.pending === true ||
+			modelSource?.catalogLoading === true ||
+			(modelSource?.hasModels === true && isCatalogFetching));
 	const showLocalModelLoading =
 		(!catalogHasLocalModels &&
 			(view.isStartingLocalProvider || (sourceRailSelected && view.localServerStarting))) ||
 		awaitingLocalCatalog;
 	const selectedId = model ? modelRefToId(model) : undefined;
+	const itemIds = [
+		...sourceNotices.map((notice) => `catalog-notice:${notice.id}`),
+		...displayedModels.map((entry) => entry.id),
+		...visibleDownloadableItems.map((item) => item.id),
+	];
 	return {
 		favoriteIds,
 		toggleFavorite,
@@ -689,8 +787,10 @@ function useCatalogView(
 		gatewayPublishers,
 		activePublishers,
 		hasGatewayFilters,
-		modelSections,
+		listEntries,
 		displayedModels,
+		visibleDownloadableItems,
+		sourceNotices,
 		showModelProviderIcons: isSearching || activeRail === "favorites" || activeRail === undefined,
 		showSignInItem,
 		showLocalModelLoading,
@@ -702,13 +802,11 @@ function useCatalogView(
 			!catalogHasLocalModels,
 		showLocalModelActions:
 			!isCatalogPending && !showLocalModelLoading && !isSearching && sourceRailSelected,
-		navIds: showSignInItem
-			? [SIGN_IN_ITEM_ID, ...displayedModels.map((entry) => entry.id)]
-			: displayedModels.map((entry) => entry.id),
+		navIds: showSignInItem ? [SIGN_IN_ITEM_ID, ...itemIds] : itemIds,
 		selectedId,
 		// ModelSelectorValue reads `selectedModel.icon` for the trigger — attach an icon
 		// only for the selected row so we don't rebuild JSX for the whole catalog.
-		modelsForSelector: selectorModels(models, selectedId, {
+		modelsForSelector: selectorModels(allModels, selectedId, {
 			pendingModel: isCatalogPending ? model : undefined,
 			name,
 			effort,
@@ -718,10 +816,19 @@ function useCatalogView(
 	};
 }
 
+const FALLBACK_COMPOSER_CONTEXT: ComposerContext = {
+	workSessionId: null,
+	chatId: null,
+	directory: null,
+	workspaceId: null,
+	workspaceFolders: [],
+};
+
 export const KiloModelSelectorContent: FC<Pick<ComposerActionPopoverProps, "open" | "close">> = ({
 	open,
 	close,
 }) => {
+	const composerContext = useContext(ComposerContextContext) ?? FALLBACK_COMPOSER_CONTEXT;
 	const navigation = useDomainObject(Navigation);
 	const { needsSignIn, signIn } = useKiloSignIn();
 	const selection = useChatModelSelection();
@@ -770,8 +877,10 @@ export const KiloModelSelectorContent: FC<Pick<ComposerActionPopoverProps, "open
 		gatewayPublishers,
 		activePublishers,
 		hasGatewayFilters,
-		modelSections,
+		listEntries,
 		displayedModels,
+		visibleDownloadableItems,
+		sourceNotices,
 		showModelProviderIcons,
 		showSignInItem,
 		showLocalModelLoading,
@@ -825,7 +934,15 @@ export const KiloModelSelectorContent: FC<Pick<ComposerActionPopoverProps, "open
 	const commandValue =
 		highlightId && navIds.includes(highlightId)
 			? highlightId
-			: (displayedModels.find((entry) => entry.id === selectedId)?.id ?? navIds[0]);
+			: (displayedModels.find((entry) => entry.id === selectedId)?.id ??
+				visibleDownloadableItems.find((item) =>
+					item.entry.quantizations.some(
+						(quant) =>
+							modelRefToId({ providerID: item.providerID, modelID: quant.targetModelId }) ===
+							selectedId,
+					),
+				)?.id ??
+				navIds[0]);
 
 	return (
 		<ModelSelectorRoot
@@ -948,14 +1065,54 @@ export const KiloModelSelectorContent: FC<Pick<ComposerActionPopoverProps, "open
 								<ModelListSkeleton />
 							</>
 						) : (
-							<VirtualizedCatalogList
-								models={displayedModels}
+							<VirtualizedCatalogRows
+								listEntries={listEntries}
+								hasItems={
+									displayedModels.length > 0 ||
+									visibleDownloadableItems.length > 0 ||
+									sourceNotices.length > 0
+								}
 								currentModelId={selectedId}
-								{...(modelSections ? { sections: modelSections } : {})}
 								favoriteIds={favoriteIds}
 								showProviderIcons={showModelProviderIcons}
 								showSignInItem={showSignInItem}
 								onSignIn={signIn}
+								sourceNotices={sourceNotices}
+								sourceModelBadges={modelSource?.modelBadges}
+								sourceProviderId={sourceProviderId}
+								onSelectCatalogQuantization={async (item, quantizationId) => {
+									const quant =
+										item.entry.quantizations.find((candidate) => candidate.id === quantizationId) ??
+										item.entry.quantizations[0];
+									if (!quant) return;
+									const previousModel = selection.model;
+									const initialRef = {
+										providerID: item.providerID,
+										modelID: quant.targetModelId,
+									};
+									setModel(initialRef);
+									setRailSelection(item.providerID);
+									close();
+									if (modelSource?.selectCatalogQuantization) {
+										try {
+											const selected = await modelSource.selectCatalogQuantization(
+												item.entry.id,
+												quant.id,
+												composerContext,
+											);
+											if (selected.modelId !== quant.targetModelId) {
+												setModel({ providerID: item.providerID, modelID: selected.modelId });
+											}
+										} catch (error) {
+											if (previousModel) setModel(previousModel);
+											toast.error(
+												error instanceof Error
+													? error.message
+													: "Could not start the model download.",
+											);
+										}
+									}
+								}}
 								emptyContent={
 									showLocalModelEmptyState ? (
 										<LocalModelServerEmptyState onAddModel={openLocalModelServerSettings} />
@@ -1198,13 +1355,44 @@ const ModelListSkeleton: FC = () => {
 	);
 };
 
+function SourceCatalogNoticeItem({ notice }: { notice: ModelSourceCatalogNotice }) {
+	const { setOpen } = useModelSelectorContext();
+	return (
+		<CommandItem
+			ref={suppressCmdkScrollIntoView}
+			value={`catalog-notice:${notice.id}`}
+			keywords={[notice.title, notice.description]}
+			disabled={notice.busy === true}
+			data-qa-id={`kilo-model-selector-catalog-notice-${notice.id}`}
+			onSelect={() => {
+				setOpen(false);
+				notice.onAction();
+			}}
+			className="group/model-item items-start gap-2 rounded-md py-1 ps-1.5 pe-1.5 [&>svg:last-child]:hidden"
+		>
+			<span className="flex min-w-0 flex-1 flex-col">
+				<span className="truncate font-medium">{notice.title}</span>
+				<span className="text-muted-foreground truncate text-xs">{notice.description}</span>
+			</span>
+			<span className="text-muted-foreground mt-0.5 flex shrink-0 items-center gap-1 text-xs font-medium">
+				<span>{notice.actionLabel}</span>
+				<ArrowRightIcon className="size-3.5" />
+			</span>
+		</CommandItem>
+	);
+}
+
 interface CatalogListProps {
-	models: readonly KiloCatalogModel[];
+	hasItems: boolean;
 	currentModelId: string | undefined;
 	favoriteIds: ReadonlySet<string>;
 	showProviderIcons: boolean;
 	showSignInItem: boolean;
 	onSignIn: () => void;
+	sourceNotices: readonly ModelSourceCatalogNotice[];
+	sourceModelBadges: Readonly<Record<string, ModelSourceCatalogBadge>> | undefined;
+	sourceProviderId: string | undefined;
+	onSelectCatalogQuantization: (item: DownloadableCatalogItem, quantizationId: string) => void;
 	emptyContent: ReactNode;
 	scrollToHighlightedRef: MutableRefObject<(id: string) => void>;
 	isListScrollingRef: MutableRefObject<boolean>;
@@ -1223,23 +1411,58 @@ function catalogListEntries(
 		: models.map((model) => ({ kind: "model", model }));
 }
 
-/** The catalog's rows, with section headings when it has sections. */
-const VirtualizedCatalogList: FC<
-	CatalogListProps & { sections?: readonly CatalogModelSection[] | undefined }
-> = ({ sections, ...props }) => (
-	<VirtualizedCatalogRows {...props} listEntries={catalogListEntries(props.models, sections)} />
-);
+function buildPickerListEntries({
+	displayedModels,
+	modelSections,
+	downloadableItems,
+	sourceRailSelected,
+	sourceCatalogActive,
+}: {
+	readonly displayedModels: readonly KiloCatalogModel[];
+	readonly modelSections: readonly CatalogModelSection[] | undefined;
+	readonly downloadableItems: readonly DownloadableCatalogItem[];
+	readonly sourceRailSelected: boolean;
+	readonly sourceCatalogActive: boolean;
+}): readonly CatalogListEntry[] {
+	if (sourceRailSelected && sourceCatalogActive) {
+		const entries: CatalogListEntry[] = [];
+		if (displayedModels.length > 0) {
+			entries.push({ kind: "section", id: "downloaded", label: "Downloaded" });
+			for (const model of displayedModels) entries.push({ kind: "model", model });
+		}
+		if (downloadableItems.length > 0) {
+			entries.push({
+				kind: "section",
+				id: "available-to-download",
+				label: "Available to download",
+			});
+			for (const item of downloadableItems) entries.push({ kind: "downloadable", item });
+		}
+		return entries;
+	}
+	const base = catalogListEntries(displayedModels, modelSections);
+	if (downloadableItems.length === 0) return base;
+	return [
+		...base,
+		{ kind: "section", id: "available-to-download", label: "Available to download" },
+		...downloadableItems.map((item): CatalogListEntry => ({ kind: "downloadable", item })),
+	];
+}
 
 const VirtualizedCatalogRows: FC<
 	CatalogListProps & { listEntries: readonly CatalogListEntry[] }
 > = ({
-	models,
+	hasItems,
 	listEntries,
 	currentModelId,
 	favoriteIds,
 	showProviderIcons,
 	showSignInItem,
 	onSignIn,
+	sourceNotices,
+	sourceModelBadges,
+	sourceProviderId,
+	onSelectCatalogQuantization,
 	emptyContent,
 	scrollToHighlightedRef,
 	isListScrollingRef,
@@ -1256,6 +1479,9 @@ const VirtualizedCatalogRows: FC<
 		estimateSize: (index) => {
 			const entry = listEntries[index];
 			if (entry?.kind === "section") return index === 0 ? 24 : 28;
+			if (entry?.kind === "downloadable") {
+				return entry.item.entry.subtitle ? MODEL_ROW_WITH_COST_ESTIMATE_PX : MODEL_ROW_ESTIMATE_PX;
+			}
 			return entry && showsCostIndicator(entry.model)
 				? MODEL_ROW_WITH_COST_ESTIMATE_PX
 				: MODEL_ROW_ESTIMATE_PX;
@@ -1264,7 +1490,9 @@ const VirtualizedCatalogRows: FC<
 		getItemKey: (index) => {
 			const entry = listEntries[index];
 			if (!entry) return index;
-			return entry.kind === "section" ? `section:${entry.id}` : entry.model.id;
+			if (entry.kind === "section") return `section:${entry.id}`;
+			if (entry.kind === "downloadable") return entry.item.id;
+			return entry.model.id;
 		},
 		onChange: (instance) => {
 			isListScrollingRef.current = instance.isScrolling;
@@ -1274,12 +1502,14 @@ const VirtualizedCatalogRows: FC<
 	// Only keyboard handlers call this, after commit, so the committed rows are the ones to scroll.
 	useLayoutEffect(() => {
 		scrollToHighlightedRef.current = (id) => {
-			if (id === SIGN_IN_ITEM_ID) {
+			if (id === SIGN_IN_ITEM_ID || id.startsWith("catalog-notice:")) {
 				listRef.current?.scrollTo({ top: 0 });
 				return;
 			}
 			const index = listEntries.findIndex(
-				(entry) => entry.kind === "model" && entry.model.id === id,
+				(entry) =>
+					(entry.kind === "model" && entry.model.id === id) ||
+					(entry.kind === "downloadable" && entry.item.id === id),
 			);
 			if (index >= 0) {
 				virtualizer.scrollToIndex(index, { align: "auto" });
@@ -1295,7 +1525,7 @@ const VirtualizedCatalogRows: FC<
 			showScrollbar
 			className={cn(
 				"scroll-fade-y min-h-0 flex-1 px-1 py-1",
-				models.length === 0 && "[&_[cmdk-list-sizer]]:h-full",
+				!hasItems && "[&_[cmdk-list-sizer]]:h-full",
 			)}
 			data-qa-id="kilo-model-selector-list"
 			onScroll={() => {
@@ -1303,12 +1533,17 @@ const VirtualizedCatalogRows: FC<
 			}}
 		>
 			{showSignInItem ? <GatewaySignInItem onSignIn={onSignIn} /> : null}
-			{models.length === 0 ? (
+			{sourceNotices.map((notice) => (
+				<SourceCatalogNoticeItem key={notice.id} notice={notice} />
+			))}
+			{!hasItems ? (
 				<ModelSelectorEmpty className="flex h-full items-center justify-center p-0">
 					{emptyContent}
 				</ModelSelectorEmpty>
+			) : listEntries.length === 0 && emptyContent ? (
+				<div className="flex items-center justify-center py-4">{emptyContent}</div>
 			) : null}
-			{models.length > 0 ? (
+			{listEntries.length > 0 ? (
 				<div
 					className="relative w-full"
 					style={{ height: virtualizer.getTotalSize() }}
@@ -1341,7 +1576,32 @@ const VirtualizedCatalogRows: FC<
 								</div>
 							);
 						}
+						if (entry.kind === "downloadable") {
+							return (
+								<div
+									key={entry.item.id}
+									data-index={virtualRow.index}
+									ref={virtualizer.measureElement}
+									className="absolute top-0 left-0 w-full"
+									style={{ transform: `translateY(${virtualRow.start}px)` }}
+								>
+									<DownloadableCatalogModelItem
+										item={entry.item}
+										currentModelId={currentModelId}
+										showProviderIcon={showProviderIcons}
+										tooltipsDisabled={virtualizer.isScrolling}
+										onSelectQuantization={(quantizationId) => {
+											onSelectCatalogQuantization(entry.item, quantizationId);
+										}}
+									/>
+								</div>
+							);
+						}
 						const model = entry.model;
+						const sourceBadge =
+							model.providerID === sourceProviderId
+								? sourceModelBadges?.[model.modelID]
+								: undefined;
 						return (
 							<div
 								key={model.id}
@@ -1355,6 +1615,7 @@ const VirtualizedCatalogRows: FC<
 									isCurrent={model.id === currentModelId}
 									isFavorite={favoriteIds.has(model.id)}
 									showProviderIcon={showProviderIcons}
+									sourceBadge={sourceBadge}
 									tooltipsDisabled={virtualizer.isScrolling}
 									onToggleFavorite={() => {
 										onToggleFavorite(model);
@@ -1366,6 +1627,205 @@ const VirtualizedCatalogRows: FC<
 				</div>
 			) : null}
 		</ModelSelectorList>
+	);
+};
+
+const CATALOG_SIZE_PILL_CLASS =
+	"bg-foreground/6 text-muted-foreground inline-flex h-5 w-[5.5rem] shrink-0 items-center justify-between gap-1 rounded-md px-1.5 text-[11px] font-normal tabular-nums";
+
+const DownloadableCatalogModelItem: FC<{
+	item: DownloadableCatalogItem;
+	currentModelId: string | undefined;
+	showProviderIcon: boolean;
+	tooltipsDisabled: boolean;
+	onSelectQuantization: (quantizationId: string) => void;
+}> = ({ item, currentModelId, showProviderIcon, tooltipsDisabled, onSelectQuantization }) => {
+	const [quantMenuOpen, setQuantMenuOpen] = useState(false);
+	const { entry, providerID, providerName } = item;
+	const selectedQuant = entry.quantizations.find(
+		(quant) => modelRefToId({ providerID, modelID: quant.targetModelId }) === currentModelId,
+	);
+	const downloadingQuant = entry.quantizations.find((quant) => Boolean(quant.download));
+	const defaultQuant =
+		entry.quantizations.find((quant) => quant.id === entry.defaultQuantizationId) ??
+		entry.quantizations[0]!;
+	const activeQuant = selectedQuant ?? downloadingQuant ?? defaultQuant;
+	const isCurrent = Boolean(selectedQuant);
+	const download = activeQuant.download ?? downloadingQuant?.download;
+	const percent =
+		download && download.totalBytes && download.totalBytes > 0
+			? Math.min(100, Math.round((download.downloadedBytes / download.totalBytes) * 100))
+			: null;
+	const downloadLabel = download
+		? download.phase === "verifying"
+			? "Verifying…"
+			: percent !== null
+				? `${percent}%`
+				: "Downloading…"
+		: formatCatalogBytes(activeQuant.sizeBytes);
+	const sourceIconId =
+		entry.sourceIcon ?? entry.sourceTitle ?? (showProviderIcon ? providerID : undefined);
+	const sourceLabel = entry.sourceTitle ?? providerName;
+
+	return (
+		<CommandItem
+			ref={suppressCmdkScrollIntoView}
+			value={item.id}
+			keywords={item.keywords}
+			data-current={isCurrent || undefined}
+			data-needs-download="1"
+			data-qa-id={`kilo-model-catalog-option-${entry.id}`}
+			onSelect={() => {
+				onSelectQuantization(activeQuant.id);
+			}}
+			className="group/model-item flex items-center gap-2 rounded-md py-1 ps-1.5 pe-1.5 [&>svg:last-child]:hidden"
+		>
+			{sourceIconId ? (
+				<Tooltip disabled={tooltipsDisabled || !entry.sourceTitle}>
+					<TooltipTrigger
+						render={
+							<span
+								className={cn(
+									"flex h-5 shrink-0 items-center [&_svg]:size-3.5",
+									entry.subtitle && "self-start",
+								)}
+								data-qa-id={`kilo-model-catalog-source-icon-${entry.id}`}
+							/>
+						}
+					>
+						<ProviderIcon
+							provider={sourceIconId}
+							variant="color"
+							size={14}
+							fallbackLabel={sourceLabel}
+							{...(entry.sourceTitle ? { title: entry.sourceTitle } : {})}
+						/>
+					</TooltipTrigger>
+					{entry.sourceTitle ? (
+						<TooltipContent side="left">{entry.sourceTitle}</TooltipContent>
+					) : null}
+				</Tooltip>
+			) : null}
+			<span className="flex min-w-0 flex-1 flex-col gap-0.5 pr-2">
+				<span className="flex min-w-0 items-center gap-1.5">
+					<span className="min-w-0 truncate text-sm leading-5 font-normal">{entry.name}</span>
+					{isCurrent ? (
+						<span className="text-primary-ink inline-flex shrink-0 items-center">
+							<CheckIcon className="size-3.5" aria-hidden="true" />
+							<span className="sr-only">Current model</span>
+						</span>
+					) : null}
+				</span>
+				{entry.subtitle ? (
+					<span className="text-muted-foreground min-w-0 truncate text-xs leading-4">
+						{entry.subtitle}
+					</span>
+				) : null}
+			</span>
+			<span className="flex shrink-0 items-center gap-1">
+				<Tooltip disabled={tooltipsDisabled || quantMenuOpen}>
+					<TooltipTrigger render={<span className="inline-flex shrink-0" />}>
+						{entry.quantizations.length > 1 ? (
+							<DropdownMenu open={quantMenuOpen} onOpenChange={setQuantMenuOpen}>
+								<DropdownMenuTrigger
+									render={
+										<Button
+											type="button"
+											variant="ghost"
+											size="xs"
+											aria-label={`Choose quantization for ${entry.name}`}
+											data-qa-id={`kilo-model-catalog-quant-trigger-${entry.id}`}
+											className={cn(
+												CATALOG_SIZE_PILL_CLASS,
+												"hover:bg-foreground/10 hover:text-foreground",
+											)}
+											onClick={(event: MouseEvent<HTMLButtonElement>) => {
+												event.stopPropagation();
+											}}
+											onPointerDown={(event: PointerEvent<HTMLButtonElement>) => {
+												event.stopPropagation();
+											}}
+											onKeyDown={(event: KeyboardEvent<HTMLButtonElement>) => {
+												if (isListNavigationKey(event.key)) return;
+												event.stopPropagation();
+											}}
+										/>
+									}
+								>
+									<span className="flex min-w-0 items-center gap-1">
+										{download ? (
+											<Spinner className="size-3 shrink-0" />
+										) : (
+											<DownloadIcon className="size-3 shrink-0" aria-hidden="true" />
+										)}
+										<span
+											className="truncate"
+											data-qa-id={download ? `kilo-model-catalog-progress-${entry.id}` : undefined}
+										>
+											{downloadLabel}
+										</span>
+									</span>
+									<ChevronDownIcon className="size-3 shrink-0 opacity-60" aria-hidden="true" />
+								</DropdownMenuTrigger>
+								<DropdownMenuContent
+									align="end"
+									side="bottom"
+									data-qa-id={`kilo-model-catalog-quant-menu-${entry.id}`}
+									onKeyDown={(event) => event.stopPropagation()}
+								>
+									<DropdownMenuGroup>
+										{entry.quantizations.map((quant) => (
+											<DropdownMenuItem
+												key={quant.id}
+												data-qa-id={`kilo-model-catalog-quant-${entry.id}-${quant.id}`}
+												onClick={(event) => {
+													event.stopPropagation();
+													onSelectQuantization(quant.id);
+												}}
+											>
+												<span className="flex min-w-0 flex-1 items-center gap-2">
+													<span className="font-medium">{quant.label}</span>
+													{quant.recommended ? (
+														<Badge variant="secondary" className="h-4 px-1 text-[10px]">
+															Recommended
+														</Badge>
+													) : null}
+													<span className="text-muted-foreground ml-auto pl-3 text-xs tabular-nums">
+														{formatCatalogBytes(quant.sizeBytes)}
+													</span>
+												</span>
+											</DropdownMenuItem>
+										))}
+									</DropdownMenuGroup>
+								</DropdownMenuContent>
+							</DropdownMenu>
+						) : (
+							<span
+								data-qa-id={
+									download
+										? `kilo-model-catalog-progress-${entry.id}`
+										: `kilo-model-catalog-quant-badge-${entry.id}`
+								}
+								className={CATALOG_SIZE_PILL_CLASS}
+							>
+								<span className="flex min-w-0 items-center gap-1">
+									{download ? (
+										<Spinner className="size-3 shrink-0" />
+									) : (
+										<DownloadIcon className="size-3 shrink-0" aria-hidden="true" />
+									)}
+									<span className="truncate">{downloadLabel}</span>
+								</span>
+								<span className="size-3 shrink-0" aria-hidden="true" />
+							</span>
+						)}
+					</TooltipTrigger>
+					<TooltipContent side="top" data-qa-id={`kilo-model-catalog-quant-tooltip-${entry.id}`}>
+						{activeQuant.label}
+					</TooltipContent>
+				</Tooltip>
+			</span>
+		</CommandItem>
 	);
 };
 
@@ -1666,9 +2126,26 @@ const CatalogModelItem: FC<{
 	isCurrent: boolean;
 	isFavorite: boolean;
 	showProviderIcon: boolean;
+	sourceBadge?: ModelSourceCatalogBadge | undefined;
 	tooltipsDisabled: boolean;
 	onToggleFavorite: () => void;
-}> = ({ model, isCurrent, isFavorite, showProviderIcon, tooltipsDisabled, onToggleFavorite }) => {
+}> = ({
+	model,
+	isCurrent,
+	isFavorite,
+	showProviderIcon,
+	sourceBadge,
+	tooltipsDisabled,
+	onToggleFavorite,
+}) => {
+	const iconProvider = sourceBadge
+		? (sourceBadge.icon ?? sourceBadge.title)
+		: showProviderIcon
+			? model.providerID
+			: undefined;
+	const iconFallbackLabel = sourceBadge
+		? sourceBadge.title
+		: (model.providerName ?? model.providerID);
 	return (
 		<ModelSelectorItem
 			model={model}
@@ -1679,7 +2156,7 @@ const CatalogModelItem: FC<{
 			data-qa-id={`kilo-model-option-${model.id}`}
 			ref={suppressCmdkScrollIntoView}
 		>
-			{showProviderIcon ? (
+			{iconProvider ? (
 				<span
 					className={cn(
 						"flex h-5 shrink-0 items-center [&_svg]:size-3.5",
@@ -1689,10 +2166,11 @@ const CatalogModelItem: FC<{
 					data-qa-id={`kilo-model-option-provider-${model.id}`}
 				>
 					<ProviderIcon
-						provider={model.providerID}
+						provider={iconProvider}
 						variant="color"
 						size={14}
-						fallbackLabel={model.providerName ?? model.providerID}
+						fallbackLabel={iconFallbackLabel}
+						{...(sourceBadge ? { title: sourceBadge.title } : {})}
 					/>
 				</span>
 			) : null}

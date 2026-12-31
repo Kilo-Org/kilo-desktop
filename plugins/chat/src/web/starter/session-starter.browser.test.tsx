@@ -1,10 +1,17 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
+import type { PluginSdk } from "@kilo-desktop/kernel";
 import { WorkSessionNavigation } from "@kilo-desktop/plugin-work-sessions/contracts";
 import { testWebEntry } from "@kilo-desktop/plugin-work-sessions/testing";
 
-import { chatPaneObject, Drafts } from "../../contracts";
+import {
+	chatPaneObject,
+	ComposerBanner,
+	Drafts,
+	ModelSource,
+	TranscriptItem,
+} from "../../contracts";
 import type { RecordedRequest } from "../../test/fake-kilo-server";
 import { renderChat } from "../../test/render-chat";
 
@@ -270,5 +277,218 @@ describe("the New Session page's composer", () => {
 		await window.methods.openWorkSession({ workSessionId: "wses_1" });
 		await window.methods.closeWorkSession(undefined);
 		await expect.element(starterInput()).toHaveTextContent("");
+	});
+
+	it("queues the first prompt below the download banner (without 'Considering next steps'), shows transcript status, and sends once ready", async () => {
+		let finishDownload!: () => void;
+		const downloading = new Promise<{ modelId: string }>((resolve) => {
+			finishDownload = () => resolve({ modelId: "qwen-installed" });
+		});
+		const PENDING_MODEL = "catalog:nvidia:qwen:q4_k_m";
+		const localSource = {
+			manifest: {
+				manifestVersion: 1 as const,
+				id: "test.local-source",
+				displayName: "Local",
+				version: "1.0.0",
+				requires: {
+					"kilo.chat/model-source": "optional" as const,
+					"kilo.chat/composer-banner": "optional" as const,
+					"kilo.chat/transcript-item": "optional" as const,
+				},
+				contributes: {
+					extensions: {
+						"kilo.chat/model-source": [
+							{
+								id: "local",
+								aiProviderId: "kilo-desktop-model-server",
+								title: "Local Model Server",
+							},
+						],
+						"kilo.chat/composer-banner": [{ id: "banner" }],
+						"kilo.chat/transcript-item": [{ id: "transcript" }],
+					},
+				},
+			},
+			web: {
+				register(sdk: PluginSdk) {
+					sdk.extensions.implement(ModelSource, "local", {
+						State: ({ children }) =>
+							children({
+								status: { status: "idle" },
+								modelIds: [],
+								pending: false,
+								catalogModels: [
+									{
+										id: "nvidia:qwen",
+										name: "Qwen 3",
+										defaultQuantizationId: "q4_k_m",
+										quantizations: [
+											{
+												id: "q4_k_m",
+												label: "Q4_K_M",
+												sizeBytes: 2_000_000_000,
+												recommended: true,
+												targetModelId: PENDING_MODEL,
+											},
+										],
+									},
+								],
+							}),
+						selectCatalogQuantization: async () => ({ modelId: PENDING_MODEL }),
+						prepare: () => downloading,
+					});
+					sdk.extensions.implement(ComposerBanner, "banner", {
+						Component: ({ chatId }) =>
+							chatId ? <div data-qa-id="test-download-banner">Downloading Qwen 3 · 5%</div> : null,
+					});
+					sdk.extensions.implement(TranscriptItem, "transcript", {
+						State: ({ context, children }) =>
+							children(
+								context.chatId
+									? [
+											{
+												id: "dl-1",
+												createdAt: 1,
+												node: (
+													<div data-qa-id="test-transcript-download">
+														Downloading Qwen 3 in chat
+													</div>
+												),
+											},
+										]
+									: [],
+							),
+					});
+				},
+			},
+		};
+		const host = await renderChat({ workSessionsWeb: testWebEntry, plugins: [localSource] });
+		const window = host.host.renderer.kernelSdk.domainObjects.get(WorkSessionNavigation)!;
+		await window.methods.closeWorkSession(undefined);
+
+		const starter = page.getByTestId("kilo-session-starter");
+		await starter.getByTestId("kilo-model-selector-trigger").click();
+		await page.getByTestId("kilo-model-selector-rail-kilo-desktop-model-server").click();
+		await page.getByTestId("kilo-model-catalog-option-nvidia:qwen").click();
+		await userEvent.fill(starter.getByTestId("kilo-composer-input"), "Hello downloading model");
+		await starter.getByTestId("kilo-composer-send").click();
+
+		await vi.waitFor(() => expect(window.getState().activeWorkSessionId).toBe("wses_new_1"));
+		await expect.element(page.getByTestId("kilo-chat-thread")).toBeVisible();
+		await expect.element(page.getByTestId("test-transcript-download")).toBeVisible();
+
+		// Prompt is queued below the download banner, with NO "Considering next steps" or Stop button!
+		const bannerEl = page.getByTestId("test-download-banner");
+		const queueEl = page.getByTestId("kilo-composer-queue");
+		await expect.element(bannerEl).toBeVisible();
+		await expect.element(queueEl).toBeVisible();
+		await expect
+			.element(page.getByTestId("kilo-composer-queue-toggle"))
+			.toHaveTextContent("1 queued · Waiting for model");
+		await expect
+			.element(page.getByTestId("kilo-composer-queue-text"))
+			.toHaveTextContent("Hello downloading model");
+		expect(bannerEl.element().getBoundingClientRect().bottom).toBeLessThanOrEqual(
+			queueEl.element().getBoundingClientRect().top + 1,
+		);
+		await expect.element(page.getByTestId("kilo-composer-stop")).not.toBeInTheDocument();
+		await expect.element(page.getByText("Considering next steps")).not.toBeInTheDocument();
+		expect(host.server.requestsTo("POST", "/session/ses_new_1/prompt_async")).toHaveLength(0);
+
+		finishDownload();
+
+		await vi.waitFor(() =>
+			expect(host.server.requestsTo("POST", "/session/ses_new_1/prompt_async")).toHaveLength(1),
+		);
+		const [prompt] = host.server.requestsTo("POST", "/session/ses_new_1/prompt_async");
+		expect(promptText(prompt!)).toBe("Hello downloading model");
+		expect(prompt?.body).toMatchObject({
+			model: { providerID: "kilo-desktop-model-server", modelID: "qwen-installed" },
+		});
+	});
+
+	it("immediately sends a queued download-held prompt on a ready model when the user switches models", async () => {
+		await page.viewport(1200, 800);
+		const neverFinishes = new Promise<void>(() => {});
+		const PENDING_MODEL = "catalog:nvidia:qwen:q4_k_m";
+		const localSource = {
+			manifest: {
+				manifestVersion: 1 as const,
+				id: "test.local-source",
+				displayName: "Local",
+				version: "1.0.0",
+				requires: { "kilo.chat/model-source": "optional" as const },
+				contributes: {
+					extensions: {
+						"kilo.chat/model-source": [
+							{
+								id: "local",
+								aiProviderId: "kilo-desktop-model-server",
+								title: "Local Model Server",
+							},
+						],
+					},
+				},
+			},
+			web: {
+				register(sdk: PluginSdk) {
+					sdk.extensions.implement(ModelSource, "local", {
+						State: ({ children }) =>
+							children({
+								status: { status: "idle" },
+								modelIds: [],
+								pending: false,
+								catalogModels: [
+									{
+										id: "nvidia:qwen",
+										name: "Qwen 3",
+										defaultQuantizationId: "q4_k_m",
+										quantizations: [
+											{
+												id: "q4_k_m",
+												label: "Q4_K_M",
+												sizeBytes: 2_000_000_000,
+												recommended: true,
+												targetModelId: PENDING_MODEL,
+											},
+										],
+									},
+								],
+							}),
+						selectCatalogQuantization: async () => ({ modelId: PENDING_MODEL }),
+						prepare: () => neverFinishes,
+					});
+				},
+			},
+		};
+		const host = await renderChat({ workSessionsWeb: testWebEntry, plugins: [localSource] });
+		const window = host.host.renderer.kernelSdk.domainObjects.get(WorkSessionNavigation)!;
+		await window.methods.closeWorkSession(undefined);
+
+		const starter = page.getByTestId("kilo-session-starter");
+		await starter.getByTestId("kilo-model-selector-trigger").click();
+		await page.getByTestId("kilo-model-selector-rail-kilo-desktop-model-server").click();
+		await page.getByTestId("kilo-model-catalog-option-nvidia:qwen").click();
+		await userEvent.fill(starter.getByTestId("kilo-composer-input"), "Answer on ready model");
+		await starter.getByTestId("kilo-composer-send").click();
+
+		await vi.waitFor(() => expect(window.getState().activeWorkSessionId).toBe("wses_new_1"));
+		await expect.element(page.getByTestId("kilo-composer-queue")).toBeVisible();
+		expect(host.server.requestsTo("POST", "/session/ses_new_1/prompt_async")).toHaveLength(0);
+
+		// Switch to ready model Deep Two -> queued prompt dispatches immediately on acme/deep-2!
+		await page.getByTestId("kilo-model-selector-trigger").click();
+		await page.getByTestId("kilo-model-selector-rail-acme").click();
+		await page.getByRole("option", { name: /Deep Two/ }).click();
+
+		await vi.waitFor(() =>
+			expect(host.server.requestsTo("POST", "/session/ses_new_1/prompt_async")).toHaveLength(1),
+		);
+		const [prompt] = host.server.requestsTo("POST", "/session/ses_new_1/prompt_async");
+		expect(promptText(prompt!)).toBe("Answer on ready model");
+		expect(prompt?.body).toMatchObject({
+			model: { providerID: "acme", modelID: "deep-2" },
+		});
 	});
 });

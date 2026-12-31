@@ -17,6 +17,7 @@ import { cn } from "@kilo-desktop/ui/lib/utils";
 
 import {
 	ComposerAction,
+	ComposerBanner,
 	type ComposerActionButton,
 	type ComposerActionImplementation,
 	type ComposerActionMenu,
@@ -37,6 +38,27 @@ export function useComposerContext(): ComposerContext {
 	if (!context) throw new Error("A composer action needs the composer's context.");
 	return context;
 }
+
+/** Banners/strips contributed directly above the composer input. */
+export const ComposerBannerSlotView: FC = () => {
+	const context = useContext(ComposerContextContext);
+	const contributions = useExtensions(ComposerBanner);
+	if (!context || contributions.length === 0) return null;
+	return (
+		<>
+			{contributions.map((contribution) =>
+				contribution.implementation ? (
+					<RenderContribution
+						key={contribution.key}
+						contribution={contribution}
+						props={context}
+						select={() => contribution.implementation!.Component}
+					/>
+				) : null,
+			)}
+		</>
+	);
+};
 
 /** The actions contributed to one of the composer's slots, highest priority first. */
 export const ComposerActionSlotView: FC<{ slot: ComposerActionSlot }> = ({ slot }) => {

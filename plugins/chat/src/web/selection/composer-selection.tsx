@@ -11,6 +11,7 @@ import {
 	type ModelPreferencesState,
 	type ModelsState,
 } from "@kilo-desktop/plugin-core/contracts";
+import type { ComposerFocus } from "../composer-focus";
 import { ComposerContextContext } from "../composer/composer-actions";
 import { useChatConnection, useChatSelections } from "../runtime/chat-connection";
 import type { PromptModelRef } from "../runtime/prompt-options";
@@ -21,23 +22,27 @@ import { KiloSessionSelectionSync } from "./KiloSessionSelectionSync";
 import {
 	attachGatewayModelDetails,
 	buildCatalogFromModels,
+	mergeModelSourceCatalog,
 	modelRefToId,
+	toKiloModelRef,
 	toModelRef,
 	type CatalogAccount,
 	type KiloModelRef,
 } from "./model-catalog";
 import { resolveModelEffort } from "./model-selector";
-import { ModelSourceReader } from "./model-source";
+import { isUninstalledSourceModel, ModelSourceReader } from "./model-source";
 import { KILO_PROVIDER_ID } from "./provider-ids";
 import { useAgentSelection } from "./use-agent-selection";
 import { useKiloAgentCatalog } from "./use-kilo-agent-catalog";
 import { persistedPreferences, usePersistedModelSelection } from "./use-persisted-model-selection";
+import { useLatestRef } from "@kilo-desktop/ui/hooks/use-latest-ref";
 
 /** What the pane's next prompt is sent with. */
 export interface PromptSelection {
 	readonly agent?: string | undefined;
 	readonly model?: PromptModelRef | undefined;
 	readonly variant?: string | undefined;
+	readonly isUninstalledModel?: boolean | undefined;
 }
 
 const NO_DETAILS: readonly GatewayModelDetails[] = [];
@@ -122,7 +127,10 @@ function useAgentDirectory(): string | null {
  */
 export function ComposerSelectionProvider({
 	draft,
+	focus,
+	paneId,
 	onSelection,
+	onPromoteDraftRef,
 	children,
 }: {
 	/**
@@ -131,14 +139,58 @@ export function ComposerSelectionProvider({
 	 * id once it loads, which must not count as a send.
 	 */
 	readonly draft: boolean;
+	readonly focus?: ComposerFocus | undefined;
+	readonly paneId?: string | undefined;
 	readonly onSelection: (selection: PromptSelection) => void;
+	readonly onPromoteDraftRef?: { current: ((chatId: string) => void) | null } | undefined;
 	readonly children: ReactNode;
 }) {
+	const modelCatalog = useModelCatalog();
+	return (
+		<ModelSourceReader onModelsChanged={modelCatalog.refresh}>
+			{(source) => (
+				<ComposerSelectionWithSource
+					draft={draft}
+					focus={focus}
+					paneId={paneId}
+					modelCatalog={modelCatalog}
+					source={source}
+					onSelection={onSelection}
+					onPromoteDraftRef={onPromoteDraftRef}
+				>
+					{children}
+				</ComposerSelectionWithSource>
+			)}
+		</ModelSourceReader>
+	);
+}
+
+function ComposerSelectionWithSource({
+	draft,
+	focus,
+	paneId,
+	modelCatalog,
+	source,
+	onSelection,
+	onPromoteDraftRef,
+	children,
+}: {
+	readonly draft: boolean;
+	readonly focus?: ComposerFocus | undefined;
+	readonly paneId?: string | undefined;
+	readonly modelCatalog: ReturnType<typeof useModelCatalog>;
+	readonly source: ActiveModelSource | undefined;
+	readonly onSelection: (selection: PromptSelection) => void;
+	readonly onPromoteDraftRef?: { current: ((chatId: string) => void) | null } | undefined;
+	readonly children: ReactNode;
+}) {
+	const composerContext = useContext(ComposerContextContext);
+	const workSessionId = composerContext?.workSessionId ?? null;
 	const { connection } = useChatConnection();
 	const chatId = useAuiState((state) => state.threadListItem.remoteId);
 	const agentCatalog = useKiloAgentCatalog(connection, useAgentDirectory());
-	const modelCatalog = useModelCatalog();
-	const { catalog } = modelCatalog;
+	const { catalog: baseCatalog } = modelCatalog;
+	const catalog = mergeModelSourceCatalog(baseCatalog, source);
 	const preferencesHandle = useDomainObject(ModelPreferences);
 	const savedPreferences = useDomainObjectState(ModelPreferences, selectPreferences);
 	const preferences = savedPreferences ? persistedPreferences(savedPreferences) : undefined;
@@ -181,6 +233,18 @@ export function ComposerSelectionProvider({
 
 	const { promoteDraftAgent } = agentSelection;
 	const { promoteDraftModel } = modelSelection;
+	const promoteDraftLatest = useLatestRef((nextChatId: string) => {
+		promoteDraftAgent(nextChatId);
+		promoteDraftModel(nextChatId);
+	});
+	useLayoutEffect(() => {
+		if (!onPromoteDraftRef) return;
+		onPromoteDraftRef.current = (nextChatId: string) => promoteDraftLatest.current(nextChatId);
+		return () => {
+			onPromoteDraftRef.current = null;
+		};
+	}, [onPromoteDraftRef, promoteDraftLatest]);
+
 	const shownChatId = useRef(chatId);
 	useLayoutEffect(() => {
 		if (startedAsDraft && !shownChatId.current && chatId) {
@@ -197,13 +261,41 @@ export function ComposerSelectionProvider({
 		effort,
 	);
 	const selectedAgent = agentSelection.agent;
+	const uninstalled = isUninstalledSourceModel(source, validatedModel);
+	// Before the effect below, so `notifyModelChanged` reads this render's model.
+	const latestModel = useLatestRef(modelSelection.model);
+	const latestSetModel = useLatestRef(modelSelection.setModel);
 	// A layout effect so the selection lands before the parent's passive
 	// effects (the first-prompt handover) and any event can send with it.
 	// The parent stores the selection in a ref, so reporting it re-renders nothing.
 	useLayoutEffect(() => {
 		// react-doctor-disable-next-line react-doctor/no-prop-callback-in-effect
-		onSelection({ agent: selectedAgent, model: validatedModel, variant: activeEffort });
-	}, [onSelection, selectedAgent, validatedModel, activeEffort]);
+		onSelection({
+			agent: selectedAgent,
+			model: validatedModel,
+			variant: activeEffort,
+			isUninstalledModel: uninstalled,
+		});
+		focus?.notifyModelChanged(modelSelection.model);
+	}, [
+		focus,
+		onSelection,
+		selectedAgent,
+		modelSelection.model,
+		validatedModel,
+		activeEffort,
+		uninstalled,
+	]);
+
+	useEffect(() => {
+		if (!focus) return;
+		return focus.registerModelSelector({
+			workSessionId,
+			paneId,
+			getModel: () => (latestModel.current ? toModelRef(latestModel.current) : null),
+			setModel: (next) => latestSetModel.current(toKiloModelRef(next)),
+		});
+	}, [focus, latestModel, latestSetModel, paneId, workSessionId]);
 
 	const agentValue = {
 		agent: agentSelection.agent,
@@ -227,6 +319,7 @@ export function ComposerSelectionProvider({
 		efforts: modelSelection.efforts,
 		catalog,
 		isCatalogPending,
+		isUserSelection: modelSelection.isUserSelection,
 		isSelectionPending: modelSelection.awaitingKilo,
 		isCatalogError: false,
 		isCatalogFetching: isFollowingAccount,
@@ -235,18 +328,14 @@ export function ComposerSelectionProvider({
 
 	return (
 		<ChatAgentSelectionProvider value={agentValue}>
-			<ModelSourceReader onModelsChanged={refreshCatalog}>
-				{(source) => (
-					<ModelSelectionValue value={modelValue} source={source} refreshCatalog={refetchCatalog}>
-						<KiloSessionSelectionSync
-							hydrateAgent={agentSelection.hydrateThreadAgent}
-							hydrateModel={modelSelection.hydrateThreadModel}
-							markLoaded={modelSelection.markThreadLoaded}
-						/>
-						{children}
-					</ModelSelectionValue>
-				)}
-			</ModelSourceReader>
+			<ModelSelectionValue value={modelValue} source={source} refreshCatalog={refetchCatalog}>
+				<KiloSessionSelectionSync
+					hydrateAgent={agentSelection.hydrateThreadAgent}
+					hydrateModel={modelSelection.hydrateThreadModel}
+					markLoaded={modelSelection.markThreadLoaded}
+				/>
+				{children}
+			</ModelSelectionValue>
 		</ChatAgentSelectionProvider>
 	);
 }

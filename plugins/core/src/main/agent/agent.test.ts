@@ -11,6 +11,7 @@ import { testPlugin } from "@kilo-desktop/kernel/testing";
 import {
 	AgentExtension,
 	AiProviderPoint,
+	Chats,
 	ExternalApps,
 	KiloServer,
 	McpServer,
@@ -27,6 +28,7 @@ import {
 	tempDir,
 	type BootOptions,
 } from "../../test/agent/boot";
+import { desktopChat, FakeKiloChats } from "../../test/agent/fake-kilo-chats";
 import { CONNECTION } from "../../test/agent/fake-server";
 
 afterEach(async () => {
@@ -533,6 +535,52 @@ describe("AI providers", () => {
 		expect(server.restart).not.toHaveBeenCalled();
 		expect(server.spawns).toHaveLength(2);
 		expect(server.spawns.at(-1)).toEqual({ A: "2" });
+	});
+
+	it("defers restarting a running server for a provider config change while a chat is busy, then restarts once idle", async () => {
+		vi.useFakeTimers({ shouldAdvanceTime: true });
+		const fakeChats = new FakeKiloChats();
+		fakeChats.chats = [desktopChat("ses_1")];
+		const contributor = aiProviderContributor("acme.models", {
+			entry: providerEntry,
+		});
+		const { kernel, server, storage } = await boot([contributor.registration], {
+			chats: fakeChats,
+			agent: { envRestartDebounceMs: 10 },
+		});
+		await eventually(() => expect(daemonStatus(kernel)).toBe("ready"));
+		const chatsDomain = kernel.kernelSdk.domainObjects.get(Chats)!;
+		await eventually(() => expect(chatsDomain.getState().ready).toBe(true));
+
+		fakeChats.push({
+			type: "session.status",
+			properties: { sessionID: "ses_1", status: { type: "busy" } },
+		});
+		await eventually(() =>
+			expect(chatsDomain.getState().chats.ses_1?.activity.status).toBe("busy"),
+		);
+
+		contributor.change({
+			entry: { ...providerEntry, models: { "m-2": { name: "Model 2" } } },
+		});
+		await eventually(async () => {
+			const config = await readJsonc(path.join(storage, CONFIG_FILE));
+			expect(config).toMatchObject({
+				provider: { "acme-local": { models: { "m-2": { name: "Model 2" } } } },
+			});
+		});
+		await vi.advanceTimersByTimeAsync(500);
+		expect(server.restart).not.toHaveBeenCalled();
+
+		fakeChats.push({
+			type: "session.status",
+			properties: { sessionID: "ses_1", status: { type: "idle" } },
+		});
+		await eventually(() =>
+			expect(chatsDomain.getState().chats.ses_1?.activity.status).toBe("idle"),
+		);
+		await vi.advanceTimersByTimeAsync(50);
+		await eventually(() => expect(server.restart).toHaveBeenCalledOnce());
 	});
 });
 

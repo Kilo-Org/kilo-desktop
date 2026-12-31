@@ -5,6 +5,7 @@ import {
 	type DomainObjectProvider,
 	type PluginSdk,
 } from "@kilo-desktop/kernel";
+import type { ModelRef } from "@kilo-desktop/plugin-core/contracts";
 import {
 	Panes,
 	WorkSessions,
@@ -19,6 +20,7 @@ import {
 	Composer,
 	Drafts,
 	type ComposerState,
+	type DraftChatCreatedEvent,
 } from "../contracts";
 import { mentionDirective } from "./composer/mention-codec";
 
@@ -35,6 +37,17 @@ export interface MountedComposer {
 	readonly focus: () => void;
 	readonly getText: () => string;
 	readonly setText: (text: string) => void;
+}
+
+export interface MountedModelSelector {
+	readonly workSessionId: string | null;
+	readonly paneId: string | undefined;
+	readonly getModel: () => ModelRef | null;
+	readonly setModel: (model: ModelRef) => void;
+}
+
+function sameModelRef(left: ModelRef | null, right: ModelRef | null): boolean {
+	return left?.aiProviderId === right?.aiProviderId && left?.modelId === right?.modelId;
 }
 
 /** Focuses the composer inside `root`, if it shows one. */
@@ -70,11 +83,16 @@ export function appendText(current: string, text: string): string {
  */
 export class ComposerFocus {
 	readonly #mounted = new Set<MountedComposer>();
+	readonly #modelSelectors = new Set<MountedModelSelector>();
+	readonly #waitingModels: ModelRef[] = [];
 	/** Drafts this window wrote that main may not have mirrored back yet, by `draftKey`. */
 	readonly #written = new Map<string, WrittenDraft>();
 	/** Text given back to a mounted composer that it doesn't show yet, by `draftKey`. */
 	readonly #restoring = new Map<string, string>();
 	#pending: { workSessionId: string; paneId: string } | undefined;
+	#pendingModel:
+		| { workSessionId: string | null; paneId: string | undefined; model: ModelRef }
+		| undefined;
 	#provider: DomainObjectProvider<typeof Composer> | undefined;
 	#ctx: DomainObjectContext<typeof Composer> | undefined;
 
@@ -83,7 +101,11 @@ export class ComposerFocus {
 		this.#provider = sdk.domainObjects.provide(Composer, (ctx) => {
 			this.#ctx = ctx;
 			return {
-				initialState: { focusedWorkSessionId: null },
+				initialState: {
+					focusedWorkSessionId: null,
+					activeModel: null,
+					waitingOnModel: null,
+				},
 				methods: {
 					focus: ({ workSessionId }) => this.focusSession(ctx, workSessionId),
 					insert: ({ workSessionId, text }) => this.#insert(ctx, workSessionId, text),
@@ -103,6 +125,11 @@ export class ComposerFocus {
 							kind: AGENT_PANE_KIND,
 							object: chatPaneObject(chat.id),
 						});
+						this.announceDraftChatCreated({
+							workSessionId: workSession.id,
+							chatId: chat.id,
+							fromNewSession: true,
+						});
 						this.setDraft(workSession.id, text);
 						await ctx.domainObjects.get(WorkSessionNavigation)?.methods.openWorkSession({
 							workSessionId: workSession.id,
@@ -111,6 +138,7 @@ export class ComposerFocus {
 						await this.focusSession(ctx, workSession.id);
 						return { workSessionId: workSession.id };
 					},
+					selectModel: ({ workSessionId, model }) => this.#selectModel(ctx, workSessionId, model),
 				},
 				start: () => {
 					let stopSettling = () => {};
@@ -119,6 +147,28 @@ export class ComposerFocus {
 							stopSettling = drafts.subscribe(() => this.#settleWritten());
 						},
 						removed: () => stopSettling(),
+					});
+					let stopWindow = () => {};
+					ctx.domainObjects.track(WorkSessionNavigation, {
+						added: (win) => {
+							this.#syncActiveModel();
+							stopWindow = win.subscribe(() => this.#syncActiveModel());
+						},
+						removed: () => {
+							stopWindow();
+							this.#syncActiveModel();
+						},
+					});
+					let stopPanes = () => {};
+					ctx.domainObjects.track(Panes, {
+						added: (panes) => {
+							this.#syncActiveModel();
+							stopPanes = panes.subscribe(() => this.#syncActiveModel());
+						},
+						removed: () => {
+							stopPanes();
+							this.#syncActiveModel();
+						},
 					});
 				},
 			};
@@ -140,7 +190,52 @@ export class ComposerFocus {
 	}
 
 	get state(): ComposerState {
-		return this.#provider?.state ?? { focusedWorkSessionId: null };
+		return (
+			this.#provider?.state ?? {
+				focusedWorkSessionId: null,
+				activeModel: null,
+				waitingOnModel: null,
+			}
+		);
+	}
+
+	announceDraftChatCreated(event: DraftChatCreatedEvent): void {
+		this.#provider?.emit("draft-chat-created", event);
+	}
+
+	beginWaitingOnModel(model: ModelRef): () => void {
+		const entry: ModelRef = { aiProviderId: model.aiProviderId, modelId: model.modelId };
+		this.#waitingModels.push(entry);
+		this.#syncWaitingModel();
+		return () => {
+			const index = this.#waitingModels.indexOf(entry);
+			if (index >= 0) {
+				this.#waitingModels.splice(index, 1);
+				this.#syncWaitingModel();
+			}
+		};
+	}
+
+	registerModelSelector(selector: MountedModelSelector): () => void {
+		this.#modelSelectors.add(selector);
+		const pending = this.#pendingModel;
+		if (
+			pending &&
+			pending.workSessionId === selector.workSessionId &&
+			(pending.paneId === undefined || pending.paneId === selector.paneId)
+		) {
+			this.#pendingModel = undefined;
+			selector.setModel(pending.model);
+		}
+		this.#syncActiveModel();
+		return () => {
+			this.#modelSelectors.delete(selector);
+			this.#syncActiveModel();
+		};
+	}
+
+	notifyModelChanged(_model?: unknown): void {
+		this.#syncActiveModel();
 	}
 
 	/** The pane's unsent text, the work session's own (without a pane), or the New Session page's (null). */
@@ -305,6 +400,78 @@ export class ComposerFocus {
 		return [...this.#mounted].find(
 			(composer) => composer.workSessionId === workSessionId && composer.paneId === paneId,
 		);
+	}
+
+	async #selectModel(
+		sdk: { readonly domainObjects: DomainObjectAccess },
+		workSessionId: string | undefined,
+		model: ModelRef,
+	): Promise<{ switched: boolean }> {
+		const target = workSessionId ?? activeWorkSession(sdk);
+		if (target !== null) {
+			const pane = await this.#showAgentPane(sdk, target);
+			const mounted = this.#findModelSelector(sdk, target, pane?.id);
+			if (mounted) {
+				mounted.setModel(model);
+				this.#syncActiveModel();
+				return { switched: true };
+			}
+			this.#pendingModel = { workSessionId: target, paneId: pane?.id, model };
+			return { switched: true };
+		}
+		const newSessionSelector = this.#findModelSelector(sdk, null);
+		if (newSessionSelector) {
+			newSessionSelector.setModel(model);
+			this.#syncActiveModel();
+			return { switched: true };
+		}
+		this.#pendingModel = { workSessionId: null, paneId: undefined, model };
+		return { switched: false };
+	}
+
+	#findModelSelector(
+		sdk: { readonly domainObjects: DomainObjectAccess },
+		workSessionId: string | null,
+		paneId?: string,
+	): MountedModelSelector | undefined {
+		if (workSessionId === null) {
+			return [...this.#modelSelectors].find((selector) => selector.workSessionId === null);
+		}
+		if (paneId) {
+			const exact = [...this.#modelSelectors].find(
+				(selector) => selector.workSessionId === workSessionId && selector.paneId === paneId,
+			);
+			if (exact) return exact;
+		}
+		const activePaneId = sdk.domainObjects.get(Panes)?.getState().byWorkSession[
+			workSessionId
+		]?.activePaneId;
+		if (activePaneId) {
+			const active = [...this.#modelSelectors].find(
+				(selector) => selector.workSessionId === workSessionId && selector.paneId === activePaneId,
+			);
+			if (active) return active;
+		}
+		return [...this.#modelSelectors].find((selector) => selector.workSessionId === workSessionId);
+	}
+
+	#syncActiveModel(): void {
+		const provider = this.#provider;
+		const ctx = this.#ctx;
+		if (!provider || !ctx) return;
+		const activeSession = activeWorkSession(ctx);
+		const selector = this.#findModelSelector(ctx, activeSession);
+		const nextModel = selector?.getModel() ?? null;
+		if (sameModelRef(provider.state.activeModel, nextModel)) return;
+		provider.setState({ ...provider.state, activeModel: nextModel });
+	}
+
+	#syncWaitingModel(): void {
+		const provider = this.#provider;
+		if (!provider) return;
+		const nextModel = this.#waitingModels.at(-1) ?? null;
+		if (sameModelRef(provider.state.waitingOnModel, nextModel)) return;
+		provider.setState({ ...provider.state, waitingOnModel: nextModel });
 	}
 }
 

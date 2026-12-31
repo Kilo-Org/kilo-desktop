@@ -85,6 +85,16 @@
 			"description": "A button, menu or popover in the composer."
 		},
 		{
+			"id": "composer-banner",
+			"kind": "additive",
+			"description": "A notice or progress strip shown directly above the composer input."
+		},
+		{
+			"id": "transcript-item",
+			"kind": "additive",
+			"description": "Chronological status or event entries shown inline in a chat transcript."
+		},
+		{
 			"id": "composer-mention",
 			"kind": "additive",
 			"description": "Mentions typed after a trigger character, resolved into agent context."

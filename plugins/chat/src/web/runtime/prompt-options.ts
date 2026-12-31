@@ -16,6 +16,23 @@ export interface PromptModelRef {
 	readonly modelID: string;
 }
 
+export interface PrepareModelOptions {
+	readonly signal?: AbortSignal;
+}
+
+export interface PrepareModelOutcome {
+	readonly switchedTo?: PromptModelRef;
+	readonly resolvedModel?: PromptModelRef;
+}
+
+/** Raised when Stop cancels a prompt while its model is still being prepared/downloaded. */
+export class PromptPrepareStoppedError extends Error {
+	constructor() {
+		super("Model preparation was stopped before the prompt was sent.");
+		this.name = "PromptPrepareStoppedError";
+	}
+}
+
 export type PromptPart = Readonly<Record<string, unknown>>;
 
 /** What every prompt carries, read when it is sent. */
@@ -32,7 +49,10 @@ export interface PromptOptions {
 	/** Turns the composer's mention chips into agent context (text and file parts). */
 	readonly resolveParts?: (parts: readonly PromptPart[]) => Promise<readonly PromptPart[]>;
 	/** Loads the prompt's model first (a `model-source` that serves its provider). */
-	readonly prepareModel?: (model: PromptModelRef) => Promise<void>;
+	readonly prepareModel?: (
+		model: PromptModelRef,
+		options?: PrepareModelOptions,
+	) => Promise<PrepareModelOutcome | void>;
 	/** The server accepted a prompt or command for this chat. */
 	readonly onPrompted?: (chatId: string) => void;
 	/** A prompt or command for this chat failed, preparing or sending it (the send rejects). */
@@ -54,14 +74,24 @@ function commandModel(model: unknown): string | undefined {
 	return isModelRef(model) ? `${model.providerID}/${model.modelID}` : undefined;
 }
 
+function extractCallSignal(rest: readonly unknown[]): AbortSignal | undefined {
+	const first = rest[0];
+	if (!first || typeof first !== "object") return undefined;
+	const signal = (first as { signal?: unknown }).signal;
+	return signal instanceof AbortSignal ? signal : undefined;
+}
+
 async function withOptions(
 	args: Record<string, unknown>,
 	options: PromptOptions,
+	preparingByChatId: Map<string, Set<AbortController>>,
+	callSignal?: AbortSignal,
 ): Promise<Record<string, unknown>> {
+	const hadExplicitVariant = args.variant !== undefined;
 	if (options.prepareFolder) await options.prepareFolder();
 	let next: Record<string, unknown> = { ...args, snapshotInitialization: SNAPSHOT_INITIALIZATION };
 	const variant = options.getVariant?.();
-	if (variant !== undefined && next.variant === undefined) next = { ...next, variant };
+	if (variant !== undefined && !hadExplicitVariant) next = { ...next, variant };
 	const agent = options.getAgent?.();
 	if (agent !== undefined) next = { ...next, agent };
 	const model = options.getModel?.();
@@ -75,7 +105,61 @@ async function withOptions(
 	if (options.resolveParts && Array.isArray(next.parts)) {
 		next = { ...next, parts: [...(await options.resolveParts(next.parts as PromptPart[]))] };
 	}
-	if (options.prepareModel && isModelRef(next.model)) await options.prepareModel(next.model);
+	while (options.prepareModel && isModelRef(next.model)) {
+		if (callSignal?.aborted) {
+			throw new PromptPrepareStoppedError();
+		}
+		const controller = new AbortController();
+		const onCallAbort = () => controller.abort(new PromptPrepareStoppedError());
+		if (callSignal) {
+			callSignal.addEventListener("abort", onCallAbort, { once: true });
+		}
+		if (chatId) {
+			let set = preparingByChatId.get(chatId);
+			if (!set) {
+				set = new Set();
+				preparingByChatId.set(chatId, set);
+			}
+			set.add(controller);
+		}
+		try {
+			if (controller.signal.aborted) {
+				throw controller.signal.reason;
+			}
+			const outcome = await options.prepareModel(next.model, { signal: controller.signal });
+			if (controller.signal.aborted) {
+				throw controller.signal.reason;
+			}
+			if (outcome?.resolvedModel) {
+				next = { ...next, model: outcome.resolvedModel };
+				break;
+			}
+			if (outcome && outcome.switchedTo) {
+				const nextAgent = options.getAgent?.();
+				const nextVariant = options.getVariant?.();
+				const { variant: _prevVariant, ...restNext } = next;
+				next = {
+					...restNext,
+					model: outcome.switchedTo,
+					...(nextAgent !== undefined ? { agent: nextAgent } : {}),
+					...(hadExplicitVariant && args.variant !== undefined
+						? { variant: args.variant }
+						: nextVariant !== undefined
+							? { variant: nextVariant }
+							: {}),
+				};
+				continue;
+			}
+			break;
+		} finally {
+			callSignal?.removeEventListener("abort", onCallAbort);
+			if (chatId) {
+				const set = preparingByChatId.get(chatId);
+				set?.delete(controller);
+				if (set?.size === 0) preparingByChatId.delete(chatId);
+			}
+		}
+	}
 	return next;
 }
 
@@ -108,7 +192,9 @@ async function reportingFailure<T>(
 	try {
 		return await run();
 	} catch (error) {
-		if (typeof args.sessionID === "string") options.onPromptFailed?.(args.sessionID);
+		if (!(error instanceof PromptPrepareStoppedError) && typeof args.sessionID === "string") {
+			options.onPromptFailed?.(args.sessionID);
+		}
 		throw error;
 	}
 }
@@ -122,6 +208,7 @@ async function reportingFailure<T>(
  * from the command's blocking call so the send can finish.
  */
 export function withPromptOptions(client: KiloClient, options: PromptOptions): KiloClient {
+	const preparingByChatId = new Map<string, Set<AbortController>>();
 	return new Proxy(client as object, {
 		get(target, prop, receiver) {
 			const value = Reflect.get(target, prop, receiver);
@@ -130,10 +217,29 @@ export function withPromptOptions(client: KiloClient, options: PromptOptions): K
 				get(session, sessionProp, sessionReceiver) {
 					const method = Reflect.get(session, sessionProp, sessionReceiver);
 					if (typeof method !== "function") return method;
+					if (sessionProp === "abort") {
+						return (args: Record<string, unknown>, ...rest: unknown[]) => {
+							const chatId = typeof args?.sessionID === "string" ? args.sessionID : undefined;
+							if (chatId) {
+								const active = preparingByChatId.get(chatId);
+								if (active) {
+									for (const controller of [...active]) {
+										controller.abort(new PromptPrepareStoppedError());
+									}
+								}
+							}
+							return Reflect.apply(method, session, [args, ...rest]);
+						};
+					}
 					if (sessionProp === "command") {
 						return (args: Record<string, unknown>, ...rest: unknown[]) =>
 							reportingFailure(args, options, async () => {
-								const next = await withOptions(args, options);
+								const next = await withOptions(
+									args,
+									options,
+									preparingByChatId,
+									extractCallSignal(rest),
+								);
 								const model = commandModel(next.model);
 								const { model: _model, ...withoutModel } = next;
 								return Reflect.apply(method, session, [
@@ -145,7 +251,12 @@ export function withPromptOptions(client: KiloClient, options: PromptOptions): K
 					if (sessionProp !== "prompt" && sessionProp !== "promptAsync") return method;
 					return (args: Record<string, unknown>, ...rest: unknown[]) =>
 						reportingFailure(args, options, async () => {
-							const next = await withOptions(args, options);
+							const next = await withOptions(
+								args,
+								options,
+								preparingByChatId,
+								extractCallSignal(rest),
+							);
 							const prompted = () => {
 								if (typeof next.sessionID === "string") options.onPrompted?.(next.sessionID);
 							};

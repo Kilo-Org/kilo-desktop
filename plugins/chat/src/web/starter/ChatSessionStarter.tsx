@@ -107,6 +107,7 @@ function ChatSessionStarter({
 	const rootRef = useRef<HTMLDivElement>(null);
 	const latestStart = useLatestRef(start);
 	const started = useRef<StartedWorkSession | null>(null);
+	const promoteDraftRef = useRef<((chatId: string) => void) | null>(null);
 
 	useEffect(() => {
 		if (!focusRequest) return;
@@ -125,6 +126,12 @@ function ChatSessionStarter({
 				workSessionId: workSession.workSessionId,
 				kind: AGENT_PANE_KIND,
 				object: chatPaneObject(chat.id),
+			});
+			promoteDraftRef.current?.(chat.id);
+			services.focus.announceDraftChatCreated({
+				workSessionId: workSession.workSessionId,
+				chatId: chat.id,
+				fromNewSession: true,
 			});
 			started.current = workSession;
 			return { id: chat.id, directory: chat.directory, workSessionId: workSession.workSessionId };
@@ -184,6 +191,8 @@ function ChatSessionStarter({
 						onChatId={() => undefined}
 						onPrompted={openStarted}
 						onPromptFailed={openStarted}
+						onQueuedFromDraft={openStarted}
+						onPromoteDraftRef={promoteDraftRef}
 						handOverFirstPrompt
 						focusRoot={() => focusComposerIn(rootRef.current)}
 					>

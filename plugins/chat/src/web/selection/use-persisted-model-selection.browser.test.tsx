@@ -978,6 +978,55 @@ describe("usePersistedModelSelection", () => {
 	});
 });
 
+describe("usePersistedModelSelection with a downloading catalog model", () => {
+	const pending: KiloModelRef = {
+		providerID: "kilo-desktop-model-server",
+		modelID: "catalog:nvidia:lfm3:q4_k_m",
+	};
+	const installed: KiloModelRef = {
+		providerID: "kilo-desktop-model-server",
+		modelID: "lfm3-installed",
+	};
+	const local = { id: "kilo-desktop-model-server", name: "Local Model Server", connected: true };
+	const downloading: KiloModelCatalog = {
+		...catalog,
+		providers: [...catalog.providers, local],
+		models: [
+			...catalog.models,
+			{
+				id: "kilo-desktop-model-server/catalog:nvidia:lfm3:q4_k_m",
+				name: "LFM3 (Q4_K_M)",
+				...pending,
+				uninstalled: true,
+			},
+		],
+	};
+	const downloaded: KiloModelCatalog = {
+		...catalog,
+		providers: [...catalog.providers, local],
+		models: [
+			...catalog.models,
+			{ id: "kilo-desktop-model-server/lfm3-installed", name: "LFM3 (Q4_K_M)", ...installed },
+		],
+		aliases: { "kilo-desktop-model-server/catalog:nvidia:lfm3:q4_k_m": installed },
+	};
+
+	it("keeps the chosen model once its download finishes instead of falling back to a default", () => {
+		const { result, rerender } = renderHook(
+			({ current }: { current: KiloModelCatalog }) =>
+				usePersistedModelSelection(current, undefined, { agent: "code" }),
+			{ initialProps: { current: downloading } },
+		);
+		act(() => result.current.setModel(pending));
+		expect(result.current.model).toEqual(pending);
+
+		rerender({ current: downloaded });
+
+		expect(result.current.model).toEqual(installed);
+		expect(result.current.name).toBe("LFM3 (Q4_K_M)");
+	});
+});
+
 describe("persistedPreferences", () => {
 	it("reads kilo.core's preferences with models as the picker names them", () => {
 		expect(

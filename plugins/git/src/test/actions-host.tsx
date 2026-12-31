@@ -57,12 +57,13 @@ export function actionCollaborators() {
 	const chatWeb = definePlugin({
 		register(sdk) {
 			sdk.domainObjects.provide(Composer, () => ({
-				initialState: { focusedWorkSessionId: null },
+				initialState: { focusedWorkSessionId: null, activeModel: null, waitingOnModel: null },
 				methods: {
 					focus: unused,
 					insert: (input) => void inserted.push(input),
 					insertMention: unused,
 					startChat: unused,
+					selectModel: unused,
 				},
 			}));
 		},

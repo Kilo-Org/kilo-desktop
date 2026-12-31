@@ -1,7 +1,12 @@
 import type { KiloClient } from "@kilocode/sdk/v2/client";
 import { describe, expect, it, vi } from "vitest";
 
-import { SNAPSHOT_INITIALIZATION, withPromptOptions } from "./prompt-options";
+import {
+	PromptPrepareStoppedError,
+	SNAPSHOT_INITIALIZATION,
+	withPromptOptions,
+	type PromptModelRef,
+} from "./prompt-options";
 
 function fakeClient() {
 	const prompt = vi.fn(async (args: unknown) => args);
@@ -173,5 +178,77 @@ describe("withPromptOptions mentions", () => {
 		).rejects.toThrow("Unknown command");
 
 		expect(onPromptFailed).toHaveBeenCalledWith("ses_a");
+	});
+
+	it("switches to a newly chosen model when prepareModel reports switchedTo while waiting", async () => {
+		const { client, promptAsync } = fakeClient();
+		let currentModel: PromptModelRef = {
+			providerID: "kilo-desktop-model-server",
+			modelID: "pending-qwen",
+		};
+		let currentVariant: string | undefined;
+		const prepareModel = vi.fn(async (model: PromptModelRef) => {
+			if (model.modelID === "pending-qwen") {
+				currentModel = { providerID: "anthropic", modelID: "claude-sonnet" };
+				currentVariant = "high";
+				return { switchedTo: currentModel };
+			}
+			return undefined;
+		});
+		const wrapped = withPromptOptions(client, {
+			getModel: () => currentModel,
+			getVariant: () => currentVariant,
+			prepareModel,
+		});
+
+		await wrapped.session.promptAsync({
+			sessionID: "ses_a",
+			parts: [{ type: "text", text: "hello" }],
+		} as never);
+
+		expect(prepareModel).toHaveBeenCalledTimes(2);
+		expect(prepareModel.mock.calls[0]![0]).toEqual({
+			providerID: "kilo-desktop-model-server",
+			modelID: "pending-qwen",
+		});
+		expect(prepareModel.mock.calls[1]![0]).toEqual({
+			providerID: "anthropic",
+			modelID: "claude-sonnet",
+		});
+		expect(promptAsync.mock.calls[0]![0]).toMatchObject({
+			model: { providerID: "anthropic", modelID: "claude-sonnet" },
+			variant: "high",
+		});
+	});
+
+	it("aborts an in-flight prepareModel when session.abort is called for that session", async () => {
+		const { client, promptAsync, abort } = fakeClient();
+		const onPromptFailed = vi.fn();
+		const prepareModel = vi.fn(
+			(_model: PromptModelRef, options?: { signal?: AbortSignal }) =>
+				new Promise<undefined>((_resolve, reject) => {
+					options?.signal?.addEventListener("abort", () => {
+						reject(options.signal!.reason ?? new Error("aborted"));
+					});
+				}),
+		);
+		const wrapped = withPromptOptions(client, {
+			getModel: () => ({ providerID: "kilo-desktop-model-server", modelID: "pending-qwen" }),
+			prepareModel,
+			onPromptFailed,
+		});
+
+		const pending = wrapped.session.promptAsync({
+			sessionID: "ses_a",
+			parts: [{ type: "text", text: "wait" }],
+		} as never);
+		await vi.waitFor(() => expect(prepareModel).toHaveBeenCalledOnce());
+
+		await wrapped.session.abort({ sessionID: "ses_a" } as never);
+
+		await expect(pending).rejects.toBeInstanceOf(PromptPrepareStoppedError);
+		expect(promptAsync).not.toHaveBeenCalled();
+		expect(onPromptFailed).not.toHaveBeenCalled();
+		expect(abort).toHaveBeenCalledWith({ sessionID: "ses_a" });
 	});
 });

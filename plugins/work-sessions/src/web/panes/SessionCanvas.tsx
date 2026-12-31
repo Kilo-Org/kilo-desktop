@@ -35,6 +35,7 @@ import { sessionLayout } from "../shared/session-layout";
 import { useShortcutHints } from "../shared/shortcut-hints";
 import { useWorkSessionDirectory } from "../shared/use-active-work-session";
 import { PaneTabMenuItems } from "./PaneTabMenuItems";
+import { RenamePaneDialog } from "./RenamePaneDialog";
 import { PaneView } from "./PaneView";
 import { paneReadingFor } from "../shared/pane-reading";
 import { popOut, usePoppedOutPanes } from "./pop-outs";
@@ -176,6 +177,9 @@ export function SessionCanvas({ workSession }: { readonly workSession: WorkSessi
 	};
 	const failed = (action: string) => reportFailure(`Could not ${action}`, "Nothing changed.");
 	const paneOf = (paneId: string) => state.panes.find((candidate) => candidate.id === paneId);
+	const [renameId, setRenameId] = useState<string | null>(null);
+	const target = renameId ? paneOf(renameId) : undefined;
+	const rename = target && implementationOf(kinds.byKey.get(target.kind))?.rename;
 
 	const renderPane = (paneId: string) => {
 		const pane = paneOf(paneId);
@@ -261,7 +265,12 @@ export function SessionCanvas({ workSession }: { readonly workSession: WorkSessi
 					: {})}
 				moveRequests={moveRequests}
 				tabMenu={(tab) => (
-					<PaneTabMenuItems workSessionId={workSession.id} tab={tab} canPopOut={canPopOut} />
+					<PaneTabMenuItems
+						workSessionId={workSession.id}
+						tab={tab}
+						canPopOut={canPopOut}
+						onRename={setRenameId}
+					/>
 				)}
 				iconForPane={(paneId) => {
 					const pane = paneOf(paneId);
@@ -269,6 +278,15 @@ export function SessionCanvas({ workSession }: { readonly workSession: WorkSessi
 					return Icon ? { Icon, ...(pane?.iconKey ? { iconKey: pane.iconKey } : {}) } : undefined;
 				}}
 			/>
+			{target && rename && (
+				<RenamePaneDialog
+					key={target.id}
+					label={rename.label}
+					initialTitle={titleOf(target)}
+					save={(title) => rename.save(workSession.id, target, title)}
+					close={() => setRenameId(null)}
+				/>
+			)}
 		</div>
 	);
 }

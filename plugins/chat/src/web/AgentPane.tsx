@@ -80,6 +80,7 @@ export interface AgentPaneServices {
 }
 
 interface ChatContext {
+	readonly draftTitle: string | undefined;
 	readonly workSessionId: string;
 	readonly paneId: string;
 	readonly workspaceId: string | null;
@@ -133,6 +134,7 @@ function AgentPane({
 
 	const chatId = paneChatId(pane);
 	const context: ChatContext = {
+		draftTitle: pane.metadata.namedDraft === "true" ? pane.title : undefined,
 		workSessionId,
 		paneId: pane.id,
 		workspaceId,
@@ -156,10 +158,27 @@ function AgentPane({
 		thread.startCreating();
 		let chat;
 		try {
-			chat = await workSessions.methods.createChat({ id: current.workSessionId });
+			chat = await workSessions.methods.createChat({
+				id: current.workSessionId,
+				...(current.draftTitle ? { title: current.draftTitle } : {}),
+			});
 		} catch (error) {
 			thread.stopCreating();
 			throw error;
+		}
+		const renamedTitle = latest.current.draftTitle;
+		if (renamedTitle && renamedTitle !== current.draftTitle) {
+			try {
+				await chats?.methods.rename({ id: chat.id, title: renamedTitle });
+			} catch (error) {
+				console.error("[kilo.chat] Could not apply the draft name to its chat", error);
+				toast.error("Could not save the chat name", {
+					description:
+						error instanceof Error && error.message
+							? error.message
+							: "The chat kept its default name.",
+				});
+			}
 		}
 		thread.created(chat.id);
 		// kilo.work-sessions lists the chat in the work session on its own

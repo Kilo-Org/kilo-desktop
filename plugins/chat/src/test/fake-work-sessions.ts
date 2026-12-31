@@ -94,6 +94,8 @@ export interface FakeWorkSessionsMainOptions {
 	readonly panes?: Readonly<Record<string, WorkSessionPanes>>;
 	/** Folder ids reported missing. */
 	readonly unavailableFolderIds?: readonly string[];
+	/** Holds `createChat` until it settles, as a server call still in flight does. */
+	readonly holdCreateChat?: Promise<unknown>;
 	/** `Files.create`: the path of the file it made. */
 	readonly createFile?: (input: CreateFileInput) => { relativePath: string };
 	/** `WorkSessions.restoreCopy`; by default every folder is there. */
@@ -217,6 +219,7 @@ export function fakeWorkSessionsMain(options: FakeWorkSessionsMainOptions = {}) 
 				},
 				createChat: async ({ id, agent, model, title, startedByChatId }, caller) => {
 					calls.createChat({ id, agent, model, title, caller: caller.pluginId });
+					if (options.holdCreateChat) await options.holdCreateChat;
 					const owner = workSessions.state.workSessions.find((candidate) => candidate.id === id);
 					if (!owner) throw new KernelError("NOT_FOUND", `No work session ${id}.`);
 					const chats = sdk.domainObjects.get(Chats);

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import { KernelError } from "@kilo-desktop/kernel";
-import { Panes, type Pane } from "@kilo-desktop/plugin-work-sessions/contracts";
+import { PaneKind, Panes, type Pane } from "@kilo-desktop/plugin-work-sessions/contracts";
 
 import { chatPaneObject, COMPOSER_FOCUSED_KEY, Drafts } from "../contracts";
 import { agentPane, chatSummary, workSession } from "../test/chat-host";
@@ -78,6 +78,47 @@ const promptText = (request: RecordedRequest) =>
 		.join("");
 
 describe("a draft agent pane", () => {
+	it("keeps a draft name through first send, then renames the saved chat", async () => {
+		const host = await renderChat();
+		const pane = () => host.panes().panes[0]!;
+		const agent = host.host.renderer.extensions
+			.list(PaneKind)
+			.find((kind) => kind.key === pane().kind)!.implementation!;
+		await agent.rename!.save("wses_1", pane(), "Review");
+		await vi.waitFor(() => expect(pane().title).toBe("Review"));
+		expect(host.agent.calls.create).not.toHaveBeenCalled();
+		await send("Check the changes");
+		await promptsTo(host.server, "ses_new_1");
+		expect(host.agent.calls.create).toHaveBeenCalledWith(
+			expect.objectContaining({ title: "Review" }),
+		);
+		await agent.rename!.save("wses_1", pane(), "Final review");
+		await vi.waitFor(() => expect(agent.title!.get(pane())).toBe("Final review"));
+	});
+
+	it("applies a draft name chosen while its first chat is being created", async () => {
+		let finishCreate!: () => void;
+		const holdCreateChat = new Promise<void>((resolve) => {
+			finishCreate = resolve;
+		});
+		const host = await renderChat({ holdCreateChat });
+		const pane = () => host.panes().panes[0]!;
+		const agent = host.host.renderer.extensions
+			.list(PaneKind)
+			.find((kind) => kind.key === pane().kind)!.implementation!;
+		await send("Check the changes");
+		await vi.waitFor(() => expect(host.sessions.calls.createChat).toHaveBeenCalledOnce());
+		await agent.rename!.save("wses_1", pane(), "Final review");
+		await vi.waitFor(() => expect(pane().title).toBe("Final review"));
+		finishCreate();
+		await promptsTo(host.server, "ses_new_1");
+		expect(host.agent.calls.rename).toHaveBeenCalledWith({
+			id: "ses_new_1",
+			title: "Final review",
+		});
+		await vi.waitFor(() => expect(agent.title!.get(pane())).toBe("Final review"));
+	});
+
 	it("opens as a chat with messages will look: composer docked at the bottom, focused", async () => {
 		await renderChat();
 

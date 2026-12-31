@@ -410,12 +410,12 @@ export class EnvironmentsPage {
 		);
 	}
 
-	async verifyEnvironmentListed(name: string, timeoutMs?: number): Promise<void> {
+	async verifyEnvironmentListed(name: string): Promise<void> {
 		const prefix = path.join(this.sandbox.envsDir, name);
-		await expectElementToBeVisible(this.rowAt(prefix), {
-			message: `The sandbox environment at "${prefix}" should be listed`,
-			...(timeoutMs ? { timeout: timeoutMs } : {}),
-		});
+		await expectElementToBeVisible(
+			this.rowAt(prefix),
+			`The sandbox environment at "${prefix}" should be listed`,
+		);
 		await expectElementToHaveText(this.rowName(prefix), name, {
 			message: `The environment at "${prefix}" should be named "${name}"`,
 		});
@@ -447,9 +447,7 @@ export class EnvironmentsPage {
 
 	/** Deletes an environment through its row menu and confirmation dialog. */
 	async deleteEnvironment(name: string): Promise<void> {
-		const prefix = path.join(this.sandbox.envsDir, name);
-		await click(this.rowActions(prefix));
-		await click(this.rowDeleteMenuItem());
+		await this.openDeleteDialogFromRow(name);
 		await click(this.deleteConfirmButton());
 	}
 
@@ -1422,6 +1420,15 @@ export class EnvironmentsPage {
 				message: `The ${channel} channel should be ${shouldSelect ? "selected" : "deselected"}`,
 			});
 		}
+		await expectElementToHaveAttribute(this.localChannel(), "aria-checked", "true", {
+			message: "The primary sandbox channel should be selected",
+		});
+		await expectElementToHaveAttribute(
+			this.channelOption(this.sandbox.secondaryChannelUrl),
+			"aria-checked",
+			"true",
+			{ message: "The secondary sandbox channel should be selected" },
+		);
 		await pressPageKeyboard("Escape");
 		await expectElementToBeHidden(this.channelChooser(), "The channel chooser should close");
 		await this.waitForCreatePackageSearchSettled();
@@ -1469,16 +1476,16 @@ export class EnvironmentsPage {
 	async verifyCreatePackageHidden(packageName: string): Promise<void> {
 		await this.waitForCreatePackageSearchSettled();
 		await expectElementToBeHidden(this.createPackageRow(packageName), {
-			message: `Deselecting its channel should hide "${packageName}"`,
+			message: `The create package search should hide "${packageName}"`,
 			timeout: environmentsData.packageTimeoutMs,
 		});
 	}
 
-	/** Re-enabling the channel brings the package row back into the create dialog. */
+	/** The create dialog's package search lists the named package. */
 	async verifyCreatePackagesAvailable(packageName: string): Promise<void> {
 		await this.waitForCreatePackageSearchSettled();
 		await expectElementToBeVisible(this.createPackageRow(packageName), {
-			message: `Re-selecting the local channel should list "${packageName}"`,
+			message: `The create package search should list "${packageName}"`,
 			timeout: environmentsData.packageTimeoutMs,
 		});
 		await expectElementToBeHidden(this.createPackageEmpty(), {

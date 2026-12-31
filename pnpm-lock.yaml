@@ -1953,15 +1953,9 @@ importers:
       '@tanstack/react-query':
         specifier: ^5.109.0
         version: 5.109.0(@types/react@19.3.4)(react@19.3.1)
-      atomically:
-        specifier: 'catalog:'
-        version: 2.1.1
       cross-spawn:
         specifier: ^8.0.0
         version: 8.0.0
-      globby:
-        specifier: ^17.0.0
-        version: 17.0.0
       lucide-react:
         specifier: 'catalog:'
         version: 1.94.0(@types/react@19.3.4)(react@19.3.1)
@@ -2784,12 +2778,18 @@ importers:
       '@types/picomatch':
         specifier: ^4.0.3
         version: 4.0.3
+      atomically:
+        specifier: 'catalog:'
+        version: 2.1.1
       better-sqlite3:
         specifier: ^13.2.0
         version: 13.2.0
       cmdk:
         specifier: ^1.1.1
         version: 1.1.1(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      globby:
+        specifier: ^17.0.0
+        version: 17.0.0
       lucide-react:
         specifier: 'catalog:'
         version: 1.94.0(@types/react@19.3.4)(react@19.3.1)

@@ -155,14 +155,9 @@ const handlers = (): FileMethods => ({
 	rename: async ({ relativePath, newName }) => ({
 		relativePath: [...relativePath.split("/").slice(0, -1), newName].join("/"),
 	}),
-	open: async ({ path }) => ({
-		paneId: "pane_opened",
-		workspaceDirectory: "/workspace",
-		relativePath: path,
-	}),
 	trash: async () => ({ trashed: true }),
 	write: async () => ({ status: "saved", revision: "b".repeat(64) }),
-	gitStatus: async () => null,
+	vcsStatus: async () => null,
 });
 
 function treeHost(): Element | null {
@@ -640,7 +635,7 @@ describe("FilesView", () => {
 	it("shows git status decorations on tree rows", async () => {
 		await renderView({
 			...handlers(),
-			gitStatus: async () => ({
+			vcsStatus: async () => ({
 				entries: [
 					{ path: "docs/readme.md", status: "added" },
 					{ path: "src/index.ts", status: "modified" },
@@ -689,10 +684,10 @@ describe("FilesView", () => {
 
 	it("refetches git status when the refresh button is clicked", async () => {
 		let externallyChanged = false;
-		const gitStatus = vi.fn<FileMethods["gitStatus"]>(async () =>
+		const vcsStatus = vi.fn<FileMethods["vcsStatus"]>(async () =>
 			externallyChanged ? { entries: [{ path: "docs/readme.md", status: "untracked" }] } : null,
 		);
-		await renderView({ ...handlers(), gitStatus });
+		await renderView({ ...handlers(), vcsStatus });
 		await expandTreePath("docs/");
 		await vi.waitFor(() => {
 			expect(
@@ -723,10 +718,10 @@ describe("FilesView", () => {
 			saved = true;
 			return { status: "saved", revision: "b".repeat(64) };
 		});
-		const gitStatus = vi.fn<FileMethods["gitStatus"]>(async () =>
+		const vcsStatus = vi.fn<FileMethods["vcsStatus"]>(async () =>
 			saved ? { entries: [{ path: "src/index.ts", status: "modified" }] } : null,
 		);
-		await renderExplorerAndFilePane({ ...handlers(), write, gitStatus }, filePane("src/index.ts"));
+		await renderExplorerAndFilePane({ ...handlers(), write, vcsStatus }, filePane("src/index.ts"));
 		await expect.element(page.getByTestId("files-breadcrumb")).toHaveTextContent("src/index.ts");
 		await expandTreePath("src/");
 		await vi.waitFor(() => {
@@ -762,13 +757,13 @@ describe("FilesView", () => {
 			paths: workspaceDirectory === "/other" ? ["src/", "src/index.ts"] : ["readme.md"],
 			truncated: false,
 		}));
-		const gitStatus = vi.fn<FileMethods["gitStatus"]>(async ({ workspaceDirectory }) =>
+		const vcsStatus = vi.fn<FileMethods["vcsStatus"]>(async ({ workspaceDirectory }) =>
 			saved && workspaceDirectory === "/workspace"
 				? { entries: [{ path: "readme.md", status: "added" }] }
 				: null,
 		);
 		const view = await renderExplorerAndFilePane(
-			{ ...handlers(), list, write, gitStatus },
+			{ ...handlers(), list, write, vcsStatus },
 			{
 				workspaceFolders: [
 					{ path: "/workspace", isPrimary: true },
@@ -808,10 +803,10 @@ describe("FilesView", () => {
 			paths: ["docs/", "docs/readme.md", "src/", "src/index.ts"],
 			truncated: false,
 		}));
-		const gitStatus = vi.fn<FileMethods["gitStatus"]>(async () =>
+		const vcsStatus = vi.fn<FileMethods["vcsStatus"]>(async () =>
 			externallyChanged ? { entries: [{ path: "docs/readme.md", status: "untracked" }] } : null,
 		);
-		const view = await renderView({ ...handlers(), list, gitStatus });
+		const view = await renderView({ ...handlers(), list, vcsStatus });
 		await expandTreePath("docs/");
 		await vi.waitFor(() => {
 			expect(
@@ -908,19 +903,19 @@ describe("FilesView", () => {
 			paths: ["docs/", "docs/readme.md", "src/", "src/index.ts"],
 			truncated: false,
 		}));
-		const gitStatus = vi.fn<FileMethods["gitStatus"]>(async () => null);
+		const vcsStatus = vi.fn<FileMethods["vcsStatus"]>(async () => null);
 		fakeWatcherClock();
-		const view = await renderView({ ...handlers(), list, gitStatus });
+		const view = await renderView({ ...handlers(), list, vcsStatus });
 		await vi.waitFor(() => expect(treeItem("docs/")).not.toBeNull());
 		const listCalls = list.mock.calls.length;
-		const gitStatusCalls = gitStatus.mock.calls.length;
+		const gitStatusCalls = vcsStatus.mock.calls.length;
 
 		await emitWatcherBatch(view, "/other-workspace", [
 			{ path: "/other-workspace/new-file.txt", type: "create" },
 		]);
 		await advancePastWatcherDebounce();
 		expect(list).toHaveBeenCalledTimes(listCalls);
-		expect(gitStatus).toHaveBeenCalledTimes(gitStatusCalls);
+		expect(vcsStatus).toHaveBeenCalledTimes(gitStatusCalls);
 	});
 
 	it("preserves expansion across a watcher refresh, including flattened chains", async () => {
@@ -1131,10 +1126,10 @@ describe("FilesView", () => {
 				: ["docs/", "docs/readme.md", "src/", "src/index.ts"],
 			truncated: false,
 		}));
-		const gitStatus = vi.fn<FileMethods["gitStatus"]>(async () =>
+		const vcsStatus = vi.fn<FileMethods["vcsStatus"]>(async () =>
 			externallyChanged ? { entries: [{ path: "docs/readme.md", status: "untracked" }] } : null,
 		);
-		await renderView({ ...handlers(), list, gitStatus });
+		await renderView({ ...handlers(), list, vcsStatus });
 		await expandTreePath("docs/");
 		expect(
 			treeHost()?.shadowRoot?.querySelector(
@@ -2128,18 +2123,18 @@ describe("FilesView", () => {
 		expect(document.querySelector('[data-qa-id="files-conflict-dialog"]')).toBeNull();
 	});
 
-	it("gitStatus refetches on explorer remount within staleTime without a window focus event", async () => {
-		const gitStatus = vi.fn<FileMethods["gitStatus"]>(async () => null);
-		const view = await renderView({ ...handlers(), gitStatus });
-		await vi.waitFor(() => expect(gitStatus).toHaveBeenCalledOnce());
-		await gitStatus.mock.results[0]?.value;
+	it("vcsStatus refetches on explorer remount within staleTime without a window focus event", async () => {
+		const vcsStatus = vi.fn<FileMethods["vcsStatus"]>(async () => null);
+		const view = await renderView({ ...handlers(), vcsStatus });
+		await vi.waitFor(() => expect(vcsStatus).toHaveBeenCalledOnce());
+		await vcsStatus.mock.results[0]?.value;
 		await view.flush();
 		await new Promise((resolve) => setTimeout(resolve, 50));
 
 		view.rerender(view.wrap(null));
 		view.rerender(view.wrap(panesView(view, [PANE_ID])));
 
-		await vi.waitFor(() => expect(gitStatus).toHaveBeenCalledTimes(2));
+		await vi.waitFor(() => expect(vcsStatus).toHaveBeenCalledTimes(2));
 	});
 
 	it("can cancel a conflict or reload the disk version", async () => {

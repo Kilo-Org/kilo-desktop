@@ -10,7 +10,7 @@
 		"kilo.core/tool": "optional",
 		"kilo.work-sessions/workspaces": "optional",
 		"kilo.work-sessions/file-watcher": "optional",
-		"kilo.work-sessions/vcs": "optional",
+		"kilo.work-sessions/files": "optional",
 		"kilo.work-sessions/work-sessions": "optional",
 		"kilo.work-sessions/panes": "optional",
 		"kilo.work-sessions/work-session-navigation": "optional",
@@ -23,22 +23,13 @@
 		"kilo.chat/markdown-extension": "optional",
 		"kilo.shell/theme": "optional",
 		"kilo.shell/notifications": "optional",
-		"kernel/trash": "optional",
 		"kernel/windows": "optional"
-	},
-	"permissions": {
-		"host": ["trash"]
 	},
 	"domainObjects": [
 		{
-			"id": "files",
-			"home": "main",
-			"description": "The files and folders inside workspace folders, and what can be done with them."
-		},
-		{
 			"id": "open-files",
 			"home": "main",
-			"description": "The files Files panes show in every window, and whether they hold unsaved edits."
+			"description": "The files that are open, in every window, and whether they hold unsaved edits."
 		},
 		{
 			"id": "external-editors",

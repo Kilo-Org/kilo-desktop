@@ -1,11 +1,11 @@
 // Test host for kilo.files' web entry: main and a window linked in memory,
 // with stand-ins (their real manifests and contracts) for kilo.work-sessions
-// (workspaces, file changes, the `hasVcs` key, work sessions, panes, their
+// (workspaces, files, faked from the test's methods, file changes, the `hasVcs` key, work sessions, panes, their
 // openers reduced to "files open here, notebooks in a notebook pane", and the
 // window's `work-session-navigation` object), kilo.shell's theme and toasts (recorded), kilo.chat's composer when a
 // test asks for it, a telemetry sink with
-// consent, and kilo.files' `files` and `external-editors` in
-// main faked from the test's methods (its real `open-files` beside it). kilo.core and kilo.chat are present for
+// consent, and kilo.files' `external-editors` in
+// main faked likewise (its real `open-files` beside it). kilo.core and kilo.chat are present for
 // their manifests. Panes render as kilo.work-sessions' canvas renders them,
 // from the Panes state.
 import { act, cleanup, render } from "@testing-library/react";
@@ -48,6 +48,7 @@ import {
 import workSessionsManifest from "@kilo-desktop/plugin-work-sessions/plugin.json";
 import {
 	EMPTY_WORK_SESSION_PANES,
+	Files,
 	FileWatcher,
 	PaneKind,
 	Panes,
@@ -66,7 +67,7 @@ import { Toaster } from "@kilo-desktop/ui/components/sonner";
 import { TooltipProvider } from "@kilo-desktop/ui/components/tooltip";
 
 import manifest from "../../plugin.json";
-import { ExternalEditors, Files, FILES_DEFINITIONS } from "../contracts/index.js";
+import { ExternalEditors, FILES_DEFINITIONS } from "../contracts/index.js";
 import { basename, FILE_ENTITY, FILES_PANE_KIND } from "../contracts/panes.js";
 import { provideOpenFiles } from "../main/open-files.js";
 import type { ExternalEditorMethods } from "../web/external-editors/external-editor-list.js";
@@ -91,7 +92,7 @@ export interface Folder {
 }
 
 export interface FilesHostOptions {
-	/** kilo.files' `files` in main; a missing method rejects NOT_FOUND. */
+	/** kilo.work-sessions' `files` in main; a missing method rejects NOT_FOUND. */
 	readonly files?: Partial<FileMethods>;
 	/** kilo.files' `external-editors` in main; none are installed by default. */
 	readonly externalEditors?: Partial<ExternalEditorMethods>;
@@ -253,6 +254,10 @@ export async function bootFilesHost(options: FilesHostOptions = {}) {
 				initialState: { watched: [] },
 				methods: {},
 			}));
+			sdk.domainObjects.provide(Files, () => ({
+				initialState: {},
+				methods: fakeMethods(options.files ?? {}) as never,
+			}));
 			sdk.context.set("hasVcs", true);
 			sdk.domainObjects.provide(WorkSessions, () => ({
 				initialState: {
@@ -344,10 +349,6 @@ export async function bootFilesHost(options: FilesHostOptions = {}) {
 	const documentsMain: PluginEntry = definePlugin({
 		register(sdk) {
 			provideOpenFiles(sdk);
-			sdk.domainObjects.provide(Files, () => ({
-				initialState: {},
-				methods: fakeMethods(options.files ?? {}) as never,
-			}));
 			sdk.domainObjects.provide(ExternalEditors, () => ({
 				initialState: {},
 				methods: fakeMethods({

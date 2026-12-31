@@ -10,12 +10,12 @@ import { KernelError } from "@kilo-desktop/kernel";
 
 import {
 	type BinaryTableFormat,
-	type FileGitStatusEntry,
+	type FileVcsStatusEntry,
 	type FileLinkResolution,
 	FILE_LINK_MATCH_LIMIT,
 	type FileReadResult,
 	TABLE_LIMIT_BYTES,
-} from "../contracts/models";
+} from "../../contracts/model";
 
 const DEFAULT_SCAN_LIMIT = 25_000;
 const DEFAULT_RESOLVE_SCAN_LIMIT = 1000;
@@ -66,12 +66,12 @@ function hasTableMagic(format: BinaryTableFormat, contents: Buffer): boolean {
 export interface FilesServiceOptions {
 	readonly authorize: (canonicalWorkspaceDirectory: string) => Promise<void>;
 	/**
-	 * Best-effort git status lookup (already gated on the workspace being a
-	 * git worktree root). Runs only after `authorize`, so renderer-supplied
-	 * directories are authorized before any git probe. Implementations may
+	 * Best-effort version control status lookup (already gated on the workspace
+	 * being a worktree root). Runs only after `authorize`, so renderer-supplied
+	 * directories are authorized before any probe. Implementations may
 	 * reject; the service degrades a rejected lookup to `null`.
 	 */
-	readonly gitStatus: (canonicalWorkspaceDirectory: string) => Promise<FileGitStatusEntry[] | null>;
+	readonly vcsStatus: (canonicalWorkspaceDirectory: string) => Promise<FileVcsStatusEntry[] | null>;
 	readonly scanLimit?: number;
 	readonly textLimitBytes?: number;
 	readonly imageLimitBytes?: number;
@@ -200,7 +200,7 @@ function featureErrorForFilesystem(error: unknown, message: string): KernelError
  * hashes supplied by callers, which keeps concurrent agent edits observable.
  * Batched existence checks authorize their root once, then canonicalize all
  * independent candidates in parallel against that same security boundary.
- * Git status is the one best-effort operation: it shares the authorization
+ * Version control status is the one best-effort operation: it shares the authorization
  * boundary (authorization failures still reject), while a failure of the
  * injected lookup itself degrades to `null` instead of failing the operation.
  * Rename and trash act on the entry itself rather than what a symlink points
@@ -447,9 +447,9 @@ export class FilesService {
 		};
 	}
 
-	async gitStatus(workspaceDirectory: string): Promise<FileGitStatusEntry[] | null> {
+	async vcsStatus(workspaceDirectory: string): Promise<FileVcsStatusEntry[] | null> {
 		const root = await this.authorizedRoot(workspaceDirectory);
-		return this.options.gitStatus(root).catch(() => null);
+		return this.options.vcsStatus(root).catch(() => null);
 	}
 
 	/** A file or folder inside the workspace, symlinks resolved. */

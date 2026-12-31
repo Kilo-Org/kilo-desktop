@@ -2,6 +2,7 @@ export * from "./agent-tools";
 export * from "./session-cleanup";
 export * from "./change-filter";
 export * from "./file-watcher";
+export * from "./files";
 export * from "./identity-color";
 export * from "./entities";
 export * from "./panes";

@@ -125,7 +125,7 @@ describe("FilesService", () => {
 
 		const service = new FilesService({
 			authorize: async () => undefined,
-			gitStatus: async () => null,
+			vcsStatus: async () => null,
 		});
 		await expect(service.list(workspace)).resolves.toEqual({
 			paths: [
@@ -160,7 +160,7 @@ describe("FilesService", () => {
 
 		const service = new FilesService({
 			authorize: async () => undefined,
-			gitStatus: async () => null,
+			vcsStatus: async () => null,
 		});
 		await expect(service.listFiles(workspace)).resolves.toEqual({
 			paths: [".gitignore", "src/.gitignore", "src/index.ts"],
@@ -181,7 +181,7 @@ describe("FilesService", () => {
 
 		const service = new FilesService({
 			authorize: async () => undefined,
-			gitStatus: async () => null,
+			vcsStatus: async () => null,
 		});
 		await expect(service.list(workspace)).resolves.toEqual({
 			paths: [
@@ -206,7 +206,7 @@ describe("FilesService", () => {
 		);
 		const service = new FilesService({
 			authorize: async () => undefined,
-			gitStatus: async () => null,
+			vcsStatus: async () => null,
 			scanLimit: 3,
 		});
 
@@ -222,7 +222,7 @@ describe("FilesService", () => {
 		await writeFile(path.join(workspace, "locked", "secret.txt"), "secret");
 		const service = new FilesService({
 			authorize: async () => undefined,
-			gitStatus: async () => null,
+			vcsStatus: async () => null,
 			// A directory removed or locked mid-walk fails as an EPERM scandir.
 			fileSystem: fakeFileSystem((directory) => path.basename(directory) === "locked"),
 		});
@@ -239,7 +239,7 @@ describe("FilesService", () => {
 		const root = await realpath(workspace);
 		const service = new FilesService({
 			authorize: async () => undefined,
-			gitStatus: async () => null,
+			vcsStatus: async () => null,
 			fileSystem: fakeFileSystem((directory) => directory === root),
 		});
 
@@ -256,7 +256,7 @@ describe("FilesService", () => {
 		await writeFile(path.join(outside, "secret.md"), "secret");
 		await symlink(path.join(outside, "secret.md"), path.join(workspace, "escaped.md"));
 		const authorize = vi.fn(async () => undefined);
-		const service = new FilesService({ authorize, gitStatus: async () => null });
+		const service = new FilesService({ authorize, vcsStatus: async () => null });
 
 		await expect(
 			service.existingPaths(workspace, [
@@ -283,7 +283,7 @@ describe("FilesService", () => {
 				if (candidate !== canonicalWorkspace)
 					throw new KernelError("VALIDATION", "Workspace not registered.");
 			},
-			gitStatus: async () => null,
+			vcsStatus: async () => null,
 		});
 
 		await expect(service.read(workspace, "../secret.txt")).rejects.toMatchObject({
@@ -311,7 +311,7 @@ describe("FilesService", () => {
 		await writeFile(path.join(workspace, "large.txt"), "abcdef");
 		const service = new FilesService({
 			authorize: async () => undefined,
-			gitStatus: async () => null,
+			vcsStatus: async () => null,
 		});
 
 		const text = await service.read(workspace, "text.txt");
@@ -334,7 +334,7 @@ describe("FilesService", () => {
 		});
 		const limitedService = new FilesService({
 			authorize: async () => undefined,
-			gitStatus: async () => null,
+			vcsStatus: async () => null,
 			textLimitBytes: 4,
 		});
 		await expect(limitedService.read(workspace, "large.txt")).resolves.toEqual({
@@ -351,7 +351,7 @@ describe("FilesService", () => {
 		await writeFile(file, Buffer.from([0xef, 0xbb, 0xbf, ...Buffer.from("value\n")]));
 		const service = new FilesService({
 			authorize: async () => undefined,
-			gitStatus: async () => null,
+			vcsStatus: async () => null,
 		});
 
 		const opened = await service.read(workspace, "bom.txt");
@@ -376,7 +376,7 @@ describe("FilesService", () => {
 		await writeFile(path.join(workspace, "doc.pdf"), "%PDF");
 		const service = new FilesService({
 			authorize: async () => undefined,
-			gitStatus: async () => null,
+			vcsStatus: async () => null,
 		});
 
 		await expect(service.read(workspace, "pixel.png")).resolves.toEqual({
@@ -395,7 +395,7 @@ describe("FilesService", () => {
 		});
 		const limitedService = new FilesService({
 			authorize: async () => undefined,
-			gitStatus: async () => null,
+			vcsStatus: async () => null,
 			imageLimitBytes: 2,
 		});
 		await expect(limitedService.read(workspace, "pixel.png")).resolves.toEqual({
@@ -409,12 +409,12 @@ describe("FilesService", () => {
 		const workspace = await temporaryWorkspace();
 		const service = new FilesService({
 			authorize: async () => undefined,
-			gitStatus: async () => {
+			vcsStatus: async () => {
 				throw new Error("git exploded");
 			},
 		});
 
-		await expect(service.gitStatus(workspace)).resolves.toBeNull();
+		await expect(service.vcsStatus(workspace)).resolves.toBeNull();
 	});
 
 	it("saves, preserves mode, detects conflicts, and permits explicit overwrite", async () => {
@@ -423,7 +423,7 @@ describe("FilesService", () => {
 		await writeFile(file, "one\n", { mode: 0o755 });
 		const service = new FilesService({
 			authorize: async () => undefined,
-			gitStatus: async () => null,
+			vcsStatus: async () => null,
 		});
 		const opened = await service.read(workspace, "script.sh");
 		if (opened.kind !== "text" || !opened.revision) throw new Error("Expected editable text");
@@ -462,7 +462,7 @@ describe("FilesService", () => {
 		function tableService(tableLimitBytes?: number): FilesService {
 			return new FilesService({
 				authorize: async () => undefined,
-				gitStatus: async () => null,
+				vcsStatus: async () => null,
 				...(tableLimitBytes !== undefined ? { tableLimitBytes } : {}),
 			});
 		}
@@ -607,7 +607,7 @@ describe("FilesService", () => {
 		function serviceFor(options: { scanLimit?: number; fileSystem?: typeof fs } = {}) {
 			return new FilesService({
 				authorize: async () => undefined,
-				gitStatus: async () => null,
+				vcsStatus: async () => null,
 				...(options.fileSystem ? { fileSystem: options.fileSystem } : {}),
 				...(options.scanLimit !== undefined ? { resolveScanLimit: options.scanLimit } : {}),
 			});

@@ -41,7 +41,7 @@ async function setUp(options: { authorized?: boolean } = {}) {
 		authorize: async () => {
 			if (options.authorized === false) throw new Error("not registered");
 		},
-		gitStatus: async () => null,
+		vcsStatus: async () => null,
 		trash,
 	});
 	return { workspace, service, trash };
@@ -194,7 +194,7 @@ describe("FilesService trashing", () => {
 		await writeFile(path.join(workspace, "a.ts"), "a");
 		const service = new FilesService({
 			authorize: async () => undefined,
-			gitStatus: async () => null,
+			vcsStatus: async () => null,
 		});
 
 		await expect(service.trash(workspace, "a.ts")).rejects.toMatchObject({ code: "UNAVAILABLE" });
@@ -261,7 +261,7 @@ describe("FilesService Windows entry names", () => {
 		const setup = await setUp();
 		const service = new FilesService({
 			authorize: async () => undefined,
-			gitStatus: async () => null,
+			vcsStatus: async () => null,
 			trash: setup.trash,
 			platform: "win32",
 		});

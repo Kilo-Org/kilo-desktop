@@ -1,15 +1,20 @@
 import {
 	KernelError,
 	KernelWindows,
+	type DomainObjectAccess,
 	type DomainObjectCaller,
 	type PluginSdk,
 } from "@kilo-desktop/kernel";
 import { Panes } from "@kilo-desktop/plugin-work-sessions/contracts";
 
 import { FILES_PLUGIN_ID, OpenFiles, type OpenFile } from "../contracts";
+import { basename, FILE_ENTITY, FILES_PANE_KIND } from "../contracts/panes";
+import { openDocument } from "./open-document";
 
 /**
- * The documents Files panes show across windows. Each window's kilo.files
+ * Opening files, and the documents Files panes show across windows. Any
+ * plugin may open a file (see `openDocument`), and a file pane any opener
+ * creates is titled with its file's name. Each window's kilo.files
  * keeps its own panes' documents (`OpenDocuments` in the renderer) and
  * reports what each shows here, so a window's explorer can warn about, or
  * wait for, unsaved edits and saves in a pane popped out into another
@@ -27,7 +32,8 @@ import { FILES_PLUGIN_ID, OpenFiles, type OpenFile } from "../contracts";
  * - entries go with their window (closed, or reset when it loads again,
  *   since a reloaded window has no documents) and with their pane (closed).
  *
- * Renames are announced through it (`moved`) rather than by `files`
+ * Renames are announced through it (`moved`) rather than by
+ * `kilo.work-sessions/files`
  * because they belong to a work session's panes; the event is emitted
  * before `announceMove` returns, so every window hears it before the panes
  * the renaming window updates next.
@@ -55,6 +61,7 @@ export function provideOpenFiles(sdk: PluginSdk): void {
 		return {
 			initialState: { files: [] },
 			methods: {
+				open: (input) => openDocument(ctx.domainObjects, input),
 				report: (input, caller) => {
 					const windowId = reportingWindow(caller);
 					const key = keyOf(input);
@@ -80,6 +87,7 @@ export function provideOpenFiles(sdk: PluginSdk): void {
 				},
 			},
 			start() {
+				nameOpenedFilePanes(ctx);
 				const stops: (() => void)[] = [];
 				ctx.onDispose(() => {
 					for (const stop of stops.splice(0)) stop();
@@ -105,6 +113,28 @@ export function provideOpenFiles(sdk: PluginSdk): void {
 			},
 		};
 	});
+}
+
+/** Titles a file pane any opener created with its file's name (openers set only the object). */
+function nameOpenedFilePanes(
+	sdk: Pick<PluginSdk, "logger" | "onDispose"> & { readonly domainObjects: DomainObjectAccess },
+): void {
+	let stop: (() => void) | undefined;
+	sdk.onDispose(
+		sdk.domainObjects.track(Panes, {
+			added: (panes) => {
+				stop = panes.on("opened", ({ workSessionId, pane }) => {
+					if (pane.kind !== FILES_PANE_KIND || pane.object?.type !== FILE_ENTITY) return;
+					const name = basename(pane.object.id);
+					void panes.methods
+						.update({ workSessionId, paneId: pane.id, title: name, iconKey: name })
+						.catch((error: unknown) => sdk.logger.warn("Could not title a file pane", error));
+				});
+			},
+			removed: () => stop?.(),
+		}),
+	);
+	sdk.onDispose(() => stop?.());
 }
 
 function reportingWindow(caller: DomainObjectCaller): string {

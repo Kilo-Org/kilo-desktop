@@ -764,6 +764,7 @@ export class EnvironmentsPage {
 		// that are present, then keep the vendored channel as the sole selection.
 		await this.deselectChannelIfOffered(environmentsData.packageActions.defaultsChannel);
 		await this.deselectChannelIfOffered(environmentsData.packageActions.condaForgeChannel);
+		await this.deselectChannelIfOffered(this.sandbox.secondaryChannelUrl);
 		await expectElementToHaveAttribute(localChannel, "aria-checked", "true", {
 			message: "The vendored package channel should stay selected",
 		});
@@ -1434,6 +1435,15 @@ export class EnvironmentsPage {
 		});
 		await expectElementToBeHidden(error, {
 			message: "The channel search should not fail",
+		});
+	}
+
+	/** A deselected channel's exclusive package disappears from the create results. */
+	async verifyCreatePackageHidden(packageName: string): Promise<void> {
+		await this.waitForCreatePackageSearchSettled();
+		await expectElementToBeHidden(this.createPackageRow(packageName), {
+			message: `Deselecting its channel should hide "${packageName}"`,
+			timeout: environmentsData.packageTimeoutMs,
 		});
 	}
 

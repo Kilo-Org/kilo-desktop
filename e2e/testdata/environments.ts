@@ -21,6 +21,7 @@ export type CondaSandbox = {
 	condarcPath: string;
 	sortEnvsDirs: readonly [string, string, string];
 	channelUrl: string;
+	secondaryChannelUrl: string;
 };
 
 /** Settings → Conda Environments (kilo.environments) copy and the sandbox's environment names. */
@@ -131,6 +132,7 @@ export const environmentsData = {
 		uppercaseImportFileName: "ENVIRONMENT.YML",
 		cloneSourcePrefix: "e2e-clone-source",
 		clonePackagePrefix: "e2e-clone-packages",
+		secondaryChannelPackage: "e2e-secondary",
 	},
 	/** Environment detail navigation and header actions. */
 	detailActions: {

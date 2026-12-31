@@ -3,8 +3,11 @@ import type { ComponentType } from "react";
 
 import type { DomainObjectState } from "@kilo-desktop/kernel";
 import { useDomainObjectState } from "@kilo-desktop/kernel/web";
-import type { PaneProps } from "@kilo-desktop/plugin-work-sessions/contracts";
-import { workSessionFolders, Workspaces } from "@kilo-desktop/plugin-work-sessions/contracts";
+import {
+	type PaneProps,
+	workSessionFolders,
+	Workspaces,
+} from "@kilo-desktop/plugin-work-sessions/contracts";
 
 import { OpenDocumentsContext, type OpenDocuments } from "./open-documents.js";
 import { FilesView } from "./FilesView.js";

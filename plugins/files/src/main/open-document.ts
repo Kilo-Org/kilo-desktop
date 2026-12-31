@@ -2,6 +2,7 @@ import type { z } from "zod";
 
 import { KernelError, type DomainObjectAccess } from "@kilo-desktop/kernel";
 import {
+	Files,
 	foldersOfWorkSession,
 	Panes,
 	resolvePathInFolders,
@@ -11,23 +12,17 @@ import type { OpenedFile, openFileInputSchema } from "../contracts/models";
 import { absoluteFilePath } from "../contracts/panes";
 import { openFile } from "../shared/open-file";
 
-export interface OpenDocumentDependencies {
-	readonly domainObjects: DomainObjectAccess;
-	readonly existingPaths: (
-		workspaceDirectory: string,
-		relativePaths: string[],
-	) => Promise<string[]>;
-}
-
 const reason = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause));
 
-/** `files.open`: checks the path is a file of the work session, then shows it there. */
+/** `open-files`' `open`: checks the path is a file of the work session, then shows it there. */
 export async function openDocument(
-	{ domainObjects, existingPaths }: OpenDocumentDependencies,
+	domainObjects: DomainObjectAccess,
 	{ workSessionId, path, line, column }: z.output<typeof openFileInputSchema>,
 ): Promise<OpenedFile> {
 	const panes = domainObjects.get(Panes);
 	if (!panes) throw new KernelError("UNAVAILABLE", "The session's panes are unavailable.");
+	const files = domainObjects.get(Files);
+	if (!files) throw new KernelError("UNAVAILABLE", "Files are unavailable right now.");
 	const folders = foldersOfWorkSession({ domainObjects }, workSessionId);
 	const resolved = resolvePathInFolders(folders, path);
 	if (!resolved) {
@@ -42,7 +37,10 @@ export async function openDocument(
 	if (!relativePath) throw new KernelError("VALIDATION", `"${path}" is a folder, not a file.`);
 	let existing: string[];
 	try {
-		existing = await existingPaths(workspaceDirectory, [relativePath]);
+		({ paths: existing } = await files.methods.existingPaths({
+			workspaceDirectory,
+			relativePaths: [relativePath],
+		}));
 	} catch (cause) {
 		throw new KernelError(
 			cause instanceof KernelError ? cause.code : "INTERNAL",

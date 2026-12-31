@@ -15,6 +15,7 @@
 		"kilo.core/tool": "optional",
 		"kilo.core/tool-approval": "optional",
 		"kilo.work-sessions/workspaces": "optional",
+		"kilo.work-sessions/files": "optional",
 		"kilo.work-sessions/work-sessions": "optional",
 		"kilo.work-sessions/panes": "optional",
 		"kilo.work-sessions/work-session-navigation": "optional",
@@ -60,11 +61,6 @@
 			"id": "auto-approve",
 			"home": "main",
 			"description": "Whether the agent's permission requests are answered automatically."
-		},
-		{
-			"id": "html-pages",
-			"home": "main",
-			"description": "Saves the agent's HTML pages into a workspace folder."
 		},
 		{
 			"id": "media-viewers",

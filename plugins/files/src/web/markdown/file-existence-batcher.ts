@@ -1,4 +1,4 @@
-import { FILE_EXISTENCE_BATCH_LIMIT } from "../../contracts/models.js";
+import { FILE_EXISTENCE_BATCH_LIMIT } from "@kilo-desktop/plugin-work-sessions/contracts";
 import type { FileMethods } from "../files.js";
 
 interface PendingCheck {

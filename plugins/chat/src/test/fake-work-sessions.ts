@@ -17,6 +17,7 @@ import {
 import { Chats, defineTool, Tool, type ChatSummary } from "@kilo-desktop/plugin-core/contracts";
 import {
 	EMPTY_WORK_SESSION_PANES,
+	Files,
 	OPEN_WORK_SESSION_TOOL_ID,
 	openWorkSessionInput,
 	PaneKind,
@@ -25,7 +26,6 @@ import {
 	WorkSessions,
 	WorkSessionNavigation,
 	Workspaces,
-	type Authorization,
 	type OpenPaneInput,
 	type Pane,
 	type SavedItem,
@@ -81,6 +81,12 @@ export function agentPane(patch: Partial<Pane> = {}): Pane {
 	};
 }
 
+export interface CreateFileInput {
+	readonly workspaceDirectory: string;
+	readonly relativePath: string;
+	readonly contents: string;
+}
+
 export interface FakeWorkSessionsMainOptions {
 	readonly workSessions?: readonly WorkSession[];
 	readonly workspaces?: readonly Workspace[];
@@ -90,8 +96,8 @@ export interface FakeWorkSessionsMainOptions {
 	readonly unavailableFolderIds?: readonly string[];
 	/** Holds `createChat` until it settles, as a server call still in flight does. */
 	readonly holdCreateChat?: Promise<unknown>;
-	/** What `authorize` answers; allowed by default. */
-	readonly authorize?: (path: string) => Authorization;
+	/** `Files.create`: the path of the file it made. */
+	readonly createFile?: (input: CreateFileInput) => { relativePath: string };
 	/** `WorkSessions.restoreCopy`; by default every folder is there. */
 	readonly restoreCopy?: (workSessionId: string) => { restored: boolean };
 }
@@ -110,7 +116,6 @@ export function fakeWorkSessionsMain(options: FakeWorkSessionsMainOptions = {}) 
 		open: vi.fn<(input: OpenPaneInput) => void>(),
 		update: vi.fn(),
 		close: vi.fn(),
-		authorize: vi.fn(),
 		setLayout: vi.fn(),
 	};
 	let workSessions!: DomainObjectProvider<typeof WorkSessions>;
@@ -158,10 +163,7 @@ export function fakeWorkSessionsMain(options: FakeWorkSessionsMainOptions = {}) 
 				update: unused,
 				remove: unused,
 				setActive: () => undefined,
-				authorize: ({ path }) => {
-					calls.authorize(path);
-					return options.authorize?.(path) ?? { allowed: true, path };
-				},
+				authorize: ({ path }) => ({ allowed: true, path }),
 				checkFolders: () => undefined,
 				newFolderLocation: () => ({ path: null }),
 				newFolderPath: () => {
@@ -169,6 +171,25 @@ export function fakeWorkSessionsMain(options: FakeWorkSessionsMainOptions = {}) 
 				},
 				rememberNewFolderLocation: () => undefined,
 				revealInFileManager: () => ({ revealed: true }),
+			},
+		}));
+	}
+
+	function provideFiles(sdk: PluginSdk) {
+		sdk.domainObjects.provide(Files, () => ({
+			initialState: {},
+			methods: {
+				list: unused,
+				listFiles: unused,
+				resolveFileLink: unused,
+				existingPaths: unused,
+				resolve: unused,
+				read: unused,
+				create: options.createFile ?? unused,
+				write: unused,
+				vcsStatus: unused,
+				rename: unused,
+				trash: unused,
 			},
 		}));
 	}
@@ -409,6 +430,7 @@ export function fakeWorkSessionsMain(options: FakeWorkSessionsMainOptions = {}) 
 		register(sdk) {
 			activateReadingPreferences(sdk);
 			provideWorkspaces(sdk);
+			provideFiles(sdk);
 			provideWorkSessions(sdk);
 			providePanes(sdk);
 			provideSaved(sdk);

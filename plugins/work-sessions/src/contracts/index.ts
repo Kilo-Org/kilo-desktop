@@ -2,6 +2,7 @@ import type { PluginDefinitions } from "@kilo-desktop/kernel";
 
 import {
 	FileEntity,
+	Files,
 	FileWatcher,
 	Opener,
 	PaneEntity,
@@ -87,6 +88,7 @@ export const WORK_SESSIONS_DEFINITIONS: PluginDefinitions = {
 	domainObjects: [
 		Workspaces,
 		FileWatcher,
+		Files,
 		WorkSessions,
 		Panes,
 		WorkSessionNavigation,

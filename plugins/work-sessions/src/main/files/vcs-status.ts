@@ -2,19 +2,20 @@ import { stat } from "node:fs/promises";
 import path from "node:path";
 
 import type { KernelLogger } from "@kilo-desktop/kernel";
+
 import type {
+	FileVcsStatus,
+	FileVcsStatusEntry,
 	VcsFileStatusKind,
 	VcsImplementation,
-} from "@kilo-desktop/plugin-work-sessions/contracts";
-
-import type { FileGitStatus, FileGitStatusEntry } from "../contracts/models";
+} from "../../contracts/model";
 
 /**
  * Version control kind → tree decoration status. Copied collapses into
  * `added` (Pierre has no copy status) and Conflicted into `modified` (no
  * conflict status); `ignored` never occurs because ignored files aren't listed.
  */
-const FILE_STATUS_BY_KIND: Record<VcsFileStatusKind, FileGitStatus> = {
+const FILE_STATUS_BY_KIND: Record<VcsFileStatusKind, FileVcsStatus> = {
 	New: "added",
 	Modified: "modified",
 	Deleted: "deleted",
@@ -33,10 +34,10 @@ const FILE_STATUS_BY_KIND: Record<VcsFileStatusKind, FileGitStatus> = {
  * folders get no decorations rather than misattributed ones. No provider, or
  * a failing one, degrades to `null`.
  */
-export function createGitStatusLookup(
+export function createVcsStatusLookup(
 	vcs: () => VcsImplementation | undefined,
 	logger: KernelLogger,
-): (canonicalWorkspaceDirectory: string) => Promise<FileGitStatusEntry[] | null> {
+): (canonicalWorkspaceDirectory: string) => Promise<FileVcsStatusEntry[] | null> {
 	return async (workspaceDirectory) => {
 		const provider = vcs();
 		if (!provider) return null;
@@ -50,17 +51,17 @@ export function createGitStatusLookup(
 			if (!status) return null;
 			const unknownKinds = new Set<string>();
 			const entries = status.workingDirectory.files.flatMap(({ path: filePath, status: file }) => {
-				const mapped: FileGitStatus | undefined = FILE_STATUS_BY_KIND[file.kind];
+				const mapped: FileVcsStatus | undefined = FILE_STATUS_BY_KIND[file.kind];
 				if (mapped !== undefined) return [{ path: filePath, status: mapped }];
 				unknownKinds.add(file.kind);
 				return [];
 			});
 			if (unknownKinds.size > 0) {
-				logger.warn(`Git status skipped unknown status kinds: ${[...unknownKinds].join(", ")}`);
+				logger.warn(`File status skipped unknown status kinds: ${[...unknownKinds].join(", ")}`);
 			}
 			return entries;
 		} catch (error) {
-			logger.warn(`Git status lookup failed: ${String(error)}`);
+			logger.warn(`File status lookup failed: ${String(error)}`);
 			return null;
 		}
 	};

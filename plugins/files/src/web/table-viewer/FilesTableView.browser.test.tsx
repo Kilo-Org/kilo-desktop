@@ -3,7 +3,7 @@ import { useEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
-import type { FileReadResult } from "../../contracts/models.js";
+import type { FileReadResult } from "@kilo-desktop/plugin-work-sessions/contracts";
 import { bootFilesHost, filesPane, PaneHost } from "../../test/files-host.js";
 import { RELOAD_DEBOUNCE_MS } from "../document/document-watcher.js";
 import type { FileMethods } from "../files.js";
@@ -70,14 +70,10 @@ function baseHandlers(read: FileMethods["read"]): FileMethods {
 		resolveFileLink: async () => ({ kind: "none", paths: [], truncated: false }),
 		read,
 		rename: async ({ relativePath }) => ({ relativePath }),
-		open: async ({ path }) => ({
-			paneId: "pane_opened",
-			workspaceDirectory: "/workspace",
-			relativePath: path,
-		}),
 		trash: async () => ({ trashed: true }),
+		create: async ({ relativePath }) => ({ relativePath }),
 		write: async () => ({ status: "saved", revision: REVISION_B }),
-		gitStatus: async () => null,
+		vcsStatus: async () => null,
 	};
 }
 

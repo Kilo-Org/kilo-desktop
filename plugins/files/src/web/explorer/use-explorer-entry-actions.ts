@@ -1,8 +1,8 @@
 import { useDomainObject } from "@kilo-desktop/kernel/web";
 import { Notifications } from "@kilo-desktop/plugin-shell/contracts";
-import { Panes } from "@kilo-desktop/plugin-work-sessions/contracts";
+import { Panes, Files } from "@kilo-desktop/plugin-work-sessions/contracts";
 
-import { Files, OpenFiles } from "../../contracts/index.js";
+import { OpenFiles } from "../../contracts/index.js";
 import { absoluteFilePath } from "../../contracts/panes.js";
 import { useOpenDocuments } from "../open-documents.js";
 import { toastError } from "../report-error.js";

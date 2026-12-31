@@ -7,7 +7,7 @@ import { usePaneReadingView, useReadablePane } from "@kilo-desktop/ui/lib/readin
 import { useEffect, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
-import type { FileReadResult } from "../../contracts/models.js";
+import type { FileReadResult } from "@kilo-desktop/plugin-work-sessions/contracts";
 import type { ReadFile } from "../files.js";
 import { usePaneReading, useReadingShortcut } from "../reading.js";
 import { createFilesPreviewMarkdownExtension } from "./FilesPreviewMarkdownExtension.js";

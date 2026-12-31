@@ -1,6 +1,7 @@
 import { environmentReady, KernelError, type PluginSdk } from "@kilo-desktop/kernel";
+import { Files } from "@kilo-desktop/plugin-work-sessions/contracts";
 
-import { ExternalEditors, Files, type ExternalEditorId } from "../contracts";
+import { ExternalEditors, type ExternalEditorId } from "../contracts";
 
 export interface ExternalEditorLauncher {
 	listAvailable(): Promise<readonly ExternalEditorId[]>;

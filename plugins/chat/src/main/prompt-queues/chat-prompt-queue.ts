@@ -48,6 +48,7 @@ export interface QueueHost {
 export class ChatPromptQueue {
 	#entries: Entry[] = [];
 	#paused = false;
+	#pausedForModelHold = false;
 	#heldForModel: ModelRef | undefined;
 	#folderProblem: string | undefined;
 	#editing: { id: string; draft: string } | null = null;
@@ -167,14 +168,16 @@ export class ChatPromptQueue {
 	}
 
 	pause(): void {
-		if (this.#paused) return;
+		if (this.#paused && !this.#pausedForModelHold) return;
 		this.#paused = true;
+		this.#pausedForModelHold = false;
 		this.#notify();
 	}
 
 	resume(): void {
 		if (!this.#paused || this.#heldForModel) return;
 		this.#paused = false;
+		this.#pausedForModelHold = false;
 		this.#notify();
 		this.#advance();
 	}
@@ -183,6 +186,7 @@ export class ChatPromptQueue {
 		if (!this.#heldForModel || this.#paused) return;
 		if (this.#entries.some((entry) => entry.visible)) {
 			this.#paused = true;
+			this.#pausedForModelHold = true;
 		} else {
 			this.#heldForModel = undefined;
 		}
@@ -217,8 +221,10 @@ export class ChatPromptQueue {
 			};
 		});
 		this.#heldForModel = undefined;
-		this.#paused = false;
-		this.#folderProblem = undefined;
+		if (this.#pausedForModelHold) {
+			this.#paused = false;
+			this.#pausedForModelHold = false;
+		}
 		this.#notify();
 		this.#advance();
 	}

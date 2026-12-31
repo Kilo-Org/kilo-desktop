@@ -42,20 +42,23 @@ function resolveInstalledId(
 function ChatDownloadCard({
 	record,
 	registeredInKilo,
+	modelOnDisk,
 	activeModelMatches,
 	onCancel,
 	onUseModel,
 }: {
 	readonly record: ChatDownloadRecord;
 	readonly registeredInKilo: boolean;
+	readonly modelOnDisk: boolean;
 	readonly activeModelMatches: boolean;
 	readonly onCancel: () => void;
 	readonly onUseModel: (() => void) | undefined;
 }) {
 	const iconId = record.sourceIcon ?? record.sourceTitle ?? LOCAL_AI_PROVIDER_ID;
-	const effectiveCompleted = record.status === "completed" && registeredInKilo;
-	const effectiveStatus =
-		record.status === "completed" && !registeredInKilo ? "verifying" : record.status;
+	const waitingForKiloRegistration =
+		record.status === "completed" && !registeredInKilo && modelOnDisk;
+	const effectiveCompleted = record.status === "completed" && !waitingForKiloRegistration;
+	const effectiveStatus = waitingForKiloRegistration ? "verifying" : record.status;
 
 	const headerText = (() => {
 		if (effectiveCompleted) {
@@ -66,6 +69,9 @@ function ChatDownloadCard({
 		}
 		if (effectiveStatus === "failed") {
 			return `Download failed · ${record.label}`;
+		}
+		if (effectiveStatus === "cancelling") {
+			return `Cancelling ${record.label}…`;
 		}
 		if (record.status === "completed") {
 			return `Preparing ${record.label}…`;
@@ -79,7 +85,10 @@ function ChatDownloadCard({
 		return `Downloading ${record.label} · ${record.percentage}%${bytesLabel}`;
 	})();
 
-	const isActive = effectiveStatus === "downloading" || effectiveStatus === "verifying";
+	const isActive =
+		effectiveStatus === "downloading" ||
+		effectiveStatus === "verifying" ||
+		effectiveStatus === "cancelling";
 
 	return (
 		<div
@@ -107,11 +116,11 @@ function ChatDownloadCard({
 				<span
 					data-qa-id="local-model-chat-download-text"
 					className="text-foreground min-w-0 flex-1 truncate font-medium"
-					aria-live="polite"
+					aria-live={effectiveStatus === "downloading" ? "off" : "polite"}
 				>
 					{headerText}
 				</span>
-				{isActive && record.status !== "completed" ? (
+				{isActive && record.status !== "completed" && effectiveStatus !== "cancelling" ? (
 					<Button
 						type="button"
 						variant="ghost"
@@ -220,6 +229,9 @@ function LocalModelChatDownloadItems({
 
 	const entries: TranscriptTimelineEntry[] = records.map((record) => {
 		const localModelId = resolveInstalledId(record, installedModels, defaultSource);
+		const modelOnDisk = Boolean(
+			localModelId && installedModels.some((model) => model.id === localModelId && model.available),
+		);
 		const registeredInKilo =
 			record.status === "completed" &&
 			Boolean(localModelId) &&
@@ -243,6 +255,7 @@ function LocalModelChatDownloadItems({
 				<ChatDownloadCard
 					record={record}
 					registeredInKilo={registeredInKilo}
+					modelOnDisk={modelOnDisk}
 					activeModelMatches={activeModelMatches}
 					onCancel={() => {
 						void catalogHandle?.methods

@@ -276,8 +276,16 @@ function ComposerSelectionWithSource({
 			variant: activeEffort,
 			isUninstalledModel: uninstalled,
 		});
-		focus?.notifyModelChanged();
-	}, [focus, onSelection, selectedAgent, validatedModel, activeEffort, uninstalled]);
+		focus?.notifyModelChanged(modelSelection.model);
+	}, [
+		focus,
+		onSelection,
+		selectedAgent,
+		modelSelection.model,
+		validatedModel,
+		activeEffort,
+		uninstalled,
+	]);
 
 	useEffect(() => {
 		if (!focus) return;
@@ -311,6 +319,7 @@ function ComposerSelectionWithSource({
 		efforts: modelSelection.efforts,
 		catalog,
 		isCatalogPending,
+		isUserSelection: modelSelection.isUserSelection,
 		isSelectionPending: modelSelection.awaitingKilo,
 		isCatalogError: false,
 		isCatalogFetching: isFollowingAccount,

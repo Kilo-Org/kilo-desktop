@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 
 import type { ModelPreferencesState } from "@kilo-desktop/plugin-core/contracts";
 
@@ -313,40 +313,47 @@ export function usePersistedModelSelection(
 	// a resolved model with no efforts must clear the previous model's list.
 	const efforts = resolvedEntry ? normalizeEfforts(resolvedEntry.efforts) : selection.efforts;
 
-	const deferredPersistRef = useRef<{
-		agent: string;
-		model: KiloModelRef;
-		effort: string | undefined;
-		threadId: string | undefined;
-	} | null>(null);
-
 	// A model picked while downloading is remembered once installed, as its installed model.
+	const deferredPersist = selection.deferredPersist;
 	useEffect(() => {
-		const deferred = deferredPersistRef.current;
-		if (!deferred || !resolvedEntry || resolvedEntry.uninstalled || !model) return;
-		deferredPersistRef.current = null;
-		const installed = resolveModelAlias(catalog, deferred.model);
+		if (!deferredPersist || !resolvedEntry || resolvedEntry.uninstalled || !model) return;
+		const installed = resolveModelAlias(catalog, deferredPersist.model);
 		if (!sameModel(installed, model)) return;
-		if (!sameModel(installed, deferred.model)) {
-			store.update((current) => {
-				const active = current[scope];
-				if (!active || !sameModel(active.modelOverride, deferred.model)) return current;
+		store.update((current) => {
+			const active = current[scope];
+			if (!active || active.deferredPersist !== deferredPersist) return current;
+			const { deferredPersist: _cleared, ...withoutDeferred } = active;
+			if (
+				!sameModel(installed, deferredPersist.model) &&
+				sameModel(active.modelOverride, deferredPersist.model)
+			) {
 				return {
 					...current,
-					[scope]: { ...active, modelOverride: installed, name: resolvedEntry.name },
+					[scope]: { ...withoutDeferred, modelOverride: installed, name: resolvedEntry.name },
 				};
-			});
-		}
+			}
+			return { ...current, [scope]: withoutDeferred };
+		});
 		// Saves to kilo.core's preferences once the download lands; nothing here feeds back into render.
-		if (deferred.threadId === undefined && deferred.agent) {
+		if (threadId === undefined && deferredPersist.threadId === undefined && deferredPersist.agent) {
 			// react-doctor-disable-next-line react-doctor/no-pass-data-to-parent
-			onRemember?.(deferred.agent, installed, deferred.effort);
+			onRemember?.(deferredPersist.agent, installed, deferredPersist.effort);
 		}
-		if (deferred.threadId !== undefined) {
+		if (threadId !== undefined || deferredPersist.threadId !== undefined) {
 			// react-doctor-disable-next-line react-doctor/no-pass-data-to-parent
 			onRecent?.(installed);
 		}
-	}, [catalog, model, onRecent, onRemember, resolvedEntry, scope, store]);
+	}, [
+		catalog,
+		deferredPersist,
+		model,
+		onRecent,
+		onRemember,
+		resolvedEntry,
+		scope,
+		store,
+		threadId,
+	]);
 
 	const setModel = (next: KiloModelRef) => {
 		if (opensUnknownChat) return;
@@ -367,6 +374,9 @@ export function usePersistedModelSelection(
 					nextEfforts?.some(({ id }) => id === effort),
 				) ?? preserveEffort(selection.effort, nextEfforts))
 			: (localEffort ?? preferredEffort ?? agentEffort ?? selection.effort);
+		const nextDeferred = entry?.uninstalled
+			? { agent, model: next, effort: nextEffort, threadId }
+			: undefined;
 		store.update((current) => {
 			const active = current[scope] ?? selection;
 			const nextName = entry?.name ?? active.name;
@@ -380,14 +390,11 @@ export function usePersistedModelSelection(
 					efforts: nextEfforts,
 					effortByModel,
 					dirty: true,
+					deferredPersist: nextDeferred,
 				},
 			};
 		});
-		if (entry?.uninstalled) {
-			deferredPersistRef.current = { agent, model: next, effort: nextEffort, threadId };
-			return;
-		}
-		deferredPersistRef.current = null;
+		if (entry?.uninstalled) return;
 		if (threadId === undefined && agent) onRemember?.(agent, next, nextEffort);
 		if (threadId !== undefined) onRecent?.(next);
 	};
@@ -470,6 +477,8 @@ export function usePersistedModelSelection(
 		model,
 		/** Catalog-validated model that is safe to send to Kilo. */
 		validatedModel,
+		/** True once the person has explicitly picked a model in this window's store. */
+		isUserSelection: selection.dirty,
 		/** A chat whose Kilo session hasn't been read yet, so its model is still unknown. */
 		awaitingKilo,
 		setModel,

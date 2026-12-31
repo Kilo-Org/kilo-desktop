@@ -234,7 +234,7 @@ export class ComposerFocus {
 		};
 	}
 
-	notifyModelChanged(): void {
+	notifyModelChanged(_model?: unknown): void {
 		this.#syncActiveModel();
 	}
 

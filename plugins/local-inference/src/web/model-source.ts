@@ -439,6 +439,7 @@ export function localModelSource(
 		identity: ModelDownloadIdentity,
 		signal?: AbortSignal,
 	): Promise<string> {
+		signal?.throwIfAborted();
 		const cat = catalogs();
 		if (!cat) throw new Error("The Local Model Catalogs are unavailable.");
 		const defaultSource = cat.getState().catalogs[0]?.source;
@@ -492,6 +493,10 @@ export function localModelSource(
 		if (initial.readyModelId) return initial.readyModelId;
 		if (initial.needsStart) {
 			await cat.methods.startDownload(identity);
+			if (signal?.aborted) {
+				void cat.methods.cancelDownload(identity).catch(() => undefined);
+				signal.throwIfAborted();
+			}
 		}
 		signal?.throwIfAborted();
 
@@ -598,20 +603,27 @@ export function localModelSource(
 			const quantLabel = meta?.quantLabels.get(quantizationId) ?? quantizationId;
 			const label = meta ? `${meta.name} (${quantLabel})` : `${decoded.modelId} (${quantLabel})`;
 			const defaultSource = catalogs()?.getState().catalogs[0]?.source;
-			const startedAt = Date.now();
-			tracker.recordSelection(identity, label, context, defaultSource, {
-				...(meta?.sourceTitle ? { sourceTitle: meta.sourceTitle } : {}),
-				...(meta?.sourceIcon ? { sourceIcon: meta.sourceIcon } : {}),
-				startedAt,
-			});
-			await catalogMethods().startDownload({
-				...identity,
-				...(context.chatId ? { chatId: context.chatId } : {}),
-				label,
-				...(meta?.sourceTitle ? { sourceTitle: meta.sourceTitle } : {}),
-				...(meta?.sourceIcon ? { sourceIcon: meta.sourceIcon } : {}),
-				startedAt,
-			});
+			const alreadyInstalled = findMatchingInstalledModel(
+				localModels()?.getState().models ?? [],
+				identity,
+				defaultSource,
+			);
+			if (!alreadyInstalled) {
+				const startedAt = Date.now();
+				await catalogMethods().startDownload({
+					...identity,
+					...(context.chatId ? { chatId: context.chatId } : {}),
+					label,
+					...(meta?.sourceTitle ? { sourceTitle: meta.sourceTitle } : {}),
+					...(meta?.sourceIcon ? { sourceIcon: meta.sourceIcon } : {}),
+					startedAt,
+				});
+				tracker.recordSelection(identity, label, context, defaultSource, {
+					...(meta?.sourceTitle ? { sourceTitle: meta.sourceTitle } : {}),
+					...(meta?.sourceIcon ? { sourceIcon: meta.sourceIcon } : {}),
+					startedAt,
+				});
+			}
 			return { modelId: pendingCatalogModelId(identity) };
 		},
 		prepare: async (modelId, options) => {

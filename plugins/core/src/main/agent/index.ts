@@ -198,9 +198,10 @@ export async function activateAgent(
 	let movedToV2: KernelError | undefined;
 
 	const hasActiveChat = () => {
-		const chats = serverCtx?.domainObjects.get(Chats)?.getState().chats;
+		const chats = serverCtx?.domainObjects.get(Chats)?.getState();
 		if (!chats) return false;
-		return Object.values(chats).some(
+		if (!chats.ready) return true;
+		return Object.values(chats.chats).some(
 			(chat) => chat.activity.status === "busy" || chat.activity.status === "retry",
 		);
 	};

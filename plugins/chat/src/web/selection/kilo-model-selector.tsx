@@ -65,6 +65,7 @@ import {
 	PopoverTrigger,
 } from "@kilo-desktop/ui/components/popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@kilo-desktop/ui/components/tooltip";
+import { toast } from "@kilo-desktop/ui/components/sonner";
 import { CommandItem } from "@kilo-desktop/ui/components/command";
 import { cn } from "@kilo-desktop/ui/lib/utils";
 import { KernelOs } from "@kilo-desktop/kernel";
@@ -1084,6 +1085,7 @@ export const KiloModelSelectorContent: FC<Pick<ComposerActionPopoverProps, "open
 										item.entry.quantizations.find((candidate) => candidate.id === quantizationId) ??
 										item.entry.quantizations[0];
 									if (!quant) return;
+									const previousModel = selection.model;
 									const initialRef = {
 										providerID: item.providerID,
 										modelID: quant.targetModelId,
@@ -1092,13 +1094,22 @@ export const KiloModelSelectorContent: FC<Pick<ComposerActionPopoverProps, "open
 									setRailSelection(item.providerID);
 									close();
 									if (modelSource?.selectCatalogQuantization) {
-										const selected = await modelSource.selectCatalogQuantization(
-											item.entry.id,
-											quant.id,
-											composerContext,
-										);
-										if (selected.modelId !== quant.targetModelId) {
-											setModel({ providerID: item.providerID, modelID: selected.modelId });
+										try {
+											const selected = await modelSource.selectCatalogQuantization(
+												item.entry.id,
+												quant.id,
+												composerContext,
+											);
+											if (selected.modelId !== quant.targetModelId) {
+												setModel({ providerID: item.providerID, modelID: selected.modelId });
+											}
+										} catch (error) {
+											if (previousModel) setModel(previousModel);
+											toast.error(
+												error instanceof Error
+													? error.message
+													: "Could not start the model download.",
+											);
 										}
 									}
 								}}

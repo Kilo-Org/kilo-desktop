@@ -226,12 +226,20 @@ export function createMainPromptQueue(
 				return;
 			}
 		}
-		const queuedChatId = await queueInMain(message, {
+		const queued = await queueInMain(message, {
 			steer: holdModel ? false : steer,
 			...(holdModel ? { holdForModel: holdModel } : {}),
 		});
-		if (queuedChatId) {
-			options.onQueuedFromDraft?.(queuedChatId);
+		if (!queued) {
+			options.onStoppedBeforeSend?.(message);
+			return;
+		}
+		if (queued.enqueued) {
+			try {
+				options.onQueuedFromDraft?.(queued.chatId);
+			} catch (error) {
+				options.onError(error);
+			}
 		}
 	}
 
@@ -252,7 +260,7 @@ export function createMainPromptQueue(
 	async function queueInMain(
 		message: AppendMessage,
 		flags: { steer?: boolean; failed?: boolean; holdForModel?: ModelRef },
-	): Promise<string | undefined> {
+	): Promise<{ readonly chatId: string; readonly enqueued: boolean } | undefined> {
 		const queue = options.queue();
 		const chatId = options.chatId();
 		if (!queue || !chatId) {
@@ -265,7 +273,7 @@ export function createMainPromptQueue(
 			// while its prompt is being prepared.
 			// react-doctor-disable-next-line react-doctor/async-defer-await
 			const prompt = await prepareQueuedPrompt(message, chatId, options.prompt());
-			if (handover.removed) return chatId;
+			if (handover.removed) return { chatId, enqueued: false };
 			await queue.methods.enqueue({
 				chatId,
 				id: handover.item.id,
@@ -277,7 +285,7 @@ export function createMainPromptQueue(
 			handover.answered = readView();
 			for (const action of handover.held) call(action);
 			refresh();
-			return chatId;
+			return { chatId, enqueued: true };
 		} catch (error) {
 			dropHandover(handover);
 			options.onError(error);

@@ -36,7 +36,7 @@ export type PersistedChatDownloads = {
 };
 
 function isInFlight(status: ChatDownloadRecord["status"]): boolean {
-	return status === "downloading" || status === "verifying";
+	return status === "downloading" || status === "verifying" || status === "cancelling";
 }
 
 function matchesDownload(
@@ -108,7 +108,7 @@ export class ChatDownloadStore {
 						modelId: input.modelId,
 						quantizationId: input.quantizationId,
 						label: input.label,
-						startedAt: input.startedAt || this.#now(),
+						startedAt: input.startedAt ?? this.#now(),
 						status: "downloading",
 						percentage: 0,
 						transferredBytes: 0,

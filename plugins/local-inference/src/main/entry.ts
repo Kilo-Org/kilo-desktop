@@ -62,6 +62,7 @@ import {
 	LOCAL_MODEL_SERVER_CONTRIBUTION,
 	LOCAL_MODEL_SERVER_SETTINGS_SECTION,
 	LocalModels,
+	matchesDownloadIdentity,
 	ModelCatalogPoint,
 	ModelCatalogs,
 	ModelLaunchRecipePoint,
@@ -632,7 +633,15 @@ export function createLocalInferenceMainEntry(
 						guarded(async () => {
 							const resolved = withSource(input);
 							const defaultSource = catalogSources.state()[0]?.source;
-							chatDownloads.attach(resolved, downloads.list(), defaultSource);
+							const currentDownloads = downloads.list();
+							if (
+								!currentDownloads.some((download) =>
+									matchesDownloadIdentity(resolved, download, defaultSource),
+								)
+							) {
+								return { ok: true as const };
+							}
+							chatDownloads.attach(resolved, currentDownloads, defaultSource);
 							sync();
 							return { ok: true as const };
 						}),

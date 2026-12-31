@@ -96,6 +96,8 @@ type ChatModelSelectionStatus = {
 	efforts: readonly ModelSelectorEffortOption[] | undefined;
 	catalog: KiloModelCatalog | undefined;
 	isCatalogPending: boolean;
+	/** True when `model` came from an explicit selection in this window rather than hydration/defaults. */
+	isUserSelection?: boolean;
 	/** The chat's model is unknown until its Kilo session is read. */
 	isSelectionPending?: boolean;
 	isCatalogError: boolean;

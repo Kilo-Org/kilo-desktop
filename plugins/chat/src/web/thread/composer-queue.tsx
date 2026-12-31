@@ -23,8 +23,6 @@ import { cn } from "@kilo-desktop/ui/lib/utils";
 import { PromptQueues } from "../../contracts";
 import { useSendModifierLabel, useSendMode } from "../composer/send-key";
 import { useMessageQueueControls } from "../runtime/use-message-queue-controls";
-import { useOptionalChatModelSelection } from "../selection/ChatModelSelectionContext";
-import { isUninstalledSourceModel } from "../selection/model-source";
 import {
 	COMPOSER_SHELF_LIST_CLASS,
 	COMPOSER_SHELF_ROW_CLASS,
@@ -150,16 +148,11 @@ export const ComposerQueue: FC<{ steerOnEnter: boolean }> = ({ steerOnEnter }) =
 	const items = useAuiState((s) => s.composer.queue);
 	const chatId = useAuiState((s) => s.threadListItem.remoteId);
 	const controls = useMessageQueueControls();
-	const modelSelection = useOptionalChatModelSelection();
 	const queueHeldForModel =
 		useDomainObjectState(PromptQueues, (s) =>
 			chatId ? Boolean(s.queues[chatId]?.heldForModel) : false,
 		) ?? false;
-	const selectedUninstalled = isUninstalledSourceModel(
-		modelSelection?.modelSource,
-		modelSelection?.model,
-	);
-	const heldOnModel = queueHeldForModel || selectedUninstalled;
+	const heldOnModel = queueHeldForModel;
 	const [collapsed, setCollapsed] = useState(false);
 	const [dragOrder, setDragOrder] = useState<readonly string[] | null>(null);
 	const [announcement, setAnnouncement] = useState("");

@@ -152,8 +152,9 @@ export function useChatRuntime(options: ChatRuntimeOptions): AssistantRuntime {
 	const [initialChatId] = useState(options.chatId);
 	const threadChatId = useRef(initialChatId);
 	const runtimeRef = useRef<AssistantRuntime | null>(null);
-	const createQueue = () =>
-		createMainPromptQueue({
+	const createQueue = () => {
+		let creatingChat: Promise<string> | null = null;
+		return createMainPromptQueue({
 			queue: () => domains.current.queue,
 			chatId: () => threadChatId.current,
 			chatWorking: () => {
@@ -165,11 +166,18 @@ export function useChatRuntime(options: ChatRuntimeOptions): AssistantRuntime {
 			holdForModel: () => latest.current.holdForModel?.() ?? null,
 			ensureChatForQueue: async () => {
 				if (threadChatId.current) return threadChatId.current;
+				if (creatingChat) return creatingChat;
 				const create = () => latest.current.createChat();
-				const created = await (handover ? handover.createChat(create) : create());
-				threadChatId.current = created.id;
-				latest.current.onChatId?.(created.id);
-				return created.id;
+				creatingChat = (handover ? handover.createChat(create) : create())
+					.then((created) => {
+						threadChatId.current = created.id;
+						latest.current.onChatId?.(created.id);
+						return created.id;
+					})
+					.finally(() => {
+						creatingChat = null;
+					});
+				return creatingChat;
 			},
 			onQueuedFromDraft: (chatId) => latest.current.onQueuedFromDraft?.(chatId),
 			onTaken: (message) => {
@@ -186,9 +194,19 @@ export function useChatRuntime(options: ChatRuntimeOptions): AssistantRuntime {
 				if (text && currentText !== text && !currentText.startsWith(`${text}\n`)) {
 					composer.setText(currentText ? `${text}\n${currentText}` : text);
 				}
+				for (const attachment of message.attachments ?? []) {
+					const { contentType, ...rest } = attachment;
+					void composer
+						.addAttachment({
+							...rest,
+							...(contentType !== undefined ? { contentType } : {}),
+						})
+						.catch(() => undefined);
+				}
 			},
 			onError: (error) => console.error("[kilo.chat] Queued prompt", error),
 		});
+	};
 	const runtime = useOpenCodeRuntime({
 		backend,
 		...(initialChatId ? { initialSessionId: initialChatId } : {}),

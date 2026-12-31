@@ -762,11 +762,8 @@ function ModelHoldWatcher({
 		const held = chatId ? state.queues[chatId]?.heldForModel : undefined;
 		return held ? `${held.aiProviderId}\u0000${held.modelId}` : null;
 	});
-	const queuePaused =
-		useDomainObjectState(PromptQueues, (state) =>
-			chatId ? (state.queues[chatId]?.paused ?? false) : false,
-		) ?? false;
-	const { model, setModel, effort, catalog, modelSource } = useChatModelSelection();
+	const { model, setModel, effort, catalog, modelSource, isUserSelection } =
+		useChatModelSelection();
 	const selectedUninstalled = isUninstalledSourceModel(modelSource, model);
 	const latestSelection = useLatestRef({ model, setModel, effort, catalog });
 
@@ -781,6 +778,7 @@ function ModelHoldWatcher({
 			: undefined;
 	const switchedReadyModel =
 		heldKey !== null &&
+		Boolean(isUserSelection) &&
 		model !== undefined &&
 		!selectedUninstalled &&
 		`${model.providerID}\u0000${model.modelID}` !== heldKey &&
@@ -814,7 +812,7 @@ function ModelHoldWatcher({
 	}, [chatId, latestSelection, promptQueues, sourcesRef, switchedReadyModel]);
 
 	useEffect(() => {
-		if (!chatId || !promptQueues || !heldKey || queuePaused || switchedReadyModel) return;
+		if (!chatId || !promptQueues || !heldKey || switchedReadyModel) return;
 		const sep = heldKey.indexOf("\u0000");
 		if (sep <= 0) return;
 		const heldForModel: ModelRef = {
@@ -851,16 +849,7 @@ function ModelHoldWatcher({
 		return () => {
 			controller.abort();
 		};
-	}, [
-		chatId,
-		focus,
-		heldKey,
-		latestSelection,
-		promptQueues,
-		queuePaused,
-		sourcesRef,
-		switchedReadyModel,
-	]);
+	}, [chatId, focus, heldKey, latestSelection, promptQueues, sourcesRef, switchedReadyModel]);
 
 	return null;
 }

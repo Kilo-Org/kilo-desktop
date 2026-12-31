@@ -106,15 +106,13 @@ async function withOptions(
 		next = { ...next, parts: [...(await options.resolveParts(next.parts as PromptPart[]))] };
 	}
 	while (options.prepareModel && isModelRef(next.model)) {
+		if (callSignal?.aborted) {
+			throw new PromptPrepareStoppedError();
+		}
 		const controller = new AbortController();
-		const onCallAbort = () =>
-			controller.abort(callSignal?.reason ?? new PromptPrepareStoppedError());
+		const onCallAbort = () => controller.abort(new PromptPrepareStoppedError());
 		if (callSignal) {
-			if (callSignal.aborted) {
-				onCallAbort();
-			} else {
-				callSignal.addEventListener("abort", onCallAbort, { once: true });
-			}
+			callSignal.addEventListener("abort", onCallAbort, { once: true });
 		}
 		if (chatId) {
 			let set = preparingByChatId.get(chatId);
@@ -125,7 +123,13 @@ async function withOptions(
 			set.add(controller);
 		}
 		try {
+			if (controller.signal.aborted) {
+				throw controller.signal.reason;
+			}
 			const outcome = await options.prepareModel(next.model, { signal: controller.signal });
+			if (controller.signal.aborted) {
+				throw controller.signal.reason;
+			}
 			if (outcome?.resolvedModel) {
 				next = { ...next, model: outcome.resolvedModel };
 				break;

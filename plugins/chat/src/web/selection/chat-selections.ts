@@ -16,6 +16,15 @@ export type ModelSelectionState = {
 	efforts: readonly ModelSelectorEffortOption[] | undefined;
 	effortByModel: Readonly<Record<string, string>>;
 	dirty: boolean;
+	/** Pending preference persistence for a downloading model picked before it registered. */
+	deferredPersist?:
+		| {
+				readonly agent: string;
+				readonly model: KiloModelRef;
+				readonly effort: string | undefined;
+				readonly threadId: string | undefined;
+		  }
+		| undefined;
 };
 
 type Records<T> = Readonly<Record<string, T>>;

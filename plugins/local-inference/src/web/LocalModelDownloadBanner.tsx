@@ -80,6 +80,9 @@ function LocalModelDownloadBanner({
 					(chatDownloads ?? []).some(
 						(record) =>
 							record.chatId === context.chatId &&
+							(record.status === "downloading" ||
+								record.status === "verifying" ||
+								record.status === "cancelling") &&
 							matchesDownloadIdentity(download, record, defaultSource ?? undefined),
 					))),
 	);

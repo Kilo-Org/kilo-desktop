@@ -251,6 +251,7 @@ describe("Sift adapter (real @nteract/sift)", () => {
 			list: async () => ({ paths: [], truncated: false }),
 			listFiles: async () => ({ paths: [], truncated: false }),
 			existingPaths: async ({ relativePaths }) => ({ paths: relativePaths }),
+			resolve: async ({ relativePath }) => ({ path: `/workspace/${relativePath}` }),
 			resolveFileLink: async () => ({ kind: "none", paths: [], truncated: false }),
 			read: async () => ({
 				kind: "text",
@@ -259,8 +260,6 @@ describe("Sift adapter (real @nteract/sift)", () => {
 				truncated: false,
 				revision: "a".repeat(64),
 			}),
-			listExternalEditors: async () => ({ editors: [] }),
-			openExternalEditor: async () => ({ opened: true }),
 			rename: async ({ relativePath }) => ({ relativePath }),
 			open: async ({ path }) => ({
 				paneId: "pane_opened",

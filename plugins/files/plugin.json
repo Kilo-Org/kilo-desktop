@@ -39,6 +39,11 @@
 			"id": "open-files",
 			"home": "main",
 			"description": "The files Files panes show in every window, and whether they hold unsaved edits."
+		},
+		{
+			"id": "external-editors",
+			"home": "main",
+			"description": "The code editors installed on this computer, and opening files in them."
 		}
 	],
 	"contributes": {

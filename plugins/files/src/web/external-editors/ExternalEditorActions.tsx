@@ -19,8 +19,7 @@ import {
 	revealInFileManagerLabel,
 } from "@kilo-desktop/ui/lib/reveal-in-file-manager";
 
-import { Files } from "../../contracts/index.js";
-import type { ExternalEditorId } from "../../contracts/models.js";
+import { ExternalEditors, type ExternalEditorId } from "../../contracts/external-editors.js";
 import { absoluteFilePath } from "../../contracts/panes.js";
 import { filesUnavailable } from "../files.js";
 import {
@@ -73,14 +72,14 @@ export function useExternalEditorActions({
 	readonly workspaceDirectory?: string;
 	readonly relativePath?: string | null;
 }): ExternalEditorActionsModel {
-	const files = useDomainObject(Files);
+	const editors = useDomainObject(ExternalEditors);
 	const workspaces = useDomainObject(Workspaces);
 	const desktop = useContextKey("kernel/desktop");
 	const [actionError, setActionError] = useState<string | null>(null);
 	const [preferredTargetOverride, setPreferredTargetOverride] = useState<OpenTarget | null>(null);
 	const editorsQuery = useQuery({
-		...externalEditorsQuery(files),
-		enabled: files !== null,
+		...externalEditorsQuery(editors),
+		enabled: editors !== null,
 	});
 	const offersFileManager = Boolean(desktop) && workspaces !== null;
 	const availableTargets: readonly OpenTarget[] | null = editorsQuery.data
@@ -103,8 +102,8 @@ export function useExternalEditorActions({
 			await workspaces.methods.revealInFileManager({ path: absoluteFilePath(directory, path) });
 			return;
 		}
-		if (!files) filesUnavailable();
-		await files.methods.openExternalEditor({
+		if (!editors) filesUnavailable();
+		await editors.methods.open({
 			workspaceDirectory: directory,
 			relativePath: path,
 			editor: target,

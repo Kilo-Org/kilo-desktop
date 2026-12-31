@@ -35,7 +35,13 @@ import {
 } from "@kilo-desktop/plugin-work-sessions/contracts";
 
 import manifest from "../../plugin.json";
-import { Files, FILES_DEFINITIONS, FILES_PLUGIN_ID, OPEN_FILE_TOOL_ID } from "../contracts";
+import {
+	ExternalEditors,
+	Files,
+	FILES_DEFINITIONS,
+	FILES_PLUGIN_ID,
+	OPEN_FILE_TOOL_ID,
+} from "../contracts";
 import { FILES_PANE_KIND } from "../contracts/panes";
 import { createFilesMainEntry } from "./entry";
 
@@ -286,6 +292,7 @@ export async function bootFilesMain(options: BootOptions = {}) {
 	await kernel.start();
 
 	const files = kernel.kernelSdk.domainObjects.get(Files)!;
+	const externalEditors = kernel.kernelSdk.domainObjects.get(ExternalEditors)!;
 	const tool = kernel.kernelSdk.extensions
 		.list(Tool)
 		.find((contribution) => contribution.key === `${FILES_PLUGIN_ID}/${OPEN_FILE_TOOL_ID}`);
@@ -307,6 +314,7 @@ export async function bootFilesMain(options: BootOptions = {}) {
 		workspace,
 		docs,
 		files,
+		externalEditors,
 		tool,
 		callTool,
 		editorLauncher,

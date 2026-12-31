@@ -4,7 +4,6 @@ import { defineDomainObject, method, type PluginDefinitions } from "@kilo-deskto
 
 import {
 	existingPathsInputSchema,
-	externalEditorIdSchema,
 	fileGitStatusEntrySchema,
 	fileInputSchema,
 	fileLinkResolutionSchema,
@@ -13,7 +12,6 @@ import {
 	fileWriteResultSchema,
 	listInputSchema,
 	openedFileSchema,
-	openExternalEditorInputSchema,
 	openFileForgetSchema,
 	openFileInputSchema,
 	openFileReportSchema,
@@ -23,15 +21,18 @@ import {
 	renameResultSchema,
 	writeInputSchema,
 } from "./models";
+import { ExternalEditors } from "./external-editors";
 
+export * from "./external-editors";
 export * from "./models";
 export * from "./panes";
 
 /**
  * kilo.files' public surface: the Files pane kind (`kilo.files/files`), an
  * opener for `kilo.work-sessions/file` objects, `@` file mentions, file links
- * in the agent's replies, the `open` agent tool, and `files` — listing,
- * reading and saving files inside workspace folders, checked against
+ * in the agent's replies, the `open` agent tool, `external-editors` for the
+ * code editors installed on this computer, and `files` — listing, reading
+ * and saving files inside workspace folders, checked against
  * `kilo.work-sessions/workspaces` on every call.
  */
 export const FILES_PLUGIN_ID = "kilo.files";
@@ -68,6 +69,11 @@ export const Files = defineDomainObject({
 		resolveFileLink: method(fileInputSchema, fileLinkResolutionSchema),
 		/** Which of the paths are files inside the folder. */
 		existingPaths: method(existingPathsInputSchema, z.object({ paths: z.array(z.string()) })),
+		/**
+		 * The absolute path of an existing file or folder, symlinks resolved, for
+		 * handing to another program; refused when it leads outside the folder.
+		 */
+		resolve: method(fileInputSchema, z.object({ path: z.string() })),
 		read: method(fileInputSchema, fileReadResultSchema),
 		/** Saves text over the revision the caller read, unless `force`. */
 		write: method(writeInputSchema, fileWriteResultSchema),
@@ -75,14 +81,6 @@ export const Files = defineDomainObject({
 		gitStatus: method(
 			listInputSchema,
 			z.object({ entries: z.array(fileGitStatusEntrySchema) }).nullable(),
-		),
-		listExternalEditors: method(
-			z.undefined(),
-			z.object({ editors: z.array(externalEditorIdSchema) }),
-		),
-		openExternalEditor: method(
-			openExternalEditorInputSchema,
-			z.object({ opened: z.literal(true) }),
 		),
 		/**
 		 * Shows a file of a work session in it, through kilo.work-sessions'
@@ -125,5 +123,5 @@ export const OpenFiles = defineDomainObject({
 });
 
 export const FILES_DEFINITIONS: PluginDefinitions = {
-	domainObjects: [Files, OpenFiles],
+	domainObjects: [Files, OpenFiles, ExternalEditors],
 };

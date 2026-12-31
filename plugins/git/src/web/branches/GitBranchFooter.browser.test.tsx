@@ -98,7 +98,7 @@ describe("the branch under a chat's composer", () => {
 
 		await page.elementLocator(label.element().querySelector("svg")!).click();
 		await vi.waitFor(() => expect(host.copied).toEqual(["kilo/fix"]), WAIT);
-		await expect.element(label).toHaveAccessibleName("Copied");
+		await expect.element(label).toHaveAccessibleName("Copied kilo/fix");
 
 		await label.getByText("kilo/fix").click();
 		await vi.waitFor(() => expect(host.copied).toEqual(["kilo/fix", "kilo/fix"]), WAIT);

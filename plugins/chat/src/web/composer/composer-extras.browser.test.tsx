@@ -188,7 +188,7 @@ describe("the footer", () => {
 
 		await page.elementLocator(mode.element().querySelector("svg")!).click();
 		await vi.waitFor(() => expect(host.copied).toEqual(["fix-login"]));
-		await expect.element(mode).toHaveAccessibleName("Copied");
+		await expect.element(mode).toHaveAccessibleName("Copied fix-login");
 
 		await mode.getByText("fix-login").click();
 		await vi.waitFor(() => expect(host.copied).toEqual(["fix-login", "fix-login"]));

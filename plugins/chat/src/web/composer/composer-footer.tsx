@@ -1,11 +1,11 @@
 import type { FC, ReactNode } from "react";
-import { ArrowDownToLineIcon, ArrowUpIcon, CheckIcon, FolderIcon, GitForkIcon } from "lucide-react";
+import { ArrowDownToLineIcon, ArrowUpIcon, FolderIcon, GitForkIcon } from "lucide-react";
 
 import type { DomainObjectState } from "@kilo-desktop/kernel";
 import { useDomainObjectState } from "@kilo-desktop/kernel/web";
 import { Workspaces } from "@kilo-desktop/plugin-work-sessions/contracts";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@kilo-desktop/ui/components/tooltip";
-import { useCopyConfirmation } from "@kilo-desktop/ui/hooks/use-copy-to-clipboard";
+import { CopyLabel } from "@kilo-desktop/ui/components/copy-label";
+import { toast } from "@kilo-desktop/ui/components/sonner";
 
 import { useShellCopyText } from "../thread/use-shell-copy-text";
 import type { ComposerUsageView } from "../usage/session-model-usage";
@@ -31,36 +31,19 @@ const Metric: FC<{ icon?: ReactNode; value: string; qa: string }> = ({ icon, val
 
 const metricIcon = "size-3 text-foreground/40";
 
+const showCopyError = () => toast.error("Couldn't copy the worktree name");
+
 const WorktreeSessionMode: FC<{ name: string }> = ({ name }) => {
 	const writeText = useShellCopyText();
-	const [isCopied, copyToClipboard] = useCopyConfirmation(writeText, { value: name });
 	return (
-		<Tooltip>
-			<TooltipTrigger
-				closeOnClick={false}
-				render={
-					<button
-						type="button"
-						data-qa-id="kilo-composer-session-mode"
-						aria-label={isCopied ? "Copied" : `Session mode ${name}`}
-						className="text-foreground/70 hover:text-foreground focus-visible:ring-ring/50 -mx-1 flex h-7 min-w-0 items-center gap-1.5 rounded-md px-1 text-xs transition-[color,background-color,transform] duration-150 outline-none select-none hover:bg-(color:--ghost-hover) focus-visible:ring-2 focus-visible:ring-inset active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100"
-						onClick={() => copyToClipboard(name)}
-						onMouseDown={(event) => event.preventDefault()}
-					/>
-				}
-			>
-				{isCopied ? (
-					<CheckIcon
-						className="text-foreground/70 animate-in fade-in zoom-in-50 size-3 shrink-0 duration-200"
-						aria-hidden
-					/>
-				) : (
-					<GitForkIcon className="text-foreground/40 size-3 shrink-0" aria-hidden />
-				)}
-				<span className="truncate">{name}</span>
-			</TooltipTrigger>
-			<TooltipContent className="break-all">{isCopied ? "Copied" : `Copy ${name}`}</TooltipContent>
-		</Tooltip>
+		<CopyLabel
+			data-qa-id="kilo-composer-session-mode"
+			value={name}
+			icon={GitForkIcon}
+			writeText={writeText}
+			label={`Session mode ${name}`}
+			onError={showCopyError}
+		/>
 	);
 };
 

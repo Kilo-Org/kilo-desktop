@@ -640,6 +640,78 @@ describe("the model-source point", () => {
 			.toHaveTextContent("Llama 3.1 8B (Q8_0)");
 	});
 
+	it("still offers a catalog model's uninstalled quantizations once another one is installed", async () => {
+		const selectCatalogQuantization = vi.fn(async () => ({ modelId: "llama3-8b-q8-0" }));
+		await renderAgentPane({
+			models: {
+				...TEST_MODELS,
+				aiProviders: {
+					...TEST_MODELS.aiProviders,
+					...modelsWithLocalModel.aiProviders,
+				},
+				models: {
+					...TEST_MODELS.models,
+					...modelsWithLocalModel.models,
+				},
+			},
+			plugins: [
+				localSource({
+					State: ({ children }) =>
+						children(
+							state({
+								modelIds: ["qwen"],
+								catalogModels: [
+									{
+										id: "nvidia:llama3-8b",
+										name: "Llama 3.1 8B",
+										sourceTitle: "NVIDIA",
+										sourceIcon: "nvidia",
+										defaultQuantizationId: "q4_k_m",
+										quantizations: [
+											{
+												id: "q4_k_m",
+												label: "Q4_K_M",
+												sizeBytes: 4_900_000_000,
+												recommended: true,
+												targetModelId: "llama3-8b-q4-k-m",
+												installedModelId: "llama3-8b-q4-k-m",
+												pendingModelId: "catalog:nvidia:llama3-8b:q4_k_m",
+											},
+											{
+												id: "q8_0",
+												label: "Q8_0",
+												sizeBytes: 8_500_000_000,
+												targetModelId: "llama3-8b-q8-0",
+											},
+										],
+									},
+								],
+							}),
+						),
+					selectCatalogQuantization,
+				}),
+			],
+		});
+
+		await page.getByTestId("kilo-model-selector-trigger").click();
+		await page.getByTestId(`kilo-model-selector-rail-${LOCAL}`).click();
+		const row = page.getByTestId("kilo-model-catalog-option-nvidia:llama3-8b");
+		await expect.element(row).toBeVisible();
+		// The installed size is gone from the row; the remaining one is what it offers.
+		await expect
+			.element(page.getByTestId("kilo-model-catalog-quant-badge-nvidia:llama3-8b"))
+			.toHaveTextContent("8.5 GB");
+
+		await row.click();
+		await vi.waitFor(() =>
+			expect(selectCatalogQuantization).toHaveBeenCalledWith(
+				"nvidia:llama3-8b",
+				"q8_0",
+				expect.objectContaining({ workSessionId: expect.any(String) }),
+			),
+		);
+	});
+
 	it("shows the Local rail even when zero local models are installed yet", async () => {
 		const onSignInNotice = vi.fn();
 		await renderAgentPane({

@@ -210,8 +210,16 @@ function buildDownloadableCatalogItems(
 	if (!source?.catalogModels?.length) return [];
 	const items: DownloadableCatalogItem[] = [];
 	for (const entry of source.catalogModels) {
-		if (entry.quantizations.length === 0) continue;
-		if (entry.quantizations.some((quant) => Boolean(quant.installedModelId))) continue;
+		// Installing one quantization must not take the model's other sizes out of the
+		// picker: offer only the ones that aren't installed here, and drop the model
+		// once every one of them is.
+		const quantizations = entry.quantizations.filter((quant) => !quant.installedModelId);
+		if (quantizations.length === 0) continue;
+		const defaultQuantizationId = quantizations.some(
+			(quant) => quant.id === entry.defaultQuantizationId,
+		)
+			? entry.defaultQuantizationId
+			: quantizations[0]!.id;
 		items.push({
 			id: `catalog:${source.providerId}:${entry.id}`,
 			name: entry.name,
@@ -223,11 +231,11 @@ function buildDownloadableCatalogItems(
 				...(entry.sourceTitle ? [entry.sourceTitle] : []),
 				...(entry.sourceIcon ? [entry.sourceIcon] : []),
 				...(entry.subtitle ? [entry.subtitle] : []),
-				...entry.quantizations.map((quant) => quant.label),
+				...quantizations.map((quant) => quant.label),
 			],
 			providerID: source.providerId,
 			providerName: source.title,
-			entry,
+			entry: { ...entry, quantizations, defaultQuantizationId },
 		});
 	}
 	return items;

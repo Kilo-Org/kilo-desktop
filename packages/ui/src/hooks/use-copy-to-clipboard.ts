@@ -8,7 +8,7 @@ export interface CopyToClipboardState {
 }
 
 export interface UseCopyConfirmationOptions {
-	/** When supplied, confirmation applies only while `value` matches what was copied. */
+	/** The label being copied; a change ends the confirmation of an earlier copy. */
 	readonly value?: string | undefined;
 	readonly copiedDuration?: number | undefined;
 	readonly onError?: ((error: Error) => void) | undefined;
@@ -64,16 +64,21 @@ export function useCopyConfirmation(
 	options?: UseCopyConfirmationOptions,
 ): readonly [isCopied: boolean, copyToClipboard: (value: string) => void] {
 	const [state, copyToClipboard] = useCopyToClipboard(writeText);
-	// The copy whose confirmation has timed out. Every copy is a new state, so
-	// a repeat copy shows the confirmation again and restarts its timer;
-	// unmounting (a virtualized row scrolled away) clears the timer.
+	// The copy whose confirmation has ended, by timing out or because `value`
+	// moved on. Every copy is a new state object, so a repeat copy shows the
+	// confirmation again and restarts its timer; unmounting (a virtualized row
+	// scrolled away) clears the timer.
 	const [expired, setExpired] = useState<CopyToClipboardState | null>(null);
 	const expectedValue = options?.value;
-	const isCopied =
-		state.value !== undefined &&
-		!state.error &&
-		expired !== state &&
-		(expectedValue === undefined || state.value === expectedValue);
+	// Ending the confirmation on a value change is recorded, not derived: a
+	// derived answer would revive the old copy's check mark if `value` came back
+	// within its window (a footer re-pointed at another worktree and back).
+	const [observedValue, setObservedValue] = useState(expectedValue);
+	if (expectedValue !== observedValue) {
+		setObservedValue(expectedValue);
+		setExpired(state);
+	}
+	const isCopied = state.value !== undefined && !state.error && expired !== state;
 	const reportError = useEffectEvent((error: Error) => options?.onError?.(error));
 	const confirmFor = useEffectEvent(() => options?.copiedDuration ?? 2000);
 	useEffect(() => {
@@ -87,5 +92,5 @@ export function useCopyConfirmation(
 		const timer = setTimeout(() => setExpired(state), confirmFor());
 		return () => clearTimeout(timer);
 	}, [state]);
-	return [isCopied, copyToClipboard] as const;
+	return [isCopied, copyToClipboard];
 }

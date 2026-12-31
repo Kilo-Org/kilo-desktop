@@ -40,7 +40,6 @@
 		"motion": "^15.0.3",
 		"pele": "1.13.0",
 		"react-markdown": "^10.1.0",
-		"react-use": "catalog:",
 		"remark-gfm": "^4.0.1",
 		"sonner": "^2.0.7",
 		"tailwind-merge": "^3.7.3"

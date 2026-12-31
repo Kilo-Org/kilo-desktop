@@ -119,4 +119,23 @@ describe("CopyButton", () => {
 
 		expect(nameOf(button)).toBe("Copy");
 	});
+
+	it("does not revive the confirmation when its value comes back", async () => {
+		const writeText = vi.fn<(text: string) => Promise<void>>(() => Promise.resolve());
+		const view = (value: string) => (
+			<TooltipProvider>
+				<CopyButton value={value} writeText={writeText} data-qa-id="copy" />
+			</TooltipProvider>
+		);
+		const { baseElement, rerender } = render(view("first"));
+		const button = page.elementLocator(baseElement).getByTestId("copy");
+
+		await button.click();
+		await expect.element(button).toHaveAccessibleName("Copied");
+
+		rerender(view("second"));
+		rerender(view("first"));
+
+		expect(nameOf(button)).toBe("Copy");
+	});
 });

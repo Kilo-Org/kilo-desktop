@@ -44,27 +44,22 @@ class FakeRepositories {
 	};
 }
 
-const Noop = () => null;
-
 function FooterSlot({ context }: { context: ComposerContext }) {
 	const contributions = useExtensions(ComposerAction).filter(
 		(contribution) => contribution.metadata.slot === "footer",
 	);
 	return (
 		<>
-			{contributions.map((contribution) => {
-				if (contribution.implementation?.kind !== "view") return null;
-				return (
-					<RenderContribution
-						key={contribution.key}
-						contribution={contribution}
-						props={context}
-						select={(implementation: ComposerActionImplementation) =>
-							implementation.kind === "view" ? implementation.Component : Noop
-						}
-					/>
-				);
-			})}
+			{contributions.map((contribution) => (
+				<RenderContribution
+					key={contribution.key}
+					contribution={contribution}
+					props={context}
+					select={(implementation: ComposerActionImplementation) =>
+						implementation.kind === "view" ? implementation.Component : undefined
+					}
+				/>
+			))}
 		</>
 	);
 }

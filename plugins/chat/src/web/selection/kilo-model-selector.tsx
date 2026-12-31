@@ -759,8 +759,7 @@ function useCatalogView(
 	const showSignInItem = view.needsSignIn && !isCatalogPending && !isSearching && kiloRailSelected;
 	const catalogHasLocalModels =
 		installedModels.some((entry) => entry.providerID === sourceProviderId) ||
-		allDownloadableItems.length > 0 ||
-		(modelSource?.catalogNotices?.length ?? 0) > 0;
+		allDownloadableItems.length > 0;
 	const awaitingLocalCatalog =
 		sourceRailSelected &&
 		!catalogHasLocalModels &&
@@ -1530,6 +1529,8 @@ const VirtualizedCatalogRows: FC<
 				<ModelSelectorEmpty className="flex h-full items-center justify-center p-0">
 					{emptyContent}
 				</ModelSelectorEmpty>
+			) : listEntries.length === 0 && emptyContent ? (
+				<div className="flex items-center justify-center py-4">{emptyContent}</div>
 			) : null}
 			{listEntries.length > 0 ? (
 				<div

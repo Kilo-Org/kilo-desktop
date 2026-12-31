@@ -146,7 +146,7 @@ function ChatDownloadCard({
 				>
 					<div
 						aria-hidden="true"
-						className="bg-primary h-full transition-all"
+						className="bg-primary h-full transition-[width]"
 						style={{ width: `${Math.max(2, record.percentage)}%` }}
 					/>
 				</div>

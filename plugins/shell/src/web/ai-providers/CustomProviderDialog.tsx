@@ -1,3 +1,4 @@
+import { useVirtualizer } from "@tanstack/react-virtual";
 import {
 	ChevronDownIcon,
 	ExternalLinkIcon,
@@ -7,8 +8,17 @@ import {
 	Trash2Icon,
 	TriangleAlertIcon,
 } from "lucide-react";
-import { useId, useRef, useState, type FormEvent, type ReactNode, type ChangeEvent } from "react";
+import {
+	useId,
+	useRef,
+	useState,
+	type ChangeEvent,
+	type FormEvent,
+	type ReactNode,
+	type RefObject,
+} from "react";
 
+import { useStableCallback } from "@kilo-desktop/ui/hooks/use-stable";
 import { Alert, AlertDescription, AlertTitle } from "@kilo-desktop/ui/components/alert";
 import { Badge } from "@kilo-desktop/ui/components/badge";
 import {
@@ -222,6 +232,291 @@ function ModelContextNote({
 		>
 			Context from server
 		</p>
+	);
+}
+
+/** Estimated height of one model row (an input + cell padding + border); measured once rendered. */
+const MODEL_ROW_ESTIMATE_PX = 53;
+const MODEL_ROW_OVERSCAN = 6;
+
+/**
+ * The rendered row window as plain values, so the compiled table never holds
+ * the virtualizer instance (whose identity stays fixed while its output changes).
+ */
+function useModelRowWindow(
+	models: readonly ModelRow[],
+	scrollRef: RefObject<HTMLDivElement | null>,
+) {
+	// TanStack Virtual returns a mutable instance the compiler cannot memoize safely.
+	"use no memo";
+	// This hook opts out of the compiler and returns plain values, not the instance.
+	// react-doctor-disable-next-line react-hooks-js/incompatible-library
+	const virtualizer = useVirtualizer({
+		count: models.length,
+		getScrollElement: () => scrollRef.current,
+		estimateSize: () => MODEL_ROW_ESTIMATE_PX,
+		getItemKey: (index) => models[index]?.rowID ?? index,
+		overscan: MODEL_ROW_OVERSCAN,
+	});
+	const rows = virtualizer.getVirtualItems();
+	return {
+		rows,
+		paddingTop: rows[0]?.start ?? 0,
+		paddingBottom: rows.length > 0 ? Math.max(0, virtualizer.getTotalSize() - rows.at(-1)!.end) : 0,
+		measureElement: virtualizer.measureElement,
+	};
+}
+
+interface ModelTableRowProps {
+	readonly model: ModelRow;
+	readonly index: number;
+	readonly detectionStatus: DetectionStatus;
+	readonly canDetect: boolean;
+	readonly contextInvalid: boolean;
+	readonly outputInvalid: boolean;
+	readonly rowRef: (node: HTMLTableRowElement | null) => void;
+	readonly onRowUnmount: (rowID: string) => void;
+	readonly onLimitChange: (rowID: string, field: LimitField, text: string) => void;
+	readonly onLimitBlur: (rowID: string, field: LimitField) => void;
+	readonly onDetect: (model: ModelRow) => void;
+	readonly onUpdate: (rowID: string, patch: Partial<ModelRow>) => void;
+	readonly onRemove: (rowID: string) => void;
+}
+
+function ModelTableRow({
+	model,
+	index,
+	detectionStatus,
+	canDetect,
+	contextInvalid,
+	outputInvalid,
+	rowRef,
+	onRowUnmount,
+	onLimitChange,
+	onLimitBlur,
+	onDetect,
+	onUpdate,
+	onRemove,
+}: ModelTableRowProps) {
+	const tableRowRef = (node: HTMLTableRowElement | null) => {
+		rowRef(node);
+		if (!node) return;
+		return () => {
+			rowRef(null);
+			onRowUnmount(model.rowID);
+		};
+	};
+
+	return (
+		<TableRow ref={tableRowRef} data-index={index} data-qa-id={`kilo-providers-model-row-${index}`}>
+			<TableCell>
+				<p className="truncate font-mono" title={model.id}>
+					{modelLabel(model.id)}
+				</p>
+				<ModelContextNote model={model} index={index} status={detectionStatus} />
+			</TableCell>
+			<TableCell>
+				<ModelContextInput
+					model={model}
+					index={index}
+					status={detectionStatus}
+					canDetect={canDetect}
+					input={{
+						value: limitText(model, "contextWindow"),
+						"aria-invalid": contextInvalid || undefined,
+						onChange: (event) => onLimitChange(model.rowID, "contextWindow", event.target.value),
+						onBlur: () => onLimitBlur(model.rowID, "contextWindow"),
+					}}
+					onDetect={() => onDetect(model)}
+				/>
+			</TableCell>
+			<TableCell>
+				<Input
+					inputMode="numeric"
+					className="tabular-nums"
+					placeholder="Auto"
+					aria-label={`Max output for ${model.id}`}
+					value={limitText(model, "maxOutputTokens")}
+					aria-invalid={outputInvalid || undefined}
+					onChange={(event) => onLimitChange(model.rowID, "maxOutputTokens", event.target.value)}
+					onBlur={() => onLimitBlur(model.rowID, "maxOutputTokens")}
+					data-qa-id={`kilo-providers-model-output-${index}`}
+				/>
+			</TableCell>
+			<TableCell className={CHECKBOX_CELL}>
+				<div className="flex justify-center">
+					<Checkbox
+						checked={model.reasoning}
+						onCheckedChange={(checked) => onUpdate(model.rowID, { reasoning: checked })}
+						aria-label={`Reasoning support for ${model.id}`}
+						data-qa-id={`kilo-providers-model-reasoning-${index}`}
+					/>
+				</div>
+			</TableCell>
+			<TableCell className={CHECKBOX_CELL}>
+				<div className="flex justify-center">
+					<Checkbox
+						checked={model.supportsImages}
+						onCheckedChange={(checked) => onUpdate(model.rowID, { supportsImages: checked })}
+						aria-label={`Image input support for ${model.id}`}
+						data-qa-id={`kilo-providers-model-images-${index}`}
+					/>
+				</div>
+			</TableCell>
+			<TableCell className="text-center">
+				<Button
+					type="button"
+					variant="ghost"
+					size="icon-xs"
+					aria-label={`Remove ${model.id}`}
+					onClick={() => onRemove(model.rowID)}
+					data-qa-id={`kilo-providers-model-remove-${index}`}
+				>
+					<Trash2Icon />
+				</Button>
+			</TableCell>
+		</TableRow>
+	);
+}
+
+interface ModelsTableProps {
+	readonly models: readonly ModelRow[];
+	readonly allModelsSupportReasoning: boolean;
+	readonly allModelsSupportImages: boolean;
+	readonly editingLimit: string | null;
+	readonly oversizedOutputRow: string | null;
+	readonly contextRequired: boolean;
+	readonly canDetect: boolean;
+	readonly statusOf: (model: ModelRow) => DetectionStatus;
+	readonly onUpdateAll: (patch: Partial<ModelRow>) => void;
+	readonly onRowUnmount: (rowID: string) => void;
+	readonly onLimitChange: (rowID: string, field: LimitField, text: string) => void;
+	readonly onLimitBlur: (rowID: string, field: LimitField) => void;
+	readonly onDetect: (model: ModelRow) => void;
+	readonly onUpdateModel: (rowID: string, patch: Partial<ModelRow>) => void;
+	readonly onRemoveModel: (rowID: string) => void;
+}
+
+function ModelsTable({
+	models,
+	allModelsSupportReasoning,
+	allModelsSupportImages,
+	editingLimit,
+	oversizedOutputRow,
+	contextRequired,
+	canDetect,
+	statusOf,
+	onUpdateAll,
+	onRowUnmount,
+	onLimitChange,
+	onLimitBlur,
+	onDetect,
+	onUpdateModel,
+	onRemoveModel,
+}: ModelsTableProps) {
+	const scrollRef = useRef<HTMLDivElement>(null);
+	const { rows, paddingTop, paddingBottom, measureElement } = useModelRowWindow(models, scrollRef);
+
+	return (
+		<div
+			ref={scrollRef}
+			className="scroll-fade-y max-h-60 overflow-y-auto"
+			data-qa-id="kilo-providers-models-scroll"
+		>
+			<Table className="table-fixed" aria-label="Models">
+				<TableHeader>
+					<TableRow>
+						<TableHead scope="col">Model ID</TableHead>
+						<TableHead scope="col" className="w-[7.5rem]">
+							Context
+						</TableHead>
+						<TableHead scope="col" className="w-24">
+							Max output
+						</TableHead>
+						<TableHead scope="col" className="w-[5.5rem] text-center">
+							Reasoning
+						</TableHead>
+						<TableHead scope="col" className="w-[5.5rem] text-center">
+							Images
+						</TableHead>
+						<TableHead scope="col" className="w-20">
+							<span className="sr-only">Actions</span>
+						</TableHead>
+					</TableRow>
+				</TableHeader>
+				{models.length > 0 ? (
+					<TableBody>
+						<TableRow>
+							<TableCell className="text-muted-foreground font-medium">All models</TableCell>
+							<TableCell />
+							<TableCell />
+							<TableCell className={CHECKBOX_CELL}>
+								<div className="flex justify-center">
+									<Checkbox
+										checked={allModelsSupportReasoning}
+										onCheckedChange={(checked) => onUpdateAll({ reasoning: checked })}
+										aria-label="Toggle reasoning support for all models"
+										data-qa-id="kilo-providers-model-reasoning-all"
+									/>
+								</div>
+							</TableCell>
+							<TableCell className={CHECKBOX_CELL}>
+								<div className="flex justify-center">
+									<Checkbox
+										checked={allModelsSupportImages}
+										onCheckedChange={(checked) => onUpdateAll({ supportsImages: checked })}
+										aria-label="Toggle image input support for all models"
+										data-qa-id="kilo-providers-model-images-all"
+									/>
+								</div>
+							</TableCell>
+							<TableCell />
+						</TableRow>
+						{paddingTop > 0 ? (
+							<tr aria-hidden="true">
+								<td colSpan={6} style={{ height: paddingTop, padding: 0 }} />
+							</tr>
+						) : null}
+						{rows.map((virtualRow) => {
+							const model = models[virtualRow.index];
+							if (!model) return null;
+							const status = statusOf(model);
+							const contextKey = `${model.rowID}:contextWindow`;
+							const outputKey = `${model.rowID}:maxOutputTokens`;
+							const contextInvalid =
+								(editingLimit !== contextKey && typedLimitError(model, "contextWindow") !== null) ||
+								(contextRequired && needsContext(model) && status !== "detecting");
+							const outputInvalid =
+								oversizedOutputRow === model.rowID ||
+								(editingLimit !== outputKey && typedLimitError(model, "maxOutputTokens") !== null);
+							return (
+								<ModelTableRow
+									key={virtualRow.key}
+									model={model}
+									index={virtualRow.index}
+									detectionStatus={status}
+									canDetect={canDetect}
+									contextInvalid={contextInvalid}
+									outputInvalid={outputInvalid}
+									rowRef={measureElement}
+									onRowUnmount={onRowUnmount}
+									onLimitChange={onLimitChange}
+									onLimitBlur={onLimitBlur}
+									onDetect={onDetect}
+									onUpdate={onUpdateModel}
+									onRemove={onRemoveModel}
+								/>
+							);
+						})}
+						{paddingBottom > 0 ? (
+							<tr aria-hidden="true">
+								<td colSpan={6} style={{ height: paddingBottom, padding: 0 }} />
+							</tr>
+						) : null}
+					</TableBody>
+				) : null}
+			</Table>
+		</div>
 	);
 }
 
@@ -468,21 +763,62 @@ export function CustomProviderForm({
 		}));
 	};
 
-	const updateModel = (index: number, patch: Partial<ModelRow>) => {
+	const updateModel = useStableCallback((rowID: string, patch: Partial<ModelRow>) => {
+		changeModel(rowID, (current) => ({ ...current, ...patch }));
+	});
+
+	const removeModel = useStableCallback((rowID: string) => {
 		setForm((current) => ({
 			...current,
-			models: current.models.map((row, rowIndex) =>
-				rowIndex === index ? { ...row, ...patch } : row,
-			),
+			models: current.models.filter((row) => row.rowID !== rowID),
 		}));
-	};
+	});
 
-	const updateAllModels = (patch: Partial<ModelRow>) => {
+	const updateAllModels = useStableCallback((patch: Partial<ModelRow>) => {
 		setForm((current) => ({
 			...current,
 			models: current.models.map((row) => ({ ...row, ...patch })),
 		}));
-	};
+	});
+
+	const handleModelLimitChange = useStableCallback(
+		(rowID: string, field: LimitField, text: string) => {
+			setEditingLimit(`${rowID}:${field}`);
+			changeModel(rowID, (current) => withTypedLimit(current, field, text));
+			if (oversizedOutputRow === rowID) showModelError(null);
+		},
+	);
+
+	const handleModelLimitBlur = useStableCallback((rowID: string, field: LimitField) => {
+		const key = `${rowID}:${field}`;
+		setEditingLimit((current) => (current === key ? null : current));
+		changeModel(rowID, readTypedLimits);
+	});
+
+	const handleModelRowUnmount = useStableCallback((rowID: string) => {
+		setEditingLimit((current) =>
+			current !== null && current.startsWith(`${rowID}:`) ? null : current,
+		);
+		setForm((current) => {
+			const row = current.models.find((item) => item.rowID === rowID);
+			if (
+				!row?.typed ||
+				(row.typed.contextWindow === undefined && row.typed.maxOutputTokens === undefined)
+			) {
+				return current;
+			}
+			const next = readTypedLimits(row);
+			if (next === row) return current;
+			return {
+				...current,
+				models: current.models.map((item) => (item.rowID === rowID ? next : item)),
+			};
+		});
+	});
+
+	const handleDetectModel = useStableCallback((model: ModelRow) => {
+		void contextDetection.detect([model]);
+	});
 
 	const withoutContext = [...form.models, modelDraft]
 		.filter(lacksContext)
@@ -757,150 +1093,23 @@ export function CustomProviderForm({
 						</div>
 						<div className="border-border overflow-x-auto rounded-lg border">
 							<div className="min-w-[38rem]">
-								<div className="scroll-fade-y max-h-60 overflow-y-auto">
-									<Table className="table-fixed" aria-label="Models">
-										<TableHeader>
-											<TableRow>
-												<TableHead scope="col">Model ID</TableHead>
-												<TableHead scope="col" className="w-[7.5rem]">
-													Context
-												</TableHead>
-												<TableHead scope="col" className="w-24">
-													Max output
-												</TableHead>
-												<TableHead scope="col" className="w-[5.5rem] text-center">
-													Reasoning
-												</TableHead>
-												<TableHead scope="col" className="w-[5.5rem] text-center">
-													Images
-												</TableHead>
-												<TableHead scope="col" className="w-20">
-													<span className="sr-only">Actions</span>
-												</TableHead>
-											</TableRow>
-										</TableHeader>
-										{form.models.length > 0 ? (
-											<TableBody>
-												<TableRow>
-													<TableCell className="text-muted-foreground font-medium">
-														All models
-													</TableCell>
-													<TableCell />
-													<TableCell />
-													<TableCell className={CHECKBOX_CELL}>
-														<div className="flex justify-center">
-															<Checkbox
-																checked={allModelsSupportReasoning}
-																onCheckedChange={(checked) =>
-																	updateAllModels({ reasoning: checked })
-																}
-																aria-label="Toggle reasoning support for all models"
-																data-qa-id="kilo-providers-model-reasoning-all"
-															/>
-														</div>
-													</TableCell>
-													<TableCell className={CHECKBOX_CELL}>
-														<div className="flex justify-center">
-															<Checkbox
-																checked={allModelsSupportImages}
-																onCheckedChange={(checked) =>
-																	updateAllModels({ supportsImages: checked })
-																}
-																aria-label="Toggle image input support for all models"
-																data-qa-id="kilo-providers-model-images-all"
-															/>
-														</div>
-													</TableCell>
-													<TableCell />
-												</TableRow>
-												{form.models.map((model, index) => (
-													<TableRow
-														key={model.rowID}
-														data-qa-id={`kilo-providers-model-row-${index}`}
-													>
-														<TableCell>
-															<p className="truncate font-mono" title={model.id}>
-																{modelLabel(model.id)}
-															</p>
-															<ModelContextNote
-																model={model}
-																index={index}
-																status={contextDetection.statusOf(model)}
-															/>
-														</TableCell>
-														<TableCell>
-															<ModelContextInput
-																model={model}
-																index={index}
-																status={contextDetection.statusOf(model)}
-																canDetect={contextDetection.available}
-																input={limitInput(model, "contextWindow", (change) =>
-																	changeModel(model.rowID, change),
-																)}
-																onDetect={() => void contextDetection.detect([model])}
-															/>
-														</TableCell>
-														<TableCell>
-															<Input
-																inputMode="numeric"
-																className="tabular-nums"
-																placeholder="Auto"
-																aria-label={`Max output for ${model.id}`}
-																{...limitInput(model, "maxOutputTokens", (change) =>
-																	changeModel(model.rowID, change),
-																)}
-																data-qa-id={`kilo-providers-model-output-${index}`}
-															/>
-														</TableCell>
-														<TableCell className={CHECKBOX_CELL}>
-															<div className="flex justify-center">
-																<Checkbox
-																	checked={model.reasoning}
-																	onCheckedChange={(checked) =>
-																		updateModel(index, { reasoning: checked })
-																	}
-																	aria-label={`Reasoning support for ${model.id}`}
-																	data-qa-id={`kilo-providers-model-reasoning-${index}`}
-																/>
-															</div>
-														</TableCell>
-														<TableCell className={CHECKBOX_CELL}>
-															<div className="flex justify-center">
-																<Checkbox
-																	checked={model.supportsImages}
-																	onCheckedChange={(checked) =>
-																		updateModel(index, { supportsImages: checked })
-																	}
-																	aria-label={`Image input support for ${model.id}`}
-																	data-qa-id={`kilo-providers-model-images-${index}`}
-																/>
-															</div>
-														</TableCell>
-														<TableCell className="text-center">
-															<Button
-																type="button"
-																variant="ghost"
-																size="icon-xs"
-																aria-label={`Remove ${model.id}`}
-																onClick={() =>
-																	setForm((current) => ({
-																		...current,
-																		models: current.models.filter(
-																			(_, rowIndex) => rowIndex !== index,
-																		),
-																	}))
-																}
-																data-qa-id={`kilo-providers-model-remove-${index}`}
-															>
-																<Trash2Icon />
-															</Button>
-														</TableCell>
-													</TableRow>
-												))}
-											</TableBody>
-										) : null}
-									</Table>
-								</div>
+								<ModelsTable
+									models={form.models}
+									allModelsSupportReasoning={allModelsSupportReasoning}
+									allModelsSupportImages={allModelsSupportImages}
+									editingLimit={editingLimit}
+									oversizedOutputRow={oversizedOutputRow}
+									contextRequired={contextRequired}
+									canDetect={contextDetection.available}
+									statusOf={contextDetection.statusOf}
+									onUpdateAll={updateAllModels}
+									onRowUnmount={handleModelRowUnmount}
+									onLimitChange={handleModelLimitChange}
+									onLimitBlur={handleModelLimitBlur}
+									onDetect={handleDetectModel}
+									onUpdateModel={updateModel}
+									onRemoveModel={removeModel}
+								/>
 								<Field data-invalid={Boolean(modelError)} className="border-border gap-0 border-t">
 									<FieldLabel htmlFor={ids.modelId} className="sr-only">
 										Model ID

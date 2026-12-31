@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from "node:util";
+
 import type {
 	KiloGlobalConfig,
 	KiloModelsClient,
@@ -65,7 +67,10 @@ function deepMerge(current: unknown, patch: unknown): unknown {
 	return merged;
 }
 
-/** A Kilo server's model API in memory: `global.config.update` deep-merges, as Kilo's does. */
+/**
+ * A Kilo server's model API in memory: `global.config.update` deep-merges and
+ * disposes instances when the config changes, as Kilo's does.
+ */
 export function createFakeKiloClient(
 	initial: {
 		list?: KiloProviderList;
@@ -109,7 +114,10 @@ export function createFakeKiloClient(
 			updateGlobalConfig: async (config) => {
 				fake.calls.update.push(config);
 				fake.calls.order.push("update");
-				fake.config = deepMerge(fake.config, config) as KiloGlobalConfig;
+				const merged = deepMerge(fake.config, config) as KiloGlobalConfig;
+				const changed = !isDeepStrictEqual(fake.config, merged);
+				fake.config = merged;
+				if (changed) fake.calls.dispose += 1;
 			},
 			setApiKey: async (aiProviderId, key, metadata) => {
 				fake.calls.set.push({

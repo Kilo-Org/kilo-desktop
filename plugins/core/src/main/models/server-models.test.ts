@@ -37,12 +37,23 @@ describe("listServerModels", () => {
 		expect(headers.has("authorization")).toBe(false);
 	});
 
-	it("reads vLLM's running context, a bare list, and skips entries without an id", async () => {
+	it("reads vLLM's running context, a bare list, and skips entries without an id or out-of-range contexts", async () => {
 		const fetch = answering(() =>
-			Response.json([{ id: "a", max_model_len: 32_768 }, { id: "b", max_model_len: null }, {}, 1]),
+			Response.json([
+				{ id: "a", max_model_len: 32_768 },
+				{ id: "hosted", max_model_len: 2_000_000 },
+				{ id: "tiny", max_model_len: 128 },
+				{ id: "huge", max_model_len: 100_000_001 },
+				{ id: "b", max_model_len: null },
+				{},
+				1,
+			]),
 		);
 		await expect(listServerModels({ baseUrl: "http://host/v1" }, { fetch })).resolves.toEqual([
 			{ id: "a", contextWindow: 32_768 },
+			{ id: "hosted", contextWindow: 2_000_000 },
+			{ id: "tiny" },
+			{ id: "huge" },
 			{ id: "b" },
 		]);
 	});

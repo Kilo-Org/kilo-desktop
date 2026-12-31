@@ -121,22 +121,7 @@ describe("collectPendingInteractions", () => {
 		]);
 	});
 
-	it("narrows to one subagent's subtree", () => {
-		const interactions = collectPendingInteractions({
-			state: tree(),
-			scopeSessionId: "child",
-			own: { permissions: [permission("live-root", "root", 4)], questions: [] },
-		});
-
-		expect(interactions.permissions.map((request) => request.id)).toEqual(["child-permission"]);
-		expect(interactions.questions.map((request) => request.id)).toEqual(["grandchild-question"]);
-		expect(subagentOriginOf(interactions, "child")).toEqual({ title: "Explore the repo" });
-	});
-
-	it("returns nothing for an unknown scope or missing state", () => {
-		expect(
-			collectPendingInteractions({ state: tree(), scopeSessionId: "missing" }).permissions,
-		).toEqual([]);
+	it("returns nothing for missing state", () => {
 		expect(collectPendingInteractions({ state: undefined }).permissions).toEqual([]);
 	});
 });
@@ -166,14 +151,14 @@ describe("resolveToolCallStatus", () => {
 	it("keeps requires-action when an unattributed prompt is on the active session, not on a subagent", () => {
 		expect(
 			resolveToolCallStatus(requiresAction, "call-1", {
-				activeSessionId: "root",
+				rootSessionId: "root",
 				permissions: [permission("per-unscoped-root", "root", 1)],
 				questions: [],
 			}),
 		).toBe(requiresAction);
 		expect(
 			resolveToolCallStatus(requiresAction, "call-1", {
-				activeSessionId: "root",
+				rootSessionId: "root",
 				permissions: [permission("per-unscoped-child", "child", 1)],
 				questions: [],
 			}),

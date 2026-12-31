@@ -3,7 +3,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { FileChangeEvent } from "@kilo-desktop/plugin-work-sessions/contracts";
 
-import { watchRepositoryQueries, type FileChangeSource } from "./repository-watcher";
+import type { FileChangeSource } from "../../shared/repository-changes";
+import { watchRepositoryQueries } from "./repository-watcher";
 
 const WAIT = { timeout: 5_000 };
 
@@ -38,10 +39,10 @@ afterEach(() => {
 	for (const stop of stops.splice(0)) stop();
 });
 
-/** A window cache with live `repositoryType` and `status` reads of `/repo/project`. */
+/** A window cache with live `worktrees` and `branches` reads of `/repo/project`. */
 function watch(reads: {
-	repositoryType?: () => string | Promise<string>;
-	status?: () => string | Promise<string>;
+	worktrees?: () => string | Promise<string>;
+	branches?: () => string | Promise<string>;
 }) {
 	const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 	const files = new FakeFiles();
@@ -53,10 +54,10 @@ function watch(reads: {
 		stops.push(observer.subscribe(() => undefined));
 		return () => observer.getCurrentResult().data;
 	};
-	const repositoryType = observe("repositoryType", reads.repositoryType ?? (() => "regular"));
-	const status = observe("status", reads.status ?? (() => "clean"));
+	const worktrees = observe("worktrees", reads.worktrees ?? (() => "regular"));
+	const branches = observe("branches", reads.branches ?? (() => "clean"));
 	stops.push(watchRepositoryQueries(files, queries));
-	return { files, repositoryType, status };
+	return { files, worktrees, branches };
 }
 
 describe("keeping repository reads current from file changes", () => {
@@ -71,45 +72,41 @@ describe("keeping repository reads current from file changes", () => {
 	])("refreshes repository metadata when %s changes", async (path) => {
 		let kind = "missing";
 		const read = vi.fn(() => kind);
-		const { files, repositoryType } = watch({ repositoryType: read });
-		await vi.waitFor(() => expect(repositoryType()).toBe("missing"), WAIT);
+		const { files, worktrees } = watch({ worktrees: read });
+		await vi.waitFor(() => expect(worktrees()).toBe("missing"), WAIT);
 
 		kind = "regular";
 		files.emit(path);
 
-		await vi.waitFor(() => expect(repositoryType()).toBe("regular"), WAIT);
+		await vi.waitFor(() => expect(worktrees()).toBe("regular"), WAIT);
 		expect(read).toHaveBeenCalledTimes(2);
 	});
 
 	it("keeps a .git refresh when an ordinary change follows within the debounce", async () => {
 		let kind = "missing";
 		const read = vi.fn(() => kind);
-		const { files, repositoryType } = watch({ repositoryType: read });
-		await vi.waitFor(() => expect(repositoryType()).toBe("missing"), WAIT);
+		const { files, worktrees } = watch({ worktrees: read });
+		await vi.waitFor(() => expect(worktrees()).toBe("missing"), WAIT);
 
 		kind = "regular";
 		files.emit("/repo/project/.git/HEAD");
 		files.emit("/repo/project/src/index.ts");
 
-		await vi.waitFor(() => expect(repositoryType()).toBe("regular"), WAIT);
+		await vi.waitFor(() => expect(worktrees()).toBe("regular"), WAIT);
 		expect(read).toHaveBeenCalledTimes(2);
 	});
 
-	it("refreshes only the working tree's status for ordinary changes in its folder", async () => {
-		let value = "clean";
-		const readType = vi.fn(() => "regular");
-		const readStatus = vi.fn(() => value);
-		const { files, status } = watch({ repositoryType: readType, status: readStatus });
-		await vi.waitFor(() => expect(status()).toBe("clean"), WAIT);
+	it("leaves ordinary edits alone", async () => {
+		const readWorktrees = vi.fn(() => "regular");
+		const readBranches = vi.fn(() => "main");
+		const { files, branches } = watch({ worktrees: readWorktrees, branches: readBranches });
+		await vi.waitFor(() => expect(branches()).toBe("main"), WAIT);
 
-		value = "modified";
 		files.emit("/repo/project/src/index.ts");
-		await vi.waitFor(() => expect(status()).toBe("modified"), WAIT);
 
-		files.emit("/elsewhere/file.ts");
 		await settle();
-		expect(readStatus).toHaveBeenCalledTimes(2);
-		expect(readType).toHaveBeenCalledTimes(1);
+		expect(readWorktrees).toHaveBeenCalledTimes(1);
+		expect(readBranches).toHaveBeenCalledTimes(1);
 	});
 
 	it.each([
@@ -128,16 +125,16 @@ describe("keeping repository reads current from file changes", () => {
 		"/repo/project/node_modules/x/index.js",
 		String.raw`C:\repo\project\.git\index.lock`,
 	])("ignores noise: %s", async (path) => {
-		const readType = vi.fn(() => "regular");
-		const readStatus = vi.fn(() => "clean");
-		const { files, status } = watch({ repositoryType: readType, status: readStatus });
-		await vi.waitFor(() => expect(status()).toBe("clean"), WAIT);
+		const readWorktrees = vi.fn(() => "regular");
+		const readBranches = vi.fn(() => "clean");
+		const { files, branches } = watch({ worktrees: readWorktrees, branches: readBranches });
+		await vi.waitFor(() => expect(branches()).toBe("clean"), WAIT);
 
 		files.emit(path);
 
 		await settle();
-		expect(readType).toHaveBeenCalledTimes(1);
-		expect(readStatus).toHaveBeenCalledTimes(1);
+		expect(readWorktrees).toHaveBeenCalledTimes(1);
+		expect(readBranches).toHaveBeenCalledTimes(1);
 	});
 
 	it("refetches an in-flight read once after it settles instead of stacking fetches", async () => {
@@ -147,19 +144,19 @@ describe("keeping repository reads current from file changes", () => {
 			.mockReturnValueOnce("clean")
 			.mockReturnValueOnce(inFlight.promise)
 			.mockReturnValue("latest");
-		const { files, status } = watch({ status: read });
-		await vi.waitFor(() => expect(status()).toBe("clean"), WAIT);
+		const { files, branches } = watch({ branches: read });
+		await vi.waitFor(() => expect(branches()).toBe("clean"), WAIT);
 
-		files.emit("/repo/project/src/a.ts");
+		files.emit("/repo/project/.git/refs/heads/a");
 		await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(2), WAIT);
 		for (const name of ["b", "c", "d"]) {
-			files.emit(`/repo/project/src/${name}.ts`);
+			files.emit(`/repo/project/.git/refs/heads/${name}`);
 			await settle();
 		}
 		expect(read).toHaveBeenCalledTimes(2);
 
 		inFlight.resolve("stale");
-		await vi.waitFor(() => expect(status()).toBe("latest"), WAIT);
+		await vi.waitFor(() => expect(branches()).toBe("latest"), WAIT);
 		await settle();
 		expect(read).toHaveBeenCalledTimes(3);
 	});
@@ -171,16 +168,16 @@ describe("keeping repository reads current from file changes", () => {
 			.mockReturnValueOnce("clean")
 			.mockReturnValueOnce(inFlight.promise)
 			.mockReturnValue("recovered");
-		const { files, status } = watch({ status: read });
-		await vi.waitFor(() => expect(status()).toBe("clean"), WAIT);
+		const { files, branches } = watch({ branches: read });
+		await vi.waitFor(() => expect(branches()).toBe("clean"), WAIT);
 
-		files.emit("/repo/project/src/a.ts");
+		files.emit("/repo/project/.git/refs/heads/a");
 		await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(2), WAIT);
-		files.emit("/repo/project/src/b.ts");
+		files.emit("/repo/project/.git/refs/heads/b");
 		await settle();
 
 		inFlight.reject(new Error("git exited 128"));
-		await vi.waitFor(() => expect(status()).toBe("recovered"), WAIT);
+		await vi.waitFor(() => expect(branches()).toBe("recovered"), WAIT);
 		expect(read).toHaveBeenCalledTimes(3);
 	});
 
@@ -190,24 +187,24 @@ describe("keeping repository reads current from file changes", () => {
 			.fn<() => string | Promise<string>>()
 			.mockReturnValueOnce("clean")
 			.mockReturnValueOnce(inFlight.promise);
-		const { files, status } = watch({ status: read });
-		await vi.waitFor(() => expect(status()).toBe("clean"), WAIT);
+		const { files, branches } = watch({ branches: read });
+		await vi.waitFor(() => expect(branches()).toBe("clean"), WAIT);
 
-		files.emit("/repo/project/src/a.ts");
+		files.emit("/repo/project/.git/refs/heads/a");
 		await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(2), WAIT);
 		inFlight.resolve("modified");
-		await vi.waitFor(() => expect(status()).toBe("modified"), WAIT);
+		await vi.waitFor(() => expect(branches()).toBe("modified"), WAIT);
 		await settle();
 		expect(read).toHaveBeenCalledTimes(2);
 	});
 
 	it("stops listening when stopped", async () => {
 		const read = vi.fn(() => "clean");
-		const { files, status } = watch({ status: read });
-		await vi.waitFor(() => expect(status()).toBe("clean"), WAIT);
+		const { files, branches } = watch({ branches: read });
+		await vi.waitFor(() => expect(branches()).toBe("clean"), WAIT);
 
 		for (const stop of stops.splice(0)) stop();
-		files.emit("/repo/project/src/a.ts");
+		files.emit("/repo/project/.git/refs/heads/a");
 
 		await settle();
 		expect(files.listeners.size).toBe(0);

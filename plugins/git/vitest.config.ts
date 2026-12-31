@@ -94,6 +94,7 @@ export default defineConfig({
 						"clsx",
 						"cmdk",
 						"lucide-react",
+						"p-limit",
 						"picomatch",
 						"react-use",
 						"sonner",

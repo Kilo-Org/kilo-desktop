@@ -1,11 +1,11 @@
 import type { DomainObjectHandle } from "@kilo-desktop/kernel";
 
-import type { WorkSessions, WorkSessionsWindow, Workspaces } from "../../contracts";
+import type { WorkSessions, WorkSessionNavigation, Workspaces } from "../../contracts";
 import { matchesWorkspaceFocus } from "../shared/workspace-focus";
 
 export interface NewWorkSessionDomains {
 	readonly workSessions: DomainObjectHandle<typeof WorkSessions> | null;
-	readonly window: DomainObjectHandle<typeof WorkSessionsWindow> | null;
+	readonly window: DomainObjectHandle<typeof WorkSessionNavigation> | null;
 	readonly workspaces: DomainObjectHandle<typeof Workspaces> | null;
 }
 
@@ -21,11 +21,11 @@ export function startNewWorkSession({
 	workspaces,
 }: NewWorkSessionDomains): void {
 	if (!window) return;
-	const { activeWorkSessionId, focus } = window.getState();
+	const { activeWorkSessionId, workspaceFocus } = window.getState();
 	const workspaceId = workSessions
 		?.getState()
 		.workSessions.find((workSession) => workSession.id === activeWorkSessionId)?.workspaceId;
-	if (workspaceId && matchesWorkspaceFocus(workspaceId, focus)) {
+	if (workspaceId && matchesWorkspaceFocus(workspaceId, workspaceFocus)) {
 		void workspaces?.methods.setActive({ id: workspaceId }).catch(() => undefined);
 	}
 	void window.methods.closeWorkSession(undefined);

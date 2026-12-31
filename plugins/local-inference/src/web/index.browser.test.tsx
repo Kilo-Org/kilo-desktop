@@ -275,13 +275,6 @@ describe("kilo.local-inference's renderer entry", () => {
 				aiProviders: {},
 				models: {},
 				defaults: {},
-				preferences: {
-					byAgent: {},
-					variants: {},
-					recent: [],
-					favorites: [],
-					autoFreeModels: true,
-				},
 				gatewayCatalog: {
 					details: [],
 					fetchedAt: null,

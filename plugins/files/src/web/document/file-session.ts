@@ -2,8 +2,8 @@ import { useReducer, useRef } from "react";
 
 import { useLatestRef } from "@kilo-desktop/ui/hooks/use-latest-ref";
 
-import type { FileReadResult } from "../../contracts/models.js";
-import type { ReadFile, WriteFile } from "../documents.js";
+import type { FileReadResult } from "@kilo-desktop/plugin-work-sessions/contracts";
+import type { ReadFile, WriteFile } from "../files.js";
 import { rendersByDefault } from "./rendered-documents.js";
 
 interface FileDocumentState {

@@ -11,14 +11,14 @@ import {
 import { Button } from "@kilo-desktop/ui/components/button";
 import { Spinner } from "@kilo-desktop/ui/components/spinner";
 
-import { ModelServer, matchesDownloadIdentity, type ModelDownload } from "../contracts/index";
+import { ModelCatalogs, matchesDownloadIdentity, type ModelDownload } from "../contracts/index";
 import { formatFileSize } from "./models/model-format";
 import {
 	getTrackedDownload,
 	matchesTrackedContext,
 	type PickerDownloadTracker,
 } from "./PickerDownloadTracker";
-import { useModelServerState } from "./local-inference";
+import { useModelCatalogsState } from "./local-inference";
 
 function isActiveDownload(download: ModelDownload): boolean {
 	return download.status === "downloading" || download.status === "verifying";
@@ -44,12 +44,12 @@ function LocalModelDownloadBanner({
 		tracker.getSnapshot,
 	);
 	const composer = useDomainObject(Composer);
-	const server = useDomainObject(ModelServer);
+	const catalogHandle = useDomainObject(ModelCatalogs);
 	useLayoutEffect(() => {
 		const stop = composer?.on("draft-chat-created", (event) => {
 			const upgraded = tracker.upgradeDraftOrigin(event);
 			for (const entry of upgraded) {
-				void server?.methods
+				void catalogHandle?.methods
 					.attachDownloadToChat({
 						...(entry.identity.source ? { source: entry.identity.source } : {}),
 						chatId: event.chatId,
@@ -66,10 +66,10 @@ function LocalModelDownloadBanner({
 		return () => {
 			stop?.();
 		};
-	}, [composer, server, tracker]);
-	const defaultSource = useModelServerState((state) => state.catalogs[0]?.source);
-	const downloads = useModelServerState((state) => state.downloads);
-	const chatDownloads = useModelServerState((state) => state.chatDownloads);
+	}, [composer, catalogHandle, tracker]);
+	const defaultSource = useModelCatalogsState((state) => state.catalogs[0]?.source);
+	const downloads = useModelCatalogsState((state) => state.downloads);
+	const chatDownloads = useModelCatalogsState((state) => state.chatDownloads);
 	if (!downloads || downloads.length === 0) return null;
 
 	const matching = downloads.filter(
@@ -114,7 +114,7 @@ function LocalModelDownloadBanner({
 					aria-label={`Cancel download of ${label}`}
 					data-qa-id="local-model-download-banner-cancel"
 					onClick={() => {
-						void server?.methods
+						void catalogHandle?.methods
 							.cancelDownload({
 								...(primary.source ? { source: primary.source } : {}),
 								modelId: primary.modelId,

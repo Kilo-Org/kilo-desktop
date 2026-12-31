@@ -1,5 +1,5 @@
 import type { PluginSdk } from "@kilo-desktop/kernel";
-import { modelKey, Models, type ModelRef } from "@kilo-desktop/plugin-core/contracts";
+import { modelKey, ModelPreferences, type ModelRef } from "@kilo-desktop/plugin-core/contracts";
 
 import { AutoApprove, type ApprovalMode } from "../contracts";
 
@@ -61,7 +61,7 @@ function readLegacyFavorites(storage: Storage | undefined): ModelRef[] {
 /**
  * Main can't read the renderer's localStorage, so a window hands origin's
  * approval mode (`AutoApprove.setMode`) and favourite models
- * (`Models.setFavorite`, only adding ones not already favourites) over
+ * (`ModelPreferences.setFavorite`, only adding ones not already favourites) over
  * through their ordinary methods, once: a marker in localStorage records
  * each hand-over that succeeded.
  */
@@ -93,18 +93,18 @@ export function handOverLegacyChoices(
 		: readLegacyFavorites(storage);
 	if (favorites.length > 0) {
 		let handing = false;
-		sdk.domainObjects.track(Models, {
-			added: (models) => {
+		sdk.domainObjects.track(ModelPreferences, {
+			added: (preferences) => {
 				if (handing || read(storage, MODEL_FAVORITES_HANDED_OVER_KEY)) return;
 				handing = true;
-				const existing = new Set(models.getState().preferences.favorites.map(modelKey));
+				const existing = new Set(preferences.getState().favorites.map(modelKey));
 				const missing = favorites.filter((favorite) => !existing.has(modelKey(favorite)));
 				void (async () => {
 					for (const favorite of missing) {
 						// Serial on purpose: each call rewrites the same persisted favourites list, so
 						// concurrent writes could drop entries and would scramble the legacy order.
 						// react-doctor-disable-next-line react-doctor/async-await-in-loop
-						await models.methods.setFavorite({ ...favorite, favorite: true });
+						await preferences.methods.setFavorite({ ...favorite, favorite: true });
 					}
 				})()
 					.then(() => mark(storage, MODEL_FAVORITES_HANDED_OVER_KEY))

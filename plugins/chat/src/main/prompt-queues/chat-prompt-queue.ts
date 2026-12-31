@@ -11,6 +11,9 @@ import {
 /** How long a sent prompt may take to start its turn before the queue stops waiting for it. */
 export const RUN_START_TIMEOUT_MS = 15_000;
 
+/** A prompt wasn't sent because the folder its chat works in is gone and couldn't be recreated. */
+export class MissingFolderError extends Error {}
+
 interface Entry {
 	readonly id: string;
 	readonly prompt: QueuedPrompt;
@@ -38,12 +41,15 @@ export interface QueueHost {
  *   idle, ahead of the rest. A refused send or stop pauses the queue, so
  *   nothing retries without the person.
  * - `paused` holds everything; Stop sets it while something waits.
+ * - `folderProblem` says a missing folder caused the pause, until the folder is
+ *   back, the queue moves on or a turn starts.
  * - An open edit holds automatic sending and pins its prompt.
  */
 export class ChatPromptQueue {
 	#entries: Entry[] = [];
 	#paused = false;
 	#heldForModel: ModelRef | undefined;
+	#folderProblem: string | undefined;
 	#editing: { id: string; draft: string } | null = null;
 	#operation: "idle" | "sending" | "cancelling" = "idle";
 	#activeId: string | undefined;
@@ -81,6 +87,7 @@ export class ChatPromptQueue {
 			editing: this.#editing,
 			sending,
 			...(this.#heldForModel ? { heldForModel: this.#heldForModel } : {}),
+			...(this.#folderProblem === undefined ? {} : { folderProblem: this.#folderProblem }),
 		};
 	}
 
@@ -211,8 +218,15 @@ export class ChatPromptQueue {
 		});
 		this.#heldForModel = undefined;
 		this.#paused = false;
+		this.#folderProblem = undefined;
 		this.#notify();
 		this.#advance();
+	}
+
+	folderRestored(): void {
+		if (this.#folderProblem === undefined) return;
+		this.#folderProblem = undefined;
+		this.#notify();
 	}
 
 	reorder(ids: readonly string[]): void {
@@ -274,6 +288,7 @@ export class ChatPromptQueue {
 	setWorking(working: boolean | null): void {
 		if (working === this.#working) return;
 		this.#working = working;
+		if (working) this.folderRestored();
 		if (working !== false) {
 			if (working && this.#awaitingStart) {
 				this.#stopAwaitingStart();
@@ -315,6 +330,7 @@ export class ChatPromptQueue {
 		if (!entry || this.#operation !== "idle") return;
 		this.#operation = "sending";
 		this.#activeId = id;
+		this.#folderProblem = undefined;
 		this.#awaitingStart = true;
 		clearTimeout(this.#startTimer);
 		this.#startTimer = setTimeout(() => {
@@ -334,11 +350,12 @@ export class ChatPromptQueue {
 				this.#notify();
 				this.#advance();
 			},
-			() => {
+			(error: unknown) => {
 				this.#operation = "idle";
 				this.#activeId = undefined;
 				this.#stopAwaitingStart();
 				this.#paused = true;
+				if (error instanceof MissingFolderError) this.#folderProblem = error.message;
 				this.#entries = this.#entries.map((candidate) =>
 					candidate.id === id ? { ...candidate, visible: true } : candidate,
 				);
@@ -357,6 +374,7 @@ export class ChatPromptQueue {
 		if (this.#entries.length === 0) {
 			this.#paused = false;
 			this.#heldForModel = undefined;
+			this.#folderProblem = undefined;
 		}
 		this.host.changed();
 	}

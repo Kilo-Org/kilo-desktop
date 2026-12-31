@@ -19,6 +19,7 @@ import {
 	workSession,
 	type MemoryStorage,
 } from "../test-boot";
+import { BranchNamer } from "../../contracts";
 import { activateBranchNamer } from ".";
 
 const WAIT = { timeout: 15_000 };
@@ -97,7 +98,7 @@ async function boot(options: {
 	workSessions?: WorkSession[];
 	chats?: ChatSummary[];
 	storage?: MemoryStorage;
-	names?: (string | null)[];
+	names?: (string | null | Promise<string | null>)[];
 }) {
 	const vcs = gitVcs();
 	const host = await bootGitMain({
@@ -108,7 +109,12 @@ async function boot(options: {
 	});
 	const core = host.core!;
 	const workSessions = host.workSessions!;
+	const namer = host.kernel.kernelSdk.domainObjects.get(BranchNamer)!;
+	const named: unknown[] = [];
+	namer.on("named", (event) => named.push(event));
 	return {
+		namings: () => namer.getState().byWorkSession,
+		named,
 		kernel: host.kernel,
 		storage: host.storage,
 		vcs,
@@ -224,6 +230,81 @@ describe("the copy branch namer", () => {
 		expect(host.storage.saved.get("branch-namer")).toEqual({ armed: {} });
 	});
 
+	it("shows a work session waiting for a name, then being named, and says when it is", async () => {
+		const repoDir = initRepo();
+		const copy = await createCopy(repoDir);
+		let answer!: (name: string) => void;
+		const host = await boot({
+			workSessions: [
+				workSession("wses_1", {
+					copyCreated: true,
+					directory: copy.directory,
+					branch: copy.branch,
+				}),
+			],
+			names: [new Promise<string>((resolve) => (answer = resolve))],
+		});
+		expect(host.namings()).toEqual({});
+
+		host.join("wses_1", "ses_1", copy.directory);
+		await vi.waitFor(() => expect(host.namings()).toEqual({ wses_1: { status: "waiting" } }), WAIT);
+
+		host.send("ses_1", "hello");
+		host.send("ses_1", "fix the login bug");
+		await vi.waitFor(() => expect(host.namings()).toEqual({ wses_1: { status: "naming" } }), WAIT);
+
+		expect(host.named).toEqual([]);
+
+		answer("fix-login");
+		await vi.waitFor(
+			() =>
+				expect(host.named).toEqual([
+					{
+						workSessionId: "wses_1",
+						directory: copy.directory,
+						branch: "kilo/fix-login",
+						previous: copy.branch,
+					},
+				]),
+			WAIT,
+		);
+		expect(host.namings()).toEqual({});
+	});
+
+	it("waits again when no name came of a prompt", async () => {
+		const repoDir = initRepo();
+		const copy = await createCopy(repoDir);
+		const host = await boot({
+			workSessions: [
+				workSession("wses_1", {
+					copyCreated: true,
+					directory: copy.directory,
+					branch: copy.branch,
+				}),
+			],
+			names: [null],
+		});
+		host.join("wses_1", "ses_1", copy.directory);
+		host.send("ses_1", "hello");
+		host.send("ses_1", "thanks");
+
+		await vi.waitFor(() => expect(host.core.generated).toHaveLength(1), WAIT);
+		await vi.waitFor(() => expect(host.namings()).toEqual({ wses_1: { status: "waiting" } }), WAIT);
+	});
+
+	it("stops showing a work session as soon as the person picks its branch", async () => {
+		const directory = "/repo/.kilo/worktrees/mine";
+		const host = await boot({
+			workSessions: [workSession("wses_1", { copyCreated: true, directory, branch: "kilo/x" })],
+		});
+		host.join("wses_1", "ses_1", directory);
+		await vi.waitFor(() => expect(host.namings()).toEqual({ wses_1: { status: "waiting" } }), WAIT);
+
+		host.workSessions.update("wses_1", { branch: "my-branch" });
+
+		await vi.waitFor(() => expect(host.namings()).toEqual({}), WAIT);
+	});
+
 	it("keeps its progress across a restart and never renames twice", async () => {
 		const repoDir = initRepo();
 		const copy = await createCopy(repoDir);
@@ -248,6 +329,7 @@ describe("the copy branch namer", () => {
 		const linked = { ...placed, chatIds: ["ses_1"] };
 		const chats = [chat("ses_1", copy.directory)];
 		const second = await boot({ workSessions: [linked], chats, storage });
+		expect(second.namings()).toEqual({ wses_1: { status: "waiting" } });
 		second.send("ses_1", "fix the login bug");
 		await vi.waitFor(() => expect(second.workSessions.branches).toHaveLength(1), WAIT);
 		await second.turn("ses_1", "and the logout");

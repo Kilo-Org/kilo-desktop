@@ -69,6 +69,8 @@ export const chatQueueSchema = z.object({
 	sending: z.boolean(),
 	/** Present while waiting prompts are held until a downloading model is ready (or switched). */
 	heldForModel: modelRefSchema.optional(),
+	/** Why the chat's missing folder couldn't be recreated, when that paused the queue. */
+	folderProblem: z.string().optional(),
 });
 export type ChatQueue = z.output<typeof chatQueueSchema>;
 
@@ -130,6 +132,8 @@ export const PromptQueues = defineDomainObject({
 			}),
 			nothing,
 		),
+		/** The chat's folder is back: drops `folderProblem`; the queue stays paused. */
+		folderRestored: method(chatTarget, nothing),
 		/** Reorders waiting prompts; unknown ids are ignored. */
 		reorder: method(chatTarget.extend({ ids: z.array(z.string()) }), nothing),
 		/** Holds the queue for an edit; resolves the edit's text (null when it can't be edited). */

@@ -213,6 +213,13 @@ export class ChatModelSelectorPage {
 		});
 	}
 
+	/** The trigger shows `name` as the selected model without opening the menu. */
+	async verifyTriggerLabel(name: string): Promise<void> {
+		await expectElementToHaveText(this.modelName(), name, {
+			message: `The model selector trigger should show "${name}"`,
+		});
+	}
+
 	/** Re-selects the captured model by its provider-qualified id; the picker must be open. */
 	async restoreModel(model: { id: string; name: string }): Promise<void> {
 		await this.searchModels(model.id);

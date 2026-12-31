@@ -1,11 +1,11 @@
 // Test host for kilo.local-inference's window: main and a window linked in
-// memory, with `local-models` and `model-server` answered by the test's
+// memory, with `local-models`, `model-catalogs` and `model-server` answered by the test's
 // handlers (main's real entry needs Node), and stand-ins under their real
 // manifests and definitions for kilo.core (its account and `signedIn` key),
 // kilo.shell (its points and navigation), kilo.chat (its `model-source`
 // point) and kilo.work-sessions (which kilo.chat requires); the kernel's
 // flags (`flagOverrides`), a telemetry sink with consent, and its os and
-// clipboard. `model-server`'s `catalog` stands in for a `model-catalog`
+// clipboard. `model-catalogs`' first catalog stands in for a `model-catalog`
 // contribution titled "Anaconda".
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, render } from "@testing-library/react";
@@ -59,11 +59,13 @@ import {
 	LOCAL_INFERENCE_DEFINITIONS,
 	LocalModels,
 	MODEL_CATALOG_FLAG,
+	ModelCatalogs,
 	ModelServer,
 	type AttachDownloadToChatInput,
 	type LocalInferenceStatus,
 	type LocalModel,
 	type LocalModelsState,
+	type ModelCatalogsState,
 	type ModelCatalogSummary,
 	type ModelDownload,
 	type ModelServerState,
@@ -87,6 +89,7 @@ const ORIGIN_KEYS: Readonly<Record<string, string>> = {
 	usage: "usage.get",
 	hardwareProfile: "hardware.profile",
 	listCatalog: "catalog.list",
+	recommendedModels: "catalog.recommended",
 	listDownloads: "catalog.downloads.list",
 	startDownload: "catalog.download.start",
 	cancelDownload: "catalog.download.cancel",
@@ -141,7 +144,9 @@ export interface TrackedEvent {
 	readonly data: Readonly<Record<string, unknown>>;
 }
 
-export type LocalInferenceHostState = Partial<LocalModelsState & ModelServerState>;
+export type LocalInferenceHostState = Partial<
+	LocalModelsState & ModelCatalogsState & ModelServerState
+>;
 
 export interface LocalInferenceHostOptions {
 	/** Method fakes, keyed by method (`listModels`) or origin's key (`models.list`). */
@@ -196,6 +201,7 @@ export async function bootLocalInferenceHost(options: LocalInferenceHostOptions 
 	const showItemInFolder = vi.fn((_input: { path: string }) => undefined);
 	const writeText = vi.fn((_input: { text: string }) => undefined);
 	let models!: DomainObjectProvider<typeof LocalModels>;
+	let catalogs!: DomainObjectProvider<typeof ModelCatalogs>;
 	let server!: DomainObjectProvider<typeof ModelServer>;
 	let navigation!: DomainObjectProvider<typeof Navigation>;
 	let kiloModelsProvider: DomainObjectProvider<typeof Models> | undefined;
@@ -218,11 +224,11 @@ export async function bootLocalInferenceHost(options: LocalInferenceHostOptions 
 						const attachInput = input as AttachDownloadToChatInput;
 						chatDownloadsStore.attach(
 							attachInput,
-							server.state.downloads,
-							server.state.catalogs[0]?.source,
+							catalogs.state.downloads,
+							catalogs.state.catalogs[0]?.source,
 						);
-						server.setState({
-							...server.state,
+						catalogs.setState({
+							...catalogs.state,
 							chatDownloads: [...chatDownloadsStore.list()],
 						});
 						return { ok: true as const };
@@ -253,11 +259,11 @@ export async function bootLocalInferenceHost(options: LocalInferenceHostOptions 
 										...(startInput.sourceIcon ? { sourceIcon: startInput.sourceIcon } : {}),
 										startedAt: startInput.startedAt ?? Date.now(),
 									},
-									server.state.downloads,
-									server.state.catalogs[0]?.source,
+									catalogs.state.downloads,
+									catalogs.state.catalogs[0]?.source,
 								);
-								server.setState({
-									...server.state,
+								catalogs.setState({
+									...catalogs.state,
 									chatDownloads: [...chatDownloadsStore.list()],
 								});
 							}
@@ -277,12 +283,17 @@ export async function bootLocalInferenceHost(options: LocalInferenceHostOptions 
 				initialState: { models: initial.models ?? [] },
 				methods: methodsFor(LocalModels),
 			}));
+			catalogs = sdk.domainObjects.provide(ModelCatalogs, () => ({
+				initialState: {
+					catalogs: initial.catalogs ?? [ANACONDA_CATALOG],
+					downloads: initial.downloads ?? [],
+					chatDownloads: [...chatDownloadsStore.list()],
+				},
+				methods: methodsFor(ModelCatalogs),
+			}));
 			server = sdk.domainObjects.provide(ModelServer, () => ({
 				initialState: {
 					status: initial.status ?? { status: "idle" },
-					downloads: initial.downloads ?? [],
-					catalogs: initial.catalogs ?? [ANACONDA_CATALOG],
-					chatDownloads: [...chatDownloadsStore.list()],
 				},
 				methods: methodsFor(ModelServer),
 			}));
@@ -454,14 +465,24 @@ export async function bootLocalInferenceHost(options: LocalInferenceHostOptions 
 	const update = (patch: LocalInferenceHostState) =>
 		act(async () => {
 			if (patch.models !== undefined) models.setState({ models: patch.models });
-			const { models: _models, ...serverPatch } = patch;
-			if (Object.keys(serverPatch).length > 0) {
-				const nextServer = { ...server.state, ...serverPatch };
+			if (patch.status !== undefined) server.setState({ status: patch.status });
+			if (
+				patch.catalogs !== undefined ||
+				patch.downloads !== undefined ||
+				patch.chatDownloads !== undefined
+			) {
+				const nextCatalogs = patch.catalogs ?? catalogs.state.catalogs;
+				const nextDownloads = patch.downloads ?? catalogs.state.downloads;
+				let nextChatDownloads = patch.chatDownloads ?? catalogs.state.chatDownloads;
 				if (patch.downloads !== undefined && patch.chatDownloads === undefined) {
-					chatDownloadsStore.syncDownloads(nextServer.downloads, nextServer.catalogs[0]?.source);
-					nextServer.chatDownloads = [...chatDownloadsStore.list()];
+					chatDownloadsStore.syncDownloads(nextDownloads, nextCatalogs[0]?.source);
+					nextChatDownloads = [...chatDownloadsStore.list()];
 				}
-				server.setState(nextServer);
+				catalogs.setState({
+					catalogs: nextCatalogs,
+					downloads: nextDownloads,
+					...(nextChatDownloads !== undefined ? { chatDownloads: nextChatDownloads } : {}),
+				});
 			}
 			await main.flush();
 		});
@@ -492,9 +513,9 @@ export async function bootLocalInferenceHost(options: LocalInferenceHostOptions 
 				}));
 				await main.flush();
 			}),
-		/** `model-server`'s provider, for handlers that change its state as main would. */
-		get modelServer() {
-			return server;
+		/** `model-catalogs`' provider, for handlers that change its state as main would. */
+		get modelCatalogs() {
+			return catalogs;
 		},
 		get kiloModels() {
 			return kiloModelsProvider;
@@ -513,7 +534,7 @@ export async function bootLocalInferenceHost(options: LocalInferenceHostOptions 
 		emitDownload: (download: ModelDownload) =>
 			update({
 				downloads: [
-					...server.state.downloads.filter(
+					...catalogs.state.downloads.filter(
 						(entry) =>
 							entry.modelId !== download.modelId ||
 							entry.quantizationId !== download.quantizationId,

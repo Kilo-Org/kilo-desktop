@@ -75,8 +75,13 @@
 		{
 			"id": "models",
 			"home": "main",
-			"description": "Available models with their AI providers, the preferred model, favourites, recent models and the gateway catalog.",
+			"description": "The models the app can use, the AI providers they come from and the gateway catalog.",
 			"entity": "kilo.core/model"
+		},
+		{
+			"id": "model-preferences",
+			"home": "main",
+			"description": "Which models the person likes to use: preferred, favourite and recent ones."
 		},
 		{
 			"id": "external-apps",

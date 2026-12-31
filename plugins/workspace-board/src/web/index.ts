@@ -5,7 +5,7 @@ import {
 	WorkSessionListAction,
 	WorkSessionMenu,
 	WorkSessionsView,
-	WorkSessionsWindow,
+	WorkSessionNavigation,
 } from "@kilo-desktop/plugin-work-sessions/contracts";
 
 import { BOARD_COMMANDS, BOARD_VIEW, BoardWindow, CLEAR_BOARD_DIALOG } from "../contracts";
@@ -88,7 +88,7 @@ export const boardWebEntry = definePlugin({
 		sdk.extensions.implement(WorkSessionListAction, "board", BoardToggle);
 		sdk.extensions.implement(WorkSessionGrouping, "board", createBoardGrouping(boardStore()));
 		sdk.extensions.implement(Dialog, "clear-board", ClearBoardShellDialog);
-		const window = () => sdk.domainObjects.get(WorkSessionsWindow);
+		const window = () => sdk.domainObjects.get(WorkSessionNavigation);
 		const command = (id: string, run: () => void) =>
 			sdk.extensions.implement(KernelCommand, id, run);
 		command(BOARD_COMMANDS.toggle, () => toggleBoard(window(), "command"));

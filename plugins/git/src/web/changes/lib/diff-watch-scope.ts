@@ -1,6 +1,6 @@
 import { escapeGlob, toPosixPath } from "@kilo-desktop/plugin-work-sessions/contracts";
 
-import { KILO_WORKTREE_SEGMENTS, type DiffMode, type GitRepositoryType } from "../../../contracts";
+import { KILO_WORKTREE_SEGMENTS, type DiffMode, type RepositoryEntry } from "../../../contracts";
 import { folderName } from "./folder-name";
 
 export interface DiffWatchScope {
@@ -80,8 +80,8 @@ function gitDirIncludesForPrefixes(
 }
 
 /**
- * The live-reload watch scope for a Changes view of `directory`. A resolved
- * `regular` repository widens it to the whole repo (the patch is
+ * The live-reload watch scope for a Changes view of `directory`. A repository
+ * that was read widens it to the whole repo (the patch is
  * tree-wide); otherwise it falls back to assuming `directory` is the repo
  * root, guessing a linked worktree's admin dir from the folder name, which
  * also covers a `git init` run after the view opened.
@@ -92,23 +92,24 @@ function gitDirIncludesForPrefixes(
  */
 export function resolveDiffWatchScope(
 	directory: string,
-	repositoryType: GitRepositoryType | undefined,
+	repository: Pick<RepositoryEntry, "rootDirectory" | "gitDirectory"> | undefined,
 	mode: DiffMode = "uncommitted",
 ): DiffWatchScope {
-	const isRegular = repositoryType?.kind === "regular";
-	const root = isRegular ? repositoryType.topLevelWorkingDirectory : directory;
-	const prefixes: GitDirPrefixes[] = isRegular
-		? [resolveGitDirPrefixes(repositoryType.topLevelWorkingDirectory, repositoryType.gitDir)]
-		: [
-				{
-					headDirPrefix: `${toGlobPrefix(directory)}/.git`,
-					commonDirPrefix: `${toGlobPrefix(directory)}/.git`,
-				},
-				{
-					headDirPrefix: `**/.git/worktrees/${escapeGlob(folderName(directory))}`,
-					commonDirPrefix: "**/.git",
-				},
-			];
+	const { rootDirectory = null, gitDirectory = null } = repository ?? {};
+	const root = rootDirectory ?? directory;
+	const prefixes: GitDirPrefixes[] =
+		rootDirectory !== null && gitDirectory !== null
+			? [resolveGitDirPrefixes(rootDirectory, gitDirectory)]
+			: [
+					{
+						headDirPrefix: `${toGlobPrefix(directory)}/.git`,
+						commonDirPrefix: `${toGlobPrefix(directory)}/.git`,
+					},
+					{
+						headDirPrefix: `**/.git/worktrees/${escapeGlob(folderName(directory))}`,
+						commonDirPrefix: "**/.git",
+					},
+				];
 	return {
 		workingTreeDirs: mode === "committed" ? [] : [root],
 		workingTreeExcludes: mode === "committed" ? [] : workingTreeExcludes(root),

@@ -1,4 +1,3 @@
-import type { ThreadMessage } from "@assistant-ui/react";
 import type { OpenCodeThreadState } from "@assistant-ui/react-opencode";
 
 const asRecord = (value: unknown): Record<string, unknown> | undefined =>
@@ -84,30 +83,17 @@ export function childSessionIdForToolCall(parts: unknown, toolCallId: string): s
 	return undefined;
 }
 
-export type SubagentTranscript =
-	| { type: "loading" }
-	| { type: "unavailable" }
-	| { type: "error" }
-	| {
-			type: "ready";
-			messages: readonly ThreadMessage[];
-			state: OpenCodeThreadState;
-	  };
-
-export function selectSubagentTranscript(
-	parentState: OpenCodeThreadState | undefined,
-	childSessionId: string,
-	messages: readonly ThreadMessage[] = [],
-): SubagentTranscript {
-	if (!parentState) return { type: "loading" };
-	const child = parentState.childSessionsById[childSessionId];
-	if (!child) {
-		if (parentState.loadState.type === "error") return { type: "error" };
-		return parentState.loadState.type === "ready" ? { type: "unavailable" } : { type: "loading" };
-	}
-	if (child.loadState.type === "error") return { type: "error" };
-	if (child.loadState.type !== "ready") return { type: "loading" };
-	return { type: "ready", messages, state: child };
+/**
+ * Whether a subagent's own thread has a transcript to show. Once loaded it
+ * stays `ready` through later reloads, even one that fails or never answers:
+ * the thread keeps its messages meanwhile.
+ */
+export function transcriptAvailability(
+	state: OpenCodeThreadState,
+): "loading" | "unavailable" | "ready" {
+	if (state.loadState.type === "ready" || state.sync.lastHistoryLoadAt !== undefined)
+		return "ready";
+	return state.loadState.type === "error" ? "unavailable" : "loading";
 }
 
 export type SubagentDisplayStatus = "working" | "waiting" | "done" | "failed" | "cancelled";

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import type { PluginSdk } from "@kilo-desktop/kernel";
-import { WorkSessionsWindow } from "@kilo-desktop/plugin-work-sessions/contracts";
+import { WorkSessionNavigation } from "@kilo-desktop/plugin-work-sessions/contracts";
 import { testWebEntry } from "@kilo-desktop/plugin-work-sessions/testing";
 
 import {
@@ -226,7 +226,7 @@ describe("the New Session page's composer", () => {
 
 	it("keeps a draft across visiting another session and returning, and clears it once sent", async () => {
 		const host = await renderChat({ workSessionsWeb: testWebEntry });
-		const window = host.host.renderer.kernelSdk.domainObjects.get(WorkSessionsWindow)!;
+		const window = host.host.renderer.kernelSdk.domainObjects.get(WorkSessionNavigation)!;
 		const drafts = host.host.main.kernelSdk.domainObjects.get(Drafts)!;
 		const starterInput = () =>
 			page.getByTestId("kilo-session-starter").getByTestId("kilo-composer-input");
@@ -263,7 +263,7 @@ describe("the New Session page's composer", () => {
 
 	it("drops the draft when cleared before leaving the New Session page", async () => {
 		const host = await renderChat({ workSessionsWeb: testWebEntry });
-		const window = host.host.renderer.kernelSdk.domainObjects.get(WorkSessionsWindow)!;
+		const window = host.host.renderer.kernelSdk.domainObjects.get(WorkSessionNavigation)!;
 		const starterInput = () =>
 			page.getByTestId("kilo-session-starter").getByTestId("kilo-composer-input");
 
@@ -364,7 +364,7 @@ describe("the New Session page's composer", () => {
 			},
 		};
 		const host = await renderChat({ workSessionsWeb: testWebEntry, plugins: [localSource] });
-		const window = host.host.renderer.kernelSdk.domainObjects.get(WorkSessionsWindow)!;
+		const window = host.host.renderer.kernelSdk.domainObjects.get(WorkSessionNavigation)!;
 		await window.methods.closeWorkSession(undefined);
 
 		const starter = page.getByTestId("kilo-session-starter");
@@ -463,7 +463,7 @@ describe("the New Session page's composer", () => {
 			},
 		};
 		const host = await renderChat({ workSessionsWeb: testWebEntry, plugins: [localSource] });
-		const window = host.host.renderer.kernelSdk.domainObjects.get(WorkSessionsWindow)!;
+		const window = host.host.renderer.kernelSdk.domainObjects.get(WorkSessionNavigation)!;
 		await window.methods.closeWorkSession(undefined);
 
 		const starter = page.getByTestId("kilo-session-starter");

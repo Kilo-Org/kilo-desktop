@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from "node:util";
+
 import type {
 	KiloGlobalConfig,
 	KiloModelsClient,
@@ -50,7 +52,25 @@ export interface FakeKiloClient {
 	oauthCompleteError?: Error;
 }
 
-/** A Kilo server's model API in memory: `global.config.update` merges entries one level deep. */
+function isRecord(value: unknown): value is Record<string, unknown> {
+	return !!value && typeof value === "object" && !Array.isArray(value);
+}
+
+/** Kilo's config merge: records join, `null` deletes, anything else replaces. */
+function deepMerge(current: unknown, patch: unknown): unknown {
+	if (!isRecord(patch)) return patch;
+	const merged: Record<string, unknown> = isRecord(current) ? { ...current } : {};
+	for (const [key, value] of Object.entries(patch)) {
+		if (value === null) delete merged[key];
+		else merged[key] = deepMerge(merged[key], value);
+	}
+	return merged;
+}
+
+/**
+ * A Kilo server's model API in memory: `global.config.update` deep-merges and
+ * disposes instances when the config changes, as Kilo's does.
+ */
 export function createFakeKiloClient(
 	initial: {
 		list?: KiloProviderList;
@@ -94,12 +114,10 @@ export function createFakeKiloClient(
 			updateGlobalConfig: async (config) => {
 				fake.calls.update.push(config);
 				fake.calls.order.push("update");
-				const provider: Record<string, unknown> = { ...fake.config.provider };
-				for (const [id, entry] of Object.entries(config.provider ?? {})) {
-					if (entry === null) delete provider[id];
-					else provider[id] = entry;
-				}
-				fake.config = { ...fake.config, provider };
+				const merged = deepMerge(fake.config, config) as KiloGlobalConfig;
+				const changed = !isDeepStrictEqual(fake.config, merged);
+				fake.config = merged;
+				if (changed) fake.calls.dispose += 1;
 			},
 			setApiKey: async (aiProviderId, key, metadata) => {
 				fake.calls.set.push({

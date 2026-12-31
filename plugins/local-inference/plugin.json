@@ -36,9 +36,14 @@
 			"entity": "kilo.local-inference/local-model"
 		},
 		{
+			"id": "model-catalogs",
+			"home": "main",
+			"description": "The catalogs people get new local models from, and downloads from them."
+		},
+		{
 			"id": "model-server",
 			"home": "main",
-			"description": "The Local Model Server: status, settings, the model catalog and its downloads."
+			"description": "The server that runs models on this machine: its status, settings and usage."
 		}
 	],
 	"extensionPoints": [

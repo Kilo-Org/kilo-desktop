@@ -3,17 +3,6 @@ import {
 	blockIndexAt,
 	type ReadingBlock,
 } from "@kilo-desktop/ui/lib/reading/blocks";
-import {
-	ReadingFocusController,
-	type FocusSource as GenericFocusSource,
-	type ReadingFocusSession,
-} from "@kilo-desktop/ui/lib/reading/focus-controller";
-
-export type {
-	FocusEntrySource,
-	FocusExitReason,
-} from "@kilo-desktop/ui/lib/reading/focus-controller";
-
 /**
  * Where Focus starts (and where reading stopped): a paragraph of a message in
  * the chat, by its index among the message's reply blocks (0 in a prompt), or
@@ -22,10 +11,6 @@ export type {
 export type ChatFocusTarget =
 	| { readonly kind: "reply"; readonly messageId: string; readonly block: number }
 	| { readonly kind: "plan"; readonly block: number };
-
-export type ChatFocusSession = ReadingFocusSession<ChatFocusTarget>;
-export type FocusSource = GenericFocusSource<ChatFocusTarget>;
-export class ChatFocus extends ReadingFocusController<ChatFocusTarget> {}
 
 /** Reading blocks of reply text under an element (answer text only; folded narration is not marked). */
 export function replyBlocks(root: Element): ReadingBlock[] {

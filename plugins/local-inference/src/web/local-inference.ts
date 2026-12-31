@@ -20,15 +20,18 @@ import { useDomainObject, useDomainObjectState, useKernel } from "@kilo-desktop/
 
 import {
 	LocalModels,
+	ModelCatalogs,
 	ModelServer,
 	type LocalModelsState,
+	type ModelCatalogsState,
 	type ModelDownload,
 	type ModelServerState,
 } from "../contracts/index";
 import { upsertDownload } from "./catalog/catalog-downloads";
 
-/** Both domain objects' methods as one client, so call sites stay origin's (names don't collide). */
+/** The domain objects' methods as one client, so call sites stay origin's (names don't collide). */
 export type LocalInferenceClient = DomainObjectMethods<typeof LocalModels> &
+	DomainObjectMethods<typeof ModelCatalogs> &
 	DomainObjectMethods<typeof ModelServer>;
 export type LocalInferenceMethod = keyof LocalInferenceClient & string;
 type Input<M extends LocalInferenceMethod> = Parameters<LocalInferenceClient[M]>[0];
@@ -54,13 +57,15 @@ function methodsOf(
 	);
 }
 
-/** One client over both domain objects; a method fails while its object is absent. */
+/** One client over the domain objects; a method fails while its object is absent. */
 function localInferenceClient(
 	models: DomainObjectHandle<typeof LocalModels> | null,
+	catalogs: DomainObjectHandle<typeof ModelCatalogs> | null,
 	server: DomainObjectHandle<typeof ModelServer> | null,
 ): LocalInferenceClient {
 	return {
 		...methodsOf(LocalModels, models as AnyHandle | null),
+		...methodsOf(ModelCatalogs, catalogs as AnyHandle | null),
 		...methodsOf(ModelServer, server as AnyHandle | null),
 	} as unknown as LocalInferenceClient;
 }
@@ -68,8 +73,9 @@ function localInferenceClient(
 /** This window's Local Model Server methods; calls fail while it is absent. */
 export function useLocalInference(): LocalInferenceClient {
 	const models = useDomainObject(LocalModels);
+	const catalogs = useDomainObject(ModelCatalogs);
 	const server = useDomainObject(ModelServer);
-	return localInferenceClient(models, server);
+	return localInferenceClient(models, catalogs, server);
 }
 
 export function localInferenceQueryKey<M extends LocalInferenceMethod>(
@@ -128,6 +134,7 @@ export function useLocalInferenceMutation<M extends LocalInferenceMethod>(
  */
 export function useFollowLocalInference(): void {
 	const models = useDomainObject(LocalModels);
+	const catalogs = useDomainObject(ModelCatalogs);
 	const server = useDomainObject(ModelServer);
 	const queryClient = useQueryClient();
 	useEffect(() => {
@@ -141,13 +148,22 @@ export function useFollowLocalInference(): void {
 	}, [models, queryClient]);
 	useEffect(() => {
 		if (!server) return;
-		let previous: ModelServerState = server.getState();
-		return server.subscribe((state) => {
-			if (previous.status !== state.status) {
-				queryClient.setQueryData(localInferenceQueryKey("status"), state.status);
-			}
-			const previousDownloads = new Set(previous.downloads);
-			const changed = state.downloads.filter((download) => !previousDownloads.has(download));
+		let previous = server.getState().status;
+		return server.subscribe(({ status }) => {
+			if (previous === status) return;
+			previous = status;
+			queryClient.setQueryData(localInferenceQueryKey("status"), status);
+		});
+	}, [server, queryClient]);
+	useEffect(() => {
+		if (!catalogs) return;
+		// By value: every update brings new copies of the downloads that didn't change.
+		const valuesOf = (downloads: readonly ModelDownload[]) =>
+			new Set(downloads.map((download) => JSON.stringify(download)));
+		let previous = valuesOf(catalogs.getState().downloads);
+		return catalogs.subscribe((state) => {
+			const changed = state.downloads.filter((download) => !previous.has(JSON.stringify(download)));
+			previous = valuesOf(state.downloads);
 			for (const download of changed) {
 				queryClient.setQueryData<ModelDownload[]>(
 					localInferenceQueryKey("listDownloads"),
@@ -157,9 +173,8 @@ export function useFollowLocalInference(): void {
 			if (changed.some((download) => download.status === "completed")) {
 				invalidate(queryClient, ["listModels", "status"]);
 			}
-			previous = state;
 		});
-	}, [server, queryClient]);
+	}, [catalogs, queryClient]);
 }
 
 /** The Local Model Server's installed models; null while they are not provided. */
@@ -167,12 +182,17 @@ export function useLocalModelsState<T>(select: (state: LocalModelsState) => T): 
 	return useDomainObjectState(LocalModels, select) ?? null;
 }
 
-/** The Local Model Server's state; null while it is not provided. */
-export function useModelServerState<T>(
-	select: (state: ModelServerState) => T,
+/** The model catalogs and their downloads; null while they are not provided. */
+export function useModelCatalogsState<T>(
+	select: (state: ModelCatalogsState) => T,
 	isEqual?: (a: T, b: T) => boolean,
 ): T | null {
-	return useDomainObjectState(ModelServer, select, isEqual) ?? null;
+	return useDomainObjectState(ModelCatalogs, select, isEqual) ?? null;
+}
+
+/** The Local Model Server's state; null while it is not provided. */
+export function useModelServerState<T>(select: (state: ModelServerState) => T): T | null {
+	return useDomainObjectState(ModelServer, select) ?? null;
 }
 
 /** Sends a declared telemetry event (a `kernel/telemetry-event` id); never fails the caller. */

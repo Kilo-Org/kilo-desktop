@@ -10,7 +10,7 @@ import {
 	PANE_WINDOW_VIEW,
 	Panes,
 	paneWindows,
-	WorkSessionsWindow,
+	WorkSessionNavigation,
 	type Pane,
 	type PaneWindow,
 } from "../../contracts";
@@ -60,7 +60,7 @@ export function reconcilePopOuts(sdk: PluginSdk): () => void {
 		const windows = sdk.domainObjects.get(KernelWindows);
 		if (!windows) return;
 		const activeWorkSessionId =
-			sdk.domainObjects.get(WorkSessionsWindow)?.getState().activeWorkSessionId ?? null;
+			sdk.domainObjects.get(WorkSessionNavigation)?.getState().activeWorkSessionId ?? null;
 		const byWorkSession = sdk.domainObjects.get(Panes)?.getState().byWorkSession;
 		const current = paneWindows(windows.getState());
 		// Kept until the window's `closed` event, which follows the state that drops it.
@@ -85,12 +85,12 @@ export function reconcilePopOuts(sdk: PluginSdk): () => void {
 		stops.push(handle.subscribe(reconcile));
 		reconcile();
 	};
-	const track = (domain: typeof KernelWindows | typeof WorkSessionsWindow | typeof Panes) =>
+	const track = (domain: typeof KernelWindows | typeof WorkSessionNavigation | typeof Panes) =>
 		sdk.domainObjects.track(domain as typeof Panes, {
 			added: (handle) => follow(handle),
 			removed: () => undefined,
 		});
-	stops.push(track(KernelWindows), track(WorkSessionsWindow), track(Panes));
+	stops.push(track(KernelWindows), track(WorkSessionNavigation), track(Panes));
 	stops.push(
 		sdk.domainObjects.track(KernelWindows, {
 			added: (windows) =>

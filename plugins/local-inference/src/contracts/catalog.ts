@@ -81,6 +81,32 @@ export const modelCatalogSchema = z.object({
 
 export type ModelCatalog = z.infer<typeof modelCatalogSchema>;
 
+/** How well a model runs on this machine. */
+export const modelFitSchema = z.enum(["runs-great", "runs-well", "tight-fit", "runs-slowly"]);
+
+export type ModelFit = z.infer<typeof modelFitSchema>;
+
+/** A catalog model picked for this machine, with the quantization to download. */
+export const recommendedModelSchema = z.object({
+	model: modelCatalogEntrySchema,
+	quantizationId: z.string().min(1),
+	/** How that quantization should run here ("Runs Great"). */
+	fit: modelFitSchema,
+	fitLabel: z.string().min(1),
+	/** Estimated speed range here; null when it can't be estimated. */
+	tokensPerSecond: z.object({ min: z.number().positive(), max: z.number().positive() }).nullable(),
+});
+
+export type RecommendedModel = z.infer<typeof recommendedModelSchema>;
+
+/** The catalog's "Recommended Models" groups, best first; a group is empty when nothing fits. */
+export const recommendedModelsSchema = z.object({
+	coding: z.array(recommendedModelSchema),
+	small: z.array(recommendedModelSchema),
+});
+
+export type RecommendedModels = z.infer<typeof recommendedModelsSchema>;
+
 export const modelDownloadStatusSchema = z.enum([
 	"downloading",
 	"verifying",
@@ -95,6 +121,10 @@ export const modelDownloadSchema = z.object({
 	source: z.string().min(1).optional(),
 	modelId: z.string().min(1),
 	quantizationId: z.string().min(1),
+	/** What is being downloaded, so it can be shown without reading its catalog. */
+	name: z.string().min(1).optional(),
+	publisher: z.string().optional(),
+	quantization: z.string().min(1).optional(),
 	status: modelDownloadStatusSchema,
 	transferredBytes: z.number().int().nonnegative(),
 	totalBytes: z.number().int().positive(),

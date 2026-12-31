@@ -83,6 +83,26 @@ describe("terminal cwd resolution", () => {
 		});
 	});
 
+	it("restores a missing folder only once it is authorised", async () => {
+		const root = await realpath(await tempRoot("terminal-restore-"));
+		const worktree = path.join(root, "worktree");
+		let allowed = false;
+		const { handle } = workspacesAuthorizing((target) =>
+			allowed ? { allowed, workspaceId: "w", folder: root, path: target } : { allowed: false },
+		);
+		const restore = vi.fn(async (folder: string) => void (await mkdir(folder)));
+		const resolve = createTerminalCwdResolver(() => handle, root, restore);
+
+		await expect(resolve(worktree)).rejects.toMatchObject({
+			message: "The terminal workspace does not exist.",
+		});
+		expect(restore).not.toHaveBeenCalled();
+
+		allowed = true;
+		await expect(resolve(worktree)).resolves.toBe(worktree);
+		expect(restore).toHaveBeenCalledOnce();
+	});
+
 	it("fails closed when workspaces aren't available", async () => {
 		await expect(createTerminalCwdResolver(() => null)(os.tmpdir())).rejects.toMatchObject({
 			code: "UNAVAILABLE",

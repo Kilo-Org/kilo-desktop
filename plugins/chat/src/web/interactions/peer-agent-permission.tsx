@@ -1,5 +1,6 @@
 import { useDomainObjectState } from "@kilo-desktop/kernel/web";
-import { modelKey, Models } from "@kilo-desktop/plugin-core/contracts";
+import { modelKey, ModelPreferences, Models } from "@kilo-desktop/plugin-core/contracts";
+import { WorkSessions, type WorkSessionsState } from "@kilo-desktop/plugin-work-sessions/contracts";
 
 import {
 	readStartAgentArgs,
@@ -8,24 +9,16 @@ import {
 	type ResolvedAgentModel,
 	type StartAgentArgsPreview,
 } from "../../contracts";
-import { resolveAgentModel } from "../../shared/agent-models";
-
-function DetailRow({ label, value }: { readonly label: string; readonly value: string }) {
-	return (
-		<div className="flex min-w-0 gap-2 text-sm">
-			<span className="text-muted-foreground shrink-0">{label}</span>
-			<span className="min-w-0 break-words">{value}</span>
-		</div>
-	);
-}
+import { modelChoices, resolveAgentModel, type ModelChoices } from "../../shared/agent-models";
+import { DetailRow } from "./permission-detail-row";
 
 function previewModel(
-	modelsState: Parameters<typeof resolveAgentModel>[0],
+	choices: ModelChoices | undefined,
 	parsed: StartAgentArgsPreview,
 ): { readonly modelLabel?: string; readonly effortLabel?: string } {
 	let resolved: ResolvedAgentModel | undefined;
 	try {
-		resolved = resolveAgentModel(modelsState, {
+		resolved = resolveAgentModel(choices, {
 			model: parsed.model,
 			provider: parsed.provider,
 			variant: parsed.variant,
@@ -53,19 +46,26 @@ function previewModel(
 
 /** Shows what a `kilo.chat/start_agent` permission request will open and send before the user approves. */
 export function StartAgentPermissionDetail({ request }: PermissionDetailProps) {
-	const modelsState = useDomainObjectState(Models, (state) => state);
+	const models = useDomainObjectState(Models, (state) => state);
+	const preferences = useDomainObjectState(ModelPreferences, (state) => state);
 	const parsed = readStartAgentArgs(request.args);
+	const targetId = parsed?.workSessionId;
+	const targetTitle = useDomainObjectState(
+		WorkSessions,
+		(state: WorkSessionsState) => state.workSessions.find(({ id }) => id === targetId)?.title,
+	);
 	if (!parsed) return null;
 	const placementLabel = parsed.placement === "tab" ? "Tab in active group" : "New tab group";
-	const { modelLabel, effortLabel } = previewModel(modelsState, parsed);
+	const { modelLabel, effortLabel } = previewModel(modelChoices(models, preferences), parsed);
 	return (
 		<div className="grid min-w-0 gap-2" data-qa-id="start-agent-permission-detail">
 			<div className="border-input dark:bg-input/20 grid min-w-0 gap-1.5 rounded-lg border bg-transparent px-3 py-2.5">
-				<DetailRow label="Placement" value={placementLabel} />
-				{parsed.agent ? <DetailRow label="Mode" value={parsed.agent} /> : null}
-				{modelLabel ? <DetailRow label="Model" value={modelLabel} /> : null}
-				{effortLabel ? <DetailRow label="Effort" value={effortLabel} /> : null}
-				{parsed.activate ? <DetailRow label="Focus" value="Switch to new tab" /> : null}
+				{targetId ? <DetailRow label="Session">{targetTitle ?? targetId}</DetailRow> : null}
+				<DetailRow label="Placement">{placementLabel}</DetailRow>
+				{parsed.agent ? <DetailRow label="Mode">{parsed.agent}</DetailRow> : null}
+				{modelLabel ? <DetailRow label="Model">{modelLabel}</DetailRow> : null}
+				{effortLabel ? <DetailRow label="Effort">{effortLabel}</DetailRow> : null}
+				{parsed.activate ? <DetailRow label="Focus">Switch to new tab</DetailRow> : null}
 				{parsed.prompt ? (
 					<div className="grid min-w-0 gap-1 pt-1">
 						<span className="text-muted-foreground text-xs font-medium">Initial prompt</span>

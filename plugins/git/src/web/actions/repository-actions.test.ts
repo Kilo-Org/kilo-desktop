@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 
 import {
 	githubRepositoryUrl,
-	normalizeDefaultBranch,
 	pullRequestClassName,
 	repositoryActions,
 	type RepositoryActionInput,
@@ -13,7 +12,7 @@ const clean = {
 	currentBranch: "feature",
 	currentUpstreamBranch: "origin/feature",
 	branchAheadBehind: { ahead: 0, behind: 0 },
-	workingDirectory: { files: [] },
+	filesChanged: 0,
 } satisfies RepositoryActionInput["status"];
 
 function model(
@@ -52,7 +51,7 @@ describe("repositoryActions", () => {
 	it("commits locally when the worktree is dirty and origin is missing", () => {
 		const actions = model({
 			origin: null,
-			status: { workingDirectory: { files: [{ path: "a" }] } },
+			status: { filesChanged: 1 },
 		});
 		expect(actions.commitDisabled).toBeNull();
 		expect(actions.pushDisabled).toBe('Add an "origin" remote before pushing.');
@@ -62,7 +61,7 @@ describe("repositoryActions", () => {
 	it("commits and pushes on the default branch instead of opening a pull request", () => {
 		const actions = model({
 			defaultBranch: "feature",
-			status: { workingDirectory: { files: [{ path: "a" }] } },
+			status: { filesChanged: 1 },
 		});
 		expect(actions.isDefaultBranch).toBe(true);
 		expect(actions.confirmQuickAction).toBe(true);
@@ -74,7 +73,7 @@ describe("repositoryActions", () => {
 		const diverged = model({
 			status: {
 				branchAheadBehind: { ahead: 1, behind: 1 },
-				workingDirectory: { files: [{ path: "a" }] },
+				filesChanged: 1,
 			},
 		});
 		expect(diverged.pushDisabled).toBe("Branch is behind its upstream. Pull or rebase first.");
@@ -83,7 +82,7 @@ describe("repositoryActions", () => {
 		const behind = model({
 			status: {
 				branchAheadBehind: { ahead: 0, behind: 2 },
-				workingDirectory: { files: [{ path: "a" }] },
+				filesChanged: 1,
 			},
 		});
 		expect(behind.quickAction.kind).toBe("commit");
@@ -93,7 +92,7 @@ describe("repositoryActions", () => {
 		const actions = model({
 			status: {
 				branchAheadBehind: { ahead: 1, behind: 0 },
-				workingDirectory: { files: [{ path: "a" }] },
+				filesChanged: 1,
 			},
 		});
 		expect(actions.quickAction).toMatchObject({
@@ -169,7 +168,7 @@ describe("repositoryActions", () => {
 			["create-pr", null],
 		]);
 
-		const dirty = model({ pullRequest: merged, status: { workingDirectory: { files: [{}] } } });
+		const dirty = model({ pullRequest: merged, status: { filesChanged: 1 } });
 		expect(dirty.quickAction.kind).toBe("commit-push-pr");
 	});
 
@@ -224,12 +223,5 @@ describe("githubRepositoryUrl", () => {
 		"/local/path/repo.git",
 	])("rejects %s", (remote) => {
 		expect(githubRepositoryUrl(remote)).toBeNull();
-	});
-});
-
-describe("normalizeDefaultBranch", () => {
-	it("strips the origin prefix and preserves a missing branch", () => {
-		expect(normalizeDefaultBranch("origin/main")).toBe("main");
-		expect(normalizeDefaultBranch(undefined)).toBeNull();
 	});
 });

@@ -1,5 +1,11 @@
 import { MessageNotSentError } from "@assistant-ui/react";
-import type { OpenCodeRuntimeBackend, OpenCodeSessionRef } from "@assistant-ui/react-opencode";
+import {
+	STREAM_RECONNECTED_EVENT_TYPE,
+	type OpenCodeEventSourceLike,
+	type OpenCodeRuntimeBackend,
+	type OpenCodeServerEvent,
+	type OpenCodeSessionRef,
+} from "@assistant-ui/react-opencode";
 import type { KiloClient } from "@kilocode/sdk/v2/client";
 
 import type { ChatServices } from "./chat-services";
@@ -41,8 +47,14 @@ export function createChatBackend(options: ChatBackendOptions): OpenCodeRuntimeB
 	const { services } = options;
 	const directories = new Map<string, string>();
 	const sessionClients = new Map<string, KiloClient>();
+	const ownedSessions = new Set<string>();
+	const turns = new TurnLedger(ownedSessions);
+	const markTurnStarted = (chatId: string) => {
+		turns.markStarted(chatId);
+	};
 
 	const remember = (ref: OpenCodeSessionRef) => {
+		ownedSessions.add(ref.id);
 		if (ref.directory) directories.set(ref.id, ref.directory);
 	};
 
@@ -67,17 +79,22 @@ export function createChatBackend(options: ChatBackendOptions): OpenCodeRuntimeB
 					services.connection(),
 					directoryOf(ref.id),
 				]);
-				return withLiveParts(
-					withPrefetchedHistory(
-						withPromptOptions(
-							withMcpWarmup(services.clients.directory(connection, directory)),
-							options,
+				return withPromptStartTracking(
+					withLiveParts(
+						withPrefetchedHistory(
+							withPromptOptions(
+								withMcpWarmup(services.clients.directory(connection, directory)),
+								options,
+							),
+							ref.id,
+							services.history,
 						),
 						ref.id,
-						services.history,
+						services.liveParts,
 					),
 					ref.id,
-					services.liveParts,
+					markTurnStarted,
+					(chatId) => turns.markNotStarted(chatId),
 				);
 			});
 			sessionClients.set(ref.id, client);
@@ -102,6 +119,213 @@ export function createChatBackend(options: ChatBackendOptions): OpenCodeRuntimeB
 			}
 		},
 		createEventSource: () =>
-			withPendingPrompts(services.events(), () => [...sessionClients.values()]),
+			withPendingPrompts(withMissedTurnRecovery(services.events(), turns), () => [
+				...sessionClients.values(),
+			]),
+	};
+}
+
+function withPromptStartTracking(
+	client: KiloClient,
+	chatId: string,
+	onStart: (chatId: string) => void,
+	onFailed: (chatId: string) => void,
+): KiloClient {
+	return new Proxy(client, {
+		get(target, prop, receiver) {
+			if (prop !== "session") return Reflect.get(target, prop, receiver);
+			const session = target.session;
+			return new Proxy(session, {
+				get(sessionTarget, sessionProp, sessionReceiver) {
+					if (sessionProp !== "promptAsync") {
+						return Reflect.get(sessionTarget, sessionProp, sessionReceiver);
+					}
+					return async (...args: Parameters<typeof session.promptAsync>) => {
+						onStart(chatId);
+						try {
+							return await session.promptAsync(...args);
+						} catch (error) {
+							// Nothing reached the server: no turn will ever go idle.
+							onFailed(chatId);
+							throw error;
+						}
+					};
+				},
+			});
+		},
+	});
+}
+
+/** The event fields the turn ledger reads, without trusting the server's payload shape. */
+function record(value: unknown): Record<string, unknown> | null {
+	return typeof value === "object" && value !== null ? (value as Record<string, unknown>) : null;
+}
+
+type TurnPhase = "active" | "finished";
+
+/**
+ * Which chats owned by this backend have a turn in flight and whether that
+ * turn has already delivered its final assistant reply.
+ *
+ * Scoped to `owned` chats (opened/created on this backend plus any child
+ * sessions whose `parentID` is owned) so unrelated panes sharing the
+ * window-wide stream never churn `#phase` or trigger cross-pane resyncs.
+ * Entries exist only while a turn is in flight and are deleted on `idle`,
+ * `session.error`, `session.deleted`, and `dispose()`.
+ *
+ * A turn only ends on a final assistant message (`error`, or a non-empty
+ * `finish` other than `tool-calls` and `unknown`, matching `endsAssistantRun`
+ * in `plan-projection.ts`) or a terminal `session.error`. The server reports
+ * `busy` once more between that final message and `idle`, so `busy` never
+ * re-arms a finished turn; a new prompt or assistant message does. Streamed parts
+ * (`message.part.*`) never arm a turn on their own, so late cleanup parts
+ * after `idle` cannot re-arm recovery.
+ *
+ * Every subscriber on the shared stream receives the same event object
+ * reference from `event-batcher`, so the verdict is memoized once per event
+ * (`#verdicts`) and shared across threads without losing per-subscriber
+ * subscription boundaries.
+ */
+class TurnLedger {
+	readonly #owned: Set<string>;
+	readonly #phase = new Map<string, TurnPhase>();
+	readonly #verdicts = new WeakMap<OpenCodeServerEvent, OpenCodeServerEvent | null>();
+
+	constructor(owned: Set<string>) {
+		this.#owned = owned;
+	}
+
+	markStarted(chatId: string): void {
+		this.#owned.add(chatId);
+		this.#phase.set(chatId, "active");
+	}
+
+	markNotStarted(chatId: string): void {
+		if (this.#phase.get(chatId) === "active") this.#phase.delete(chatId);
+	}
+
+	clear(): void {
+		this.#phase.clear();
+	}
+
+	/**
+	 * Memoized per event object so every subscriber to the same stream sees the
+	 * same recovery decision without double-mutating state.
+	 */
+	resyncFor(event: OpenCodeServerEvent): OpenCodeServerEvent | null {
+		if (this.#verdicts.has(event)) return this.#verdicts.get(event) ?? null;
+		const resync: OpenCodeServerEvent | null = this.#apply(event)
+			? {
+					type: STREAM_RECONNECTED_EVENT_TYPE,
+					sessionId: undefined,
+					raw: event.raw,
+					properties: {},
+				}
+			: null;
+		this.#verdicts.set(event, resync);
+		return resync;
+	}
+
+	#apply(event: OpenCodeServerEvent): boolean {
+		const chatId = event.sessionId;
+		if (!chatId) return false;
+		if (event.type === "session.created" || event.type === "session.updated") {
+			const parentId = record(event.properties.info)?.parentID;
+			if (typeof parentId === "string" && this.#owned.has(parentId)) {
+				this.#owned.add(chatId);
+			}
+			return false;
+		}
+		if (event.type === "session.deleted") {
+			this.#phase.delete(chatId);
+			this.#owned.delete(chatId);
+			return false;
+		}
+		if (!this.#owned.has(chatId)) return false;
+
+		switch (event.type) {
+			case "message.updated": {
+				const info = record(event.properties.info);
+				if (info?.role !== "assistant") return false;
+				if (isFinalReply(info)) {
+					if (this.#phase.has(chatId)) this.#phase.set(chatId, "finished");
+				} else {
+					this.#phase.set(chatId, "active");
+				}
+				return false;
+			}
+			case "session.status": {
+				const status = record(event.properties.status)?.type;
+				if (status === "idle") return this.#end(chatId);
+				const working = status === "busy" || status === "retry";
+				if (working && this.#phase.get(chatId) !== "finished") this.#phase.set(chatId, "active");
+				return false;
+			}
+			case "session.idle":
+				return this.#end(chatId);
+			case "session.error":
+				this.#phase.delete(chatId);
+				return false;
+			default:
+				return false;
+		}
+	}
+
+	/** Whether the turn that just ended never delivered its final reply. */
+	#end(chatId: string): boolean {
+		const missed = this.#phase.get(chatId) === "active";
+		this.#phase.delete(chatId);
+		return missed;
+	}
+}
+
+function isFinalReply(info: Record<string, unknown>): boolean {
+	if (info.error) return true;
+	const finish = info.finish;
+	return (
+		typeof finish === "string" &&
+		finish.length > 0 &&
+		finish !== "tool-calls" &&
+		finish !== "unknown"
+	);
+}
+
+function deliver(listener: (event: OpenCodeServerEvent) => void, event: OpenCodeServerEvent): void {
+	try {
+		listener(event);
+	} catch (error) {
+		console.error("[kilo.chat] A turn-recovery listener threw", error);
+	}
+}
+
+/**
+ * If a turn reaches `idle` without delivering a final assistant message (for
+ * example when stream events were missed while a resync or mount was in
+ * flight), emit a resync so every subscribed thread re-reads the server and
+ * the reply is not left unfinished ("You stopped after 0s"). Forwards every
+ * `subscribe` directly to `source` so `event-batcher` and outer wrappers like
+ * `withPendingPrompts` keep their per-subscriber boundaries.
+ */
+function withMissedTurnRecovery(
+	source: OpenCodeEventSourceLike,
+	turns: TurnLedger,
+): OpenCodeEventSourceLike {
+	return {
+		dispose: () => {
+			turns.clear();
+			source.dispose();
+		},
+		subscribe: (listener) => {
+			let active = true;
+			const unsubscribe = source.subscribe((event) => {
+				const resync = turns.resyncFor(event);
+				deliver(listener, event);
+				if (resync && active) deliver(listener, resync);
+			});
+			return () => {
+				active = false;
+				unsubscribe();
+			};
+		},
 	};
 }

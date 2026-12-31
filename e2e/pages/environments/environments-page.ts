@@ -1,8 +1,10 @@
-import { readdir } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 
 import {
 	click,
+	expectElementToBeChecked,
+	expectElementNotToBeChecked,
 	expectElementToBeDisabled,
 	expectElementToBeEnabled,
 	expectElementToBeHidden,
@@ -74,6 +76,9 @@ export class EnvironmentsPage {
 		this.rowAt(prefix).getByTestId("environments-conda-row-open");
 	private readonly rowDeleteMenuItem = () => getLocatorByTestId("environments-row-delete");
 	private readonly deleteConfirmButton = () => getLocatorByTestId("environments-delete-submit");
+	private readonly deleteDialog = () => getLocatorByTestId("environments-delete-dialog");
+	private readonly deleteCancelButton = () =>
+		this.deleteDialog().getByRole("button", { name: "Cancel" });
 	private readonly rowCloneMenuItem = () => getLocatorByTestId("environments-row-clone");
 	private readonly cloneDialog = () => getLocatorByTestId("environments-clone-dialog");
 	private readonly cloneNameInput = () => getLocatorByTestId("environments-clone-name");
@@ -96,6 +101,18 @@ export class EnvironmentsPage {
 	private readonly createSuccess = () => getLocatorByTestId("environments-create-success");
 	private readonly createPackageRow = (name: string) =>
 		getLocatorByTestId("environments-create-package-row").filter({ hasText: name });
+	private readonly createPackageCheckbox = (name: string) =>
+		getLocatorByTestId(`environments-create-package-checkbox-${name}`);
+	private readonly createSelectedList = () =>
+		getLocatorByTestId("environments-create-selected-list");
+	private readonly createSelectedItem = (name: string) =>
+		getLocatorByTestId("environments-create-selected-item").filter({ hasText: name });
+	private readonly installLinkDialog = () => getLocatorByTestId("environments-install-link-dialog");
+	private readonly installLinkEnv = (name: string) =>
+		getLocatorByTestId("environments-install-link-env").filter({ hasText: name });
+	private readonly installLinkSearch = () => getLocatorByTestId("environments-install-link-search");
+	private readonly installLinkEmpty = () => getLocatorByTestId("environments-install-link-empty");
+	private readonly installLinkCancel = () => getLocatorByTestId("environments-install-link-cancel");
 	private readonly createPrefixError = () => getLocatorByTestId("environments-create-prefix-error");
 	private readonly createCancelButton = () =>
 		this.createDialog().getByRole("button", { name: "Cancel" });
@@ -140,6 +157,20 @@ export class EnvironmentsPage {
 	private readonly matchingEnvironmentNames = (pattern: RegExp) =>
 		this.environmentNames().filter({ hasText: pattern });
 	private readonly environmentDetail = () => getLocatorByTestId("environments-conda-detail");
+	private readonly environmentDetailName = () =>
+		getLocatorByTestId("environments-conda-detail-name");
+	private readonly environmentDetailPrefix = () =>
+		getLocatorByTestId("environments-conda-detail-prefix");
+	// In the Settings modal the page header drops its back button; the section crumb is the
+	// back control, wired to the detail's onBack.
+	private readonly settingsBreadcrumbSection = () =>
+		getLocatorByTestId("settings-breadcrumb-section");
+	private readonly environmentDetailActions = () =>
+		getLocatorByTestId("environments-conda-detail-actions");
+	private readonly environmentDetailCloneMenuItem = () =>
+		getLocatorByRole("menuitem", { name: /^Clone$/ });
+	private readonly environmentDetailDeleteMenuItem = () =>
+		getLocatorByRole("menuitem", { name: /^Delete$/ });
 	private readonly environmentDetailPackages = () =>
 		this.environmentDetail().getByTestId("environments-conda-detail-table");
 	private readonly environmentDetailEmpty = () =>
@@ -178,6 +209,49 @@ export class EnvironmentsPage {
 		});
 	private readonly removePackageConfirm = () =>
 		getLocatorByTestId("environments-conda-remove-pkg-confirm-btn");
+	private readonly removePackageDialog = () =>
+		getLocatorByTestId("environments-conda-remove-pkg-dialog");
+	private readonly removePackageCancel = () =>
+		this.removePackageDialog().getByRole("button", { name: "Cancel" });
+	private readonly environmentDetailSearch = () =>
+		this.environmentDetail().getByTestId("environments-conda-detail-search");
+	private readonly clearPackageFiltersButton = () =>
+		this.environmentDetail().getByRole("button", {
+			name: environmentsData.packageDetail.clearFiltersLabel,
+		});
+	private readonly detailPackageCheckbox = (name: string) =>
+		this.detailPackageRow(name).getByRole("checkbox", { name: `Select ${name}` });
+	private readonly detailPackageUpgradeBadge = (name: string) =>
+		this.detailPackageRow(name).getByTestId("environments-conda-detail-upgrade-badge");
+	private readonly detailPackageSource = (name: string) =>
+		this.detailPackageRow(name).getByTestId("environments-conda-detail-source");
+	private readonly detailPackageChannel = (name: string) =>
+		this.detailPackageRow(name).getByTestId("environments-conda-detail-channel");
+	private readonly environmentDetailUpdateAll = () =>
+		getLocatorByTestId("settings-section-actions").getByTestId(
+			"environments-conda-detail-update-all",
+		);
+	private readonly bulkBar = () => getLocatorByTestId("environments-conda-detail-bulk-bar");
+	private readonly bulkRemoveButton = () =>
+		getLocatorByTestId("environments-conda-detail-bulk-remove");
+	private readonly bulkRemoveDialog = () =>
+		getLocatorByTestId("environments-conda-bulk-remove-dialog");
+	private readonly bulkRemoveConfirm = () =>
+		getLocatorByTestId("environments-conda-bulk-remove-confirm-btn");
+	private readonly addPackageSearchEmpty = () =>
+		getLocatorByTestId("environments-conda-add-pkg-empty");
+	private readonly addPackageRowInstalledBadge = (name: string) =>
+		this.addPackageRow(name).getByTestId("environments-conda-add-pkg-row-installed");
+	private readonly addPackageRowCheckbox = (name: string) =>
+		getLocatorByTestId(`environments-conda-add-pkg-checkbox-${name}`);
+	private readonly addPackageSelectedItem = (name: string) =>
+		getLocatorByTestId("environments-conda-add-pkg-selected-item").filter({ hasText: name });
+	private readonly updateDialog = () =>
+		getLocatorByTestId("environments-conda-update-confirm-dialog");
+	private readonly updatePreview = () =>
+		getLocatorByTestId("environments-conda-update-confirm-preview");
+	private readonly updateConfirm = () =>
+		getLocatorByTestId("environments-conda-update-confirm-btn");
 
 	constructor(
 		private readonly sandbox: CondaSandbox,
@@ -522,6 +596,103 @@ export class EnvironmentsPage {
 		);
 	}
 
+	/** Opens an environment and verifies its detail heading names the environment and prefix. */
+	async verifyEnvironmentDetail(environmentName: string): Promise<void> {
+		await this.openEnvironment(environmentName);
+		await this.verifyEnvironmentDetailHeading(environmentName);
+	}
+
+	/** The detail heading names the open environment and shows its prefix. */
+	async verifyEnvironmentDetailHeading(environmentName: string): Promise<void> {
+		const prefix = path.join(this.sandbox.envsDir, environmentName);
+		await expectElementToHaveText(this.environmentDetailName(), environmentName, {
+			message: `The detail heading should name "${environmentName}"`,
+		});
+		await expectElementToHaveText(this.environmentDetailPrefix(), prefix, {
+			message: `The detail heading should show the prefix "${prefix}"`,
+		});
+	}
+
+	/** The Settings breadcrumb's section crumb returns the detail to the environment list. */
+	async goBackToEnvironmentList(): Promise<void> {
+		await click(this.settingsBreadcrumbSection());
+		await expectElementToBeHidden(
+			this.environmentDetail(),
+			"Back should close the environment detail",
+		);
+		await expectElementToBeVisible(
+			this.controls(),
+			"Back should return to the environments list controls",
+		);
+	}
+
+	/** The Clone dialog closes once the copy finishes; the list refetches behind it. */
+	async waitForCloneDialogToClose(): Promise<void> {
+		await expectElementToBeHidden(this.cloneDialog(), {
+			message: "The Clone dialog should close once the copy finishes",
+			timeout: environmentsData.cloneTimeoutMs,
+		});
+	}
+
+	/** Opens the Clone dialog from the environment detail header's action menu. */
+	async openCloneDialogFromDetail(sourceName: string): Promise<void> {
+		await this.openEnvironment(sourceName);
+		await click(this.environmentDetailActions());
+		await click(this.environmentDetailCloneMenuItem());
+		await expectElementToBeVisible(
+			this.cloneDialog(),
+			"Clone from the detail menu should open the Clone dialog",
+		);
+	}
+
+	/** Opens the Delete confirmation from the environment detail header's action menu. */
+	async openDeleteDialogFromDetail(environmentName: string): Promise<void> {
+		await this.openEnvironment(environmentName);
+		await click(this.environmentDetailActions());
+		await click(this.environmentDetailDeleteMenuItem());
+		await expectElementToBeVisible(
+			this.deleteDialog(),
+			"Delete from the detail menu should open the confirmation dialog",
+		);
+		await expectElementToContainText(this.deleteDialog(), `Delete ${environmentName}?`, {
+			message: `The confirmation should ask about deleting "${environmentName}"`,
+		});
+	}
+
+	/** Cancel closes the Delete confirmation without removing the environment. */
+	async cancelDeleteDialog(): Promise<void> {
+		await click(this.deleteCancelButton());
+		await expectElementToBeHidden(
+			this.deleteDialog(),
+			"Cancel should close the delete confirmation",
+		);
+	}
+
+	/** Closes the Delete confirmation when a test leaves it open, so the next test starts clean. */
+	async dismissDeleteDialogIfOpen(): Promise<void> {
+		// Probe only: skip cleanup when no dialog is open.
+		if (!(await this.deleteDialog().isVisible())) return;
+		await click(this.deleteCancelButton());
+		await expectElementToBeHidden(
+			this.deleteDialog(),
+			"The Delete dialog should close between tests",
+		);
+	}
+
+	/** Confirms deleting the open environment; the detail returns to the list once it is gone. */
+	async deleteEnvironmentFromDetail(environmentName: string): Promise<void> {
+		await click(this.deleteConfirmButton());
+		await expectElementToBeHidden(
+			this.deleteDialog(),
+			"Confirming delete should close the confirmation dialog",
+		);
+		await expectElementToBeVisible(this.controls(), {
+			message: `Deleting "${environmentName}" from its detail should return to the environments list`,
+			timeout: environmentsData.deleteTimeoutMs,
+		});
+		await this.verifyEnvironmentDeleted(environmentName);
+	}
+
 	/** The detail page reflects the Python version in the environment's package list. */
 	async verifyPythonVersion(environmentName: string, version: string): Promise<void> {
 		await this.openEnvironment(environmentName);
@@ -639,8 +810,7 @@ export class EnvironmentsPage {
 
 	/** Removes an installed package through its row's Remove action. */
 	async removePackage(packageName: string): Promise<void> {
-		await click(this.detailPackageActions(packageName));
-		await click(this.removePackageMenuItem());
+		await this.openRemovePackageDialog(packageName);
 		await click(this.removePackageConfirm());
 	}
 
@@ -649,6 +819,334 @@ export class EnvironmentsPage {
 		await expectElementToBeHidden(this.detailPackageRow(packageName), {
 			message: `Removing "${packageName}" should remove its row`,
 			// The detail refetches its package list after the removal.
+			timeout: environmentsData.packageTimeoutMs,
+		});
+	}
+
+	/** Opens an environment and verifies each installed package's version, source, and channel. */
+	async verifyInstalledPackages(
+		environmentName: string,
+		packages: readonly { name: string; version: string; source: string; channel: string }[],
+	): Promise<void> {
+		await this.openEnvironment(environmentName);
+		for (const pkg of packages) {
+			const row = this.detailPackageRow(pkg.name);
+			await expectElementToBeVisible(row, {
+				message: `"${environmentName}" should list the installed package "${pkg.name}"`,
+			});
+			await expectElementToContainText(row, pkg.version, {
+				message: `"${pkg.name}" should show version ${pkg.version}`,
+			});
+			await expectElementToHaveText(this.detailPackageSource(pkg.name), pkg.source, {
+				message: `"${pkg.name}" should show the ${pkg.source} source badge`,
+			});
+			await expectElementToHaveText(this.detailPackageChannel(pkg.name), pkg.channel, {
+				message: `"${pkg.name}" should show the ${pkg.channel} channel`,
+			});
+		}
+	}
+
+	/** The open environment's package list is empty and invites adding packages. */
+	async verifyPackageListEmpty(): Promise<void> {
+		const empty = this.environmentDetailEmpty();
+		await expectElementToBeVisible(empty, {
+			message: "An environment with no packages should show the empty state",
+		});
+		await expectElementToContainText(empty, environmentsData.packageDetail.emptyTitle, {
+			message: "The empty state should say no packages are installed",
+		});
+		await expectElementToContainText(empty, environmentsData.packageDetail.emptyDescription, {
+			message: "The empty state should explain how to add packages",
+		});
+	}
+
+	/** An environment with no installed packages shows the no-packages state. */
+	async verifyNoPackagesInstalled(environmentName: string): Promise<void> {
+		await this.openEnvironment(environmentName);
+		await this.verifyPackageListEmpty();
+	}
+
+	/** Filters the open environment's package table by package name. */
+	async searchInstalledPackages(query: string): Promise<void> {
+		await fill(this.environmentDetailSearch(), query);
+	}
+
+	/** Only `visibleName` matches the package filter; the other rows are hidden. */
+	async verifyPackageFilter(visibleName: string, hiddenNames: readonly string[]): Promise<void> {
+		await expectElementToBeVisible(this.detailPackageRow(visibleName), {
+			message: `The package filter should keep "${visibleName}" visible`,
+		});
+		for (const name of hiddenNames) {
+			await expectElementToBeHidden(this.detailPackageRow(name), {
+				message: `The package filter should hide "${name}"`,
+			});
+		}
+	}
+
+	/** The package table's filtered-empty state names the active search query. */
+	async verifyNoPackagesMatch(query: string): Promise<void> {
+		const empty = this.environmentDetailEmpty();
+		await expectElementToBeVisible(empty, {
+			message: `Searching installed packages for "${query}" should show the empty state`,
+		});
+		await expectElementToContainText(empty, environmentsData.packageDetail.noMatchTitle, {
+			message: "The empty state should say no packages match",
+		});
+		await expectElementToContainText(empty, `Nothing matches “${query}”.`, {
+			message: "The empty state should name the search that matched nothing",
+		});
+	}
+
+	/** Clears the package table's search through the empty state's button. */
+	async clearPackageFilters(): Promise<void> {
+		await click(this.clearPackageFiltersButton());
+		await expectElementValueToBeEmpty(this.environmentDetailSearch(), {
+			message: "Clear filters should empty the package search field",
+		});
+	}
+
+	/** The open environment lists each named package. */
+	async verifyPackagesListed(packageNames: readonly string[]): Promise<void> {
+		for (const name of packageNames) {
+			await expectElementToBeVisible(this.detailPackageRow(name), {
+				message: `The environment should list the installed package "${name}"`,
+			});
+		}
+	}
+
+	/** Searches the Add Package dialog's selected channels. */
+	async searchAvailablePackages(query: string): Promise<void> {
+		await fill(this.addPackageSearch(), query);
+	}
+
+	/** The Add Package search shows its empty state for a query with no matches. */
+	async verifyNoAvailablePackages(query: string): Promise<void> {
+		const empty = this.addPackageSearchEmpty();
+		await expectElementToBeVisible(empty, {
+			message: `Searching available packages for "${query}" should show the empty state`,
+			timeout: environmentsData.packageTimeoutMs,
+		});
+		await expectElementToContainText(empty, `No results for “${query}”`, {
+			message: "The search empty state should name the query",
+		});
+		await expectElementToContainText(
+			empty,
+			environmentsData.packageDetail.addSearchNoMatchDescription,
+			{ message: "The search empty state should suggest checking the spelling" },
+		);
+	}
+
+	/** An installed package stays listed in Add Package but cannot be selected again. */
+	async verifyInstalledPackageLocked(packageName: string): Promise<void> {
+		const row = this.addPackageRow(packageName);
+		await expectElementToBeVisible(row, {
+			message: `Search should list the installed package "${packageName}"`,
+			timeout: environmentsData.packageTimeoutMs,
+		});
+		const badge = this.addPackageRowInstalledBadge(packageName);
+		await expectElementToBeVisible(badge, {
+			message: `"${packageName}" should show its installed badge`,
+		});
+		await expectElementToContainText(badge, environmentsData.packageDetail.installedBadgeLabel, {
+			message: "The badge should say Installed",
+		});
+		await expectElementToBeDisabled(this.addPackageRowCheckbox(packageName), {
+			message: `The checkbox for installed "${packageName}" should be disabled`,
+		});
+	}
+
+	/** Opens a package's Remove confirmation from its row action menu. */
+	async openRemovePackageDialog(packageName: string): Promise<void> {
+		await click(this.detailPackageActions(packageName));
+		await click(this.removePackageMenuItem());
+		await expectElementToBeVisible(
+			this.removePackageDialog(),
+			`Remove should open the confirmation dialog for "${packageName}"`,
+		);
+		await expectElementToContainText(this.removePackageDialog(), `Remove ${packageName}?`, {
+			message: `The confirmation should ask about removing "${packageName}"`,
+		});
+	}
+
+	/** Cancel closes the Remove confirmation without removing the package. */
+	async cancelRemovePackageDialog(): Promise<void> {
+		await click(this.removePackageCancel());
+		await expectElementToBeHidden(
+			this.removePackageDialog(),
+			"Cancel should close the remove confirmation",
+		);
+	}
+
+	/**
+	 * Watches the sandbox's `conda-meta` records for the whole window a bridge
+	 * uninstall could take and fails the instant the package disappears. A row
+	 * that merely stays on screen proves nothing, since a wrongly submitted
+	 * removal lands asynchronously; the on-disk record is the settled outcome.
+	 */
+	async verifyPackageRemovalCancelled(environmentName: string, packageName: string): Promise<void> {
+		const metaDir = path.join(this.sandbox.envsDir, environmentName, "conda-meta");
+		const deadline = Date.now() + environmentsData.removeCancelTimeoutMs;
+		await expect(async () => {
+			const names = await this.packageNamesInMeta(metaDir);
+			if (!names.includes(packageName)) {
+				throw new Error(`Cancelling the Remove dialog removed "${packageName}"`);
+			}
+			// The window is only over once the full budget has elapsed with the package present.
+			if (Date.now() < deadline) throw new Error("still watching the package registry");
+		}).toPass({
+			intervals: [250, 500, 1_000],
+			timeout: environmentsData.removeCancelTimeoutMs + 5_000,
+		});
+	}
+
+	/** The `name` field of each conda-meta record in the given environment. */
+	private async packageNamesInMeta(metaDir: string): Promise<string[]> {
+		const entries = await readdir(metaDir);
+		const records = await Promise.all(
+			entries
+				.filter((entry) => entry.endsWith(".json"))
+				.map(async (entry) => {
+					const record = JSON.parse(await readFile(path.join(metaDir, entry), "utf8")) as {
+						name?: unknown;
+					};
+					return typeof record.name === "string" ? record.name : null;
+				}),
+		);
+		return records.filter((name): name is string => name !== null);
+	}
+
+	/** Checks an installed package's row checkbox for a bulk action. */
+	async selectPackageForRemoval(packageName: string): Promise<void> {
+		const checkbox = this.detailPackageCheckbox(packageName);
+		await click(checkbox);
+		await expectElementToBeChecked(checkbox, {
+			message: `Selecting "${packageName}" should check its checkbox`,
+		});
+	}
+
+	/** The bulk bar reports how many packages are selected. */
+	async verifyBulkSelectionCount(count: number): Promise<void> {
+		await expectElementToContainText(this.bulkBar(), `${count} selected`, {
+			message: `The bulk bar should report ${count} selected packages`,
+		});
+	}
+
+	/** Opens the bulk Remove confirmation and verifies it lists the selected packages. */
+	async openBulkRemoveDialog(packageNames: readonly string[]): Promise<void> {
+		await click(this.bulkRemoveButton());
+		const dialog = this.bulkRemoveDialog();
+		await expectElementToBeVisible(dialog, "Remove should open the bulk confirmation dialog");
+		const count = packageNames.length;
+		await expectElementToContainText(
+			dialog,
+			`Remove ${count} ${count === 1 ? "package" : "packages"}?`,
+			{ message: "The bulk confirmation should title the removal count" },
+		);
+		for (const name of packageNames) {
+			await expectElementToBeVisible(dialog.getByText(name, { exact: true }), {
+				message: `The bulk confirmation should list "${name}"`,
+			});
+		}
+	}
+
+	/** Confirms the bulk removal and waits for every selected package row to disappear. */
+	async confirmBulkRemove(packageNames: readonly string[]): Promise<void> {
+		await click(this.bulkRemoveConfirm());
+		await expectElementToBeHidden(this.bulkRemoveDialog(), {
+			message: "The bulk remove dialog should close when the transaction finishes",
+			timeout: environmentsData.packageTimeoutMs,
+		});
+		for (const name of packageNames) {
+			await expectElementToBeHidden(this.detailPackageRow(name), {
+				message: `Bulk removal should remove "${name}" from the environment`,
+				timeout: environmentsData.packageTimeoutMs,
+			});
+		}
+	}
+
+	/** Opens an environment and verifies an installed package is offered an update. */
+	async verifyUpdateAvailable(
+		environmentName: string,
+		packageName: string,
+		installedVersion: string,
+	): Promise<void> {
+		await this.openEnvironment(environmentName);
+		const row = this.detailPackageRow(packageName);
+		await expectElementToBeVisible(row, {
+			message: `"${environmentName}" should list the installed package "${packageName}"`,
+		});
+		await expectElementToContainText(row, installedVersion, {
+			message: `"${packageName}" should show the installed version ${installedVersion}`,
+		});
+		// Both the badge and the header count wait on the bridge's repodata lookup.
+		await expectElementToBeVisible(this.detailPackageUpgradeBadge(packageName), {
+			message: `"${packageName}" should show an update-available badge`,
+			timeout: environmentsData.packageTimeoutMs,
+		});
+		const updateAll = this.environmentDetailUpdateAll();
+		await expectElementToBeVisible(updateAll, {
+			message: "The detail header should offer Update for the upgradable package",
+			timeout: environmentsData.packageTimeoutMs,
+		});
+		await expectElementToContainText(updateAll, "Update 1 package", {
+			message: "The update action should count the one upgradable package",
+			timeout: environmentsData.packageTimeoutMs,
+		});
+	}
+
+	/** Opens the update confirmation and waits for its dependency preview to resolve. */
+	async openUpdateDialog(
+		packageName: string,
+		installedVersion: string,
+		targetVersion: string,
+	): Promise<void> {
+		await click(this.environmentDetailUpdateAll());
+		const dialog = this.updateDialog();
+		await expectElementToBeVisible(dialog, "Update should open the update confirmation dialog");
+		await expectElementToContainText(dialog, "Update 1 package", {
+			message: "The update dialog should title the single-package update",
+		});
+		const row = dialog.getByRole("row").filter({ hasText: packageName });
+		await expectElementToBeVisible(row, {
+			message: `The update dialog should list "${packageName}"`,
+		});
+		await expectElementToContainText(row, installedVersion, {
+			message: `The update dialog should show the installed version ${installedVersion}`,
+		});
+		await expectElementToContainText(row, targetVersion, {
+			message: `The update dialog should show the available version ${targetVersion}`,
+		});
+		await expectElementToBeVisible(this.updatePreview(), {
+			message: "The update dialog should show its resolved dependency preview",
+			timeout: environmentsData.packageTimeoutMs,
+		});
+		await expectElementToBeEnabled(this.updateConfirm(), {
+			message: "Update should enable once the preview resolves without errors",
+		});
+	}
+
+	/** Confirms the update; the dialog closes and the background transaction continues. */
+	async confirmUpdate(): Promise<void> {
+		await click(this.updateConfirm());
+		await expectElementToBeHidden(
+			this.updateDialog(),
+			"Confirming the update should close the dialog",
+		);
+	}
+
+	/** The update finished: the package shows the target version and no update remains. */
+	async verifyPackageUpdated(packageName: string, targetVersion: string): Promise<void> {
+		const row = this.detailPackageRow(packageName);
+		await expectElementToContainText(row, targetVersion, {
+			message: `"${packageName}" should show version ${targetVersion} after updating`,
+			timeout: environmentsData.packageTimeoutMs,
+		});
+		await expectElementToBeHidden(this.detailPackageUpgradeBadge(packageName), {
+			message: `"${packageName}" should stop showing the update-available badge`,
+			timeout: environmentsData.packageTimeoutMs,
+		});
+		await expectElementToBeHidden(this.environmentDetailUpdateAll(), {
+			message: "The detail header should stop offering Update once the package is current",
 			timeout: environmentsData.packageTimeoutMs,
 		});
 	}
@@ -838,6 +1336,156 @@ export class EnvironmentsPage {
 		await this.openCreateDialog();
 		await this.createEnvironment(name);
 		await this.cancelCreateDialog();
+	}
+
+	/** Checks a package in the create dialog's package table and verifies it is selected. */
+	async selectCreatePackage(packageName: string): Promise<void> {
+		const checkbox = this.createPackageCheckbox(packageName);
+		await expectElementToBeVisible(checkbox, {
+			message: `The create dialog should list "${packageName}" in the selected channel`,
+			timeout: environmentsData.packageTimeoutMs,
+		});
+		await click(checkbox);
+		await expectElementToBeChecked(checkbox, {
+			message: `Selecting "${packageName}" should check its row checkbox`,
+		});
+		await expectElementToBeVisible(this.createSelectedItem(packageName), {
+			message: `"${packageName}" should appear in the selected packages pane`,
+		});
+	}
+
+	/** Removes a selected package through the create dialog's selected-packages pane. */
+	async removeSelectedCreatePackage(packageName: string): Promise<void> {
+		const item = this.createSelectedItem(packageName);
+		await click(item.getByRole("button", { name: `Remove ${packageName}` }));
+		await expectElementToBeHidden(item, {
+			message: `Removing "${packageName}" should drop it from the selected packages pane`,
+		});
+		await expectElementToBeHidden(this.createSelectedList(), {
+			message: "Removing the last package should hide the selected packages pane",
+		});
+		await expectElementNotToBeChecked(this.createPackageCheckbox(packageName), {
+			message: `Removing "${packageName}" should uncheck its row`,
+		});
+	}
+
+	/** Opens an install link's dialog through the app's deep-link channel. */
+	async openInstallLink(params: { packageName: string; version?: string }): Promise<void> {
+		const url = new URL("kilo-desktop://packages/install");
+		url.searchParams.set("package", params.packageName);
+		if (params.version) url.searchParams.set("version", params.version);
+		url.searchParams.set("source", "dot-org");
+		// Electron delivers custom-protocol URLs as an app `open-url` event on macOS.
+		await this.electronApp.evaluate(({ app }, deepLink) => {
+			app.emit("open-url", { preventDefault: () => undefined }, deepLink);
+		}, url.toString());
+		// The install-link hook mounts only once Kilo sign-in and conda readiness resolve, so use
+		// the page's settled budget instead of the dialog assertion's default timeout.
+		await this.waitForEnvironmentsLoaded();
+		await expectElementToBeVisible(
+			this.installLinkDialog(),
+			`Opening "${url.toString()}" should show the install link dialog`,
+		);
+	}
+
+	/** The install link dialog opens on its target step with the linked package pinned. */
+	async verifyInstallLinkTargetStep(packageSpec: string): Promise<void> {
+		await expectElementToHaveAttribute(this.installLinkDialog(), "data-step", "target", {
+			message: "A link without a channel should go straight to choosing an environment",
+		});
+		await expectElementToContainText(this.installLinkDialog(), `Install ${packageSpec}`, {
+			message: `The install link dialog should title the linked package ${packageSpec}`,
+		});
+	}
+
+	/** Filters the linked package's target environment list. */
+	async searchInstallLinkEnvironments(query: string): Promise<void> {
+		await fill(this.installLinkSearch(), query);
+	}
+
+	/** Verifies the target list narrows to the named environment and its search empty state. */
+	async verifyInstallLinkEnvironmentFilter(environmentName: string, query: string): Promise<void> {
+		await expectElementToBeVisible(this.installLinkEnv(environmentName), {
+			message: `The target list should show the environment "${environmentName}"`,
+		});
+		await expectElementToBeHidden(this.installLinkEnv(environmentsData.seededEnvName), {
+			message: "The target list should hide environments that do not match the filter",
+		});
+		await fill(this.installLinkSearch(), environmentsData.installLink.searchNoMatchQuery);
+		await expectElementToBeVisible(this.installLinkEmpty(), {
+			message: "A target search with no matches should show the empty state",
+		});
+		await expectElementToContainText(
+			this.installLinkEmpty(),
+			`No environments match “${environmentsData.installLink.searchNoMatchQuery}”.`,
+			{ message: "The target empty state should name the search that matched nothing" },
+		);
+		await fill(this.installLinkSearch(), query);
+	}
+
+	/** Chooses an existing environment to install the linked package into. */
+	async chooseInstallLinkEnvironment(environmentName: string, packageName: string): Promise<void> {
+		await click(this.installLinkEnv(environmentName));
+		await expectElementToBeVisible(
+			this.addPackageDialog(),
+			`Choosing "${environmentName}" should open Add packages with the linked package preselected`,
+		);
+		await expectElementToBeVisible(this.addPackageSelectedItem(packageName), {
+			message: "The linked package should be preselected in Add packages",
+		});
+	}
+
+	/** Installs the linked package already preselected in the Add Package dialog. */
+	async installPreselectedPackage(packageName: string): Promise<void> {
+		await expectElementToBeVisible(this.addPackageSelectedItem(packageName), {
+			message: `"${packageName}" should stay selected for the install`,
+		});
+		await expectElementToBeEnabled(this.addPackageInstall(), {
+			message: "Install should enable once the linked package's preview resolves",
+			timeout: environmentsData.packageTimeoutMs,
+		});
+		await click(this.addPackageInstall());
+	}
+
+	/** Chooses the install link's "Create new environment" target. */
+	async chooseInstallLinkNewEnvironment(packageName: string): Promise<void> {
+		await click(getLocatorByTestId("environments-install-link-new-env"));
+		await expectElementToBeVisible(
+			this.createDialog(),
+			"Create new environment from an install link should open the Create dialog",
+		);
+		await expectElementValueNotToBeEmpty(this.createLocationInput(), {
+			message: "Create new environment from an install link should fill its location from conda",
+		});
+		await expectElementToBeVisible(this.createSelectedItem(packageName), {
+			message: "The linked package should be preselected in Create environment",
+		});
+	}
+
+	/** Closing the link's Create dialog opens the newly created environment's detail. */
+	async closeCreateDialogFromInstallLink(): Promise<void> {
+		await click(this.createCancelButton());
+		await expectElementToBeHidden(this.createDialog(), "Closing the Create dialog should close it");
+		await expectElementToBeVisible(this.environmentDetail(), {
+			message: "A created environment from an install link should open its detail",
+			timeout: environmentsData.createTimeoutMs,
+		});
+		await expectElementToBeVisible(
+			this.environmentDetailPackages().or(this.environmentDetailEmpty()),
+			{
+				message: "The created environment's package list should finish loading",
+				timeout: environmentsData.packageTimeoutMs,
+			},
+		);
+	}
+
+	/** Cancels the install link flow without installing or creating anything. */
+	async cancelInstallLink(): Promise<void> {
+		await click(this.installLinkCancel());
+		await expectElementToBeHidden(
+			this.installLinkDialog(),
+			"Cancel should close the install link dialog",
+		);
 	}
 
 	/**

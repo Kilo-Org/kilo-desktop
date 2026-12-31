@@ -1,16 +1,24 @@
-import { PuzzleIcon } from "lucide-react";
+import { CircleAlertIcon, PuzzleIcon } from "lucide-react";
 import { memo } from "react";
 
 import { RenderContribution } from "@kilo-desktop/kernel/web";
+import { Button } from "@kilo-desktop/ui/components/button";
 import {
 	Empty,
+	EmptyContent,
 	EmptyDescription,
 	EmptyHeader,
 	EmptyMedia,
 	EmptyTitle,
 } from "@kilo-desktop/ui/components/empty";
 
-import type { Pane, PaneImplementation, PaneProps, WorkSession } from "../../contracts";
+import type {
+	Pane,
+	PaneImplementation,
+	PaneProps,
+	PaneReading,
+	WorkSession,
+} from "../../contracts";
 import { implementationOf, type PaneKinds } from "../shared/pane-kinds";
 
 const selectComponent = (implementation: PaneImplementation) => implementation.component;
@@ -31,6 +39,27 @@ function UnavailablePane({ title }: { readonly title: string }) {
 	);
 }
 
+function CrashedPane({ title, onRetry }: { readonly title: string; readonly onRetry: () => void }) {
+	return (
+		<Empty data-qa-id="pane-crashed">
+			<EmptyHeader>
+				<EmptyMedia variant="icon">
+					<CircleAlertIcon />
+				</EmptyMedia>
+				<EmptyTitle>{title} stopped working</EmptyTitle>
+				<EmptyDescription>
+					Something went wrong while showing this pane. Work running in it isn't affected.
+				</EmptyDescription>
+			</EmptyHeader>
+			<EmptyContent>
+				<Button size="sm" variant="outline" onClick={onRetry}>
+					Retry
+				</Button>
+			</EmptyContent>
+		</Empty>
+	);
+}
+
 /**
  * A pane's content from its kind's component, or why it can't be shown.
  * Memoized: the canvas re-renders on every layout change (each frame of a
@@ -42,12 +71,14 @@ export const PaneView = memo(function PaneView({
 	kinds,
 	directory,
 	visible,
+	reading,
 }: {
 	readonly workSession: WorkSession;
 	readonly pane: Pane;
 	readonly kinds: PaneKinds;
 	readonly directory: string | null;
 	readonly visible: boolean;
+	readonly reading?: PaneReading | undefined;
 }) {
 	const kind = kinds.byKey.get(pane.kind);
 	if (!kind || !implementationOf(kind)) return <UnavailablePane title={pane.title} />;
@@ -58,6 +89,7 @@ export const PaneView = memo(function PaneView({
 		workspaceId: workSession.workspaceId,
 		directory,
 		visible,
+		...(reading ? { reading } : {}),
 	};
 	return (
 		<RenderContribution
@@ -65,6 +97,7 @@ export const PaneView = memo(function PaneView({
 			contribution={kind}
 			props={props}
 			select={selectComponent}
+			fallback={(retry) => <CrashedPane title={pane.title} onRetry={retry} />}
 		/>
 	);
 });

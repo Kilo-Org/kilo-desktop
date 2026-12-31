@@ -14,12 +14,12 @@ import { Spinner } from "@kilo-desktop/ui/components/spinner";
 
 import {
 	LOCAL_AI_PROVIDER_ID,
-	ModelServer,
+	ModelCatalogs,
 	matchesDownloadIdentity,
 	type ChatDownloadRecord,
 	type LocalModel,
 } from "../contracts/index";
-import { useLocalModelsState, useModelServerState } from "./local-inference";
+import { useLocalModelsState, useModelCatalogsState } from "./local-inference";
 import { formatFileSize } from "./models/model-format";
 import { pendingCatalogModelId, type PickerDownloadTracker } from "./PickerDownloadTracker";
 
@@ -168,15 +168,15 @@ function LocalModelChatDownloadItems({
 		tracker.getSnapshot,
 		tracker.getSnapshot,
 	);
-	const server = useDomainObject(ModelServer);
+	const catalogHandle = useDomainObject(ModelCatalogs);
 	const composer = useDomainObject(Composer);
 	const activeModel = useDomainObjectState(Composer, (state) => state.activeModel);
 	const kiloModels = useDomainObject(Models);
 	const kiloModelsMap = useDomainObjectState(Models, (state) => state.models);
 	const installedModels = useLocalModelsState((state) => state.models) ?? [];
-	const chatDownloads = useModelServerState((state) => state.chatDownloads) ?? [];
-	const liveDownloads = useModelServerState((state) => state.downloads) ?? [];
-	const defaultSource = useModelServerState((state) => state.catalogs[0]?.source) ?? undefined;
+	const chatDownloads = useModelCatalogsState((state) => state.chatDownloads) ?? [];
+	const liveDownloads = useModelCatalogsState((state) => state.downloads) ?? [];
+	const defaultSource = useModelCatalogsState((state) => state.catalogs[0]?.source) ?? undefined;
 
 	if (!context.chatId) {
 		return children(EMPTY_TIMELINE);
@@ -245,7 +245,7 @@ function LocalModelChatDownloadItems({
 					registeredInKilo={registeredInKilo}
 					activeModelMatches={activeModelMatches}
 					onCancel={() => {
-						void server?.methods
+						void catalogHandle?.methods
 							.cancelDownload({
 								...(record.source ? { source: record.source } : {}),
 								modelId: record.modelId,

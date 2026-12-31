@@ -129,7 +129,7 @@ describe("ReadingFocusController", () => {
 		focus.ended(id);
 
 		expect(ended).toHaveBeenCalledWith(expect.anything(), "pane-closed", 0);
-		expect(focus.source("p1")).toBeUndefined();
+		expect(focus.source({ workSessionId: "ws1", paneId: "p1" })).toBeUndefined();
 	});
 
 	it("notifies subscribers, keeps the take-over's container and ignores exits without a session", async () => {

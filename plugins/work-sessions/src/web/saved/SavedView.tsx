@@ -31,14 +31,14 @@ import {
 	SavedItems,
 	SavedSource,
 	WorkSessions,
-	WorkSessionsWindow,
+	WorkSessionNavigation,
 	Workspaces,
 	type SavedItem,
 	type SavedItemsState,
 	type SavedPresentation,
 	type WorkSession,
 	type WorkSessionsState,
-	type WorkSessionsWindowState,
+	type WorkSessionNavigationState,
 	type WorkspacesState,
 } from "../../contracts";
 import { useNow } from "../list/session-row-display";
@@ -57,7 +57,7 @@ const NO_ITEMS: readonly SavedItem[] = [];
 const selectItems = (state: SavedItemsState) => state.items;
 const selectWorkSessions = (state: WorkSessionsState) => state.workSessions;
 const selectWorkspaces = (state: WorkspacesState) => state.workspaces;
-const selectActive = (state: WorkSessionsWindowState) => state.activeWorkSessionId;
+const selectActive = (state: WorkSessionNavigationState) => state.activeWorkSessionId;
 
 interface Group {
 	readonly workSessionId: string;
@@ -92,7 +92,7 @@ export const SavedView: FC = () => {
 	const items = useDomainObjectState(SavedItems, selectItems) ?? NO_ITEMS;
 	const workSessions = useDomainObjectState(WorkSessions, selectWorkSessions) ?? [];
 	const workspaces = useDomainObjectState(Workspaces, selectWorkspaces) ?? [];
-	const activeWorkSessionId = useDomainObjectState(WorkSessionsWindow, selectActive) ?? null;
+	const activeWorkSessionId = useDomainObjectState(WorkSessionNavigation, selectActive) ?? null;
 	const sources = useExtensions(SavedSource);
 	const [query, setQuery] = useState("");
 	const [filter, setFilter] = useState<Filter>("all");

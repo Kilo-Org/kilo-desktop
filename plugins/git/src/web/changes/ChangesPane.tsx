@@ -1,6 +1,5 @@
 import type { CodeViewItem } from "@pierre/diffs";
 import { CodeView, type CodeViewHandle } from "@pierre/diffs/react";
-import { useQuery } from "@tanstack/react-query";
 import { FileDiffIcon, FolderGitIcon, GitCompareIcon, RefreshCwIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useLocalStorage } from "react-use";
@@ -32,8 +31,9 @@ import {
 	ResizablePanelGroup,
 } from "@kilo-desktop/ui/components/resizable";
 
-import { CHANGES_PANE_METADATA, Repository, type DiffMode } from "../../contracts";
-import { repositoryTypeQuery, useInitRepository } from "../shared/repository-queries";
+import { CHANGES_PANE_METADATA, Repositories, type DiffMode } from "../../contracts";
+import { useInitRepository } from "../shared/repository-queries";
+import { useRepository } from "../shared/use-repository";
 import { CollapseDiffButton, collapseButtonForHeaderClick } from "./CollapseDiffButton";
 import { DiffConfigProvider, useDiffOptions } from "./diff-options";
 import { useDiffTheme } from "./diff-theme";
@@ -197,14 +197,11 @@ function useFileHeaderActions(
 	directory: string,
 	folders: readonly WorkSessionFolder[],
 ): FileHeaderActionsValue {
-	const repository = useDomainObject(Repository);
 	const panes = useDomainObject(Panes);
 	const canOpenFiles = useExtensions(Opener).some(
 		(opener) => opener.metadata.match.type === FileEntity.id,
 	);
-	const { data: repositoryType } = useQuery(repositoryTypeQuery(repository, directory));
-	const topLevel =
-		repositoryType?.kind === "regular" ? repositoryType.topLevelWorkingDirectory : null;
+	const topLevel = useRepository(directory)?.rootDirectory ?? null;
 	const writeText = useCopyText();
 	const openTarget = (repositoryPath: string) =>
 		panes && canOpenFiles && topLevel !== null
@@ -233,7 +230,7 @@ function GitDiffTabContent({
 	readonly workspaceDirectory: string;
 	readonly folders: readonly WorkSessionFolder[];
 }) {
-	const repository = useDomainObject(Repository);
+	const repositories = useDomainObject(Repositories);
 	// The person's folder choice is pane-local state above the panel group:
 	// the loader re-fetches when the effective directory changes. Each new
 	// reveal request re-applies its folder once; later picks still win.
@@ -347,7 +344,7 @@ function GitDiffTabContent({
 
 	const loadDiffFiles = createDiffFilesLoader(
 		(input) =>
-			repository?.methods.getDiffContents(input) ??
+			repositories?.methods.getDiffContents(input) ??
 			Promise.reject(new Error("Git isn't available.")),
 		effectiveDirectory,
 		diffMode,

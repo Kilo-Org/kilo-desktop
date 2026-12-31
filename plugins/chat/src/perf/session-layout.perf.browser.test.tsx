@@ -14,7 +14,7 @@ import {
 import {
 	EMPTY_WORK_SESSION_PANES,
 	Panes,
-	WorkSessionsWindow,
+	WorkSessionNavigation,
 	type Pane,
 } from "@kilo-desktop/plugin-work-sessions/contracts";
 import { testWebEntry } from "@kilo-desktop/plugin-work-sessions/testing";
@@ -220,7 +220,7 @@ async function mouse(type: "mousePressed" | "mouseMoved" | "mouseReleased", x: n
 describe("session layout performance", () => {
 	it("opens, switches, resizes and adds tabs over long chats", async () => {
 		const { host, server } = await renderLayout();
-		const window = host.host.renderer.kernelSdk.domainObjects.get(WorkSessionsWindow)!;
+		const window = host.host.renderer.kernelSdk.domainObjects.get(WorkSessionNavigation)!;
 
 		// Changing pages: to the other work session and back.
 		// First visit to b mounts it; back to a and to b again find them kept.

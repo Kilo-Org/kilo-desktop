@@ -7,14 +7,14 @@ import { toast } from "@kilo-desktop/ui/components/sonner";
 
 import {
 	LOCAL_AI_PROVIDER_ID,
-	ModelServer,
+	ModelCatalogs,
 	matchesDownloadIdentity,
 	type LocalModel,
 	type ModelDownload,
 } from "../contracts/index";
-import { modelDisplayName } from "./models/model-format";
 import { LOCAL_MODEL_LOADING_TITLE } from "./local-model-loading-copy";
-import { useLocalModelsState, useModelServerState } from "./local-inference";
+import { useLocalModelsState, useModelCatalogsState, useModelServerState } from "./local-inference";
+import { modelDisplayName } from "./models/model-format";
 import {
 	getTrackedDownload,
 	pendingCatalogModelId,
@@ -45,18 +45,18 @@ function LocalModelToastView({ tracker }: { readonly tracker: PickerDownloadTrac
 		tracker.getSnapshot,
 	);
 	const composer = useDomainObject(Composer);
-	const server = useDomainObject(ModelServer);
+	const catalogHandle = useDomainObject(ModelCatalogs);
 	const kiloModels = useDomainObject(Models);
 	const kiloModelsMap = useDomainObjectState(Models, (state) => state.models);
 	const models = useLocalModelsState((state) => state.models);
-	const downloads = useModelServerState((state) => state.downloads);
-	const defaultSource = useModelServerState((state) => state.catalogs[0]?.source) ?? undefined;
+	const downloads = useModelCatalogsState((state) => state.downloads);
+	const defaultSource = useModelCatalogsState((state) => state.catalogs[0]?.source) ?? undefined;
 
 	useLayoutEffect(() => {
 		const stop = composer?.on("draft-chat-created", (event) => {
 			const upgraded = tracker.upgradeDraftOrigin(event);
 			for (const entry of upgraded) {
-				void server?.methods
+				void catalogHandle?.methods
 					.attachDownloadToChat({
 						...(entry.identity.source ? { source: entry.identity.source } : {}),
 						chatId: event.chatId,
@@ -73,7 +73,7 @@ function LocalModelToastView({ tracker }: { readonly tracker: PickerDownloadTrac
 		return () => {
 			stop?.();
 		};
-	}, [composer, server, tracker]);
+	}, [composer, catalogHandle, tracker]);
 
 	useEffect(() => {
 		if (!downloads || downloads.length === 0) return;

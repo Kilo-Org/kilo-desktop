@@ -16,6 +16,7 @@ import {
 	LOCAL_MODEL_SERVER_SETTINGS_SECTION,
 	LocalModels,
 	MODEL_LOADING_STATUS_ITEM,
+	ModelCatalogs,
 	ModelServer,
 } from "../contracts/index";
 import { createLocalModelChatDownloadItem } from "./LocalModelChatDownloadItem";
@@ -46,6 +47,7 @@ export const localInferenceWebEntry = definePlugin({
 			LOCAL_MODEL_SERVER_CONTRIBUTION,
 			localModelSource(
 				() => sdk.domainObjects.get(ModelServer),
+				() => sdk.domainObjects.get(ModelCatalogs),
 				() => sdk.domainObjects.get(LocalModels),
 				() => sdk.domainObjects.get(Models),
 				() => sdk.domainObjects.get(Composer),

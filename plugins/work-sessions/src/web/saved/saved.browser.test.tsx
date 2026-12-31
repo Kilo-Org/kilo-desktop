@@ -29,10 +29,23 @@ function item(id: string, patch: Partial<SavedItem>): SavedItem {
 	};
 }
 
+// Strictly decreasing createdAt: the store orders newest first, so distinct
+// times keep s1, s2, s3 stable when restore re-sorts (two `Date.now() - HOUR`
+// calls could tie and swap s2/s3). s2 and s3 stay within the "1 hour ago"
+// bucket, one second apart, so their rendered time is unchanged.
 const ITEMS: SavedItem[] = [
 	item("s1", { text: "Redirect after sign-in goes to /home", createdAt: Date.now() - 1_000 }),
-	item("s2", { source: "test.chat/chat-bookmark", title: "Login chat" }),
-	item("s3", { workSessionId: "b", text: "Signup needs a captcha", title: "Signup chat" }),
+	item("s2", {
+		source: "test.chat/chat-bookmark",
+		title: "Login chat",
+		createdAt: Date.now() - HOUR,
+	}),
+	item("s3", {
+		workSessionId: "b",
+		text: "Signup needs a captcha",
+		title: "Signup chat",
+		createdAt: Date.now() - HOUR - 1_000,
+	}),
 ];
 
 /** A plugin that saves chat items, recording what the Saved page asks it to reveal. */

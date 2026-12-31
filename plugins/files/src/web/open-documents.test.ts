@@ -58,7 +58,7 @@ describe("OpenDocuments", () => {
 	it("counts panes shown in other windows by what they last reported, and its own by their documents", () => {
 		const shared = {
 			getState: () => ({
-				documents: [
+				files: [
 					{
 						windowId: "pop",
 						workSessionId: "s1",

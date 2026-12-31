@@ -1,4 +1,4 @@
-import type { BinaryTableFormat } from "../../contracts/models.js";
+import type { BinaryTableFormat } from "@kilo-desktop/plugin-work-sessions/contracts";
 
 export type CsvDelimiter = "," | "\t";
 

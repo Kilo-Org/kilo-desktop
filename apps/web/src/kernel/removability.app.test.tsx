@@ -48,6 +48,7 @@ afterEach(async () => {
 async function boot(plugins: readonly BundledPlugin[], removedIds: readonly string[]) {
 	window.location.hash = "#/";
 	localStorage.clear();
+	sessionStorage.clear();
 	const errors: string[] = [];
 	const logger: KernelLogger = {
 		debug: () => {},

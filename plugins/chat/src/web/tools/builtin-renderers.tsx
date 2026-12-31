@@ -1,6 +1,7 @@
 import type { ComponentType } from "react";
 
 import {
+	OPEN_WORK_SESSION_RENDERER_ID,
 	PEER_AGENT_TOOL_RENDERER_ID,
 	type ToolRendererImplementation,
 	type ToolRendererProps,
@@ -10,6 +11,7 @@ import { PlanAware, PlanExitTool } from "./plan-aware";
 import { ApplyPatchDiff } from "./tool-ui-apply-patch";
 import { BackgroundProcessTerminal, BashTerminal } from "./tool-ui-bash";
 import { EditDiff } from "./tool-ui-edit";
+import { OpenWorkSessionToolUI } from "./tool-ui-open-work-session";
 import { PeerAgentToolUI } from "./tool-ui-peer-agent";
 import { GlobActivity, GrepActivity, ReadActivity } from "./tool-ui-read-search";
 import { SkillActivity } from "./tool-ui-skill";
@@ -57,4 +59,5 @@ export const BUILTIN_TOOL_RENDERERS: Readonly<Record<string, ToolRendererImpleme
 	"html-render": renders(HtmlRenderToolUI),
 	"plan-exit": renders(PlanExitTool),
 	[PEER_AGENT_TOOL_RENDERER_ID]: renders(PeerAgentToolUI),
+	[OPEN_WORK_SESSION_RENDERER_ID]: renders(OpenWorkSessionToolUI),
 };

@@ -275,4 +275,25 @@ test.describe("UTS managed sign-in failures", () => {
 		await utsAuthPage.clickCancel();
 		await utsAuthPage.verifySignedOutSummary();
 	});
+
+	test("surfaces credential-store HTTP 400 reasons and recovers an inconsistent store via sign-out", async ({
+		utsAuth,
+		utsAuthPage,
+	}) => {
+		utsAuth.enqueue("authorize", () => ({
+			status: 400,
+			body: { name: "BadRequest", data: { reason: "store_prerequisite_absent" } },
+		}));
+		await utsAuthPage.clickSignIn();
+		await utsAuthPage.verifyDeviceError(
+			"Kilo cannot access the system credential store required for this sign-in. Update or reinstall Kilo Desktop, or sign out in Kilo CLI and try again.",
+		);
+
+		utsAuth.setAuthStatus({ state: "failed", reason: "store_inconsistent" });
+		await utsAuthPage.clickCancel();
+		await utsAuth.refreshAccount();
+		utsAuth.setAuthStatus(managedStatus.signedOut);
+		await utsAuthPage.clickSignOut();
+		await utsAuthPage.verifySignedOutSummary();
+	});
 });

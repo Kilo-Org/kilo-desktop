@@ -22,12 +22,12 @@ export class ReadingPage {
 	private readonly focusRailButton = () => getLocatorByTestId("chat-focus-rail-button");
 	private readonly readReplyButton = () => getLocatorByTestId("chat-message-action-read");
 	private readonly takeover = () => getLocatorByTestId("shell-takeover");
-	private readonly focusContent = () => getLocatorByTestId("chat-focus-content");
+	private readonly focusContent = () => getLocatorByTestId("reading-mode-content");
 	private readonly saveButton = () => getLocatorByTestId("chat-selection-menu-save");
 	private readonly toastView = () => getLocatorByTestId("chat-saved-toast-view");
 	private readonly savedView = () => getLocatorByTestId("saved-view");
 	private readonly savedRows = () => getLocatorByTestId("saved-row");
-	private readonly aa = (id: string) => getLocatorByTestId(`chat-reading-focus-${id}`);
+	private readonly aa = (id: string) => getLocatorByTestId(`reading-mode-${id}`);
 	private readonly presetsTrigger = () => this.aa("presets-trigger");
 	private readonly presetMenuItem = (name: string) =>
 		getPage().getByRole("menuitem", { name: `Apply ${name}` });
@@ -83,6 +83,15 @@ export class ReadingPage {
 		await expectElementToBeVisible(this.replyParagraph(text), {
 			message: "Opening a saved row should go back to its chat.",
 		});
+	}
+
+	/** Leaves Reading Mode, closing the Aa menu first when it is still open. */
+	async leaveReadingMode(): Promise<void> {
+		for (let attempt = 0; attempt < 3; attempt++) {
+			if (!(await this.takeover().isVisible())) return;
+			await getPage().keyboard.press("Escape");
+		}
+		await expectElementToBeHidden(this.takeover(), { message: "Esc should leave Focus." });
 	}
 
 	/** Enters Reading Mode from the last reply's Read action and opens its top-right Aa menu. */
@@ -163,7 +172,7 @@ export class ReadingPage {
 	/** Renames a preset in place from its pencil button in the presets menu. */
 	async renamePreset(from: string, to: string): Promise<void> {
 		await click(this.presetsTrigger());
-		const row = this.aa("presets-menu").locator('[data-qa-id^="chat-reading-focus-preset-row-"]', {
+		const row = this.aa("presets-menu").locator('[data-qa-id^="reading-mode-preset-row-"]', {
 			hasText: from,
 		});
 		await row.hover();
@@ -179,7 +188,7 @@ export class ReadingPage {
 	/** Deletes a preset from its trash button in the presets menu, confirming the dialog. */
 	async deletePreset(name: string): Promise<void> {
 		await click(this.presetsTrigger());
-		const row = this.aa("presets-menu").locator('[data-qa-id^="chat-reading-focus-preset-row-"]', {
+		const row = this.aa("presets-menu").locator('[data-qa-id^="reading-mode-preset-row-"]', {
 			hasText: name,
 		});
 		await row.hover();

@@ -62,17 +62,41 @@ export type SquirrelWindowsSign =
 	| { readonly windowsSign: { readonly hookModulePath: string } }
 	| { readonly certificateFile: string; readonly certificatePassword: string };
 
+/**
+ * Designated code-signing requirement enforced by the Kilo CLI's macOS Keychain
+ * custody check (`hasStableCliSignature`). Must match `CLI_SIGNATURE_REQUIREMENT`
+ * in `Kilo-Org/kilocode`.
+ */
+export const KILO_CLI_MACOS_SIGNATURE_REQUIREMENT =
+	'identifier "ai.kilo.cli" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] and certificate leaf[field.1.2.840.113635.100.6.1.13] and certificate leaf[subject.OU] = "Z5788K4JT7"';
+
+const BUNDLED_MAC_KILO_CLI_PATTERN = /(?:^|\/)Contents\/Resources\/kilo\/darwin-[^/]+\/bin\/kilo$/;
+
+/**
+ * Matches the bundled macOS Kilo CLI executable inside a packaged `.app` bundle.
+ * `@kilocode/cli-darwin-*` ships pre-signed by Anaconda (`Z5788K4JT7`) with
+ * `--identifier ai.kilo.cli`, Hardened Runtime, secure timestamp, and its own
+ * entitlements. Letting `@electron/osx-sign` re-sign it overwrites the identifier
+ * to `kilo`, breaking macOS Keychain UTS custody (`store_prerequisite_absent`).
+ */
+export function isBundledMacKiloCli(filePath: string): boolean {
+	return BUNDLED_MAC_KILO_CLI_PATTERN.test(filePath.replaceAll("\\", "/"));
+}
+
+export type OsxSign = {
+	readonly identity: string;
+	readonly ignore: (filePath: string) => boolean;
+};
+
 export type WindowsSigningPlan = {
 	readonly packager?: PackagerWindowsSign;
 	readonly squirrel?: SquirrelWindowsSign;
 	readonly postMakeSign: boolean;
 };
 
-export function resolveOsxSign(
-	environment: SigningEnvironment = {},
-): { readonly identity: string } | undefined {
+export function resolveOsxSign(environment: SigningEnvironment = {}): OsxSign | undefined {
 	const identity = environment.APPLE_SIGNING_IDENTITY?.trim();
-	return identity ? { identity } : undefined;
+	return identity ? { identity, ignore: isBundledMacKiloCli } : undefined;
 }
 
 export function resolveOsxNotarize(environment: SigningEnvironment = {}): OsxNotarize | undefined {

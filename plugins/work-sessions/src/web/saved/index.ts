@@ -1,7 +1,7 @@
 import { KernelCommand, type PluginSdk } from "@kilo-desktop/kernel";
 import { countBucket } from "@kilo-desktop/ui/lib/reading/buckets";
 
-import { SavedItems, WorkSessionsView, WorkSessionsWindow } from "../../contracts";
+import { SavedItems, WorkSessionsView, WorkSessionNavigation } from "../../contracts";
 import { trackerFor } from "../shared/telemetry";
 import { SAVED_VIEW_KEY, SavedView } from "./SavedView";
 
@@ -18,7 +18,7 @@ export function showSavedPage(sdk: PluginSdk, source: SavedPageSource): void {
 		sessionCount: countBucket(new Set(items.map((item) => item.workSessionId)).size),
 	});
 	void sdk.domainObjects
-		.get(WorkSessionsWindow)
+		.get(WorkSessionNavigation)
 		?.methods.showView({ view: SAVED_VIEW_KEY })
 		.catch(() => undefined);
 }

@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import { KernelError } from "@kilo-desktop/kernel";
+
 import { PromptQueues, type QueuedPrompt } from "../../contracts";
 import { bootChatMain, chat, settle } from "../test-boot";
 
@@ -114,6 +116,37 @@ describe("queued prompts", () => {
 		await turn();
 
 		expect(sent()).toEqual(["First", "Second"]);
+	});
+
+	it("recreates the work session's missing folder first, and pauses when it can't", async () => {
+		let missing = true;
+		const booted = await bootChatMain({
+			chats: [{ ...chat("ses_a"), workSessionId: "wses_1" }],
+			workSessions: {
+				restoreCopy: () => {
+					if (missing) throw new KernelError("BUSINESS", "already checked out");
+					return { restored: true };
+				},
+			},
+		});
+		const queue = booted.chatSdk.domainObjects.get(PromptQueues)!;
+
+		await queue.methods.enqueue({ chatId: "ses_a", id: "p_1", prompt: prompt("Hi") });
+		await settle();
+		expect(booted.core.prompts).toEqual([]);
+		expect(queue.getState().queues.ses_a).toMatchObject({
+			paused: true,
+			items: [{ id: "p_1" }],
+			folderProblem: "already checked out",
+		});
+
+		missing = false;
+		await queue.methods.folderRestored({ chatId: "ses_a" });
+		expect(queue.getState().queues.ses_a).toMatchObject({ paused: true, items: [{ id: "p_1" }] });
+		expect(queue.getState().queues.ses_a).not.toHaveProperty("folderProblem");
+		await queue.methods.resume({ chatId: "ses_a" });
+		await settle();
+		expect(booted.core.prompts).toHaveLength(1);
 	});
 
 	it("sends at once when the chat is idle", async () => {

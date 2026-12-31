@@ -6,20 +6,23 @@ import {
 	PANE_MIN_WIDTH,
 	parseLayoutJson,
 	serializeLayout,
+	setActivePane,
 	type PaneGroup,
 	type PaneKind as LayoutKind,
 	type PaneLayout,
 } from "@kilo-desktop/pane-layout";
 import type { EntityRef } from "@kilo-desktop/kernel";
 import {
-	arrangementIdOf,
 	type LayoutTemplate,
 	type Pane,
 	type PaneArrangementImplementation,
-	type PaneArrangementMetadata,
 	type WorkSessionPanes,
 } from "../../contracts";
 import { panesInOrder, saveLayout, sessionPanesOf, type PanesHandle } from "../shared/pane-actions";
+import {
+	resolvePaneArrangements,
+	type PaneArrangementContribution,
+} from "../shared/pane-arrangements";
 import { sessionLayout } from "../shared/session-layout";
 
 /** What templates need of the pane kinds contributed in this window (`usePaneKinds()` fits). */
@@ -45,19 +48,9 @@ export type TemplateArrangements = ReadonlyMap<string, TemplateArrangementHooks>
 
 /** Maps contributed `kilo.work-sessions/pane-arrangement` entries by persisted arrangement id. */
 export function templateArrangementsOf(
-	entries: readonly {
-		readonly key: string;
-		readonly metadata: PaneArrangementMetadata;
-		readonly implementation?: PaneArrangementImplementation;
-	}[],
+	entries: readonly PaneArrangementContribution[],
 ): TemplateArrangements {
-	const map = new Map<string, TemplateArrangementHooks>();
-	for (const entry of entries) {
-		if (!entry.implementation) continue;
-		const id = arrangementIdOf(entry);
-		if (!map.has(id)) map.set(id, entry.implementation);
-	}
-	return map;
+	return new Map(resolvePaneArrangements(entries).map((entry) => [entry.id, entry.implementation]));
 }
 
 function captureArrangementData(
@@ -219,6 +212,8 @@ export interface TemplateOptions {
 	 * declined). Panes that stay keep a column at the end.
 	 */
 	readonly close?: (pane: Pane) => Promise<boolean>;
+	/** Keeps the pane that is active now active, rather than the template's. */
+	readonly keepActive?: boolean;
 	/** Contributed `pane-arrangement` hooks used to restore `template.arrangementData`. */
 	readonly arrangements?: TemplateArrangements;
 }
@@ -340,9 +335,10 @@ export async function applyLayoutTemplate(
 	workSessionId: string,
 	template: LayoutTemplate,
 	kinds: TemplateKinds,
-	{ closed, close, arrangements }: TemplateOptions = {},
+	{ closed, close, keepActive, arrangements }: TemplateOptions = {},
 ): Promise<void> {
-	const plan = planLayoutTemplate(template, sessionPanesOf(panes, workSessionId), kinds, {
+	const before = sessionPanesOf(panes, workSessionId);
+	const plan = planLayoutTemplate(template, before, kinds, {
 		...(closed ? { closed } : {}),
 	});
 	const kept: Pane[] = [];
@@ -367,7 +363,9 @@ export async function applyLayoutTemplate(
 		placed.add(pane.id);
 		bySlot.set(slotId, pane);
 	}
-	const layout = buildTemplateLayout(template, bySlot, kept, kinds.layoutKindOf, arrangements);
+	const built = buildTemplateLayout(template, bySlot, kept, kinds.layoutKindOf, arrangements);
+	const layout =
+		keepActive && before.activePaneId !== null ? setActivePane(built, before.activePaneId) : built;
 	if (layout.groups.length > 0) await saveLayout(panes, workSessionId, layout);
 	await panes.methods.setArrangement({ workSessionId, arrangement: template.arrangement });
 }

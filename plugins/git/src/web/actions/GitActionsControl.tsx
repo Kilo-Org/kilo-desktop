@@ -13,7 +13,7 @@ import { Fragment, useEffect, useState, type ComponentType } from "react";
 import { useDomainObject } from "@kilo-desktop/kernel/web";
 import { Composer } from "@kilo-desktop/plugin-chat/contracts";
 import {
-	WorkSessionsWindow,
+	WorkSessionNavigation,
 	type WorkSessionActionProps,
 } from "@kilo-desktop/plugin-work-sessions/contracts";
 
@@ -89,17 +89,18 @@ function GitSessionActions({
 	window,
 }: WorkSessionActionProps & { readonly window: GitActionsWindow }) {
 	const directory = useWorkSessionDirectory(workSession);
-	const workSessionsWindow = useDomainObject(WorkSessionsWindow);
+	const workSessionNavigation = useDomainObject(WorkSessionNavigation);
 	const composer = useDomainObject(Composer);
 	if (!directory) return null;
 	return (
 		<GitActions
 			key={directory}
 			workspaceDirectory={directory}
+			workSessionId={workSession.id}
 			progress={window.progress}
 			requests={window.requests}
 			onOpenChanges={() =>
-				void workSessionsWindow?.methods
+				void workSessionNavigation?.methods
 					.openPane({ kind: CHANGES_PANE_KIND, placement: "group" })
 					.catch(() => undefined)
 			}
@@ -157,18 +158,20 @@ function useRequestedActions(
 
 function GitActions({
 	workspaceDirectory,
+	workSessionId,
 	progress,
 	requests,
 	onOpenChanges,
 	onAppendToChat,
 }: {
 	readonly workspaceDirectory: string;
+	readonly workSessionId: string;
 	readonly progress: ActionProgress;
 	readonly requests: ActionRequests;
 	readonly onOpenChanges?: () => void;
 	readonly onAppendToChat?: (text: string) => void;
 }) {
-	const actions = useRepositoryActions(workspaceDirectory, progress);
+	const actions = useRepositoryActions(workspaceDirectory, workSessionId, progress);
 	const [defaultBranchConfirmation, setDefaultBranchConfirmation] = useState<{
 		label: string;
 		branch: string;

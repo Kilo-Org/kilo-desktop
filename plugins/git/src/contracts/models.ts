@@ -5,7 +5,7 @@ import { z } from "zod";
  * (`packages/git-client/src/models/status.ts`). Redeclared with string
  * literals instead of importing the client so web bundles can import this
  * module without pulling Node-only code. Alignment with the client types is
- * enforced by `tsc` where main provides `kilo.git/repository`.
+ * enforced by `tsc` where main provides `kilo.git/repositories`.
  */
 
 /** The managed worktree directory (`<main root>/.kilo/worktrees/`), owned by kilo.work-sessions. */
@@ -209,7 +209,7 @@ export const MAX_BATCHED_DIRECTORIES = 200;
 
 /** A repository the signed-in GitHub CLI user can reach, as listed for cloning. */
 export const githubRepositorySchema = z.object({
-	/** `owner/name`, which `cloneWorkspace` accepts as a GitHub source. */
+	/** `owner/name`, which `Repositories.clone` accepts as a GitHub source. */
 	nameWithOwner: z.string(),
 	name: z.string(),
 	description: z.string().nullable(),
@@ -229,7 +229,7 @@ export const githubRepositoryListingSchema = z.object({
 	refreshing: z.boolean(),
 });
 
-/** Where `cloneWorkspace` clones from. */
+/** Where `Repositories.clone` clones from. */
 export const cloneSourceSchema = z.discriminatedUnion("kind", [
 	/** `owner/name` or a GitHub URL, cloned with the GitHub CLI and its sign-in. */
 	z.object({ kind: z.literal("github"), repository: z.string().trim().min(1).max(2048) }),

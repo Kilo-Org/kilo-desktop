@@ -65,6 +65,7 @@ import { MacUpdateFeed } from "../platform/MacUpdateFeed.js";
 import type { PreferencesStore } from "../platform/PreferencesStore.js";
 import { installProxyAgent } from "../platform/proxyAgent.js";
 import { signalReleaseSmokeReady } from "../platform/release-smoke.js";
+import { recoverRenderer } from "../platform/RendererRecovery.js";
 import { ScopedFsService } from "../platform/ScopedFsService.js";
 import { identifySentryUser } from "../platform/sentry.js";
 import {
@@ -354,16 +355,14 @@ export class KernelApplication {
 		this.#mark("plugins activated");
 		void loginEnvironment.then(() => this.#mark("login environment ready"));
 		this.#watchSystem(kernel);
-		this.#openMainWindow(kernel);
-		await this.#windows.whenReady();
-		this.#windows.reveal();
+		await this.#showMainWindow(kernel);
 		this.#mark("window shown");
 		void kernel.windowShown();
 		await signalReleaseSmokeReady(process.env);
 
 		this.#disposers.push(
 			this.#app.on("activate", () => {
-				if (!this.#windows.main) this.#openMainWindow(kernel);
+				if (!this.#windows.main) void this.#showMainWindow(kernel);
 				else this.#windows.reveal();
 			}),
 			this.#app.on("window-all-closed", () => {
@@ -585,6 +584,13 @@ export class KernelApplication {
 		return updates;
 	}
 
+	/** Opens the main window and shows it once it has painted. */
+	async #showMainWindow(kernel: MainKernel): Promise<void> {
+		this.#openMainWindow(kernel);
+		await this.#windows.whenReady();
+		this.#windows.reveal();
+	}
+
 	#openMainWindow(kernel: MainKernel): void {
 		const window = this.#windows.create({
 			isDevelopment: this.#isDevelopment,
@@ -637,6 +643,13 @@ export class KernelApplication {
 	): void {
 		this.#transport.attachWindow(windowId, window.webContents);
 		kernel.windowEvents.opened(windowId, info);
+		recoverRenderer(window.webContents, {
+			log: (message) => this.#logger.error(`Window "${windowId}": ${message}`),
+			isQuitting: () => this.#quitting,
+			confirmReload: () => this.#confirmReload(window),
+			// The kernel's close veto needs a live renderer to answer.
+			close: () => window.destroy(),
+		});
 		let confirmedClose = false;
 		window.on("focus", () => {
 			kernel.windowEvents.focused(windowId);
@@ -821,6 +834,19 @@ export class KernelApplication {
 		const { response } = window
 			? await dialog.showMessageBox(window, options)
 			: await dialog.showMessageBox(options);
+		return response === 0;
+	}
+
+	async #confirmReload(window: BrowserWindow): Promise<boolean> {
+		const { response } = await dialog.showMessageBox(window, {
+			type: "error",
+			message: "This window keeps crashing",
+			detail: "Work that is running isn't affected. You can reload the window or close it.",
+			buttons: ["Reload", "Close Window"],
+			defaultId: 0,
+			cancelId: 1,
+			noLink: true,
+		});
 		return response === 0;
 	}
 

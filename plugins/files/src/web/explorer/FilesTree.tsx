@@ -46,7 +46,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@kilo-desktop/ui/compon
 import { useLatestRef } from "@kilo-desktop/ui/hooks/use-latest-ref";
 import { currentPlatform, isWindows } from "@kilo-desktop/ui/lib/reveal-in-file-manager";
 
-import type { FileGitStatusEntry } from "../../contracts/models.js";
+import type { FileVcsStatusEntry } from "@kilo-desktop/plugin-work-sessions/contracts";
 import { FILE_ICONS } from "../file-icons/file-icons.js";
 import { explorerRootTitle, folderName } from "./explorer-title.js";
 import {
@@ -69,7 +69,7 @@ interface FilesTreeProps {
 	readonly loading: boolean;
 	readonly truncated: boolean;
 	readonly error: string | null;
-	readonly gitStatusEntries: readonly FileGitStatusEntry[] | null;
+	readonly gitStatusEntries: readonly FileVcsStatusEntry[] | null;
 	readonly activePath: string | null;
 	readonly workspaceDirectory: string;
 	readonly workspaceFolders: readonly FilesWorkspaceFolder[];

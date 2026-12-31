@@ -4,9 +4,11 @@ import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNod
 import { useDomainObject, useDomainObjectState } from "@kilo-desktop/kernel/web";
 import {
 	KiloAccount,
+	ModelPreferences,
 	Models,
 	type AccountState,
 	type GatewayModelDetails,
+	type ModelPreferencesState,
 	type ModelsState,
 } from "@kilo-desktop/plugin-core/contracts";
 import type { ComposerFocus } from "../composer-focus";
@@ -46,6 +48,7 @@ export interface PromptSelection {
 const NO_DETAILS: readonly GatewayModelDetails[] = [];
 const selectDetails = (state: ModelsState) => state.gatewayCatalog.details;
 const selectModels = (state: ModelsState) => state;
+const selectPreferences = (state: ModelPreferencesState) => state;
 // What the gateway answers for, from kilo.core's account.
 const selectProviderReady = (account: AccountState): CatalogAccount["providerReady"] =>
 	account.connection === "pending" ? undefined : account.connection === "connected";
@@ -97,8 +100,6 @@ function useModelCatalog() {
 		isPending: !ready,
 		/** Still the previous account's models, until kilo.core reads them for the new one. */
 		isFollowingAccount: models?.followingAccount === true,
-		preferences: models?.preferences,
-		handle,
 		refresh,
 		refetch,
 	};
@@ -188,13 +189,13 @@ function ComposerSelectionWithSource({
 	const { connection } = useChatConnection();
 	const chatId = useAuiState((state) => state.threadListItem.remoteId);
 	const agentCatalog = useKiloAgentCatalog(connection, useAgentDirectory());
-	const { catalog: baseCatalog, handle: modelsHandle } = modelCatalog;
+	const { catalog: baseCatalog } = modelCatalog;
 	const catalog = mergeModelSourceCatalog(baseCatalog, source);
-	const preferences = modelCatalog.preferences
-		? persistedPreferences(modelCatalog.preferences)
-		: undefined;
+	const preferencesHandle = useDomainObject(ModelPreferences);
+	const savedPreferences = useDomainObjectState(ModelPreferences, selectPreferences);
+	const preferences = savedPreferences ? persistedPreferences(savedPreferences) : undefined;
 	const remember = (agent: string, model: KiloModelRef, effort: string | undefined) =>
-		void modelsHandle?.methods
+		void preferencesHandle?.methods
 			.remember({
 				agent,
 				model: toModelRef(model),
@@ -202,7 +203,7 @@ function ComposerSelectionWithSource({
 			})
 			.catch(() => undefined);
 	const recordRecent = (model: KiloModelRef) =>
-		void modelsHandle?.methods.recordRecent(toModelRef(model)).catch(() => undefined);
+		void preferencesHandle?.methods.recordRecent(toModelRef(model)).catch(() => undefined);
 
 	const chats = useChatSelections();
 	// Captures whether the pane started as a draft, once: it must not follow `draft` later.

@@ -6,6 +6,7 @@ import { Chat, ChatConfigPoint, Chats } from "./chats";
 import { KiloConfigInspection } from "./config-inspection";
 import { ExternalApps } from "./external-apps";
 import { Generation } from "./generation";
+import { ModelPreferences } from "./model-preferences";
 import { AiProviderPoint, Model, Models } from "./models";
 import { KiloServer } from "./server";
 import { SessionInfo } from "./session-info";
@@ -19,6 +20,7 @@ export * from "./chats";
 export * from "./config-inspection";
 export * from "./external-apps";
 export * from "./generation";
+export * from "./model-preferences";
 export * from "./models";
 export * from "./server";
 export * from "./session-info";
@@ -54,6 +56,7 @@ export const CORE_DEFINITIONS: PluginDefinitions = {
 		AgentCatalog,
 		Generation,
 		Models,
+		ModelPreferences,
 		ExternalApps,
 		KiloWorkStyle,
 	],

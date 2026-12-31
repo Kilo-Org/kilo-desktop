@@ -37,6 +37,7 @@ import {
 } from "../contracts";
 import { ComposerContextContext, useComposerContext } from "./composer/composer-actions";
 import { resolveMentionParts, type MentionSource } from "./composer/mention-codec";
+import { useWorkFolderOf, WorkFolderProvider } from "./composer/missing-folder";
 import { useMentionSources } from "./composer/mention-triggers";
 import { focusComposerIn, SESSION_ATTRIBUTE, type ComposerFocus } from "./composer-focus";
 import { forkChat, type ForkPhase } from "./fork/fork-chat";
@@ -91,11 +92,12 @@ export interface AgentPaneServices {
 	readonly focus: ComposerFocus;
 	/** The window's query cache: Kilo's agent, model and command catalogs. */
 	readonly queries: QueryClient;
-	/** The window's Reading Mode (Focus, the reading control, Saved). */
+	/** What this window adds to Reading Mode (Saved, round trips). */
 	readonly reading?: ChatReading;
 }
 
 interface ChatContext {
+	readonly draftTitle: string | undefined;
 	readonly workSessionId: string;
 	readonly paneId: string;
 	readonly workspaceId: string | null;
@@ -131,6 +133,7 @@ function AgentPane({
 	pane,
 	workspaceId,
 	directory,
+	reading,
 	services,
 }: PaneProps & { services: AgentPaneServices }) {
 	const workSession = useDomainObjectState(
@@ -148,6 +151,7 @@ function AgentPane({
 
 	const chatId = paneChatId(pane);
 	const context: ChatContext = {
+		draftTitle: pane.metadata.namedDraft === "true" ? pane.title : undefined,
 		workSessionId,
 		paneId: pane.id,
 		workspaceId,
@@ -171,10 +175,27 @@ function AgentPane({
 		thread.startCreating();
 		let chat;
 		try {
-			chat = await workSessions.methods.createChat({ id: current.workSessionId });
+			chat = await workSessions.methods.createChat({
+				id: current.workSessionId,
+				...(current.draftTitle ? { title: current.draftTitle } : {}),
+			});
 		} catch (error) {
 			thread.stopCreating();
 			throw error;
+		}
+		const renamedTitle = latest.current.draftTitle;
+		if (renamedTitle && renamedTitle !== current.draftTitle) {
+			try {
+				await chats?.methods.rename({ id: chat.id, title: renamedTitle });
+			} catch (error) {
+				console.error("[kilo.chat] Could not apply the draft name to its chat", error);
+				toast.error("Could not save the chat name", {
+					description:
+						error instanceof Error && error.message
+							? error.message
+							: "The chat kept its default name.",
+				});
+			}
 		}
 		thread.created(chat.id);
 		services.focus.announceDraftChatCreated({
@@ -275,6 +296,7 @@ function AgentPane({
 							<ForkProvider value={forkValue}>
 								<ChatReadingProvider
 									reading={services.reading}
+									pane={reading}
 									workSessionId={workSessionId}
 									paneId={pane.id}
 									chatId={chatId}
@@ -490,8 +512,11 @@ export function ChatThread({
 	const sources = useLatestRef<readonly MentionSource[]>(useMentionSources());
 	const latestComposer = useLatestRef(composer);
 	const modelSources = useModelSourcesRef();
+	const workFolder = useWorkFolderOf(composer.workSessionId);
+	const latestWorkFolder = useLatestRef(workFolder);
 	const runtime = useChatRuntime({
 		...options,
+		prepareFolder: () => latestWorkFolder.current.prepare(),
 		onCreateFailed: reportStartFailure,
 		getAgent: () => selection.current.agent,
 		getModel: () => selection.current.model,
@@ -558,7 +583,7 @@ export function ChatThread({
 								workSessionId={composer.workSessionId}
 								workspaceFolders={composer.workspaceFolders}
 							>
-								{children}
+								<WorkFolderProvider value={workFolder}>{children}</WorkFolderProvider>
 							</TranscriptProviders>
 						</ThreadPaneOpeners>
 					</ClientSlashSelectionProvider>

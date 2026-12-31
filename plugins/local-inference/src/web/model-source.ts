@@ -22,6 +22,7 @@ import {
 	LOCAL_MODEL_SERVER_SETTINGS_SECTION,
 	LocalModels,
 	MODEL_CATALOG_FLAG,
+	ModelCatalogs,
 	ModelServer,
 	matchesDownloadIdentity,
 	quantizationDownloadBytes,
@@ -44,7 +45,7 @@ import {
 	useFlag,
 	useLocalInference,
 	useLocalModelsState,
-	useModelServerState,
+	useModelCatalogsState,
 } from "./local-inference";
 import { formatParameterCount } from "./models/model-format";
 import {
@@ -295,32 +296,32 @@ function LocalModelSourceState({
 }: ModelSourceStateProps & { readonly catalogMetaRef: CatalogMetaRef }) {
 	const catalogEnabled = useFlag(MODEL_CATALOG_FLAG);
 	const client = useLocalInference();
-	const serverHandle = useDomainObject(ModelServer);
+	const catalogsHandle = useDomainObject(ModelCatalogs);
 	const status = useDomainObjectState(ModelServer, selectStatus);
 	const modelIds = useDomainObjectState(LocalModels, selectModelIds);
 	const chatOnlyIds = useDomainObjectState(LocalModels, selectChatOnlyIds);
 	const lockedChatOnlyIds = useDomainObjectState(LocalModels, selectLockedChatOnlyIds);
 	const installedModels = useLocalModelsState((state) => state.models) ?? [];
-	const downloads = useModelServerState((state) => state.downloads) ?? [];
-	const catalogs = useModelServerState((state) => state.catalogs) ?? [];
+	const downloads = useModelCatalogsState((state) => state.downloads) ?? [];
+	const catalogs = useModelCatalogsState((state) => state.catalogs) ?? [];
 	const registeredIdsRaw = useDomainObjectState(Models, selectRegisteredLocalIds);
 	const hasKiloModelsDomain = registeredIdsRaw !== null && registeredIdsRaw !== undefined;
 	const registeredLocalIds = new Set(splitIds(registeredIdsRaw));
 
 	const resolvedSourcesRef = useRef(new Set<string>());
 	useEffect(() => {
-		if (!catalogEnabled || !serverHandle) return;
+		if (!catalogEnabled || !catalogsHandle) return;
 		for (const summary of catalogs) {
 			if (summary.access.status !== "resolving") continue;
 			if (resolvedSourcesRef.current.has(summary.source)) continue;
 			resolvedSourcesRef.current.add(summary.source);
-			void serverHandle.methods.resolveCatalogAccess({ source: summary.source }).catch(() => {
+			void catalogsHandle.methods.resolveAccess({ source: summary.source }).catch(() => {
 				// Forget the attempt so the next state change tries again: a source
 				// left "resolving" would spin the rail until the window reloads.
 				resolvedSourcesRef.current.delete(summary.source);
 			});
 		}
-	}, [catalogEnabled, catalogs, serverHandle]);
+	}, [catalogEnabled, catalogs, catalogsHandle]);
 
 	const hardwareQuery = useQuery({
 		...localInferenceQueryOptions(client, "hardwareProfile"),
@@ -385,7 +386,7 @@ function LocalModelSourceState({
 	const catalogModels = catalogListing.models;
 	const modelBadges = buildInstalledModelBadges(installedModels, catalogs, defaultSource);
 	const catalogNotices = buildCatalogNotices(catalogs, (source) => {
-		void serverHandle?.methods.signInToCatalog({ source }).catch(() => undefined);
+		void catalogsHandle?.methods.signIn({ source }).catch(() => undefined);
 	});
 	const catalogLoading =
 		catalogs.some((c) => c.access.status === "resolving") ||
@@ -413,6 +414,7 @@ function LocalModelSourceState({
  */
 export function localModelSource(
 	server: () => DomainObjectHandle<typeof ModelServer> | null,
+	catalogs: () => DomainObjectHandle<typeof ModelCatalogs> | null,
 	localModels: () => DomainObjectHandle<typeof LocalModels> | null,
 	kiloModels: () => DomainObjectHandle<typeof Models> | null,
 	_composer: () => DomainObjectHandle<typeof Composer> | null,
@@ -427,13 +429,19 @@ export function localModelSource(
 		return handle.methods;
 	};
 
+	const catalogMethods = () => {
+		const handle = catalogs();
+		if (!handle) throw new Error("The Local Model Catalogs are unavailable.");
+		return handle.methods;
+	};
+
 	async function waitForDownloadAndRegistration(
 		identity: ModelDownloadIdentity,
 		signal?: AbortSignal,
 	): Promise<string> {
-		const srv = server();
-		if (!srv) throw new Error("The Local Model Server is unavailable.");
-		const defaultSource = srv.getState().catalogs[0]?.source;
+		const cat = catalogs();
+		if (!cat) throw new Error("The Local Model Catalogs are unavailable.");
+		const defaultSource = cat.getState().catalogs[0]?.source;
 
 		const check = (): {
 			readyModelId?: string;
@@ -442,10 +450,10 @@ export function localModelSource(
 			progress?: string;
 			status?: string;
 		} => {
-			const currentServer = server()?.getState();
+			const currentCatalogs = catalogs()?.getState();
 			const currentLocal = localModels()?.getState().models ?? [];
 			const download = findMatchingDownload(
-				currentServer?.downloads ?? [],
+				currentCatalogs?.downloads ?? [],
 				identity,
 				defaultSource,
 			);
@@ -483,7 +491,7 @@ export function localModelSource(
 		if (initial.error) throw initial.error;
 		if (initial.readyModelId) return initial.readyModelId;
 		if (initial.needsStart) {
-			await srv.methods.startDownload(identity);
+			await cat.methods.startDownload(identity);
 		}
 		signal?.throwIfAborted();
 
@@ -539,7 +547,7 @@ export function localModelSource(
 				if (next.status !== undefined) lastStatus = next.status;
 				if (lostMidFlight && !restarting) {
 					restarting = true;
-					void srv.methods
+					void cat.methods
 						.startDownload(identity)
 						.catch((error: unknown) => finish(() => reject(error)))
 						.finally(() => {
@@ -561,8 +569,8 @@ export function localModelSource(
 				signal.addEventListener("abort", onAbort, { once: true });
 				cleanups.push(() => signal.removeEventListener("abort", onAbort));
 			}
-			const stopServer = srv.subscribe(evaluate);
-			cleanups.push(stopServer);
+			const stopCatalogs = cat.subscribe(evaluate);
+			cleanups.push(stopCatalogs);
 			const lm = localModels();
 			if (lm) cleanups.push(lm.subscribe(evaluate));
 			const km = kiloModels();
@@ -589,14 +597,14 @@ export function localModelSource(
 			const meta = catalogMetaRef.current.get(catalogModelId);
 			const quantLabel = meta?.quantLabels.get(quantizationId) ?? quantizationId;
 			const label = meta ? `${meta.name} (${quantLabel})` : `${decoded.modelId} (${quantLabel})`;
-			const defaultSource = server()?.getState().catalogs[0]?.source;
+			const defaultSource = catalogs()?.getState().catalogs[0]?.source;
 			const startedAt = Date.now();
 			tracker.recordSelection(identity, label, context, defaultSource, {
 				...(meta?.sourceTitle ? { sourceTitle: meta.sourceTitle } : {}),
 				...(meta?.sourceIcon ? { sourceIcon: meta.sourceIcon } : {}),
 				startedAt,
 			});
-			await methods().startDownload({
+			await catalogMethods().startDownload({
 				...identity,
 				...(context.chatId ? { chatId: context.chatId } : {}),
 				label,

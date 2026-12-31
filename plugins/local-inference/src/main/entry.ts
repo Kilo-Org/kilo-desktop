@@ -19,14 +19,14 @@
  * - The provider entry and the router's API key (its env) are one
  *   `kilo.core/ai-provider` source; kilo.core writes the config and restarts
  *   the server, so nothing here re-registers when the router restarts.
- * - Origin's single domain object is split in two, its methods kept:
- *   `local-models` (installed models) and `model-server` (status, catalog
- *   downloads and the catalog's access). One `sync` mirrors the service's
- *   state into both.
+ * - Origin's single domain object is split in three: `local-models`
+ *   (installed models), `model-catalogs` (where new ones come from, and
+ *   downloading them) and `model-server` (status and settings). One `sync`
+ *   mirrors the services' state into all of them.
  * - Every implemented `kilo.local-inference/model-catalog` contribution is a
  *   catalog, keyed by its contribution key and followed live: a catalog's
  *   cached list is dropped whenever it calls back (its account changed), and
- *   `model-server.catalogs` shows each one's title and access, highest
+ *   `model-catalogs` shows each one's title and access, highest
  *   priority first. Catalog methods and downloads without a `source` use the
  *   first catalog. The catalog UI is behind the `local-model-catalog` flag (in
  *   the window).
@@ -63,6 +63,7 @@ import {
 	LOCAL_MODEL_SERVER_SETTINGS_SECTION,
 	LocalModels,
 	ModelCatalogPoint,
+	ModelCatalogs,
 	ModelLaunchRecipePoint,
 	modelLaunchRecipeSchema,
 	ModelServer,
@@ -72,6 +73,7 @@ import {
 	type ModelCatalog,
 	type ModelCatalogAccess,
 	type ModelCatalogSource,
+	type ModelCatalogsState,
 	type ModelCatalogSummary,
 	type ModelLaunchRecipe,
 	type ModelServerState,
@@ -544,17 +546,17 @@ export function createLocalInferenceMainEntry(
 			const listed = withLaunchRecipe;
 			const listModelsWithRecipes = (): LocalModel[] => service.list().map(listed);
 			const modelsSnapshot = (): LocalModelsState => ({ models: listModelsWithRecipes() });
-			const serverSnapshot = (): ModelServerState => {
+			const catalogsSnapshot = (): ModelCatalogsState => {
 				const currentDownloads = downloads.list();
 				const catalogs = catalogSources.state();
 				chatDownloads.syncDownloads(currentDownloads, catalogs[0]?.source);
 				return {
-					status: service.status,
-					downloads: currentDownloads,
 					catalogs,
+					downloads: currentDownloads,
 					chatDownloads: [...chatDownloads.list()],
 				};
 			};
+			const serverSnapshot = (): ModelServerState => ({ status: service.status });
 			const models = sdk.domainObjects.provide(LocalModels, () => ({
 				initialState: modelsSnapshot(),
 				methods: {
@@ -581,49 +583,20 @@ export function createLocalInferenceMainEntry(
 						}),
 				},
 			}));
-			const server = sdk.domainObjects.provide(ModelServer, () => ({
-				initialState: serverSnapshot(),
+			const catalogs = sdk.domainObjects.provide(ModelCatalogs, () => ({
+				initialState: catalogsSnapshot(),
 				methods: {
-					status: () => service.status,
-					prepare: async ({ modelId }) => {
-						try {
-							await ensureRouter();
-							await service.prepareModel(modelId);
-							return { ok: true as const };
-						} catch (error) {
-							sdk.logger.warn(`Could not prepare local model "${modelId}": ${errorMessage(error)}`);
-							throw new KernelError("BUSINESS", "The local model could not be prepared.");
-						}
-					},
-					connect: () =>
-						guarded(async () => {
-							await ensureRouter();
-							await service.connect();
-							return { ok: true as const };
-						}),
-					disconnect: () =>
-						guarded(async () => {
-							await service.disconnect();
-							return { ok: true as const };
-						}),
-					retry: () => {
-						service.retry();
-						return { ok: true as const };
-					},
-					settings: () => service.serverSettings(),
-					updateSettings: (input) => guarded(() => service.updateServerSettings(input)),
-					usage: () => usage.read(),
-					hardwareProfile: () => hardware.read(),
 					listCatalog: (input) => guarded(() => catalog.list(input?.source)),
-					resolveCatalogAccess: async (input) => {
+					recommendedModels: (input) => guarded(() => catalog.recommend(input?.source)),
+					resolveAccess: async (input) => {
 						await guarded(() => catalogFor(input)?.source.resolveAccess?.());
 					},
-					signInToCatalog: async (input) => {
+					signIn: async (input) => {
 						const source = catalogFor(input)?.source;
 						if (!source?.signIn) return { ok: false as const, reason: SIGN_IN_UNAVAILABLE };
 						return guarded(() => source.signIn!());
 					},
-					cancelCatalogSignIn: async (input) => {
+					cancelSignIn: async (input) => {
 						await guarded(() => catalogFor(input)?.source.cancelSignIn?.());
 					},
 					listDownloads: () => downloads.list(),
@@ -666,9 +639,45 @@ export function createLocalInferenceMainEntry(
 					cancelDownload: (input) => guarded(() => downloads.cancel(withSource(input))),
 				},
 			}));
+			const server = sdk.domainObjects.provide(ModelServer, () => ({
+				initialState: serverSnapshot(),
+				methods: {
+					status: () => service.status,
+					prepare: async ({ modelId }) => {
+						try {
+							await ensureRouter();
+							await service.prepareModel(modelId);
+							return { ok: true as const };
+						} catch (error) {
+							sdk.logger.warn(`Could not prepare local model "${modelId}": ${errorMessage(error)}`);
+							throw new KernelError("BUSINESS", "The local model could not be prepared.");
+						}
+					},
+					connect: () =>
+						guarded(async () => {
+							await ensureRouter();
+							await service.connect();
+							return { ok: true as const };
+						}),
+					disconnect: () =>
+						guarded(async () => {
+							await service.disconnect();
+							return { ok: true as const };
+						}),
+					retry: () => {
+						service.retry();
+						return { ok: true as const };
+					},
+					settings: () => service.serverSettings(),
+					updateSettings: (input) => guarded(() => service.updateServerSettings(input)),
+					usage: () => usage.read(),
+					hardwareProfile: () => hardware.read(),
+				},
+			}));
 			sync = () => {
 				publishedMaxContextLengths = maxContextLengths();
 				models.setState(modelsSnapshot());
+				catalogs.setState(catalogsSnapshot());
 				server.setState(serverSnapshot());
 			};
 

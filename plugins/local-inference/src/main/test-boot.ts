@@ -34,6 +34,7 @@ import {
 	LOCAL_INFERENCE_PLUGIN_ID,
 	LocalModels,
 	ModelLaunchRecipePoint,
+	ModelCatalogs,
 	ModelServer,
 	type LocalModel,
 	type ModelLaunchRecipe,
@@ -327,6 +328,7 @@ export async function bootLocalInferenceMain(options: BootOptions = {}) {
 	if (windowShown !== false) await main.windowShown();
 	await main.flush();
 	const models = main.kernelSdk.domainObjects.get(LocalModels)!;
+	const catalogs = main.kernelSdk.domainObjects.get(ModelCatalogs)!;
 	const server = main.kernelSdk.domainObjects.get(ModelServer)!;
 	const own = <T extends { key: string }>(list: readonly T[], id: string) =>
 		list.find((candidate) => candidate.key === `${LOCAL_INFERENCE_PLUGIN_ID}/${id}`);
@@ -355,6 +357,7 @@ export async function bootLocalInferenceMain(options: BootOptions = {}) {
 		importModels,
 		openSettings,
 		models,
+		catalogs,
 		server,
 		provider,
 		tool,

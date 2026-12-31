@@ -9,7 +9,7 @@ import type { ModelRef } from "@kilo-desktop/plugin-core/contracts";
 import {
 	Panes,
 	WorkSessions,
-	WorkSessionsWindow,
+	WorkSessionNavigation,
 	Workspaces,
 	type Pane,
 } from "@kilo-desktop/plugin-work-sessions/contracts";
@@ -131,9 +131,10 @@ export class ComposerFocus {
 							fromNewSession: true,
 						});
 						this.setDraft(workSession.id, text);
-						await ctx.domainObjects
-							.get(WorkSessionsWindow)
-							?.methods.openWorkSession({ workSessionId: workSession.id });
+						await ctx.domainObjects.get(WorkSessionNavigation)?.methods.openWorkSession({
+							workSessionId: workSession.id,
+							applyDefaultLayout: true,
+						});
 						await this.focusSession(ctx, workSession.id);
 						return { workSessionId: workSession.id };
 					},
@@ -148,7 +149,7 @@ export class ComposerFocus {
 						removed: () => stopSettling(),
 					});
 					let stopWindow = () => {};
-					ctx.domainObjects.track(WorkSessionsWindow, {
+					ctx.domainObjects.track(WorkSessionNavigation, {
 						added: (win) => {
 							this.#syncActiveModel();
 							stopWindow = win.subscribe(() => this.#syncActiveModel());
@@ -488,7 +489,7 @@ function draftKey(workSessionId: string | null, paneId: string | undefined): str
 }
 
 function activeWorkSession(sdk: { readonly domainObjects: DomainObjectAccess }): string | null {
-	return sdk.domainObjects.get(WorkSessionsWindow)?.getState().activeWorkSessionId ?? null;
+	return sdk.domainObjects.get(WorkSessionNavigation)?.getState().activeWorkSessionId ?? null;
 }
 
 /**

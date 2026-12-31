@@ -28,7 +28,7 @@
 		"lucide-react": "catalog:",
 		"react": "^19.3.1",
 		"react-dom": "^19.3.1",
-		"systeminformation": "6.1.1",
+		"systeminformation": "6.7.1",
 		"zod": "catalog:"
 	},
 	"devDependencies": {

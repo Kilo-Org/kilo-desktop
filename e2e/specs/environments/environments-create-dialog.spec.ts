@@ -79,6 +79,7 @@ test.describe("Conda Environments create popup", () => {
 		const localPackage = environmentsData.packageActions.packageName;
 		const secondaryPackage = environmentsData.edgeFlows.secondaryChannelPackage;
 		await environmentsPage.openCreateDialog();
+		await environmentsPage.selectSandboxCreateChannels();
 		await environmentsPage.verifyCreatePackagesAvailable(localPackage);
 		await environmentsPage.verifyCreatePackagesAvailable(secondaryPackage);
 		await environmentsPage.toggleCreateLocalChannel(false);

@@ -17,6 +17,7 @@ import {
 	expectElementValueToBeEmpty,
 	expectElementValueNotToBeEmpty,
 	fill,
+	getAllLocators,
 	getLocator,
 	getLocatorByRole,
 	getLocatorByTestId,
@@ -1398,6 +1399,32 @@ export class EnvironmentsPage {
 			this.createNameError(),
 			"Clearing an invalid name should hide its validation message",
 		);
+	}
+
+	/**
+	 * Restricts the create dialog's channel selection to the two sandbox channels. `$CONDARC`
+	 * merges with a developer's `~/.condarc`, so other offered channels (such as `defaults` or
+	 * `conda-forge`) could otherwise supply the package whose disappearance the test asserts.
+	 */
+	async selectSandboxCreateChannels(): Promise<void> {
+		await click(this.createChannelsButton());
+		await expectElementToBeVisible(this.channelChooser(), "The channel chooser should open");
+		const sandboxChannels = new Set([this.sandbox.channelUrl, this.sandbox.secondaryChannelUrl]);
+		const options = await getAllLocators(this.channelChooser().getByRole("menuitemcheckbox"));
+		for (const option of options) {
+			const testId = await option.getAttribute("data-qa-id");
+			const channel = testId?.replace("environments-channel-option-", "");
+			if (!channel) continue;
+			const shouldSelect = sandboxChannels.has(channel);
+			const selected = (await option.getAttribute("aria-checked")) === "true";
+			if (selected !== shouldSelect) await click(option);
+			await expectElementToHaveAttribute(option, "aria-checked", shouldSelect ? "true" : "false", {
+				message: `The ${channel} channel should be ${shouldSelect ? "selected" : "deselected"}`,
+			});
+		}
+		await pressPageKeyboard("Escape");
+		await expectElementToBeHidden(this.channelChooser(), "The channel chooser should close");
+		await this.waitForCreatePackageSearchSettled();
 	}
 
 	/** Toggles the configured local channel inside the create dialog. */

@@ -1,7 +1,9 @@
 import { randomUUID } from "node:crypto";
 import {
+	discoveryEvidence,
 	evidenceLinks,
 	MAX_EVIDENCE,
+	type DiscoveryFinished,
 	type DiscoverySuggestion,
 } from "@kilo-desktop/plugin-core/contracts";
 import type { ActivityState, Card, Source } from "../contracts";
@@ -40,7 +42,11 @@ function lacksPreview(item: DiscoverySuggestion["evidence"][number]) {
 export function heldCards({ cards, snoozed }: Pick<ActivityState, "cards" | "snoozed">): Card[] {
 	return cards.filter(
 		(card) =>
-			card.manual || card.workSessionId || card.archivedAt !== undefined || snoozed[card.id],
+			card.manual ||
+			card.reopened ||
+			card.workSessionId ||
+			card.archivedAt !== undefined ||
+			snoozed[card.id],
 	);
 }
 
@@ -82,12 +88,10 @@ export function withdraw(
 	return state.cards.flatMap((card) => {
 		if (!card.evidence.some(({ source }) => withdrawn(source))) return [card];
 		if (!held.has(card)) return [];
-		const { message, ...rest } = card;
 		return {
-			...rest,
-			...(message && !withdrawn("slack") && { message }),
+			...card,
 			evidence: card.evidence.map((item) =>
-				withdrawn(item.source) ? { ...item, issue: undefined, item: undefined } : item,
+				withdrawn(item.source) ? discoveryEvidence.parse(item) : item,
 			),
 		};
 	});
@@ -103,19 +107,23 @@ export function tombstone({ id, action, evidence, score }: Card): Card {
 		action,
 		workspaceId: null,
 		score,
-		evidence: evidence.map((item) => ({ ...item, issue: undefined, item: undefined })),
+		evidence: evidence.map((item) => discoveryEvidence.parse(item)),
 		updatedAt: now,
 		archivedAt: now,
 		deleted: true,
 	};
 }
 
-/** A failed source keeps its last checkpoint. A completed one drops the tasks it reread and left out. */
+/**
+ * A failed source keeps its last checkpoint. A completed one archives the tasks it found
+ * finished, unless a suggestion carries them on, and drops others it reread and left out.
+ */
 export function reconcile(
 	state: Pick<ActivityState, "cards" | "snoozed">,
 	suggestions: DiscoverySuggestion[],
 	completed: Source[],
 	unchecked: string[] = [],
+	finished: DiscoveryFinished[] = [],
 ): Card[] {
 	const held = heldCards(state);
 	const remaining = new Set(openCards(state));
@@ -149,21 +157,45 @@ export function reconcile(
 		}
 		const evidence = new Map(kept.map((item) => [item.url, item]));
 		for (const item of proposal.evidence) {
-			if (evidence.has(item.url) && lacksPreview(item)) continue;
+			const previous = evidence.get(item.url);
+			if (previous && lacksPreview(item)) continue;
+			if (item.source === "slack" && previous?.source === "slack" && previous.message) {
+				const message = item.message ?? previous.message;
+				const avatar = message.avatar ?? previous.message.avatar;
+				evidence.set(item.url, { ...item, message: avatar ? { ...message, avatar } : message });
+				continue;
+			}
 			evidence.set(item.url, item);
 		}
 		const chosen = matches.find((card) => card.workspaceChosen);
-		const message = proposal.message ?? matches.find((card) => card.message)?.message;
+		// Keep the requested quote first for the task and its session draft, even on a link-only refresh.
+		const primary = proposal.evidence
+			.map((item) => evidence.get(item.url))
+			.find((item) => item?.source === "slack" && item.message);
+		if (primary) evidence.delete(primary.url);
+		const items = [...evidence.values()].slice(primary ? 1 - MAX_EVIDENCE : -MAX_EVIDENCE);
+		if (primary) items.unshift(primary);
 		updates.push({
 			...proposal,
-			...(message && { message }),
 			...(chosen && { workspaceId: chosen.workspaceId, workspaceChosen: true }),
 			...(matches.some(({ kept }) => kept) && { kept: true }),
+			// Finding a task again doesn't make it new again.
+			...(matches.every(({ unread }) => unread) && { unread: true }),
 			id: matches[0]?.id ?? randomUUID(),
 			updatedAt: Date.now(),
-			evidence: [...evidence.values()].slice(-MAX_EVIDENCE),
+			evidence: items,
 		});
 	}
+	const reasons = new Map(finished.map(({ id, reason }) => [id, reason]));
+	const done = [...remaining].filter(
+		(card) => reasons.has(card.id) && card.evidence.every(({ source }) => checked.has(source)),
+	);
+	for (const card of done) remaining.delete(card);
+	const archived = done.map((card) => ({
+		...card,
+		archivedAt: Date.now(),
+		finished: reasons.get(card.id),
+	}));
 	const byScore = (a: Card, b: Card) => b.score - a.score;
 	const unconfirmed = [...remaining]
 		.filter((card) =>
@@ -173,5 +205,5 @@ export function reconcile(
 	// What this check found comes first: a task nobody rechecked only fills a free place.
 	const open = [...updates, ...unconfirmed];
 	const places = open.filter(({ kept }) => !kept).slice(0, MAX_CARDS);
-	return [...open.filter(({ kept }) => kept), ...places].sort(byScore).concat(held);
+	return [...open.filter(({ kept }) => kept), ...places].sort(byScore).concat(archived, held);
 }

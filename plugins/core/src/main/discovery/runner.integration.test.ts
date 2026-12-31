@@ -14,6 +14,7 @@ import { createKiloChatClient } from "../agent/conversations/kilo-chat-client";
 import { KiloServerManager } from "../agent/KiloServerManager";
 import { agentDirectories } from "../agent/storage";
 import { reconcileKiloCallerContextPlugin } from "../agent/tool-gateway/kilo-caller-context-plugin";
+import { InvalidArguments } from "./arguments";
 import { createDiscoveryRunner } from "./runner";
 
 function bundledCli() {
@@ -253,6 +254,32 @@ it("revokes the run on cancellation, aborts Kilo and deletes even when abort fai
 	expect(fixture.requests).toContain("POST /session/ses_run/abort");
 	expect(fixture.requests).toContain("DELETE /session/ses_run");
 	expect(await readdir(fixture.globalDirectory)).toEqual([]);
+});
+
+it("tells the agent how to correct its arguments, but not what a provider said", async () => {
+	const replies: unknown[] = [];
+	const fixture = await runtime(async (mcp) => {
+		for (const callId of ["first", "second"]) {
+			const { content } = await mcp.callTool({
+				name: "dispatch",
+				arguments: {
+					name: "search",
+					args: {},
+					__anacondaDesktopKiloCaller: { version: 1, sessionId: "ses_run", callId },
+				},
+			});
+			replies.push(content);
+		}
+		return Response.json({ info: { structured: {} } });
+	});
+	fixture.execute
+		.mockRejectedValueOnce(new InvalidArguments([{ argument: "limit", rule: "too small" }]))
+		.mockRejectedValueOnce(new Error("private provider text"));
+	await fixture.start();
+	expect(replies).toEqual([
+		[{ type: "text", text: expect.stringContaining("limit: too small") }],
+		[{ type: "text", text: "Discovery operation failed." }],
+	]);
 });
 
 it("does not load any tools until Kilo confirms the exact deny-by-default rules", async () => {

@@ -147,7 +147,15 @@ export interface WorkSessionGlyphProps extends WorkSessionRendererProps {
 }
 
 /** What a work session's status label tells apart. */
-export type WorkSessionStatusId = "approval" | "input" | "working" | "done" | "idle" | "archived";
+export type WorkSessionStatusId =
+	| "approval"
+	| "input"
+	| "working"
+	| "done"
+	/** Its last turn ended with an error. */
+	| "failed"
+	| "idle"
+	| "archived";
 
 export interface WorkSessionStatusProps extends WorkSessionRendererProps {
 	/** The view's own words for a status, where the session list's don't fit it. */

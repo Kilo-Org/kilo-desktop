@@ -160,14 +160,22 @@ export function channelPlace(page: string): Place | undefined {
 	return name ? { conversation: name.slice(0, 200), direct: false } : undefined;
 }
 
-/** The user search also matches other people, so only the block for this ID counts. */
-export function searchedPerson(page: string, id: string) {
-	const block = results(page).find((entry) => field(entry, "User ID") === id);
-	if (!block) return undefined;
+export function profileFields(block: string, id: string) {
+	if (field(block, "User ID") !== id) return undefined;
+	const picture = field(block, "Profile Pic") ?? field(block, "Profile Picture");
 	return {
 		name: field(block, "Name"),
-		photo: /\((https:[^\s()]+)\)/.exec(field(block, "Profile Pic") ?? "")?.[1],
+		photo: /https:\/\/[^\s()<>]+/.exec(picture ?? "")?.[0],
 	};
+}
+
+/** The user search also matches other people, so only the block for this ID counts. */
+export function searchedPerson(page: string, id: string) {
+	for (const entry of results(page)) {
+		const person = profileFields(entry, id);
+		if (person) return person;
+	}
+	return undefined;
 }
 
 const mention = /<@([UW][A-Z0-9]+)>/g;

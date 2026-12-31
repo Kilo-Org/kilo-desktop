@@ -44,46 +44,25 @@ function Fact({ label: [Icon, text] }: { readonly label: Label }) {
 	);
 }
 
-export function GithubFacts({ item }: { readonly item: DiscoveryGithubItem }) {
+export function GithubItem({ item }: { readonly item: DiscoveryGithubItem }) {
 	const { kind, state, author, review } = item;
 	const issueState: Label =
 		state === "closed" ? [CircleCheckIcon, "Closed"] : [CircleDotIcon, "Open"];
 	return (
-		<>
-			<Fact label={kind === "issue" ? issueState : pullRequestStates[state]} />
-			{review && <Fact label={reviews[review]} />}
-			{item.checks && <Fact label={checks[item.checks]} />}
-			{author && (
-				<span className="inline-flex items-center gap-1.5 @lg:ml-auto">
-					<UserRoundIcon aria-hidden className="size-3.5" />
-					<span className="sr-only">Author: </span>
-					{author}
-				</span>
-			)}
-		</>
-	);
-}
-
-/** The pull request or issue as GitHub returned it, not as the agent described it. */
-export function GithubItem({ item }: { readonly item: DiscoveryGithubItem }) {
-	const { repository, number, title, description } = item;
-	const reference = `${repository}#${number}`;
-	return (
-		<figure
-			aria-label={reference}
-			className="bg-background border-border flex flex-col gap-2.5 rounded-lg border p-3 @sm:p-4"
-		>
-			<figcaption className="text-muted-foreground flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
-				<span className="text-foreground font-semibold">{reference}</span>
-				<GithubFacts item={item} />
-			</figcaption>
-			<h3 className="font-semibold text-pretty">{title}</h3>
-			{description && (
-				<Description
-					text={description}
-					className="max-h-40 overflow-hidden [mask-image:linear-gradient(black_8rem,transparent_10rem)]"
-				/>
-			)}
-		</figure>
+		<div className="flex flex-col gap-2">
+			<div className="text-muted-foreground flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
+				<Fact label={kind === "issue" ? issueState : pullRequestStates[state]} />
+				{review && <Fact label={reviews[review]} />}
+				{item.checks && <Fact label={checks[item.checks]} />}
+				{author && (
+					<span className="inline-flex items-center gap-1.5 @lg:ml-auto">
+						<UserRoundIcon aria-hidden className="size-3.5" />
+						<span className="sr-only">Author: </span>
+						{author}
+					</span>
+				)}
+			</div>
+			{item.description && <Description text={item.description} />}
+		</div>
 	);
 }

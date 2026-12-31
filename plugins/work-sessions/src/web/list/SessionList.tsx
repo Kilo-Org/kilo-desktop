@@ -1502,7 +1502,9 @@ function SessionRow({ session, indented }: { session: WorkSession; indented: boo
 				) : (
 					<>
 						{decorationsInTitleRow ? (
-							<span className="peer/pr contents">{rowDecorations}</span>
+							<span className="peer/pr flex items-center gap-1 pl-3 empty:hidden">
+								{rowDecorations}
+							</span>
 						) : null}
 						{rightSlot}
 					</>
@@ -1525,7 +1527,7 @@ function SessionRow({ session, indented }: { session: WorkSession; indented: boo
 				{...(workspaceColor ? { color: workspaceColor } : {})}
 			/>
 			<span className="min-w-0 flex-1 truncate">{locationLabel}</span>
-			{rowDecorations}
+			<span className="flex shrink-0 items-center gap-1.5 pl-3 empty:hidden">{rowDecorations}</span>
 		</span>
 	) : null;
 

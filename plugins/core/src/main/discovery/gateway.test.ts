@@ -158,7 +158,7 @@ it("enforces the grant and strict Slack arguments before dispatch and counts emp
 	for (const args of [
 		{},
 		{ query: "test", channel_types: "public_channel,im" },
-		{ query: "test", limit: 21 },
+		{ query: "test", limit: 0 },
 		{ query: "test", post: true },
 	]) {
 		await expect(search(args)).rejects.toThrow("Invalid");
@@ -169,6 +169,78 @@ it("enforces the grant and strict Slack arguments before dispatch and counts emp
 	expect(calls).toHaveLength(1);
 	await search({ filters: "after:2026-12-01", keywords: [], channel_types: "public_channel" });
 	expect(gateway.checked()).toBe(true);
+	await gateway.close();
+});
+
+it("accepts the harmless ways an agent varies its arguments, and sends Slack what it expects", async () => {
+	const { calls } = serve(["slack_search_public_and_private", "slack_read_channel"], () =>
+		text("[]"),
+	);
+	const scopes = [...grant.scopes, "search:read.private"];
+	const gateway = await openGateway("slack", { ...grant, scopes }, new AbortController().signal);
+	const search = tool(gateway, "slack_search_public_and_private");
+	await search({
+		query: "release",
+		filters: "",
+		cursor: null,
+		limit: 50,
+		after: "2026-12-23",
+		before: "2026-12-30T12:00:00+01:00",
+		channel_types: ["public_channel", "private_channel"],
+	});
+	await search({ query: "release", channel_types: "public_channel, private_channel" });
+	await tool(
+		gateway,
+		"slack_read_channel",
+	)({ channel_id: "C123", limit: 200, oldest: 1_798_000_000, latest: "2026-12-30T12:00:00" });
+	expect(calls.map((call) => call.arguments)).toEqual([
+		{
+			query: "release",
+			limit: 20,
+			after: "1797984000",
+			before: "1798628400",
+			channel_types: "public_channel,private_channel",
+			content_types: "messages",
+		},
+		{
+			query: "release",
+			channel_types: "public_channel,private_channel",
+			content_types: "messages",
+		},
+		{ channel_id: "C123", limit: 100, oldest: "1798000000", latest: "1798632000" },
+	]);
+	await gateway.close();
+});
+
+it("says which arguments are wrong and what they must be, never what they were", async () => {
+	const { calls } = serve(["slack_search_public_and_private", "slack_read_channel"]);
+	const gateway = await openGateway("slack", grant, new AbortController().signal);
+	const failure = (name: string, args: Record<string, unknown>) =>
+		tool(
+			gateway,
+			name,
+		)(args).then(
+			() => "",
+			(error: Error) => error.message,
+		);
+	const search = await failure("slack_search_public_and_private", {
+		query: "secret plan",
+		after: "secret week",
+		channel_types: "secret",
+		team_id: "secret",
+		"secret note": true,
+	});
+	expect(search).toContain("after: must be Unix seconds or an ISO 8601 date");
+	expect(search).toContain("channel_types: must be one or more of public_channel,");
+	expect(search).toContain("team_id: not an argument of this operation");
+	expect(search).not.toContain("secret");
+	expect(await failure("slack_read_channel", { channel_id: "#general" })).toContain(
+		"channel_id: must be a conversation ID",
+	);
+	expect(await failure("slack_read_channel", { channel_id: "D123" })).toContain(
+		"channel_id: the person did not grant access",
+	);
+	expect(calls).toEqual([]);
 	await gateway.close();
 });
 
@@ -718,6 +790,67 @@ it("quotes a found message with its conversation, author, photo and named mentio
 	});
 	expect(downloads.filter((url) => url === photo.replace("original", "72"))).toHaveLength(2);
 	await expect(gateway.quote(quoted.replace("0100", "0300"))).resolves.toBeUndefined();
+	await gateway.close();
+});
+
+it("uses the author's scoped profile even when a decorated display name cannot be searched", async () => {
+	const { calls } = serve(["slack_search_public", "slack_read_user_profile"], ({ name }) => {
+		if (name === "slack_search_public")
+			return text(slackPage([{ from: "Ada (Berlin - CET) (ID: UADA)", text: "Review" }]));
+		return text(
+			JSON.stringify({ profile: `User ID: UADA\nProfile Pic: ${photo.replace(".png", ".webp")}` }),
+		);
+	});
+	const mcp = globalThis.fetch;
+	const gateway = await openGateway(
+		"slack",
+		grant,
+		new AbortController().signal,
+		async (url, init) => {
+			if (String(url).startsWith("https://mcp.slack.com")) return mcp(url, init);
+			expect(String(url)).toBe("https://avatars.slack-edge.com/2026-01-01/1_ab_72.webp");
+			return new Response("img", { headers: { "content-type": "image/webp" } });
+		},
+	);
+	await tool(gateway, "slack_search_public")({ query: "review" });
+	await expect(gateway.quote(quoted)).resolves.toMatchObject({
+		author: "Ada (Berlin - CET)",
+		avatar: "data:image/webp;base64,aW1n",
+	});
+	expect(calls[1]?.arguments.user_id).toBe("UADA");
+	await gateway.close();
+});
+
+it("falls back to the plain name but never takes a namesake's photo", async () => {
+	serve(
+		["slack_search_public", "slack_read_user_profile", "slack_search_users"],
+		({ name, arguments: args }) => {
+			if (name === "slack_search_public")
+				return text(slackPage([{ from: "Ada (Berlin - CET) (ID: UADA)", text: "Review" }]));
+			const other = `Name: Ada\nUser ID: UOTHER\nProfile Pic: [Photo](${photo})`;
+			if (name === "slack_read_user_profile") return text(other);
+			const result =
+				args.query === "Ada" ? other.replace("UOTHER", "UADA").replace("1_ab", "2_cd") : other;
+			return text(`### Result 1 of 1\n${result}`);
+		},
+	);
+	const mcp = globalThis.fetch;
+	const downloads: string[] = [];
+	const gateway = await openGateway(
+		"slack",
+		{ ...grant, scopes: [...grant.scopes, "search:read.users"] },
+		new AbortController().signal,
+		async (url, init) => {
+			if (String(url).startsWith("https://mcp.slack.com")) return mcp(url, init);
+			downloads.push(String(url));
+			return new Response("img", { headers: { "content-type": "image/png" } });
+		},
+	);
+	await tool(gateway, "slack_search_public")({ query: "review" });
+	await expect(gateway.quote(quoted)).resolves.toMatchObject({
+		avatar: "data:image/png;base64,aW1n",
+	});
+	expect(downloads).toEqual(["https://avatars.slack-edge.com/2026-01-01/2_cd_72.png"]);
 	await gateway.close();
 });
 

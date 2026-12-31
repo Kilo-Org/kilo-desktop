@@ -53,7 +53,7 @@ export const discoveryProposal = z.object({
 	title: z.string().trim().min(1).max(120),
 	/** What the title and the quoted message don't say. Empty when they say it all. */
 	why: z.string().trim().max(360),
-	// Labels the task's button. Falls back so a bad or missing label never drops a verified task.
+	// The session draft's goal. A missing goal never drops a verified task.
 	action: z.string().trim().min(1).max(40).catch("Start session"),
 	/** The offered workspace the task belongs in; null when it needs none or none clearly fits. */
 	workspaceId: z.string().nullable().catch(null),
@@ -100,16 +100,22 @@ export const discoverySuggestion = discoveryProposal.extend({
 	evidence: z
 		.array(
 			z.discriminatedUnion("source", [
-				slackEvidence,
+				slackEvidence.extend({ message: discoveryMessage.optional() }),
 				jiraEvidence.extend({ issue: discoveryIssue.optional() }),
 				githubEvidence.extend({ item: discoveryGithubItem.optional() }),
 			]),
 		)
 		.min(1)
 		.max(MAX_EVIDENCE),
-	message: discoveryMessage.optional(),
 });
 export type DiscoverySuggestion = z.infer<typeof discoverySuggestion>;
+/** A prior task whose work a run found done. */
+export const discoveryFinished = z.object({
+	id: z.string(),
+	/** What finished it. A missing reason never keeps finished work open. */
+	reason: z.string().trim().min(1).max(200).catch("The work is done"),
+});
+export type DiscoveryFinished = z.infer<typeof discoveryFinished>;
 export const discoveryOutcome = sourceInput.extend({
 	status: z.enum(["complete", "failed", "reconnect"]),
 	label: z.string().optional(),
@@ -124,8 +130,8 @@ const request = z.object({
 		.min(1)
 		.max(discoverySource.options.length),
 	instructions: z.string().max(8000),
-	prior: z.array(discoveryProposal).max(10),
-	/** What the person already started, put off or archived, so it isn't suggested again. */
+	prior: z.array(discoveryProposal.extend({ id: z.string() })).max(10),
+	/** What was already started, put off or done, so it isn't suggested again. */
 	handled: z
 		.array(sourceInput.extend({ url: z.string().max(512) }))
 		.max(200)
@@ -153,6 +159,8 @@ export const Discovery = defineDomainObject({
 				outcomes: z.array(discoveryOutcome),
 				/** Links of prior tasks this run never reread, so leaving them out says nothing. */
 				unchecked: z.array(z.string()).default([]),
+				/** Prior tasks this run reread and found done, not merely left out. */
+				finished: z.array(discoveryFinished).default([]),
 			}),
 		),
 		cancel: method(z.object({ id: z.string() }), z.undefined()),

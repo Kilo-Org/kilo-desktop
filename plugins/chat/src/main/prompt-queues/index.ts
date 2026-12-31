@@ -7,6 +7,7 @@ import {
 import { Chats, type ChatStatus } from "@kilo-desktop/plugin-core/contracts";
 
 import { CHAT_PLUGIN_ID, PromptQueues, type ChatQueue, type QueuedPrompt } from "../../contracts";
+import { promptInput } from "../../shared/prompt-input";
 import { ChatPromptQueue } from "./chat-prompt-queue";
 
 type ChatsHandle = DomainObjectHandle<typeof Chats>;
@@ -71,15 +72,7 @@ export function activatePromptQueues(sdk: PluginSdk): void {
 
 		async function send(chatId: string, prompt: QueuedPrompt): Promise<void> {
 			if (!chats) throw new Error("Kilo chats aren't available.");
-			const { textParts, attachmentParts, agent, model, variant, system, command } = prompt;
-			await chats.methods.prompt({
-				chatId,
-				parts: [...textParts, ...attachmentParts],
-				...(agent ? { agent } : {}),
-				...(model ? { model: { ...model, ...(variant ? { variant } : {}) } } : {}),
-				...(system ? { system } : {}),
-				...(command ? { command } : {}),
-			});
+			await chats.methods.prompt(promptInput(chatId, prompt));
 		}
 
 		/** Runs `action` on a chat's queue for kilo.chat, creating the queue when `create`. */

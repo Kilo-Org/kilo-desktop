@@ -121,7 +121,7 @@ export function BoardCard({
 							<Status workSession={session} />
 						</span>
 						<span className="ml-auto flex shrink-0 items-center gap-2 tabular-nums">
-							<span className="pointer-events-auto flex items-center gap-1 empty:hidden">
+							<span className="pointer-events-auto flex items-center gap-1 pl-3 empty:hidden">
 								<Decorations workSession={session} slot="row" interactive />
 							</span>
 							<RelativeTime timestamp={session.updatedAt} />

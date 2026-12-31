@@ -5,41 +5,55 @@ import { KernelOs } from "@kilo-desktop/kernel";
 import { useDomainObject } from "@kilo-desktop/kernel/web";
 import { Button } from "@kilo-desktop/ui/components/button";
 
-function describe(url: string) {
-	const last = url.split("/").at(-1);
-	if (url.includes("/browse/")) return { id: "issue", label: `Open ${last}` };
-	if (url.startsWith("https://github.com/")) return { id: "github", label: `Open #${last}` };
-	return { id: "thread", label: "Open thread" };
-}
+import type { Source } from "../contracts";
+import { sourceNames } from "./Sources";
+
+const ids = { slack: "thread", jira: "issue", github: "github" };
 
 /** Opens the original Slack thread, Jira issue or GitHub item. */
-export function SourceLink({ url }: { readonly url: string }) {
+export function SourceLink({
+	url,
+	source,
+	detail,
+}: {
+	readonly url: string;
+	readonly source: Source;
+	readonly detail?: string;
+}) {
 	const os = useDomainObject(KernelOs);
-	const { id, label } = describe(url);
 	const [failed, setFailed] = useState(false);
 	const open = async () => {
 		setFailed(false);
 		const opened = await os?.methods.openExternal({ url }).catch(() => false);
 		if (!opened) setFailed(true);
 	};
+	const action = `Open in ${sourceNames[source]}`;
 	return (
-		<div className="flex min-w-0 flex-col items-start gap-1">
+		<>
 			<Button
-				size="sm"
-				variant="outline"
-				className="max-w-full"
-				data-qa-id={`activity-open-${id}`}
+				variant="ghost"
+				size="xs"
+				className={
+					detail ? "hover:text-info hover:bg-foreground/8 tabular-nums" : "text-info -ml-2"
+				}
+				aria-label={detail ? `${action}: ${detail}` : undefined}
+				title={detail ? action : undefined}
+				data-qa-id={`activity-open-${ids[source]}`}
 				disabled={!os}
 				onClick={() => void open()}
 			>
-				<span className="truncate">{label}</span>
-				<ArrowUpRightIcon data-icon="inline-end" aria-hidden />
+				{detail ?? action}
+				<ArrowUpRightIcon
+					data-icon="inline-end"
+					aria-hidden
+					className={detail && "text-muted-foreground"}
+				/>
 			</Button>
 			{failed && (
-				<p role="alert" className="text-destructive px-2 text-xs">
+				<p role="alert" className="text-destructive text-xs">
 					Could not open the link. Try again.
 				</p>
 			)}
-		</div>
+		</>
 	);
 }

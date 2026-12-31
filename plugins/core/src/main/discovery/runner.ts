@@ -17,6 +17,7 @@ import {
 } from "../agent/tool-gateway/catalog-view";
 import { KILO_CALLER_CONTEXT_KEY } from "../agent/tool-gateway/kilo-caller-context-plugin";
 import { KiloToolEndpoint } from "../agent/tool-gateway/kilo-tool-endpoint";
+import { InvalidArguments } from "./arguments";
 
 export interface DiscoveryTool {
 	readonly name: string;
@@ -79,8 +80,13 @@ function discoveryView(
 			}
 			try {
 				return { content: [{ type: "text", text: await execute(parsed.data.args) }] };
-			} catch {
-				return { isError: true, content: [{ type: "text", text: "Discovery operation failed." }] };
+			} catch (error) {
+				// Other failures can carry a provider's own words, so the agent only learns that it failed.
+				const text =
+					error instanceof InvalidArguments
+						? `${error.message}. Nothing was sent. Correct this and call the operation again.`
+						: "Discovery operation failed.";
+				return { isError: true, content: [{ type: "text", text }] };
 			}
 		},
 	};

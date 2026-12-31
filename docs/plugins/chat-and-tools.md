@@ -198,6 +198,38 @@ sdk.extensions.implement(ComposerMention, "todos", {
 with the message. The trigger is one character other than `/` (slash
 commands).
 
+### Attached cards (`kilo.chat/attachment-card`)
+
+`startChat({ text, cards })` attaches your own things to a new chat's composer
+as cards instead of writing them into its text. The contribution says how a
+kind of card looks:
+
+```jsonc
+"kilo.chat/attachment-card": [{ "id": "ticket", "title": "Ticket" }]
+```
+
+```ts
+sdk.extensions.implement(AttachmentCard, "ticket", { icon: TicketIcon, Details: TicketDetails });
+
+await composer.methods.startChat({
+	text: "",
+	cards: [
+		{
+			kind: "acme.tools/ticket",
+			title: "Fix the export menu",
+			text: "Help me with this ticket: …", // what the agent gets
+			data: { status: "Open" }, // JSON for `Details`
+		},
+	],
+});
+```
+
+kilo.chat draws the frame, the title and Remove, and opening the card shows
+`text`. `Details` is drawn inside a button, so it can't hold links or buttons.
+A card is a snapshot kept with the draft and the sent message: `Details` must
+check `data`, which an older version of your plugin may have written. Without
+the contribution, the card still shows its title and text.
+
 ### Slash commands (`kilo.chat/client-slash-command`)
 
 The `/` menu lists the Kilo server's commands for the chat's folder (its
@@ -250,12 +282,18 @@ A prompt template (text the agent runs, with `$ARGUMENTS`) is not a client
 command: contribute it to `kilo.core/agent-extension` (`type: "command"`) so
 the server lists and runs it.
 
+With `send: true` the message is sent at once instead, in a work session the
+window doesn't open: the chat uses the remembered model and is named after its
+first card. `startChat` resolves once Kilo has the message; if that fails it
+rejects and leaves no work session. Use it only when the person chose to send,
+and say in a card's text which words are someone else's.
+
 ### Driving the composer
 
 The per-window `kilo.chat/composer` domain object has `focus` and `insert`
 (append text to a work session's composer, e.g. "Fix in chat"; both open
 the work session's Agent pane if it isn't shown, and default to the
-window's open work session) and `startChat({ text, workspaceId, files })` (a
+window's open work session) and `startChat({ text, workspaceId, files, cards, send })` (a
 new work session with an Agent pane, and the text and any files unsent in its
 composer, as the New Session page does). kilo.chat may be absent — hide such actions when
 `sdk.domainObjects.get(Composer)` is null. Unsent text lives in

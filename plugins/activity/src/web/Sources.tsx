@@ -33,9 +33,9 @@ export const time = new Intl.DateTimeFormat(undefined, {
 });
 
 /** Slack's permalink encodes the message timestamp in microseconds. */
-export function sentAt(url: string) {
+export function slackTimestamp(url: string) {
 	const timestamp = url.match(/\/p(\d{13})\d{3}$/)?.[1];
-	return timestamp && time.format(Number(timestamp));
+	return timestamp ? Number(timestamp) : undefined;
 }
 
 const marks: Record<Source, ReactNode> = {

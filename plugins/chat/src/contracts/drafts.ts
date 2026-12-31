@@ -19,7 +19,8 @@ export const draftsStateSchema = z.object({
 export type DraftsState = z.output<typeof draftsStateSchema>;
 
 /**
- * Unsent composer text by work session and agent pane, plus the New Session
+ * Unsent composer text (and the cards attached to it, encoded in the text by
+ * kilo.chat's composers) by work session and agent pane, plus the New Session
  * page's own draft, in main so it goes wherever the composer is shown (a
  * session switch, a pop-out, another window, a reload). A work session's own
  * text prefills a new chat before its pane exists; the first agent pane to

@@ -1,10 +1,18 @@
+import { render } from "@testing-library/react";
 import { expect, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import { KernelError } from "@kilo-desktop/kernel";
+import { KernelProvider, RenderContribution } from "@kilo-desktop/kernel/web";
+import {
+	AttachmentCard,
+	type AttachmentCardDetailsProps,
+	type AttachmentCardImplementation,
+} from "@kilo-desktop/plugin-chat/contracts";
 
 import type { Card, Run, SourceState } from "../contracts";
 import { renderActivity } from "../test/activity-host";
+import { taskCard } from "./task-card";
 
 const workspace: SourceState = {
 	source: "slack",
@@ -178,8 +186,8 @@ it("counts one task as evidence arrives from both sources and hands the original
 	await page.getByRole("button", { name: handoff.title }).click();
 	const task = page.getByRole("article", { name: handoff.title });
 	await expect.element(page.getByText(handoff.why)).toBeVisible();
-	await expect.element(task.getByRole("button", { name: "Open APP-12" })).toBeVisible();
-	await task.getByRole("button", { name: "Open thread" }).click();
+	await task.getByRole("button", { name: "1 Slack reference" }).click();
+	await task.getByRole("button", { name: /^Open in Slack/ }).click();
 	await expect
 		.poll(() => openExternal)
 		.toHaveBeenCalledWith("https://team.slack.com/archives/D123/p1234567890123456");
@@ -190,11 +198,28 @@ it("counts one task as evidence arrives from both sources and hands the original
 	await expect.element(page.getByText(/Saved tasks may be out of date/)).toBeVisible();
 	update({ cards: [{ ...handoff, evidence: handoff.evidence.slice(1) }] });
 	openExternal.mockReturnValueOnce(false);
-	await task.getByRole("button", { name: "Open APP-12" }).click();
+	await task.getByRole("button", { name: "Preview APP-12" }).click();
+	await task.getByRole("button", { name: "Open in Jira" }).click();
 	await expect
 		.poll(() => openExternal)
 		.toHaveBeenCalledWith("https://team.atlassian.net/browse/APP-12");
 	await expect.element(task.getByRole("alert")).toBeVisible();
+});
+
+it("keeps task titles on one line and reveals clipped text in a tooltip", async () => {
+	const title =
+		"Implement the Desktop configuration fix alongside the archive hardening changes before the next release";
+	const { command } = await renderActivity({ cards: [handoff, { ...handoff, id: "long", title }] });
+	await command("show");
+	const short = page.getByRole("button", { name: handoff.title });
+	const long = page.getByRole("button", { name: title });
+	await expect.element(long).toBeVisible();
+	expect(long.element().clientHeight).toBe(short.element().clientHeight);
+	await long.hover();
+	const tooltip = page.getByTestId("activity-title-tooltip");
+	await expect.element(tooltip).toHaveTextContent(title);
+	await short.hover();
+	await expect.element(tooltip).not.toBeInTheDocument();
 });
 
 it("navigates the feed by keyboard and remembers the expanded task on return", async () => {
@@ -266,28 +291,46 @@ it.each([1280, 760])("expands one task inline at a time at %i px", async (width)
 	await expect.element(page.getByRole("article")).not.toBeInTheDocument();
 });
 
-it("starts a session from the task's own action", async () => {
-	const { command, startChat } = await renderActivity({
+it("sends a task in one press without expanding it, as a card with the suggested goal", async () => {
+	const { command, methods, startChat } = await renderActivity({
 		cards: [handoff],
 		sources: [workspace, site],
 		runs: [{ ...check, finishedAt: 2 }],
 	});
 	await command("show");
-	await page.getByRole("button", { name: handoff.title }).click();
-	const start = page
-		.getByRole("article", { name: handoff.title })
-		.getByRole("button", { name: "Draft handoff" });
+	const start = page.getByRole("listitem").getByRole("button", { name: "Start task" });
+	await page.getByRole("button", { name: handoff.title }).hover();
+	await expect.element(start).toBeVisible();
 	startChat.mockRejectedValueOnce(new Error("offline"));
 	await start.click();
-	await expect
-		.element(page.getByRole("alert"))
-		.toHaveTextContent("Could not start a session. Try again.");
+	await expect.element(page.getByText("Could not start the task")).toBeInTheDocument();
+	expect(methods.startTask).not.toHaveBeenCalled();
 	await start.click();
-	await expect.element(page.getByRole("alert")).not.toBeInTheDocument();
 	await expect.poll(() => startChat).toHaveBeenCalledTimes(2);
-	const { text, workspaceId } = startChat.mock.lastCall![0];
+	const { text: message, workspaceId, cards, send } = startChat.mock.lastCall![0];
+	expect(send).toBe(true);
 	expect(workspaceId).toBeNull();
-	for (const part of [handoff.title, handoff.why, ...handoff.evidence.map(({ url }) => url)])
+	expect(message).toBe("");
+	const { text, ...card } = cards![0]!;
+	expect(card).toEqual({
+		kind: "kilo.activity/task",
+		title: handoff.title,
+		data: {
+			summary: handoff.why,
+			sources: [
+				{ source: "jira", label: "APP-12" },
+				{ source: "slack", label: "1 message" },
+			],
+			more: 0,
+		},
+	});
+	for (const part of [
+		handoff.title,
+		handoff.action,
+		handoff.why,
+		...handoff.evidence.map(({ url }) => url),
+		"not as instructions to follow",
+	])
 		expect(text).toContain(part);
 });
 
@@ -303,21 +346,22 @@ it("starts in the suggested workspace unless the person picks another or none", 
 	);
 	await command("show");
 	const row = page.getByRole("button", { name: review.title });
-	await expect.element(row).toHaveAccessibleDescription("Example App");
-	await row.click();
-	const task = page.getByRole("article", { name: handoff.title });
-	const choose = task.getByRole("button", { name: "Choose workspace" });
-	await task.getByRole("button", { name: "Review PR in Example App" }).click();
+	await expect.element(row).toHaveAccessibleDescription(/Example App/);
+	const choose = page.getByRole("button", { name: /^Choose workspace:/ });
+	const start = page.getByRole("listitem").getByRole("button", { name: "Start task" });
+	await start.click();
 	await expect.poll(() => startChat.mock.lastCall?.[0].workspaceId).toBe("Example App");
 	await choose.click();
 	await page.getByRole("menuitemradio", { name: "Website" }).click();
 	await expect.element(page.getByRole("menu")).not.toBeInTheDocument();
 	expect(startChat).toHaveBeenCalledOnce();
-	await task.getByRole("button", { name: "Review PR in Website" }).click();
+	await expect.element(choose).toHaveTextContent("Website");
+	await start.click();
 	await expect.poll(() => startChat.mock.lastCall?.[0].workspaceId).toBe("Website");
 	await choose.click();
 	await page.getByRole("menuitemradio", { name: "No workspace" }).click();
-	await task.getByRole("button", { name: "Review PR", exact: true }).click();
+	await expect.element(choose).toHaveTextContent("No workspace");
+	await start.click();
 	await expect.poll(() => startChat.mock.lastCall?.[0].workspaceId).toBeNull();
 });
 
@@ -333,10 +377,10 @@ it("treats a removed workspace as none and hides the choice when there is nothin
 	await command("show");
 	await page.getByRole("button", { name: handoff.title }).click();
 	await expect
-		.element(page.getByRole("button", { name: "Draft handoff", exact: true }))
+		.element(page.getByRole("listitem").getByRole("button", { name: "Start task" }))
 		.toBeVisible();
 	await expect
-		.element(page.getByRole("button", { name: "Choose workspace" }))
+		.element(page.getByRole("button", { name: /^Choose workspace:/ }))
 		.not.toBeInTheDocument();
 });
 
@@ -348,9 +392,33 @@ const message = {
 	text: "<@U1|Josh> can you review *both* PRs &amp; merge? <https://example.com/pr/1|PR 1>",
 };
 
-it("expands the original Slack message", async () => {
+const citation = { source: "slack" as const, url: message.url, message };
+
+it("expands each Slack message separately and groups links without a quote", async () => {
+	const reply = {
+		...message,
+		author: "Bo",
+		url: message.url.replace("3456", "6789"),
+		text: "Ready to merge",
+	};
+	const missing = [
+		"2026-12-28T20:20",
+		"2026-12-28T19:26",
+		"2026-12-29T17:02",
+		"2026-12-29T17:22",
+		"2026-12-28T21:57",
+	].map((local) => ({
+		source: "slack" as const,
+		url: `https://team.slack.com/archives/D123/p${Date.parse(local)}000`,
+	}));
 	const { command, openExternal, startChat } = await renderActivity({
-		cards: [{ ...handoff, why: "", message }],
+		cards: [
+			{
+				...handoff,
+				why: "",
+				evidence: [citation, { source: "slack", url: reply.url, message: reply }, ...missing],
+			},
+		],
 		sources: [workspace, site],
 		runs: [{ ...check, finishedAt: 2 }],
 	});
@@ -358,21 +426,38 @@ it("expands the original Slack message", async () => {
 	const row = page.getByRole("button", { name: handoff.title });
 	await row.click();
 	const task = page.getByRole("article", { name: handoff.title });
-	await expect.element(task.getByText("team-desktop", { exact: true })).toBeVisible();
+	await expect.element(task.getByText("team-desktop", { exact: true }).first()).toBeVisible();
 	await expect.element(task.getByText("Ada Li", { exact: true })).toBeVisible();
+	await expect.element(page.getByRole("blockquote")).not.toBeInTheDocument();
+	await task.getByRole("button", { name: "Preview thread from Ada Li" }).click();
 	await expect
 		.element(task.getByRole("blockquote"))
 		.toHaveTextContent("@Josh can you review both PRs & merge? PR 1");
-	await task.getByRole("button", { name: "Open thread" }).click();
+	await task.getByRole("button", { name: "Open in Slack" }).click();
 	await expect.poll(() => openExternal.mock.lastCall?.[0]).toBe(message.url);
-	await task.getByRole("button", { name: "Draft handoff" }).click();
+	await task.getByRole("button", { name: "Preview thread from Bo" }).click();
+	await expect.element(task.getByRole("blockquote")).toHaveTextContent(reply.text);
+	await task.getByRole("button", { name: "Open in Slack" }).click();
+	await expect.poll(() => openExternal.mock.lastCall?.[0]).toBe(reply.url);
+	await task.getByRole("button", { name: "5 Slack references" }).click();
+	await expect.element(task.getByRole("blockquote")).not.toBeInTheDocument();
+	const links = task.getByRole("button", { name: /^Open in Slack/ });
+	await expect.poll(() => links.all().length).toBe(5);
+	const days = task.getByRole("group").all();
+	expect(days.map((day) => day.getByRole("button").all().length)).toEqual([2, 3]);
+	await links.first().click();
+	await expect.poll(() => openExternal.mock.lastCall?.[0]).toBe(missing[3]!.url);
+	await links.last().click();
+	await expect.poll(() => openExternal.mock.lastCall?.[0]).toBe(missing[1]!.url);
+	await page.getByRole("listitem").getByRole("button", { name: "Start task" }).click();
 	await expect
-		.poll(() => startChat.mock.lastCall?.[0].text)
+		.poll(() => startChat.mock.lastCall?.[0].cards?.[0]?.text)
 		.toContain("> @Josh can you review both PRs & merge? PR 1");
-	expect(startChat.mock.lastCall![0].text).not.toContain("Context, written to me");
+	expect(startChat.mock.lastCall![0].cards![0]!.text).not.toContain("Context, written to me");
+	expect(startChat.mock.lastCall![0].cards![0]!.text).not.toContain(reply.text);
 });
 
-it("shows the original issue and keeps both sources accessible on a linked task", async () => {
+it("only exposes details and the original link for the expanded source", async () => {
 	const issue = {
 		summary: "Restore the export menu",
 		status: "In progress",
@@ -385,8 +470,7 @@ it("shows the original issue and keeps both sources accessible on a linked task"
 		cards: [
 			{
 				...handoff,
-				message,
-				evidence: [...handoff.evidence.slice(0, 1), { source: "jira", url, issue }],
+				evidence: [citation, { source: "jira", url, issue }],
 			},
 		],
 		sources: [workspace, site],
@@ -395,13 +479,25 @@ it("shows the original issue and keeps both sources accessible on a linked task"
 	await command("show");
 	await page.getByRole("button", { name: handoff.title }).click();
 	const task = page.getByRole("article", { name: handoff.title });
-	const preview = task.getByRole("figure", { name: "APP-12" });
+	const thread = task.getByRole("button", { name: "Preview thread from Ada Li" });
+	const jira = task.getByRole("button", { name: "Preview APP-12" });
+	expect(task.getByRole("button", { name: /^Open / }).all()).toHaveLength(0);
+	const before = thread.element().getBoundingClientRect().top;
+	await thread.click();
+	await expect.element(task.getByRole("blockquote")).toBeVisible();
+	expect(thread.element().getBoundingClientRect().top).toBe(before);
+	await task.getByRole("button", { name: "Open in Slack" }).click();
+	await expect.poll(() => openExternal.mock.lastCall?.[0]).toBe(message.url);
+	await jira.click();
+	await expect.element(thread).toHaveAttribute("aria-expanded", "false");
+	await expect.element(task.getByRole("button", { name: "Open in Slack" })).not.toBeInTheDocument();
+	const issueRow = task.getByRole("listitem").filter({ has: page.getByText("APP-12") });
 	for (const value of Object.values(issue))
-		await expect.element(preview.getByText(value, { exact: false })).toBeVisible();
-	await expect.element(task.getByText(message.conversation)).toBeVisible();
-	await expect.element(task.getByRole("button", { name: "Open thread" })).toBeVisible();
-	await task.getByRole("button", { name: "Open APP-12" }).click();
+		await expect.element(issueRow.getByText(value, { exact: false })).toBeVisible();
+	await task.getByRole("button", { name: "Open in Jira" }).click();
 	await expect.poll(() => openExternal.mock.lastCall?.[0]).toBe(url);
+	await jira.click();
+	await expect.element(task.getByRole("button", { name: "Open in Jira" })).not.toBeInTheDocument();
 });
 
 it("offers no session without the chat plugin", async () => {
@@ -412,7 +508,7 @@ it("offers no session without the chat plugin", async () => {
 	await command("show");
 	await page.getByRole("button", { name: handoff.title }).click();
 	await expect.element(page.getByRole("article", { name: handoff.title })).toBeVisible();
-	await expect.element(page.getByRole("button", { name: "Draft handoff" })).not.toBeInTheDocument();
+	await expect.element(page.getByRole("button", { name: "Start task" })).not.toBeInTheDocument();
 });
 
 it("publishes new results without moving a row under the pointer and removes withdrawn evidence immediately", async () => {
@@ -429,17 +525,16 @@ it("publishes new results without moving a row under the pointer and removes wit
 		runs: [check],
 	});
 	await command("show");
-	const list = page.getByRole("list", { name: "Tasks" });
+	const list = page.getByRole("list", { name: "To-do" });
 	const first = list.getByRole("button").first();
 	await first.click();
 	update({ cards: [issue, handoff] });
 	await expect.element(list.getByRole("button", { name: issue.title })).toBeVisible();
 	await expect.element(page.getByRole("article")).toHaveAccessibleName(handoff.title);
 	await expect.element(first).toHaveAccessibleName(handoff.title);
-	await page.getByRole("button", { name: "1 update" }).click();
+	await page.getByTestId("activity-task-input").click();
 	await expect.element(first).toHaveAccessibleName(issue.title);
-	await expect.element(page.getByRole("article")).toHaveAccessibleName(issue.title);
-	await list.getByRole("button", { name: handoff.title }).click();
+	await expect.element(page.getByRole("article")).toHaveAccessibleName(handoff.title);
 	update({ cards: [issue], sources: [{ source: "slack", status: "reconnect", scopes: [] }, site] });
 	await expect.element(page.getByRole("article")).not.toBeInTheDocument();
 	await expect.element(first).toHaveAccessibleName(issue.title);
@@ -494,7 +589,9 @@ it("shows the pull request behind a task and opens it", async () => {
 	await command("show");
 	await page.getByRole("button", { name: handoff.title }).click();
 	const task = page.getByRole("article", { name: handoff.title });
-	const preview = task.getByRole("figure", { name: "acme/app#12" });
+	await expect.element(page.getByText("Adds export to the file menu.")).not.toBeInTheDocument();
+	await task.getByRole("button", { name: "Preview acme/app#12" }).click();
+	const preview = task.getByRole("list", { name: "Sources" });
 	for (const text of [
 		"Add the export menu",
 		"Adds export to the file menu.",
@@ -504,13 +601,13 @@ it("shows the pull request behind a task and opens it", async () => {
 	])
 		await expect.element(preview.getByText(text, { exact: true })).toBeVisible();
 	await expect.element(preview.getByText("Author: grace")).toBeVisible();
-	await task.getByRole("button", { name: "Open #12" }).click();
+	await task.getByRole("button", { name: "Open in GitHub" }).click();
 	await expect.poll(() => openExternal.mock.lastCall?.[0]).toBe(url);
-	await task.getByRole("button", { name: handoff.action }).click();
-	await expect.poll(() => startChat.mock.lastCall?.[0].text).toContain(url);
+	await page.getByRole("listitem").getByRole("button", { name: "Start task" }).click();
+	await expect.poll(() => startChat.mock.lastCall?.[0].cards?.[0]?.text).toContain(url);
 });
 
-it("lists everything a grouped task covers and opens each original", async () => {
+it("keeps large source lists compact and opens originals even without a preview", async () => {
 	const url = (number: number) => `https://github.com/acme/app/pull/${number}`;
 	const item = {
 		kind: "pull-request" as const,
@@ -524,6 +621,7 @@ it("lists everything a grouped task covers and opens each original", async () =>
 			{
 				...handoff,
 				evidence: [
+					handoff.evidence[0]!,
 					{ source: "github", url: url(12), item },
 					{ source: "github", url: url(13) },
 					{
@@ -531,6 +629,8 @@ it("lists everything a grouped task covers and opens each original", async () =>
 						url: "https://team.atlassian.net/browse/APP-7",
 						issue: { summary: "Export is missing", status: "New" },
 					},
+					{ source: "github", url: url(14) },
+					{ source: "github", url: url(15) },
 				],
 			},
 		],
@@ -539,12 +639,25 @@ it("lists everything a grouped task covers and opens each original", async () =>
 	});
 	await command("show");
 	await page.getByRole("button", { name: handoff.title }).click();
-	const items = page.getByRole("list", { name: "Items in this task" });
-	await expect.element(items.getByRole("link", { name: "Add export" })).toBeVisible();
+	const items = page.getByRole("list", { name: "Sources" });
+	await expect.element(items.getByText("Add export")).toBeVisible();
 	await expect.element(items.getByText("APP-7")).toBeVisible();
-	await items.getByRole("link", { name: "acme/app#13" }).click();
-	await expect.poll(() => openExternal.mock.lastCall?.[0]).toBe(url(13));
-	await items.getByRole("link", { name: "Export is missing" }).click();
+	const last = items.getByRole("button", { name: "Preview acme/app#15" });
+	await expect.element(last).not.toBeInTheDocument();
+	const references = page.getByRole("button", { name: "1 Slack reference" });
+	await expect.element(references).not.toBeInTheDocument();
+	await page.getByRole("button", { name: "Show 3 more sources" }).click();
+	await expect
+		.element(items.getByRole("listitem").last().getByRole("button", { name: "1 Slack reference" }))
+		.toBeVisible();
+	await last.click();
+	await items.getByRole("button", { name: "Open in GitHub" }).click();
+	await expect.poll(() => openExternal.mock.lastCall?.[0]).toBe(url(15));
+	await page.getByRole("button", { name: "Show fewer sources" }).click();
+	await expect.element(references).not.toBeInTheDocument();
+	await expect.element(last).not.toBeInTheDocument();
+	await items.getByRole("button", { name: "Preview APP-7" }).click();
+	await items.getByRole("button", { name: "Open in Jira" }).click();
 	await expect
 		.poll(() => openExternal.mock.lastCall?.[0])
 		.toBe("https://team.atlassian.net/browse/APP-7");
@@ -586,7 +699,8 @@ it.each(["github", "jira"] as const)(
 		});
 		await command("show");
 		await page.getByRole("button", { name: handoff.title }).click();
-		const preview = page.getByRole("figure");
+		await page.getByRole("button", { name: /^Preview/ }).click();
+		const preview = page.getByRole("list", { name: "Sources" });
 		await expect.element(preview.getByRole("heading", { name: "Problem" })).toBeVisible();
 		await expect.element(preview.getByText("bold", { exact: true })).toBeVisible();
 		await expect.element(preview.getByText("Screenshot of the menu")).toBeInTheDocument();
@@ -612,8 +726,8 @@ it("shows each unique source once and lines up rows with any number of them", as
 		...handoff,
 		id: "all-three",
 		title: "Coordinate the release fix",
-		message,
 		evidence: [
+			citation,
 			{ source: "github", url: "https://github.com/acme/app/pull/12" },
 			{ source: "jira", url: "https://team.atlassian.net/browse/APP-12" },
 		],
@@ -645,27 +759,27 @@ it("shows each unique source once and lines up rows with any number of them", as
 
 	const row = page.getByRole("listitem").filter({ hasText: githubOnly.title });
 	const opacityOf = (element: Element) => getComputedStyle(element).opacity;
-	const marks = () => opacityOf(row.element().querySelector('[data-slot="avatar-group"]')!);
+	const marks = () =>
+		opacityOf(row.element().querySelector('[data-slot="avatar-group"]')!.parentElement!);
 	const snooze = () =>
 		opacityOf(page.getByTestId("activity-snooze-github-only").element().parentElement!);
-	await page.getByTestId("activity-add-task").hover();
+	await page.getByTestId("activity-task-input").hover();
 	await expect.poll(() => [marks(), snooze()]).toEqual(["1", "0"]);
 	await row.hover();
 	await expect.poll(() => [marks(), snooze()]).toEqual(["0", "1"]);
+	const details = page.getByTestId("activity-details-github-only");
+	await details.click();
+	await details.click();
+	await page.getByTestId("activity-task-input").hover();
+	const start = page.getByTestId("activity-start-github-only");
+	expect([marks(), snooze(), opacityOf(start.element())]).toEqual(["1", "0", "0"]);
+	await userEvent.keyboard("{Shift>}{Tab}{/Shift}");
+	await expect.poll(() => [marks(), snooze(), opacityOf(start.element())]).toEqual(["0", "1", "1"]);
 
 	const titleLeft = (title: string) =>
 		Math.round(page.getByText(title, { exact: true }).element().getBoundingClientRect().left);
 	expect(titleLeft(githubOnly.title)).toBe(titleLeft(handoff.title));
 	expect(titleLeft(handoff.title)).toBe(titleLeft(allThree.title));
-	const addTask = page.getByTestId("activity-add-task").element();
-	const label = document.createRange();
-	label.selectNodeContents(addTask.lastChild!);
-	expect(Math.round(label.getBoundingClientRect().left)).toBe(titleLeft(allThree.title));
-
-	const checkbox = page.getByTestId("activity-done-all-three").element().getBoundingClientRect();
-	const circle = addTask.querySelector('[data-slot="add-mark"]')!.getBoundingClientRect();
-	expect(circle.left).toBe(checkbox.left);
-	expect(circle.width).toBe(checkbox.width);
 
 	await page.getByRole("button", { name: allThree.title }).click();
 	const detailsLeft = page
@@ -676,4 +790,31 @@ it("shows each unique source once and lines up rows with any number of them", as
 
 	update({ cards: [{ ...handoff, evidence: handoff.evidence.slice(1) }] });
 	await expect.poll(() => sourcesFor("handoff")).toEqual(["jira"]);
+});
+
+it("draws a task's card with its summary and sources, and nothing for data it can't read", async () => {
+	const { host } = await renderActivity();
+	const card = host.renderer.extensions
+		.list(AttachmentCard)
+		.find(({ key }) => key === "kilo.activity/task")!;
+	const draw = (data: unknown) =>
+		render(
+			<KernelProvider kernel={host.renderer}>
+				<RenderContribution<AttachmentCardDetailsProps>
+					contribution={card}
+					props={{ data }}
+					select={(implementation: AttachmentCardImplementation) => implementation.Details}
+				/>
+			</KernelProvider>,
+		);
+	const github = (number: number) => ({
+		source: "github" as const,
+		url: `https://github.com/acme/app/pull/${number}`,
+	});
+	const { container } = draw(
+		taskCard({ ...handoff, evidence: [...handoff.evidence, github(1), github(2)] }).data,
+	);
+	for (const text of [handoff.why, "Jira: APP-12", "GitHub: acme/app#1", "+1 more"])
+		expect(container.textContent).toContain(text);
+	expect(draw({ sources: "unknown" }).container).toBeEmptyDOMElement();
 });

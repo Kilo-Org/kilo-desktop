@@ -30,7 +30,11 @@ const proposal = {
 };
 const outcomes = [{ source: "jira", status: "complete" }];
 
-function setup(run: DiscoveryRunner, source: DiscoverySource = "jira", link = issue) {
+function setup(
+	run: DiscoveryRunner,
+	source: DiscoverySource = "jira",
+	link: string | string[] = issue,
+) {
 	const execute = vi.fn(async () => "result");
 	const preview = vi.fn<(url: string) => DiscoveryIssue | undefined>();
 	const quote = vi.fn<(url: string) => Promise<DiscoveryMessage | undefined>>(
@@ -47,7 +51,7 @@ function setup(run: DiscoveryRunner, source: DiscoverySource = "jira", link = is
 		],
 		checked: () => execute.mock.calls.length > 0,
 		revoked: () => false,
-		hasEvidence: (url: string) => url === link,
+		hasEvidence: (url: string) => (Array.isArray(link) ? link.includes(url) : url === link),
 		hasCrossLink: () => false,
 		linkedIssue: () => undefined,
 		issue: preview,
@@ -99,6 +103,7 @@ it("does not contact a provider when the Kilo agent is unavailable", async () =>
 it("excludes previous private work before the model sees a reduced grant", async () => {
 	const privateCard = {
 		...proposal,
+		id: "private",
 		evidence: [
 			{ source: "slack" as const, url: "https://team.slack.com/archives/D12/p1234567890123456" },
 		],
@@ -215,7 +220,12 @@ it("does not accept unsupported citations or a quiet report without a substantiv
 			outcomes,
 		};
 	});
-	const failed = { outcomes: [{ source: "jira", status: "failed" }], proposals: [], unchecked: [] };
+	const failed = {
+		outcomes: [{ source: "jira", status: "failed" }],
+		proposals: [],
+		unchecked: [],
+		finished: [],
+	};
 	await expect(quiet.check()).resolves.toEqual(failed);
 	await expect(fabricated.check()).resolves.toEqual(failed);
 });
@@ -230,7 +240,12 @@ it("refuses reads past the limit, even concurrent ones, but keeps what the agent
 			.execute({ proposals: [proposal] });
 		return { proposals: [proposal], outcomes };
 	});
-	await expect(check()).resolves.toEqual({ proposals: [proposal], outcomes, unchecked: [] });
+	await expect(check()).resolves.toEqual({
+		proposals: [proposal],
+		outcomes,
+		unchecked: [],
+		finished: [],
+	});
 	expect(execute).toHaveBeenCalledTimes(24);
 	expect(publish).toHaveBeenCalledTimes(1);
 });
@@ -247,6 +262,7 @@ it.each([undefined, "Review ".repeat(10)])(
 			proposals: [{ ...proposal, action: "Start session" }],
 			outcomes,
 			unchecked: [],
+			finished: [],
 		});
 	},
 );
@@ -311,7 +327,7 @@ it.each([
 	expect(publish.mock.calls[0]?.[0].evidence[0].url).toBe(link);
 });
 
-it("attaches the provider's own message, never one the agent wrote", async () => {
+it("attaches each verified Slack quote to its own link, never one the agent wrote", async () => {
 	const url = "https://team.slack.com/archives/C123/p1792000000000100";
 	const message = {
 		url,
@@ -320,10 +336,16 @@ it("attaches the provider's own message, never one the agent wrote", async () =>
 		author: "Ada",
 		text: "Please review",
 	};
+	const reply = { ...message, url: url.replace("0100", "0300"), author: "Bo", text: "Approved" };
+	const missing = url.replace("0100", "0200");
 	const slack = {
 		...proposal,
 		why: "",
-		evidence: [{ source: "slack", url }],
+		evidence: [url, missing, reply.url].map((url) => ({
+			source: "slack",
+			url,
+			message: { ...message, text: "Invented" },
+		})),
 		message: { ...message, text: "Invented" },
 	};
 	const { check, publish, quote } = setup(
@@ -334,13 +356,21 @@ it("attaches the provider's own message, never one the agent wrote", async () =>
 			return { proposals: [slack], outcomes: [{ source: "slack", status: "complete" }] };
 		},
 		"slack",
-		url,
+		[url, missing, reply.url],
 	);
-	quote.mockResolvedValueOnce(message);
+	quote.mockImplementation(async (link) => {
+		if (link === missing) throw new Error("Unavailable");
+		return link === url ? message : reply;
+	});
 	const { proposals } = await check();
-	expect(publish.mock.calls[0]?.[0].message).toEqual(message);
-	expect(proposals).toHaveLength(1);
-	expect(proposals[0]).not.toHaveProperty("message");
+	const evidence = [
+		{ source: "slack", url, message },
+		{ source: "slack", url: missing },
+		{ source: "slack", url: reply.url, message: reply },
+	];
+	expect(publish.mock.calls[0]?.[0].evidence).toEqual(evidence);
+	expect(proposals.map((item) => item.evidence)).toEqual([evidence]);
+	expect(JSON.stringify(proposals)).not.toContain("Invented");
 });
 
 it("drops only the malformed suggestion, keeps the source incomplete, and reports no private text", async () => {
@@ -358,6 +388,7 @@ it("drops only the malformed suggestion, keeps the source incomplete, and report
 		proposals: [proposal],
 		outcomes: [{ source: "jira", status: "failed" }],
 		unchecked: [],
+		finished: [],
 	});
 	expect(reject.mock.calls).toEqual([
 		[{ reason: "malformed", links: ["https://x.x.com/browse/x?x=x"] }],
@@ -367,6 +398,7 @@ it("drops only the malformed suggestion, keeps the source incomplete, and report
 it("separates prior tasks the run reread and left out from ones it never read again", async () => {
 	const task = (...urls: string[]) => ({
 		...proposal,
+		id: urls.join(" "),
 		evidence: urls.map((url) => ({ source: "jira" as const, url })),
 	});
 	const [unread, other] = [issue.replace("12", "13"), issue.replace("12", "14")];
@@ -391,6 +423,30 @@ it("separates prior tasks the run reread and left out from ones it never read ag
 	});
 });
 
+it("believes the agent that a prior task is finished only if this run reread it", async () => {
+	const task = (id: string, url: string) => ({
+		...proposal,
+		id,
+		evidence: [{ source: "jira" as const, url }],
+	});
+	const { check } = setup(async ({ loadTools, prompt }) => {
+		await (await loadTools())[0]!.execute({});
+		expect(JSON.parse(prompt()).prior).toMatchObject([{ id: "read" }, { id: "unread" }]);
+		const finished = [
+			{ id: "read", reason: "Fixed by pull request #12" },
+			{ id: "unread", reason: "Guessed" },
+			{ id: "invented", reason: "Never saved" },
+			"malformed",
+		];
+		return { proposals: [], outcomes, finished };
+	});
+	const unread = `${issue}3`;
+	await expect(check([task("read", issue), task("unread", unread)])).resolves.toMatchObject({
+		finished: [{ id: "read", reason: "Fixed by pull request #12" }],
+		unchecked: [unread],
+	});
+});
+
 it("reports why a read failed without hiding the failure from the agent", async () => {
 	const { check, execute, trace } = setup(async ({ loadTools }) => {
 		await expect((await loadTools())[0]!.execute({})).rejects.toThrow("Discovery read failed");
@@ -399,6 +455,27 @@ it("reports why a read failed without hiding the failure from the agent", async 
 	execute.mockRejectedValueOnce(new Error("Discovery read failed"));
 	await check();
 	expect(trace).toHaveBeenLastCalledWith(expect.any(String), "Discovery read failed");
+});
+
+it("tells the person when failed requests left a source incomplete, but not once the agent made up for them", async () => {
+	const checked = async (status: string) => {
+		const { check, execute } = setup(async ({ loadTools }) => {
+			const [read] = await loadTools();
+			await read!.execute({}).catch(() => {});
+			await read!.execute({});
+			return { proposals: [], finished: [], outcomes: [{ source: "jira", status }] };
+		});
+		execute.mockRejectedValueOnce(new Error("Discovery read failed"));
+		return (await check()).outcomes;
+	};
+	expect(await checked("failed")).toEqual([
+		{
+			source: "jira",
+			status: "failed",
+			message: "Some Jira requests failed, so results may be incomplete. Try again.",
+		},
+	]);
+	expect(await checked("complete")).toEqual([{ source: "jira", status: "complete" }]);
 });
 
 const thread = "https://team.slack.com/archives/C123/p1792000000000100";
@@ -523,6 +600,7 @@ it("does not count a task as reread when only the message behind it was", async 
 	const missed = `${pull}3`;
 	const task = (url: string) => ({
 		...proposal,
+		id: url,
 		evidence: [
 			{ source: "slack" as const, url: thread },
 			{ source: "github" as const, url },

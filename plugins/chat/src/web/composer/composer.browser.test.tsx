@@ -5,10 +5,12 @@ import { page, userEvent } from "vitest/browser";
 
 import {
 	KernelCommand,
+	KernelError,
 	KernelKeybindings,
 	type CommandHandler,
 	type PluginEntry,
 } from "@kilo-desktop/kernel";
+import { Chats } from "@kilo-desktop/plugin-core/contracts";
 import {
 	EMPTY_WORK_SESSION_PANES,
 	WorkSessionsWindow,
@@ -17,6 +19,7 @@ import { testWebEntry } from "@kilo-desktop/plugin-work-sessions/testing";
 import { toast } from "@kilo-desktop/ui/components/sonner";
 
 import {
+	AttachmentCard,
 	AutoApprove,
 	Composer,
 	ComposerAction,
@@ -27,9 +30,10 @@ import {
 	type ClientSlashCommandContext,
 	type ComposerContext,
 } from "../../contracts";
-import { agentPane, chatSummary, workSession } from "../../test/chat-host";
+import { agentPane, chatSummary, TEST_MODELS, workSession } from "../../test/chat-host";
 import { assistantMessage, FakeKiloServer, userMessage } from "../../test/fake-kilo-server";
 import { renderChat } from "../../test/render-chat";
+import { decodeDraft } from "./attached-card";
 
 // The shell the test host renders sits over the pane (its sidebar rail over
 // the left edge where popups open, its status bar over the footer).
@@ -742,9 +746,11 @@ describe("the composer domain object", () => {
 		expect(host.workSessions.calls.open).toHaveBeenCalledWith(
 			expect.objectContaining({ workSessionId, kind: "kilo.chat/agent" }),
 		);
+		await expect.poll(() => host.panesOf(workSessionId)?.panes).toHaveLength(1);
+		const [pane] = host.panesOf(workSessionId)!.panes;
 		await expect
 			.poll(() => drafts(host).getState().drafts[workSessionId])
-			.toEqual({ text: "Install this skill" });
+			.toEqual({ text: "", panes: { [pane!.id]: "Install this skill" } });
 	});
 
 	it("attaches a new chat's files unsent, and says which ones chats can't take", async () => {
@@ -765,6 +771,157 @@ describe("the composer domain object", () => {
 
 		await expect.element(page.getByRole("button", { name: "Remove file" })).toBeInTheDocument();
 		await expect.element(page.getByText("Could not attach tool.bin")).toBeInTheDocument();
+	});
+
+	const ticket = {
+		kind: "acme.tools/ticket",
+		title: "Fix the export menu",
+		text: "Help me with this ticket: Fix the export menu",
+		data: { status: "Open" },
+	};
+	const ticketPlugin = contributor(
+		{ "kilo.chat/attachment-card": [{ id: "ticket", title: "Ticket" }] },
+		{
+			register(sdk) {
+				sdk.extensions.implement(AttachmentCard, "ticket", {
+					Details: ({ data }) => <span>Status: {(data as { status: string }).status}</span>,
+				});
+			},
+		},
+	);
+	const startWithTicket = async (plugins = [ticketPlugin]) => {
+		const host = await renderChat({
+			workSessionsWeb: testWebEntry,
+			workSession: workSession({ id: "wses_a", title: "First" }),
+			pane: agentPane({ id: "pane_a" }),
+			plugins,
+			strictMode: true,
+		});
+		const composer = host.host.renderer.kernelSdk.domainObjects.get(Composer)!;
+		const { workSessionId } = await composer.methods.startChat({
+			text: "",
+			workspaceId: null,
+			cards: [ticket],
+		});
+		const chatId = host.panesOf(workSessionId)!.panes[0]!.object!.id;
+		return { host, workSessionId, chatId };
+	};
+	const ticketCard = (name = "Ticket: Fix the export menu") => page.getByRole("button", { name });
+
+	it("starts a new chat with a card, which says what the agent gets and is sent on its own", async () => {
+		const { host, workSessionId, chatId } = await startWithTicket();
+		await expect.element(ticketCard()).toBeVisible();
+		expect(ticketCard().all()).toHaveLength(1);
+		await expect.element(ticketCard().getByText("Status: Open")).toBeVisible();
+		await ticketCard().click();
+		await expect
+			.element(page.getByTestId("chat-attached-card-text"))
+			.toHaveTextContent(ticket.text);
+		await userEvent.keyboard("{Escape}");
+
+		await sendButton().click();
+		await expect.poll(() => promptBody(host, chatId)?.parts).toHaveLength(1);
+		const [part] = promptBody(host, chatId)!.parts as { url: string }[];
+		expect(part).toMatchObject({ type: "file", mime: "text/plain", filename: ticket.title });
+		await expect(fetch(part!.url).then((response) => response.text())).resolves.toBe(ticket.text);
+		await expect
+			.element(page.getByRole("button", { name: "Remove ticket" }))
+			.not.toBeInTheDocument();
+		await expect.element(ticketCard()).toBeVisible();
+		await expect.poll(() => drafts(host).getState().drafts[workSessionId]).toBeUndefined();
+		expect(host.agent.calls.rename).not.toHaveBeenCalled();
+	});
+
+	it("names an unnamed chat after the card sent in it", async () => {
+		const { host, chatId } = await startWithTicket();
+		await expect.element(ticketCard()).toBeVisible();
+		await host.host.renderer.kernelSdk.domainObjects
+			.get(Chats)!
+			.methods.rename({ id: chatId, title: "New session - 2026-12-30T18:25:45.627Z" });
+		await sendButton().click();
+		await expect
+			.poll(() => host.agent.calls.rename.mock.lastCall)
+			.toEqual([{ id: chatId, title: ticket.title }]);
+	});
+
+	it("keeps an unsent card with the draft until it is removed", async () => {
+		const { host, workSessionId } = await startWithTicket();
+		await expect.element(ticketCard()).toBeVisible();
+		const [pane] = host.panesOf(workSessionId)!.panes;
+		const kept = () => drafts(host).getState().drafts[workSessionId]?.panes?.[pane!.id];
+		expect(decodeDraft(kept()!)).toEqual({ text: "", cards: [ticket] });
+		await page.getByRole("button", { name: "Remove ticket" }).click();
+		await expect.element(ticketCard()).not.toBeInTheDocument();
+		await expect.poll(kept).toBeUndefined();
+	});
+
+	it("shows a card whose plugin is gone with its title and text", async () => {
+		await startWithTicket([]);
+		const card = ticketCard("Attachment: Fix the export menu");
+		await card.click();
+		await expect
+			.element(page.getByTestId("chat-attached-card-text"))
+			.toHaveTextContent(ticket.text);
+	});
+
+	it("sends a new chat's first message without showing it, with the remembered model", async () => {
+		const host = await renderChat({
+			models: {
+				...TEST_MODELS,
+				preferences: {
+					...TEST_MODELS.preferences,
+					preferred: { aiProviderId: "acme", modelId: "deep-2", variant: "high" },
+				},
+			},
+		});
+		const composer = host.host.renderer.kernelSdk.domainObjects.get(Composer)!;
+		const { workSessionId } = await composer.methods.startChat({
+			text: "Start with the File menu",
+			workspaceId: "w-app",
+			cards: [ticket],
+			files: [
+				{ name: "notes.md", mime: "text/markdown", data: btoa("# Notes") },
+				{ name: "tool.bin", mime: "application/octet-stream", data: btoa("\0\x01\x02\0") },
+			],
+			send: true,
+		});
+
+		const chatId = host.panesOf(workSessionId)!.panes[0]!.object!.id;
+		expect(promptBody(host, chatId)).toMatchObject({
+			model: { providerID: "acme", modelID: "deep-2" },
+			variant: "high",
+			system: expect.stringContaining("/projects/app"),
+			parts: [
+				{ type: "text", text: "Start with the File menu" },
+				{ type: "file", mime: "text/plain", filename: ticket.title },
+				{ type: "file", filename: "notes.md" },
+			],
+		});
+		expect(host.workSessions.calls.createChat).toHaveBeenCalledWith(
+			expect.objectContaining({ id: workSessionId, title: ticket.title }),
+		);
+		expect(host.navigatorOpened).not.toHaveBeenCalled();
+		expect(drafts(host).getState().drafts[workSessionId]).toBeUndefined();
+		await expect.element(page.getByText("Could not attach tool.bin")).toBeInTheDocument();
+	});
+
+	it("leaves no work session behind when the first message can't be sent", async () => {
+		const host = await renderChat();
+		const composer = host.host.renderer.kernelSdk.domainObjects.get(Composer)!;
+		await expect(
+			composer.methods.startChat({ text: " ", workspaceId: null, send: true }),
+		).rejects.toThrow("There is nothing to send.");
+		expect(host.workSessions.calls.create).not.toHaveBeenCalled();
+
+		host.core.calls.prompt.mockImplementationOnce(() => {
+			throw new KernelError("UNAVAILABLE", "Kilo is offline.");
+		});
+		await expect(
+			composer.methods.startChat({ text: "Hi", workspaceId: null, send: true }),
+		).rejects.toThrow("Kilo is offline.");
+		expect(host.workSessions.calls.create).toHaveBeenCalledOnce();
+		expect(host.workSessions.calls.remove).toHaveBeenCalledOnce();
+		expect(host.navigatorOpened).not.toHaveBeenCalled();
 	});
 
 	it("starts a new chat in the active workspace by default", async () => {

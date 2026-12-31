@@ -6,6 +6,7 @@ import {
 import { z } from "zod";
 
 import type { DiscoveryGithubItem, DiscoveryIssue, DiscoveryMessage } from "../../contracts";
+import { parseArguments } from "./arguments";
 import type { Grant } from "./authorization";
 import { evidence, messageKey, readText, slackPages } from "./gateway-results";
 import { jiraReads, slackReads } from "./gateway-tools";
@@ -15,6 +16,7 @@ import {
 	nameMentions,
 	newestMessage,
 	pageShape,
+	profileFields,
 	searchedMessages,
 	searchedPerson,
 	threadMessages,
@@ -146,22 +148,50 @@ export async function openGateway(
 		return place ?? { direct: false, conversation: "unknown channel" };
 	}
 	async function lookUp(id: string): Promise<Profile> {
-		const name = "slack_search_users";
-		if (!reads.has(name) || !available.has(name)) return {};
 		const lookup = { signal, timeout: 5_000 };
-		for (const query of [id, names.get(id)]) {
-			if (!query) continue;
-			const result = await client.callTool({ name, arguments: { query, limit: 5 } }, lookup);
+		let displayName = names.get(id);
+		const download = (url: string | undefined) =>
+			slackPhoto(
+				url,
+				fetcher,
+				AbortSignal.any([signal, AbortSignal.timeout(lookup.timeout)]),
+			).catch(() => undefined);
+		const profile = "slack_read_user_profile";
+		const args = reads.get(profile)?.schema.safeParse({ user_id: id, response_format: "detailed" });
+		if (args?.success && available.has(profile)) {
+			const result = await client
+				.callTool({ name: profile, arguments: args.data }, lookup)
+				.catch(() => undefined);
+			if (result && !result.isError) {
+				for (const page of slackPages(result, token, "profile")) {
+					const found = profileFields(page, id);
+					if (!found) continue;
+					displayName ??= found.name;
+					const photo = await download(found.photo);
+					if (photo) return { ...(displayName && { name: displayName }), photo };
+					break;
+				}
+			}
+		}
+		const name = "slack_search_users";
+		const fallback = displayName ? { name: displayName } : {};
+		if (!reads.has(name) || !available.has(name) || revoked) return fallback;
+		const plainName = displayName?.replace(/\s+\([^()]+\)$/, "").trim();
+		for (const query of new Set([id, displayName, plainName])) {
+			if (!query || revoked || signal.aborted) continue;
+			const result = await client
+				.callTool({ name, arguments: { query, limit: 5 } }, lookup)
+				.catch(() => undefined);
+			if (!result || result.isError) continue;
 			const found = slackPages(result, token, "results").flatMap((page) => {
 				const match = searchedPerson(page, id);
 				return match ? [match] : [];
 			})[0];
 			if (!found) continue;
-			const limit = AbortSignal.any([signal, AbortSignal.timeout(lookup.timeout)]);
-			const photo = await slackPhoto(found.photo, fetcher, limit).catch(() => undefined);
+			const photo = await download(found.photo);
 			return { ...(found.name && { name: found.name }), ...(photo && { photo }) };
 		}
-		return {};
+		return fallback;
 	}
 	function person(id: string) {
 		const known = people.get(id) ?? lookUp(id).catch((): Profile => ({}));
@@ -200,14 +230,13 @@ export async function openGateway(
 				inputSchema: z.toJSONSchema(read.schema, { io: "input" }),
 				async execute(args: Record<string, unknown>) {
 					if (signal.aborted || revoked) throw failure();
-					const parsed = read.schema.safeParse(args);
-					if (!parsed.success) throw new Error("Invalid discovery arguments");
+					const input = parseArguments(read.schema, args);
 					const site =
-						source === "jira" && !read.metadata ? results.site(parsed.data.cloudId) : undefined;
+						source === "jira" && !read.metadata ? results.site(input.cloudId) : undefined;
 					let result: CallToolResult;
 					let blocks: string[] | null;
 					try {
-						result = await client.callTool({ name, arguments: parsed.data }, options);
+						result = await client.callTool({ name, arguments: input }, options);
 						blocks = readText(result, token);
 					} catch {
 						throw failure();
@@ -222,10 +251,10 @@ export async function openGateway(
 						}
 					}
 					if (!read.metadata) {
-						if (site) results.jira(blocks, site, name === "executeRead" ? parsed.data.name : name);
+						if (site) results.jira(blocks, site, name === "executeRead" ? input.name : name);
 						else results.slack(blocks, name === "slack_read_thread");
-						if (typeof parsed.data.channel_id === "string") {
-							const channel = parsed.data.channel_id;
+						if (typeof input.channel_id === "string") {
+							const channel = input.channel_id;
 							const pages = slackPages(result, token, "messages");
 							results.history(pages, channel, name === "slack_read_thread");
 							remember(pages.flatMap((page) => threadMessages(page, channel)));

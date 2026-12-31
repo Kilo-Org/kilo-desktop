@@ -2,6 +2,7 @@ import type { CallToolResult } from "@modelcontextprotocol/client";
 import { z } from "zod";
 
 import type { DiscoveryIssue } from "../../contracts";
+import { InvalidArguments } from "./arguments";
 import { slackChannelAllowed } from "./gateway-tools";
 
 export const maxCharacters = 20_000;
@@ -56,7 +57,11 @@ export function clean(text: string, token?: string) {
 }
 
 /** Slack sends a page as text inside a JSON envelope: a search as results, a history as messages. */
-export function slackPages(result: CallToolResult, token: string, field: "results" | "messages") {
+export function slackPages(
+	result: CallToolResult,
+	token: string,
+	field: "results" | "messages" | "profile",
+) {
 	const values = result.content.map((block) => (block.type === "text" ? parse(block.text) : null));
 	return [...values, result.structuredContent].flatMap((value) => {
 		const page = record(value) ? value[field] : value;
@@ -242,9 +247,12 @@ export function evidence(scopes: string[]) {
 		site(id: unknown) {
 			const host = typeof id === "string" && sites.get(id);
 			if (!host)
-				throw new Error(
-					"Select an authorized Jira site using jira_getAccessibleAtlassianResources first",
-				);
+				throw new InvalidArguments([
+					{
+						argument: "cloudId",
+						rule: "select an authorized Jira site using jira_getAccessibleAtlassianResources first",
+					},
+				]);
 			return host;
 		},
 		jira(blocks: string[], host: string, operation: unknown) {

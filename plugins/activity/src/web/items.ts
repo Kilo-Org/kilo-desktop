@@ -18,13 +18,23 @@ export interface Item {
 	readonly snoozedUntil?: number | null;
 }
 
-export const TABS = ["todo", "in-progress", "snoozed", "done"] as const;
-export type Tab = (typeof TABS)[number];
+/** Where an item stands. */
+export type Section = "todo" | "in-progress" | "snoozed" | "done";
+
+/** The sections each tab shows, in order. */
+export const TABS = {
+	active: ["todo", "in-progress"],
+	snoozed: ["snoozed"],
+	done: ["done"],
+} as const satisfies Record<string, readonly Section[]>;
+export type Tab = keyof typeof TABS;
+
+export type Sections = Readonly<Record<Section, readonly Item[]>>;
 
 const sessionTitle = ({ title, titleSource }: WorkSession) =>
 	titleSource === "default" ? DEFAULT_WORK_SESSION_TITLE : title;
 
-function tabOf({ card, session, snoozedUntil }: Item): Tab {
+function sectionOf({ card, session, snoozedUntil }: Item): Section {
 	if (session ? session.archived : card?.archivedAt !== undefined) return "done";
 	if (snoozedUntil !== undefined) return "snoozed";
 	return session ? "in-progress" : "todo";
@@ -33,7 +43,7 @@ function tabOf({ card, session, snoozedUntil }: Item): Tab {
 const doneAt = ({ card, session }: Item) =>
 	session ? session.archiveChangedAt || session.updatedAt : (card?.archivedAt ?? 0);
 
-const byTab: Record<Tab, (a: Item, b: Item) => number> = {
+const bySection: Record<Section, (a: Item, b: Item) => number> = {
 	/** What the person added first, newest on top, then suggestions by rank. */
 	todo: ({ card: a }, { card: b }) =>
 		Number(b!.manual ?? false) - Number(a!.manual ?? false) ||
@@ -43,11 +53,15 @@ const byTab: Record<Tab, (a: Item, b: Item) => number> = {
 	done: (a, b) => doneAt(b) - doneAt(a),
 };
 
-/** Where every task and work session stands. A work session a task started shows as that task. */
+/**
+ * Where every task and work session stands. A work session a task started shows as that task.
+ * With `known`, one that no task started shows only if it is in there.
+ */
 export function arrangeItems(
 	{ cards, snoozed }: Pick<ActivityState, "cards" | "snoozed">,
 	sessions: readonly WorkSession[],
-): Record<Tab, Item[]> {
+	known?: ReadonlySet<string>,
+): Sections {
 	const unclaimed = new Map(sessions.map((session) => [session.id, session]));
 	const snoozeOf = (id: string) => {
 		const snooze = snoozed[id];
@@ -66,23 +80,30 @@ export function arrangeItems(
 				...snoozeOf(card.id),
 			};
 		});
-	const others = Array.from(unclaimed.values(), (session): Item => ({
-		id: session.id,
-		title: sessionTitle(session),
-		session,
-		...snoozeOf(session.id),
-	}));
-	const tabs: Record<Tab, Item[]> = { todo: [], "in-progress": [], snoozed: [], done: [] };
-	for (const item of [...tasks, ...others]) tabs[tabOf(item)].push(item);
-	for (const tab of TABS) tabs[tab].sort(byTab[tab]);
-	return tabs;
+	const others = [...unclaimed.values()]
+		.filter(({ id }) => !known || known.has(id))
+		.map((session): Item => ({
+			id: session.id,
+			title: sessionTitle(session),
+			session,
+			...snoozeOf(session.id),
+		}));
+	const items = [...tasks, ...others];
+	const inSection = (section: Section) =>
+		items.filter((item) => sectionOf(item) === section).sort(bySection[section]);
+	return {
+		todo: inSection("todo"),
+		"in-progress": inSection("in-progress"),
+		snoozed: inSection("snoozed"),
+		done: inSection("done"),
+	};
 }
 
 const NO_SESSIONS: readonly WorkSession[] = [];
 
-/** Every item by tab, or null without Activity's main half. */
-export function useItems(): Record<Tab, Item[]> | null {
+/** Every item by section, or null without Activity's main half. `known` is `arrangeItems`'. */
+export function useItems(known?: ReadonlySet<string>): Sections | null {
 	const state = useDomainObjectState(Tasks, (value) => value);
 	const sessions = useDomainObjectState(WorkSessions, (value) => value.workSessions);
-	return state ? arrangeItems(state, sessions ?? NO_SESSIONS) : null;
+	return state ? arrangeItems(state, sessions ?? NO_SESSIONS, known) : null;
 }

@@ -23,6 +23,7 @@
 		"@kilo-desktop/plugin-core": "workspace:*",
 		"@kilo-desktop/plugin-work-sessions": "workspace:*",
 		"lucide-react": "catalog:",
+		"motion": "^15.0.3",
 		"zod": "catalog:"
 	},
 	"peerDependencies": {

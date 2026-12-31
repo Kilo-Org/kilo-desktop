@@ -1,5 +1,6 @@
 import type { PluginDefinitions } from "@kilo-desktop/kernel";
 
+import { AttachmentCard } from "./attachment-cards";
 import { AutoApprove } from "./auto-approve";
 import { ClientSlashCommand, Composer, ComposerAction, ComposerMention } from "./composer";
 import { Drafts } from "./drafts";
@@ -13,6 +14,7 @@ import { PromptQueues } from "./prompt-queues";
 import { MarkdownExtension, McpApp, ToolRenderer } from "./transcript";
 
 export * from "./agent-tools";
+export * from "./attachment-cards";
 export * from "./auto-approve";
 export * from "./commands";
 export * from "./composer";
@@ -31,8 +33,8 @@ export * from "./transcript";
 /**
  * kilo.chat's public surface: the chat pane (a work session's chat with the
  * agent), its composer (the `composer` domain object, the `composer-action`,
- * `composer-mention` and `client-slash-command` points and the
- * `composerFocused` key), its
+ * `composer-mention`, `client-slash-command` and `attachment-card` points and
+ * the `composerFocused` key), its
  * transcript (the `tool-renderer`, `mcp-app`, `markdown-extension` and
  * `message-action` points, and `html-pages` for saving the agent's pages), its permission
  * and question cards (the `permission-renderer` point), local model servers
@@ -52,6 +54,7 @@ export const CHAT_DEFINITIONS: PluginDefinitions = {
 		ComposerAction,
 		ComposerMention,
 		ClientSlashCommand,
+		AttachmentCard,
 		ToolRenderer,
 		McpApp,
 		MarkdownExtension,

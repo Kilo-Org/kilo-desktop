@@ -9,21 +9,66 @@ type Read = {
 const query = z.string().trim().min(1).max(1024);
 const cursor = z.string().min(1).max(2048).optional();
 const timestamp = z.string().regex(/^\d{10}(?:\.\d{1,6})?$/);
+
+/** Unix seconds from the other ways the agent writes a time. Anything else is left to be rejected. */
+function unixSeconds(value: unknown) {
+	const text = typeof value === "number" ? String(value) : value;
+	if (typeof text !== "string") return value;
+	if (/^\d{13}$/.test(text)) return text.slice(0, 10);
+	const isDate = z.iso.date().safeParse(text).success;
+	if (!isDate && !z.iso.datetime({ offset: true, local: true }).safeParse(text).success)
+		return text;
+	// Without an offset, JavaScript would read a date and time in this computer's time zone.
+	const hasOffset = isDate || /(?:Z|[+-]\d{2}:?\d{2})$/.test(text);
+	return String(Math.floor(Date.parse(hasOffset ? text : `${text}Z`) / 1000));
+}
+const time = z
+	.preprocess(
+		unixSeconds,
+		// A check instead of a pattern, which would tell the agent that dates aren't allowed.
+		z
+			.string()
+			.refine(
+				(value) => timestamp.safeParse(value).success,
+				"must be Unix seconds or an ISO 8601 date, such as 2026-01-31",
+			),
+	)
+	.describe("Unix seconds, or an ISO 8601 date or time. A date alone means 00:00 UTC.")
+	.optional();
+
+/** Asking for more than a page holds gets a full page; the rest is behind its cursor. */
+const upTo = (max: number) =>
+	z
+		.preprocess(
+			(value) => (typeof value === "number" && value > max ? max : value),
+			z.int().min(1).max(max),
+		)
+		.optional();
 const response_format = z.enum(["detailed", "concise"]).optional();
 const lookup = {
 	query: query.optional(),
 	keywords: z.array(z.string().min(1).max(128)).max(20).optional(),
 	natural_language_query: z.string().max(1024).optional(),
-	limit: z.int().min(1).max(20).optional(),
+	limit: upTo(20),
 	cursor,
 	response_format,
 };
 
 function types(allowed: ReadonlySet<string>) {
+	const choices = `one or more of ${[...allowed].join(",")}, separated by commas`;
 	return z
-		.string()
-		.max(64)
-		.refine((value) => value.split(",").every((type) => allowed.has(type)))
+		.preprocess(
+			(value) => (Array.isArray(value) ? value.join(",") : value),
+			z
+				.string()
+				.max(64)
+				.transform((value) => value.replace(/\s+/g, ""))
+				.refine(
+					(value) => value.split(",").every((type) => allowed.has(type)),
+					`must be ${choices}`,
+				),
+		)
+		.describe(choices)
 		.optional();
 }
 
@@ -35,6 +80,8 @@ export function slackChannelAllowed(id: string, scopes: string[]) {
 		return scopes.includes("search:read.mpim");
 	return true;
 }
+
+const UNSELECTIVE = "give a query, keywords or filters";
 
 // The grant and our own schemas define authority. A remote listing can only
 // remove tools, never add one or widen its arguments via a readOnlyHint.
@@ -61,8 +108,8 @@ export function slackReads(scopes: string[]) {
 			content_types: z.literal("messages").default("messages"),
 			sort: z.enum(["score", "timestamp"]).optional(),
 			sort_dir: z.enum(["asc", "desc"]).optional(),
-			before: timestamp.optional(),
-			after: timestamp.optional(),
+			before: time,
+			after: time,
 			include_bots: z.boolean().optional(),
 			include_context: z.boolean().optional(),
 		};
@@ -74,16 +121,20 @@ export function slackReads(scopes: string[]) {
 		if (searchable.has("public_channel"))
 			reads.set("slack_search_public", {
 				description: "Search public Slack messages using keywords or Slack filters.",
-				schema: z.strictObject(search).refine(selective),
+				schema: z.strictObject(search).refine(selective, UNSELECTIVE),
 			});
 		reads.set("slack_search_public_and_private", {
 			description: `Search messages using keywords or Slack filters. Comma-separated channel_types: ${[...searchable].join(",")}.`,
-			schema: z.strictObject({ ...search, channel_types: types(searchable) }).refine(selective),
+			schema: z
+				.strictObject({ ...search, channel_types: types(searchable) })
+				.refine(selective, UNSELECTIVE),
 		});
 		reads.set("slack_search_channels", {
 			description: "Find Slack conversations by name.",
 			metadata: true,
-			schema: z.strictObject({ ...lookup, channel_types: types(searchable) }).refine(selective),
+			schema: z
+				.strictObject({ ...lookup, channel_types: types(searchable) })
+				.refine(selective, UNSELECTIVE),
 		});
 	}
 	const listable = new Set(
@@ -101,7 +152,7 @@ export function slackReads(scopes: string[]) {
 			schema: z.strictObject({
 				types: types(listable),
 				cursor,
-				limit: z.int().min(1).max(100).optional(),
+				limit: upTo(100),
 				exclude_archived: z.boolean().optional(),
 				name_prefix: z.string().max(80).optional(),
 				format: z.enum(["full", "names_only", "ids_only"]).optional(),
@@ -119,17 +170,20 @@ export function slackReads(scopes: string[]) {
 		const page = {
 			channel_id: z
 				.string()
-				.regex(/^[CDG][A-Z0-9]{2,31}$/)
+				.regex(
+					/^[CDG][A-Z0-9]{2,31}$/,
+					"must be a conversation ID such as C0123ABCD, not a name or a person's ID",
+				)
 				.refine((id) => {
 					if (!slackChannelAllowed(id, scopes)) return false;
 					if (id.startsWith("D")) return history.includes("im");
 					if (id.startsWith("G")) return history.includes("groups") || history.includes("mpim");
 					return history.includes("channels") || history.includes("groups");
-				}),
-			limit: z.int().min(1).max(100).optional(),
+				}, "the person did not grant access to this kind of conversation"),
+			limit: upTo(100),
 			cursor,
-			oldest: timestamp.optional(),
-			latest: timestamp.optional(),
+			oldest: time,
+			latest: time,
 			response_format,
 		};
 		reads.set("slack_read_channel", {
@@ -157,7 +211,9 @@ export function slackReads(scopes: string[]) {
 		reads.set("slack_search_users", {
 			description: "Find Slack users by name.",
 			metadata: true,
-			schema: z.strictObject(lookup).refine((args) => args.query || args.keywords?.length),
+			schema: z
+				.strictObject(lookup)
+				.refine((args) => args.query || args.keywords?.length, "give a query or keywords"),
 		});
 	return reads;
 }
@@ -168,7 +224,7 @@ const fields = z
 	.array(z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/))
 	.max(30)
 	.optional();
-const maxResults = z.int().min(1).max(50).optional();
+const maxResults = upTo(50);
 const issueIdOrKey = z.string().regex(/^(?:[A-Z][A-Z0-9_]{0,30}-)?[1-9]\d{0,17}$/);
 const page = { issueIdOrKey, maxResults, startAt: z.int().min(0).max(10000).optional() };
 
@@ -215,7 +271,7 @@ export function jiraReads(scopes: string[], advertised: Set<string>) {
 		reads.set("discover", {
 			description:
 				"Find read operations for Jira issues, comments or changes. Include Jira in the query.",
-			schema: z.strictObject({ query: query.regex(/jira/i) }),
+			schema: z.strictObject({ query: query.regex(/jira/i, "must mention Jira") }),
 			metadata: true,
 		});
 		reads.set("executeRead", {
@@ -226,11 +282,15 @@ export function jiraReads(scopes: string[], advertised: Set<string>) {
 					cloudId,
 					view,
 					name: z.enum([...operations.keys()]),
-					inputs: z.union([...operations.values()].map((op) => op.inputs)),
+					inputs: z.union(
+						[...operations.values()].map((op) => op.inputs),
+						"must be the inputs of the named operation",
+					),
 				})
 				.refine(
 					({ name, inputs }) =>
 						advertised.has(name) && operations.get(name)?.inputs.safeParse(inputs).success,
+					"inputs must be those of the named operation, and it must be listed or discovered first",
 				),
 		});
 	}

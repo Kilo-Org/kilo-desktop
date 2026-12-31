@@ -9,6 +9,8 @@ import {
 	type CommandHandler,
 } from "@kilo-desktop/kernel";
 
+import { attachedCardSchema } from "./attachment-cards";
+
 const nothing = z.undefined();
 
 /** True in a window while a chat composer has keyboard focus. */
@@ -346,8 +348,9 @@ const workSessionTarget = z.object({
 /**
  * This window's composers. `focus`, `insert` and `insertMention` open the
  * work session's agent pane if it isn't shown; `startChat` starts a new work session with
- * an agent pane, as the New Session page does, with the text in its
- * composer for the person to send. Unsent text lives in `kilo.chat/drafts`.
+ * an agent pane, as the New Session page does, with the text, files and
+ * cards in its composer for the person to send, or sends them in the
+ * background with `send`. Unsent text lives in `kilo.chat/drafts`.
  */
 export const Composer = defineDomainObject({
 	id: "kilo.chat/composer",
@@ -377,6 +380,14 @@ export const Composer = defineDomainObject({
 				workspaceId: z.string().min(1).nullable().optional(),
 				/** Attached unsent beside the text; kept only in this window until they are sent. */
 				files: z.array(composerFileSchema).optional(),
+				/** Attached unsent as cards; kept with the unsent text. */
+				cards: z.array(attachedCardSchema).optional(),
+				/**
+				 * Sends it all now with the remembered model, leaving the window where it
+				 * is. Resolves once Kilo has the message; fails with no work session left.
+				 * Only for text the person has chosen to send.
+				 */
+				send: z.boolean().optional(),
 			}),
 			z.object({ workSessionId: z.string() }),
 		),

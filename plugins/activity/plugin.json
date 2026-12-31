@@ -12,6 +12,7 @@
 		"kernel/os": "optional",
 		"kernel/identity": "optional",
 		"kernel/system": "optional",
+		"kilo.chat/attachment-card": "optional",
 		"kilo.chat/composer": "optional",
 		"kilo.core/account": "optional",
 		"kilo.core/discovery": "optional",
@@ -38,6 +39,7 @@
 					"default": false
 				}
 			],
+			"kilo.chat/attachment-card": [{ "id": "task", "title": "Task" }],
 			"kilo.work-sessions/navigation-item": [
 				{
 					"id": "activity",

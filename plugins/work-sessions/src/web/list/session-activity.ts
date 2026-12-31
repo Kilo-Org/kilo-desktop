@@ -44,7 +44,11 @@ export function sessionRowCapabilities(archived: boolean, rowState: SessionRowSt
 	};
 }
 
-/** Priority per session: approval > input > working > done (unread) > none. */
+/**
+ * Priority per session: approval > input > working > done (unread) > none.
+ * `completedAt` is only known for a turn seen ending since launch, so one in a
+ * session never opened here (started in the background) is unread too.
+ */
 export function deriveSessionRowState(
 	activity: SessionActivity | undefined,
 	lastVisitedAt: number | undefined,
@@ -53,11 +57,7 @@ export function deriveSessionRowState(
 	if (activity.pendingPermissionIds.length > 0) return "approval";
 	if (activity.pendingQuestionIds.length > 0) return "input";
 	if (isWorkingStatus(activity.status)) return "working";
-	if (
-		activity.completedAt !== undefined &&
-		lastVisitedAt !== undefined &&
-		activity.completedAt > lastVisitedAt
-	) {
+	if (activity.completedAt !== undefined && activity.completedAt > (lastVisitedAt ?? -Infinity)) {
 		return "done";
 	}
 	return null;
@@ -67,11 +67,17 @@ export type SessionStatus = WorkSessionStatusId;
 
 /**
  * One status per session, as a board card shows it: live states that need
- * attention or show work outrank being archived; archived outranks unread.
+ * attention or show work outrank being archived; archived outranks a failed
+ * last turn, which outranks unread.
  */
-export function sessionStatus(archived: boolean, rowState: SessionRowState): SessionStatus {
+export function sessionStatus(
+	archived: boolean,
+	rowState: SessionRowState,
+	failed = false,
+): SessionStatus {
 	if (rowState === "approval" || rowState === "input" || rowState === "working") return rowState;
 	if (archived) return "archived";
+	if (failed) return "failed";
 	return rowState ?? "idle";
 }
 

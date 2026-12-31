@@ -1,3 +1,6 @@
+import type { DomainObjectHandle } from "@kilo-desktop/kernel";
+import type { Chats, ChatSummary } from "@kilo-desktop/plugin-core/contracts";
+
 import {
 	DESKTOP_CONTEXT_END,
 	DESKTOP_CONTEXT_START,
@@ -59,4 +62,21 @@ export function chatSystemPrompt(
 	]
 		.filter((part): part is string => Boolean(part?.trim()))
 		.join("\n\n");
+}
+
+/** The system prompt for a chat just created, before any pane shows it. */
+export async function createdChatSystemPrompt(
+	chats: DomainObjectHandle<typeof Chats>,
+	workSessionId: string,
+	chat: ChatSummary,
+): Promise<string> {
+	const config = await chats.methods
+		.chatConfig({
+			chatId: chat.id,
+			workSessionId,
+			workspaceId: chat.workspaceId,
+			directory: chat.directory,
+		})
+		.catch(() => undefined);
+	return chatSystemPrompt(chat.workspaceFolders, config?.instructions ?? []);
 }

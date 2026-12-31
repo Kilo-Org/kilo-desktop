@@ -1,7 +1,9 @@
 import { z } from "zod";
 import {
+	discoveryFinished,
 	discoveryProposal,
 	discoverySource,
+	type DiscoveryMessage,
 	type DiscoverySource,
 	type DiscoveryProposal,
 	type DiscoveryRequest,
@@ -20,9 +22,18 @@ const resultSchema = z.object({
 	outcomes: z
 		.array(z.object({ source: discoverySource, status: z.enum(["complete", "failed"]) }))
 		.max(discoverySource.options.length),
+	finished: z
+		.array(discoveryFinished)
+		.max(10)
+		.describe(
+			"Tasks in prior, by id, whose work you confirmed in this run is done, by the person or anyone else: merged, resolved, answered or otherwise dealt with. Activity moves them to Done. Not tasks that are waiting, reassigned, gone quiet or less important, and not ones you suggest again because part of the work remains. Give as reason what finished it, in one phrase of at most 90 characters, such as 'Fixed by pull request #123'.",
+		),
 });
-// One malformed suggestion must not discard the others, so each is validated on its own.
-const reportSchema = resultSchema.extend({ proposals: z.array(z.unknown()).max(10) });
+// One malformed entry must not discard the others, so each is validated on its own.
+const reportSchema = resultSchema.extend({
+	proposals: z.array(z.unknown()).max(10),
+	finished: z.array(z.unknown()).catch([]),
+});
 /**
  * `waiting` is for the agent alone. Long reads push early results out of mind, so it
  * takes stock before it writes any task. Nothing reads, stores or enforces it.
@@ -64,6 +75,12 @@ function linkShape(url: string) {
 	return url.slice(0, 512).replace(/[^:/.?&=#]+/g, (word) => (linkWords.has(word) ? word : "x"));
 }
 
+const sourceNames: Record<DiscoverySource, string> = {
+	slack: "Slack",
+	jira: "Jira",
+	github: "GitHub",
+};
+
 export type Rejection = { reason: "malformed" | "unverified"; links: string[] };
 interface Investigation {
 	run: DiscoveryRunner;
@@ -85,8 +102,11 @@ export async function investigate(input: DiscoveryRequest, runtime: Investigatio
 	const signal = AbortSignal.any([runtime.signal, budget.signal]);
 	const workspaceIds = new Set(input.workspaces.map(({ id }) => id));
 	const refused: string[][] = [];
+	/** Sources with a read that failed or was rejected, even if a later one made up for it. */
+	const troubled = new Set<DiscoverySource>();
 	/** Everything verified in this run by the links it cites, so a correction replaces the original. */
 	const verifiedByLinks = new Map<string, DiscoverySuggestion>();
+	let result: z.infer<typeof reportSchema> | undefined;
 	let calls = 0;
 	let reads = 0;
 	const seen = (source: DiscoverySource, url: string) =>
@@ -100,15 +120,26 @@ export async function investigate(input: DiscoveryRequest, runtime: Investigatio
 			? work.every(({ source, url }) => seen(source, url))
 			: evidence.some(({ source, url }) => seen(source, url));
 	}
-	/** Omitting a prior task resolves it only if the run reread it and never tried to keep it. */
-	function uncheckedLinks() {
+	/** Omitting or finishing a prior task counts only if the run reread it and never tried to keep it. */
+	function reviewPrior() {
 		// A refusal the agent followed up by reading everything it cited no longer counts.
 		const known = (url: string) =>
 			[...connected.values()].some(({ gateway }) => gateway.hasEvidence(url));
 		const unread = new Set(refused.filter((urls) => !urls.every(known)).flat());
-		return input.prior
-			.filter(({ evidence }) => !reread(evidence) || evidence.some(({ url }) => unread.has(url)))
-			.flatMap(({ evidence }) => evidence.map(({ url }) => url));
+		const reviewed = new Set(
+			input.prior
+				.filter(({ evidence }) => reread(evidence) && !evidence.some(({ url }) => unread.has(url)))
+				.map(({ id }) => id),
+		);
+		return {
+			unchecked: input.prior
+				.filter(({ id }) => !reviewed.has(id))
+				.flatMap(({ evidence }) => evidence.map(({ url }) => url)),
+			finished: (result?.finished ?? []).flatMap((raw) => {
+				const { data } = discoveryFinished.safeParse(raw);
+				return data && reviewed.has(data.id) ? [data] : [];
+			}),
+		};
 	}
 	function verified(proposal: DiscoveryProposal) {
 		return proposal.evidence.every((item) => {
@@ -146,7 +177,8 @@ export async function investigate(input: DiscoveryRequest, runtime: Investigatio
 		});
 		return null;
 	}
-	async function withDetails(proposal: DiscoveryProposal): Promise<DiscoverySuggestion> {
+	const messages = new Map<string, DiscoveryMessage>();
+	function withDetails(proposal: DiscoveryProposal): DiscoverySuggestion {
 		const evidence = proposal.evidence.map((item) => {
 			const gateway = connected.get(item.source)?.gateway;
 			if (item.source === "jira") {
@@ -157,20 +189,34 @@ export async function investigate(input: DiscoveryRequest, runtime: Investigatio
 				const details = gateway?.githubItem?.(item.url);
 				return details ? { ...item, item: details } : item;
 			}
-			return item;
+			const message = messages.get(item.url);
+			return message ? { ...item, message } : item;
 		});
-		for (const { source, url } of proposal.evidence) {
-			if (source !== "slack") continue;
-			const message = await connected.get(source)?.gateway.quote?.(url);
-			if (message) return { ...proposal, evidence, message };
-		}
 		return { ...proposal, evidence };
 	}
 	async function keep(proposals: DiscoveryProposal[], publish?: Investigation["publish"]) {
-		// Apply corrections in report order, not in the order Slack lookups finish.
-		const suggestions = await Promise.all(proposals.map(withDetails));
-		for (const suggestion of suggestions) {
+		const slack = connected.get("slack")?.gateway;
+		// Several proposals may cite the same thread. Bound concurrent provider lookups,
+		// keep report order, and let one unavailable quote fall back to its permalink.
+		const urls = new Set<string>();
+		for (const { evidence } of proposals) {
+			for (const { source, url } of evidence) {
+				if (source === "slack" && !messages.has(url)) urls.add(url);
+			}
+		}
+		const pending = urls.values();
+		async function quotePending() {
+			for (const url of pending) {
+				signal.throwIfAborted();
+				if (!slack?.quote || slack.revoked()) return;
+				const message = await slack.quote(url).catch(() => undefined);
+				if (message?.url === url) messages.set(url, message);
+			}
+		}
+		await Promise.all(Array.from({ length: Math.min(4, urls.size) }, quotePending));
+		for (const proposal of proposals) {
 			signal.throwIfAborted();
+			const suggestion = withDetails(proposal);
 			const links = suggestion.evidence.map(({ url }) => url).toSorted();
 			verifiedByLinks.set(links.join(" "), suggestion);
 			publish?.(suggestion);
@@ -200,7 +246,16 @@ export async function investigate(input: DiscoveryRequest, runtime: Investigatio
 			}),
 		);
 		signal.throwIfAborted();
-		const tools: DiscoveryTool[] = [...connected.values()].flatMap(({ gateway }) => gateway.tools);
+		const tools = [...connected].flatMap(([source, { gateway }]) =>
+			gateway.tools.map((tool): DiscoveryTool => ({
+				...tool,
+				execute: (args) =>
+					tool.execute(args).catch((error: unknown) => {
+						troubled.add(source);
+						throw error;
+					}),
+			})),
+		);
 		if (!tools.length) throw new Error("No approved reads available.");
 		tools.push({
 			name: REPORT_TOOL,
@@ -245,7 +300,6 @@ export async function investigate(input: DiscoveryRequest, runtime: Investigatio
 			},
 		}));
 	}
-	let result: z.infer<typeof reportSchema> | undefined;
 	const invalid = new Set<DiscoverySource>();
 	try {
 		const output = await runtime.run({
@@ -295,7 +349,10 @@ export async function investigate(input: DiscoveryRequest, runtime: Investigatio
 			!gateway.problem?.() &&
 			!invalid.has(source);
 		const label = gateway?.label();
-		const message = gateway?.problem?.();
+		const incomplete = troubled.has(source)
+			? `Some ${sourceNames[source]} requests failed, so results may be incomplete. Try again.`
+			: undefined;
+		const message = gateway?.problem?.() ?? (complete ? undefined : incomplete);
 		return {
 			source,
 			status: complete ? ("complete" as const) : ("failed" as const),
@@ -306,5 +363,5 @@ export async function investigate(input: DiscoveryRequest, runtime: Investigatio
 	const proposals = [...verifiedByLinks.values()]
 		.toSorted((a, b) => b.score - a.score)
 		.slice(0, 10);
-	return { outcomes, proposals, unchecked: uncheckedLinks() };
+	return { outcomes, proposals, ...reviewPrior() };
 }

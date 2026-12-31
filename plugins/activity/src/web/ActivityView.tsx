@@ -1,4 +1,5 @@
-import { RefreshCwIcon, SlidersHorizontalIcon } from "lucide-react";
+import { ChevronDownIcon, RefreshCwIcon, SlidersHorizontalIcon } from "lucide-react";
+import { MotionConfig, motion } from "motion/react";
 import { type ReactNode, useState } from "react";
 
 import {
@@ -34,25 +35,32 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@kilo-desktop/ui/compon
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
 import { type ActivityState, type Card, Tasks } from "../contracts";
-import { AddTask } from "./AddTask";
+import { AddTask, EMPTY_DRAFT } from "./AddTask";
+import { useCollapsedSections } from "./collapsed-sections";
 import { BackgroundChecks } from "./BackgroundChecks";
 import { ConfirmAction } from "./ConfirmAction";
 import { ItemList } from "./ItemList";
-import { type Tab, TABS, useItems } from "./items";
+import { type Section, type Tab, TABS, useItems } from "./items";
+import { MOVE_TRANSITION, slideOnMove, useMoves } from "./section-moves";
 import { SourceMark, Sources, sourceNames, sourceTint, time } from "./Sources";
+import { useTaskStarts } from "./task-starts";
 
+/** What is still to be started; work in progress has its own place in the session list. */
 export function ActivityCount({ renderCount }: NavigationItemCountProps) {
 	return renderCount(useItems()?.todo.length ?? 0);
 }
 
 const tabNames: Record<Tab, string> = {
-	todo: "To-do",
-	"in-progress": "In progress",
+	active: "Active",
 	snoozed: "Snoozed",
 	done: "Done",
 };
-const emptyTabs: Record<Exclude<Tab, "todo">, readonly [title: string, description: string]> = {
-	"in-progress": ["Nothing in progress", "Start a session from a task, or open a new session."],
+const tabs = Object.keys(TABS) as Tab[];
+const sectionNames: Record<(typeof TABS)["active"][number], string> = {
+	todo: "To-do",
+	"in-progress": "In progress",
+};
+const emptyTabs: Record<Exclude<Tab, "active">, readonly [title: string, description: string]> = {
 	snoozed: ["Nothing snoozed", "Snooze a task or session to bring it back later."],
 	done: ["Nothing done yet", "Check off tasks and sessions as you finish them."],
 };
@@ -60,7 +68,8 @@ const emptyTabs: Record<Exclude<Tab, "todo">, readonly [title: string, descripti
 // Switching views unmounts Activity. Keep only a place per window, never task content.
 interface Place {
 	readonly tab: Tab;
-	readonly expandedId?: string | undefined;
+	/** An item that leaves its section arrives closed in the next. */
+	readonly expanded?: { readonly section: Section; readonly id: string } | undefined;
 }
 const places = new WeakMap<RendererKernel, Place>();
 
@@ -106,7 +115,7 @@ function SetupIllustration() {
 
 const list = new Intl.ListFormat("en", { type: "conjunction" });
 
-/** `found` is the suggestions still in To-do. */
+/** `found` is the suggestions not started yet. */
 function summary({ sources, runs }: ActivityState, found: readonly Card[]) {
 	if (!sources.some((item) => item.accountId || item.status === "authorizing"))
 		return "Add tasks yourself, or connect a source to find them.";
@@ -167,12 +176,17 @@ export function ActivityView(view: WorkSessionsViewProps) {
 	const kernel = useKernel();
 	const tasks = useDomainObject(Tasks);
 	const state = useDomainObjectState(Tasks, (value) => value);
-	const items = useItems();
+	const starts = useTaskStarts(view.openWorkSession);
+	const items = useItems(starts.known);
+	const moves = useMoves(items);
+	const sections = useCollapsedSections();
 	const name = useDomainObjectState(KiloAccount, (account) =>
 		account.signedIn ? account.profile?.profile.name?.trim().split(/\s+/)[0] : undefined,
 	);
 	const [welcome] = useState(greeting);
-	const [place, setPlace] = useState<Place>(() => places.get(kernel) ?? { tab: "todo" });
+	// Here rather than in the composer, which is unmounted while another tab shows.
+	const [draft, setDraft] = useState(EMPTY_DRAFT);
+	const [place, setPlace] = useState<Place>(() => places.get(kernel) ?? { tab: "active" });
 	const [error, setError] = useState<{ runId: string | undefined; message: string }>();
 	if (!tasks || !state || !items) return <p role="status">Activity is unavailable.</p>;
 	const goTo = (next: Place) => {
@@ -215,9 +229,22 @@ export function ActivityView(view: WorkSessionsViewProps) {
 			)}
 		</>
 	);
+	const countOf = (tab: Tab) =>
+		TABS[tab].reduce((count, section) => count + items[section].length, 0);
+	const listProps = (section: Section) => ({
+		items: items[section],
+		section,
+		view,
+		moves,
+		starts,
+		expandedId: place.expanded?.section === section ? place.expanded.id : undefined,
+		onExpand: (id: string | undefined) =>
+			goTo({ tab: place.tab, expanded: id === undefined ? undefined : { section, id } }),
+	});
 	const last = Math.max(...state.sources.map((item) => item.lastSuccess ?? 0));
 	return (
-		<section
+		<motion.section
+			layoutScroll
 			data-qa-id="activity-view"
 			aria-label="Activity"
 			className="@container min-h-0 min-w-0 flex-1 [scrollbar-gutter:stable_both-edges] overflow-y-auto overscroll-contain text-sm wrap-anywhere"
@@ -290,7 +317,7 @@ export function ActivityView(view: WorkSessionsViewProps) {
 						aria-label="Activity"
 						className="no-scrollbar relative max-w-full overflow-x-auto"
 					>
-						{TABS.map((tab) => (
+						{tabs.map((tab) => (
 							<PaneTabsTrigger
 								key={tab}
 								value={tab}
@@ -298,40 +325,77 @@ export function ActivityView(view: WorkSessionsViewProps) {
 								data-qa-id={`activity-tab-${tab}`}
 							>
 								{tabNames[tab]}
-								{tab !== "done" && items[tab].length > 0 && (
-									<span className="text-muted-foreground text-xs tabular-nums">
-										{items[tab].length}
-									</span>
+								{tab !== "done" && countOf(tab) > 0 && (
+									<span className="text-muted-foreground text-xs tabular-nums">{countOf(tab)}</span>
 								)}
 							</PaneTabsTrigger>
 						))}
 					</PaneTabsList>
-					{TABS.map((tab) => (
-						<TabsContent key={tab} value={tab} className="flex flex-col gap-1">
-							{tab === "todo" && <AddTask />}
-							<ItemList
-								label={tab === "todo" ? "Tasks" : tabNames[tab]}
-								items={items[tab]}
-								tab={tab}
-								view={view}
-								expandedId={place.expandedId}
-								onExpand={(expandedId) => goTo({ tab, expandedId })}
-								empty={
-									tab !== "todo" && (
+					<MotionConfig reducedMotion="user" transition={MOVE_TRANSITION}>
+						<TabsContent value="active" className="flex flex-col gap-1">
+							<AddTask draft={draft} onDraft={setDraft} startTask={starts.start} />
+							{TABS.active.map((section) => (
+								<div
+									key={section}
+									data-qa-id={`activity-section-${section}`}
+									className="mt-3 flex flex-col gap-1 empty:hidden"
+								>
+									<ItemList
+										{...listProps(section)}
+										label={sectionNames[section]}
+										collapsed={sections.isCollapsed(section)}
+										heading={
+											<motion.h2 className="-ml-2.5 self-start" {...slideOnMove(moves)}>
+												<Button
+													size="sm"
+													variant="ghost"
+													className="group/section gap-1.5 text-sm font-semibold aria-expanded:not-hover:bg-transparent"
+													aria-expanded={!sections.isCollapsed(section)}
+													data-qa-id={`activity-toggle-${section}`}
+													onClick={() => sections.toggle(section)}
+												>
+													{sectionNames[section]}
+													{items[section].length > 0 && (
+														<span className="text-muted-foreground text-xs font-normal tabular-nums">
+															{items[section].length}
+														</span>
+													)}
+													<ChevronDownIcon
+														aria-hidden
+														data-icon="inline-end"
+														className="text-muted-foreground -rotate-90 transition-transform duration-150 group-aria-expanded/section:rotate-0 motion-reduce:transition-none"
+													/>
+												</Button>
+											</motion.h2>
+										}
+									/>
+								</div>
+							))}
+							{!connected && (
+								<motion.div {...slideOnMove(moves)}>
+									<ConnectSources>{connections}</ConnectSources>
+								</motion.div>
+							)}
+						</TabsContent>
+						{(["snoozed", "done"] as const).map((tab) => (
+							<TabsContent key={tab} value={tab} className="flex flex-col gap-1">
+								<ItemList
+									{...listProps(tab)}
+									label={tabNames[tab]}
+									empty={
 										<Empty className="py-16">
 											<EmptyHeader>
 												<EmptyTitle>{emptyTabs[tab][0]}</EmptyTitle>
 												<EmptyDescription>{emptyTabs[tab][1]}</EmptyDescription>
 											</EmptyHeader>
 										</Empty>
-									)
-								}
-							/>
-							{tab === "todo" && !connected && <ConnectSources>{connections}</ConnectSources>}
-						</TabsContent>
-					))}
+									}
+								/>
+							</TabsContent>
+						))}
+					</MotionConfig>
 				</Tabs>
 			</div>
-		</section>
+		</motion.section>
 	);
 }

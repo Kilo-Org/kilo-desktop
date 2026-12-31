@@ -94,6 +94,29 @@ describe("the work session renderers handed to work sessions views", () => {
 		await expect.element(card("idle").getByTestId("badge-idle")).toHaveTextContent("link");
 	});
 
+	it("say a session's last turn failed until it works again", async () => {
+		const failed = {
+			completedAt: NOW,
+			lastError: { name: "ApiError", message: "Rate limited" },
+		};
+		const { chats } = await renderBoard({
+			workSessions: [workSession("a", { title: "Fix login", chatIds: ["c1"] })],
+			chats: [chat("c1", failed)],
+		});
+		const status = card("a").getByTestId("session-status");
+		await expect.element(status).toHaveTextContent("Failed");
+		await expect.element(status).toHaveAttribute("data-status", "failed");
+		chats!.update(chat("c1", { ...failed, pendingQuestionIds: ["q1"] }));
+		await expect.element(status).toHaveTextContent("Requires input");
+		chats!.update(chat("c1", { status: "busy", workingSince: NOW }));
+		await expect.element(status).toHaveTextContent("Working");
+		const spinner = () => status.element().querySelector('[data-slot="spinner"]');
+		expect(spinner()).not.toBeNull();
+		chats!.update(chat("c1", { status: "idle" }));
+		await expect.element(status).toHaveTextContent("Idle");
+		expect(spinner()).toBeNull();
+	});
+
 	it("give each card the work session's menu: pin, archive and delete", async () => {
 		const { workSessions } = await renderBoard({
 			workSessions: [workSession("a", { title: "Fix login" })],

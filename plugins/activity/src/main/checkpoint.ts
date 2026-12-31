@@ -1,4 +1,5 @@
 import type { KvStore } from "@kilo-desktop/kernel";
+import { discoveryMessage, MAX_EVIDENCE } from "@kilo-desktop/plugin-core/contracts";
 
 import { type ActivityState, Tasks } from "../contracts";
 import { heldCards, openCards } from "./cards";
@@ -11,10 +12,30 @@ export type Checkpoint = {
 	held: Held;
 };
 
-const heldSchema = Tasks.state.pick({ cards: true, snoozed: true });
+// Older checkpoints stored one quote on the task, sometimes after its link rolled off.
+const savedCards = Tasks.state.shape.cards.element
+	.extend({ message: discoveryMessage.optional() })
+	.transform(({ message, ...card }) => {
+		if (!message) return card;
+		const citation = card.evidence.find((item) => item.url === message.url);
+		const first =
+			citation?.source === "slack"
+				? { ...citation, message }
+				: { source: "slack" as const, url: message.url, message };
+		return {
+			...card,
+			evidence: [first, ...card.evidence.filter((item) => item !== citation)].slice(
+				0,
+				MAX_EVIDENCE,
+			),
+		};
+	})
+	.array();
+const savedState = Tasks.state.extend({ cards: savedCards });
+const heldSchema = savedState.pick({ cards: true, snoozed: true });
 
 export function readCheckpoint(store: KvStore<Checkpoint>, empty: ActivityState): ActivityState {
-	const state = Tasks.state.safeParse(store.get("state")).data ?? empty;
+	const state = savedState.safeParse(store.get("state")).data ?? empty;
 	const { cards, snoozed } = heldSchema.safeParse(store.get("held")).data ?? {
 		cards: [],
 		snoozed: {},

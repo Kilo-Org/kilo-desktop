@@ -5,11 +5,12 @@
  * Background checks are opt-in per account. Any check covers a slot that is already
  * due, while a future slot stays put, so checking again doesn't move the schedule.
  *
- * A task is open, or held once the person added, started, snoozed or archived it.
- * Checks only touch open tasks. Where a task stands is derived, never stored: a work
- * session owns its own archived state, so a started task follows it, and one whose
- * work session is deleted is open again. Without an account, tasks go to a local
- * checkpoint, which the next account to sign in takes over.
+ * A task is open, or held once the person added, started, snoozed, archived or reopened it.
+ * Checks only touch open tasks: they archive the ones they find finished, and one the
+ * person then reopens is held, so the next check doesn't archive it again. Where a task
+ * stands is derived, never stored: a work session owns its own archived state, so a
+ * started task follows it, and one whose work session is deleted is open again. Without
+ * an account, tasks go to a local checkpoint, which the next account to sign in takes over.
  */
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, renameSync } from "node:fs";
@@ -27,6 +28,7 @@ import {
 	discoveryOwner,
 	discoverySource,
 	Models,
+	type DiscoveryFinished,
 	type DiscoverySuggestion,
 } from "@kilo-desktop/plugin-core/contracts";
 import { Workspaces, WorkSessions } from "@kilo-desktop/plugin-work-sessions/contracts";
@@ -293,7 +295,15 @@ export const activityMainEntry = definePlugin({
 			function finish(
 				run: Run,
 				outcomes: Run["outcomes"],
-				{ proposals, unchecked }: { proposals: DiscoverySuggestion[]; unchecked: string[] },
+				{
+					proposals,
+					unchecked,
+					finished,
+				}: {
+					proposals: DiscoverySuggestion[];
+					unchecked: string[];
+					finished: DiscoveryFinished[];
+				},
 				error?: string,
 			) {
 				const finishedAt = Date.now();
@@ -328,11 +338,14 @@ export const activityMainEntry = definePlugin({
 				);
 				const complete = outcomes.filter((o) => o.status === "complete").map((o) => o.source);
 				save({
-					cards: reconcile(
-						{ cards: retained, snoozed: ctx.state.snoozed },
-						proposals,
-						complete,
-						unchecked,
+					cards: withoutOldArchives(
+						reconcile(
+							{ cards: retained, snoozed: ctx.state.snoozed },
+							proposals,
+							complete,
+							unchecked,
+							finished,
+						),
 					),
 					sources,
 					runs: [{ ...run, finishedAt, outcomes }, ...ctx.state.runs.slice(1)],
@@ -343,7 +356,7 @@ export const activityMainEntry = definePlugin({
 				finish(
 					run,
 					run.sources.map((source) => ({ source, status: "failed" })),
-					{ proposals: [], unchecked: [] },
+					{ proposals: [], unchecked: [], finished: [] },
 					message,
 				);
 			}
@@ -403,6 +416,7 @@ export const activityMainEntry = definePlugin({
 					const missed = ctx.state.cards.filter(({ id, kept }) => kept && !given.has(id));
 					finish(run, result.outcomes, {
 						proposals: result.proposals,
+						finished: result.finished,
 						unchecked: [
 							...result.unchecked,
 							...missed.flatMap(({ evidence }) => evidence.map(({ url }) => url)),
@@ -585,10 +599,18 @@ export const activityMainEntry = definePlugin({
 						const path = attachments.locate(findAttachment(id, attachmentId));
 						await ctx.domainObjects.get(KernelOs)?.methods.showItemInFolder({ path });
 					},
+					markRead({ id }) {
+						if (find(id).card?.unread) changeCard(id, { unread: undefined });
+					},
 					startTask({ id, workSessionId }) {
 						find(id);
 						wake([id]);
-						changeCard(id, { workSessionId, archivedAt: undefined });
+						changeCard(id, {
+							workSessionId,
+							archivedAt: undefined,
+							finished: undefined,
+							unread: undefined,
+						});
 					},
 					snooze({ id, until }) {
 						const { card, session } = find(id);
@@ -596,6 +618,7 @@ export const activityMainEntry = definePlugin({
 							throw new KernelError("VALIDATION", "Restore this item before you snooze it.");
 						if (until !== null && until <= Date.now())
 							throw new KernelError("VALIDATION", "Choose a time in the future.");
+						changeCard(id, { unread: undefined });
 						save({ snoozed: { ...ctx.state.snoozed, [id]: { until } } });
 						alarm.update();
 					},
@@ -610,7 +633,15 @@ export const activityMainEntry = definePlugin({
 						if (card && !session)
 							changeCard(
 								id,
-								archived ? { archivedAt: Date.now() } : { archivedAt: undefined, kept: true },
+								archived
+									? { archivedAt: Date.now(), unread: undefined }
+									: {
+											unread: undefined,
+											archivedAt: undefined,
+											finished: undefined,
+											kept: true,
+											...(card.finished !== undefined && { reopened: true }),
+										},
 							);
 						save({ cards: withoutOldArchives(ctx.state.cards) });
 						alarm.update();

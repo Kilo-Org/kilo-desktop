@@ -1,7 +1,8 @@
 const maxBytes = 64 * 1024;
 const types = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
 // Only Slack's own image host. Default pictures can come from Gravatar, a third party.
-const hosted = /^https:\/\/avatars\.slack-edge\.com\/[\w/-]+_(?:original|\d+)\.(?:png|jpe?g|gif)$/;
+const hosted =
+	/^https:\/\/avatars\.slack-edge\.com\/[\w/-]+_(?:original|\d+)\.(?:png|jpe?g|gif|webp)$/;
 
 /** The page can't load remote images, so main inlines a small copy of the photo. */
 export async function slackPhoto(

@@ -13,6 +13,8 @@ import {
 	type Pane,
 } from "@kilo-desktop/plugin-work-sessions/contracts";
 
+import { toast } from "@kilo-desktop/ui/components/sonner";
+
 import {
 	AGENT_PANE_KIND,
 	chatPaneObject,
@@ -21,6 +23,8 @@ import {
 	type ComposerFile,
 	type ComposerState,
 } from "../contracts";
+import { startInBackground } from "./background-start";
+import { encodeDraft } from "./composer/attached-card";
 import { mentionDirective } from "./composer/mention-codec";
 
 const COMPOSER_INPUT = '[data-slot="aui_composer-shell"] [contenteditable="true"]';
@@ -37,6 +41,9 @@ export interface MountedComposer {
 	readonly getText: () => string;
 	readonly setText: (text: string) => void;
 	readonly addFiles: (files: readonly File[]) => void;
+	/** What it holds, as drafts keep it (`encodeDraft`): its text and cards. */
+	readonly getDraft: () => string;
+	readonly restoreDraft: (draft: string) => void;
 }
 
 function toFile({ name, mime, data }: ComposerFile): File {
@@ -70,10 +77,12 @@ export function appendText(current: string, text: string): string {
  *   reload), starts with it. A work session's own text (a new chat prefilled
  *   before its pane exists) goes to the first of its agent panes to mount. A
  *   draft is dropped once its text is sent. What this window wrote is read
- *   back at once (`#written`), before main's copy arrives.
+ *   back at once (`#written`), before main's copy arrives. Attached cards are
+ *   part of the draft (`encodeDraft`); other files are not.
  * - `startChat` starts a chat as the New Session page does (a work session
- *   in a workspace with its chat, opened in an agent pane) with the text
- *   left unsent.
+ *   in a workspace with its chat, opened in an agent pane) with the text,
+ *   files and cards left unsent. With `send` it is sent instead, and the
+ *   window stays where it is (`startInBackground`).
  */
 export class ComposerFocus {
 	readonly #mounted = new Set<MountedComposer>();
@@ -98,26 +107,41 @@ export class ComposerFocus {
 					insert: ({ workSessionId, text }) => this.#insert(ctx, workSessionId, text),
 					insertMention: ({ workSessionId, source, id, label }) =>
 						this.#insert(ctx, workSessionId, mentionDirective({ source, id, label })),
-					startChat: async ({ text, workspaceId, files }) => {
+					startChat: async ({ text, workspaceId, files = [], cards = [], send = false }) => {
 						const workSessions = ctx.domainObjects.get(WorkSessions);
 						if (!workSessions) throw new Error("Work sessions aren't available.");
 						const workspace =
 							workspaceId === undefined
 								? (ctx.domainObjects.get(Workspaces)?.getState().activeId ?? null)
 								: workspaceId;
+						if (send) {
+							const started = await startInBackground(ctx.domainObjects, {
+								workspaceId: workspace,
+								text,
+								cards,
+								files: files.map(toFile),
+							});
+							for (const name of started.refused)
+								toast.error(`Could not attach ${name}`, {
+									description: "Chats accept images, PDFs and text files. Kilo started without it.",
+								});
+							return { workSessionId: started.workSessionId };
+						}
 						const workSession = await workSessions.methods.create({ workspaceId: workspace });
 						const chat = await workSessions.methods.createChat({ id: workSession.id });
-						await ctx.domainObjects.get(Panes)?.methods.open({
+						const pane = await ctx.domainObjects.get(Panes)?.methods.open({
 							workSessionId: workSession.id,
 							kind: AGENT_PANE_KIND,
 							object: chatPaneObject(chat.id),
 						});
-						this.setDraft(workSession.id, text);
-						if (files?.length) this.#files.set(workSession.id, files.map(toFile));
+						this.setDraft(workSession.id, encodeDraft({ text, cards }), pane?.id);
+						if (files.length) this.#files.set(workSession.id, files.map(toFile));
 						await ctx.domainObjects
 							.get(WorkSessionsWindow)
 							?.methods.openWorkSession({ workSessionId: workSession.id });
-						await this.focusSession(ctx, workSession.id);
+						// Not `focusSession`: this window's panes can lag behind main's, and
+						// finding no agent pane there would open a second one.
+						if (pane) this.#focusPane(workSession.id, pane.id);
 						return { workSessionId: workSession.id };
 					},
 				},
@@ -244,13 +268,13 @@ export class ComposerFocus {
 		const { workSessionId, paneId } = composer;
 		const targetPane = workSessionId === null ? undefined : paneId;
 		if (workSessionId !== null) this.#mounted.add(composer);
-		if (!composer.getText()) {
+		if (!composer.getDraft()) {
 			const own = this.draft(workSessionId, targetPane);
 			const unclaimed = workSessionId !== null && !own ? this.draft(workSessionId) : "";
 			const restored = own || unclaimed;
 			if (restored) {
 				this.#restoring.set(draftKey(workSessionId, targetPane), restored);
-				composer.setText(restored);
+				composer.restoreDraft(restored);
 			}
 			if (workSessionId !== null && unclaimed) {
 				this.setDraft(workSessionId, unclaimed, paneId);

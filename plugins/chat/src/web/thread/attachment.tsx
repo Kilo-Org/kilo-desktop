@@ -11,6 +11,8 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@kilo-desktop/ui/compon
 import { Spinner } from "@kilo-desktop/ui/components/spinner";
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
+import { attachedCardOf } from "../composer/attached-card";
+import { AttachedCardTile } from "./attached-card";
 import { useFileObjectUrl } from "./file-object-url";
 import { useLightboxItem, type LightboxItemInput } from "./lightbox/chat-lightbox";
 import { TooltipIconButton } from "./tooltip-icon-button";
@@ -81,6 +83,11 @@ const AttachmentThumb: FC = () => {
 };
 
 const AttachmentUI: FC = () => {
+	const card = attachedCardOf(useAuiState((s) => s.attachment));
+	return card ? <AttachedCardTile card={card} /> : <FileAttachmentUI />;
+};
+
+const FileAttachmentUI: FC = () => {
 	const aui = useAui();
 	const isComposer = aui.attachment.source !== "message";
 
@@ -195,7 +202,7 @@ const AttachmentRemove: FC = () => {
 
 export const UserMessageAttachments: FC = () => {
 	return (
-		<div className="aui-user-message-attachments-end col-span-full col-start-1 row-start-1 flex w-full flex-row justify-end gap-2">
+		<div className="aui-user-message-attachments-end col-span-full col-start-1 row-start-1 flex w-full flex-row flex-wrap justify-end gap-2">
 			<MessagePrimitive.Attachments>{() => <AttachmentUI />}</MessagePrimitive.Attachments>
 		</div>
 	);

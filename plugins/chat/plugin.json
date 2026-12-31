@@ -108,6 +108,11 @@
 			"description": "Places a kernel command in the composer's / menu."
 		},
 		{
+			"id": "attachment-card",
+			"kind": "additive",
+			"description": "How a kind of card attached to a message looks."
+		},
+		{
 			"id": "tool-renderer",
 			"kind": "additive",
 			"description": "How calls to a tool look in the chat transcript."

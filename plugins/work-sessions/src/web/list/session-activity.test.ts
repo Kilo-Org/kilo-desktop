@@ -59,14 +59,15 @@ describe("deriveSessionRowState", () => {
 		expect(deriveSessionRowState(activity, NOW + 1)).toBeNull();
 	});
 
-	it("treats never-visited sessions as read", () => {
+	it("reports done for a session that finished without ever being opened", () => {
 		const activity: SessionActivity = {
 			pendingPermissionIds: [],
 			pendingQuestionIds: [],
 			status: "idle",
 			completedAt: NOW,
 		};
-		expect(deriveSessionRowState(activity, undefined)).toBeNull();
+		expect(deriveSessionRowState(activity, undefined)).toBe("done");
+		expect(deriveSessionRowState(emptyActivity(), undefined)).toBeNull();
 	});
 
 	it("returns null without activity", () => {

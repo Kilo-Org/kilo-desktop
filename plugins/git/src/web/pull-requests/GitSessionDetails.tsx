@@ -33,7 +33,7 @@ export function GitSessionRowBadge({
 	const pullRequest = useDirectoryPullRequest(useWorkSessionDirectory(workSession));
 	const openExternal = useOpenExternal();
 	if (!pullRequest) return null;
-	const className = `ml-auto flex shrink-0 items-center gap-1 pl-3 tabular-nums ${pullRequestClassName(pullRequest)}`;
+	const className = `flex shrink-0 items-center gap-1 tabular-nums ${pullRequestClassName(pullRequest)}`;
 	const title = `PR #${pullRequest.number}: ${pullRequest.title}`;
 	const content = (
 		<>

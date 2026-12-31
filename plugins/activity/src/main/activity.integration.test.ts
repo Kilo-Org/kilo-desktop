@@ -397,7 +397,7 @@ it("keeps the Jira preview through a link-only refresh without sending it back a
 	expect(tasks.getState().cards[0]?.evidence).toEqual(evidence);
 });
 
-it("keeps the quoted message when a later check finds only its link", async () => {
+it("keeps Slack quotes per URL across refreshes without feeding them back to discovery", async () => {
 	const url = "https://team.slack.com/archives/C123/p1792000000000100";
 	const message = {
 		url,
@@ -406,22 +406,76 @@ it("keeps the quoted message when a later check finds only its link", async () =
 		author: "Ada",
 		text: "Please review",
 	};
-	const slack = { ...issue, why: "", evidence: [{ source: "slack" as const, url }] };
+	const reply = {
+		...message,
+		url: url.replace("0100", "0200"),
+		author: "Bo",
+		text: "Approved",
+		avatar: "data:image/png;base64,aW1n",
+	};
+	const evidence = [message, reply].map((message) => ({
+		source: "slack" as const,
+		url: message.url,
+		message,
+	}));
+	const links = evidence.map(({ source, url }) => ({ source, url }));
+	const slack = { ...issue, why: "", evidence: links };
 	const run = vi
 		.fn<DomainObjectMethodImpls<typeof Discovery>["run"]>()
 		.mockResolvedValueOnce({
-			proposals: [{ ...slack, message }],
+			proposals: [{ ...slack, evidence }],
 			outcomes: [{ source: "slack", status: "complete" }],
 		})
 		.mockResolvedValueOnce({
-			proposals: [slack],
+			proposals: [
+				{
+					...slack,
+					evidence: [
+						links[0]!,
+						{ ...links[1]!, message: { ...reply, avatar: undefined, text: "Updated" } },
+					],
+				},
+			],
 			outcomes: [{ source: "slack", status: "complete" }],
-		});
-	const { tasks } = await boot(run);
-	await tasks.methods.connect({ source: "slack" });
+		})
+		.mockResolvedValueOnce({ proposals: [], outcomes: [{ source: "slack", status: "reconnect" }] });
+	const first = await boot(run);
+	await first.tasks.methods.connect({ source: "slack" });
+	await kernel.stop();
+	const { tasks } = await boot(run, first.storage);
+	expect(tasks.getState().cards[0]?.evidence).toEqual(evidence);
 	await tasks.methods.refresh({});
-	expect(run.mock.calls[1]![0].prior[0]).not.toHaveProperty("message");
-	expect(tasks.getState().cards).toMatchObject([{ message }]);
+	expect(run.mock.calls[1]![0].prior[0]?.evidence).toEqual(links);
+	expect(tasks.getState().cards[0]?.evidence).toMatchObject([
+		{ message },
+		{ message: { ...reply, text: "Updated" } },
+	]);
+	await tasks.methods.snooze({ id: tasks.getState().cards[0]!.id, until: null });
+	await tasks.methods.refresh({});
+	expect(tasks.getState().cards[0]?.evidence).toEqual(links);
+});
+
+it("restores an older card's single Slack quote on its matching citation", async () => {
+	const first = await boot(found);
+	await first.tasks.methods.connect({ source: "jira" });
+	await kernel.stop();
+	const [namespace, saved] = [...first.storage.saved.entries()][0]!;
+	const { state } = saved as { state: ActivityState };
+	const url = handoff.evidence[0]!.url;
+	const message = {
+		url,
+		author: "Ada",
+		text: "Please review",
+		direct: false,
+		conversation: "team",
+	};
+	const card = { ...state.cards[0]!, message, evidence: [...issue.evidence, ...handoff.evidence] };
+	first.storage.saved.set(namespace, { ...saved, state: { ...state, cards: [card] } });
+	const { tasks } = await boot(found, first.storage);
+	expect(tasks.getState().cards[0]?.evidence).toEqual([
+		{ ...handoff.evidence[0], message },
+		...issue.evidence,
+	]);
 });
 
 it("keeps a saved task that a complete check never reread, and drops one it reread and left out", async () => {
@@ -437,6 +491,58 @@ it("keeps a saved task that a complete check never reread, and drops one it rere
 	await tasks.methods.refresh({});
 	expect(tasks.getState().cards).toMatchObject([{ evidence: [{ url: link }] }]);
 	expect(tasks.getState().sources[1]?.status).toBe("complete");
+});
+
+it("moves a task a check finds finished to Done, and leaves it alone once the person reopens it", async () => {
+	const run = vi.fn<DomainObjectMethodImpls<typeof Discovery>["run"]>(({ prior }) => ({
+		proposals: prior.length ? [] : [issue],
+		outcomes: [{ source: "jira", status: "complete" }],
+		finished: prior.map(({ id }) => ({ id, reason: "Fixed by pull request #12" })),
+	}));
+	const first = await boot(run);
+	await first.tasks.methods.connect({ source: "jira" });
+	const { id } = first.tasks.getState().cards[0]!;
+	await first.tasks.methods.refresh({});
+	const done = { id, title: issue.title, finished: "Fixed by pull request #12" };
+	expect(first.tasks.getState().cards).toMatchObject([{ ...done, archivedAt: expect.any(Number) }]);
+	await kernel.stop();
+	const { tasks } = await boot(run, first.storage);
+	expect(tasks.getState().cards).toMatchObject([done]);
+	await tasks.methods.setArchived({ id, archived: false });
+	await tasks.methods.refresh({});
+	expect(run.mock.lastCall![0]).toMatchObject({ prior: [], handled: issue.evidence });
+	const [reopened, ...others] = tasks.getState().cards;
+	expect(others).toEqual([]);
+	expect(reopened).toMatchObject({ id });
+	expect(reopened?.archivedAt).toBeUndefined();
+	expect(reopened?.finished).toBeUndefined();
+});
+
+it("keeps a finished task open while part of it is suggested again or a source it cites failed", async () => {
+	const finish = ({ prior }: { prior: { id: string }[] }) =>
+		prior.map(({ id }) => ({ id, reason: "Merged" }));
+	const failed = [outcomes[0]!, { source: "github" as const, status: "failed" as const }];
+	const run = vi
+		.fn<DomainObjectMethodImpls<typeof Discovery>["run"]>()
+		.mockResolvedValueOnce({ proposals: [task("Fix", asked, pull(1))], outcomes })
+		.mockImplementationOnce((input) => ({
+			proposals: [],
+			outcomes: failed,
+			finished: finish(input),
+		}))
+		.mockImplementationOnce((input) => ({
+			proposals: [task("Release the fix", asked, pull(1))],
+			outcomes,
+			finished: finish(input),
+		}));
+	const { tasks } = await boot(run);
+	await tasks.methods.connect({ source: "slack" });
+	const { id } = tasks.getState().cards[0]!;
+	for (const title of ["Fix", "Release the fix"]) {
+		await tasks.methods.refresh({});
+		expect(tasks.getState().cards).toMatchObject([{ id, title }]);
+		expect(tasks.getState().cards[0]?.archivedAt).toBeUndefined();
+	}
 });
 
 it("offers GitHub to a queue saved before it was a source, and keeps the sources already connected", async () => {
@@ -844,6 +950,28 @@ it("does not suggest started, snoozed or archived work again", async () => {
 	await tasks.methods.startTask({ id, workSessionId: "s1" });
 	expect(tasks.getState().cards[0]?.archivedAt).toBeUndefined();
 	await unchanged();
+});
+
+it("keeps a found task unread through checks and restarts until the person opens or acts on it", async () => {
+	const { tasks: before, storage } = await boot(found);
+	await before.methods.connect({ source: "jira" });
+	await before.methods.addTask({ title: "Mine", workspaceId: null });
+	await before.methods.refresh({});
+	await kernel.stop();
+	const { tasks } = await boot(found, storage);
+	const card = () => tasks.getState().cards.find(({ manual }) => !manual)!;
+	expect(card().unread).toBe(true);
+	expect(tasks.getState().cards.find(({ manual }) => manual)!.unread).toBeUndefined();
+	await tasks.methods.markRead({ id: card().id });
+	await tasks.methods.refresh({});
+	expect(card().unread).toBeUndefined();
+
+	const other = await boot(found);
+	await other.tasks.methods.connect({ source: "jira" });
+	const { id } = other.tasks.getState().cards[0]!;
+	await other.tasks.methods.snooze({ id, until: null });
+	await other.tasks.methods.unsnooze({ id });
+	expect(other.tasks.getState().cards[0]!.unread).toBeUndefined();
 });
 
 it("still suggests new work from a message whose other request was handled", async () => {

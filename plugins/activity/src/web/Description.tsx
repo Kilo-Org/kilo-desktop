@@ -4,7 +4,6 @@ import { KernelOs } from "@kilo-desktop/kernel";
 import { useDomainObject } from "@kilo-desktop/kernel/web";
 import { ExternalLink } from "@kilo-desktop/ui/components/external-link";
 import { MarkdownContent } from "@kilo-desktop/ui/components/markdown-content";
-import { cn } from "@kilo-desktop/ui/lib/utils";
 
 /** Links on the source's own site can be relative, and mean nothing here. */
 function DescriptionLink({ href, children }: ComponentProps<"a">) {
@@ -23,7 +22,7 @@ function DescriptionLink({ href, children }: ComponentProps<"a">) {
 
 /** One size for every level: the title above is the only heading a preview needs. */
 function DescriptionHeading({ children }: { readonly children?: ReactNode }) {
-	return <h4 className="mt-3 mb-1 font-semibold first:mt-0">{children}</h4>;
+	return <h4 className="text-foreground mt-3 mb-1 font-semibold first:mt-0">{children}</h4>;
 }
 
 const components: NonNullable<ComponentProps<typeof MarkdownContent>["components"]> = {
@@ -41,15 +40,9 @@ const components: NonNullable<ComponentProps<typeof MarkdownContent>["components
 };
 
 /** The Markdown that someone wrote in a pull request or issue. */
-export function Description({
-	text,
-	className,
-}: {
-	readonly text: string;
-	readonly className?: string;
-}) {
+export function Description({ text }: { readonly text: string }) {
 	return (
-		<blockquote className={cn("wrap-anywhere", className)}>
+		<blockquote className="wrap-anywhere">
 			<MarkdownContent text={text} components={components} />
 		</blockquote>
 	);

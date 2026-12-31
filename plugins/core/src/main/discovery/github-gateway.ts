@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import type { DiscoveryGithubItem } from "../../contracts";
+import { parseArguments } from "./arguments";
 import type { Grant } from "./authorization";
 import type { DiscoveryGateway } from "./gateway";
 import { clean, maxCharacters } from "./gateway-results";
@@ -296,11 +297,9 @@ export async function openGithubGateway(
 			inputSchema: z.toJSONSchema(schema, { io: "input" }),
 			async execute(args) {
 				if (signal.aborted || revoked) return fail();
-				const parsed = schema.safeParse(args);
-				if (!parsed.success) throw new Error("Invalid discovery arguments");
-				const response = await query(text, parsed.data, signal).catch(fail);
-				const data =
-					"search" in parsed.data ? readSearch(parsed.data.search, response) : readItem(response);
+				const input = parseArguments<z.infer<Read["schema"]>>(schema, args);
+				const response = await query(text, input, signal).catch(fail);
+				const data = "search" in input ? readSearch(input.search, response) : readItem(response);
 				checked = true;
 				const output = clean(JSON.stringify(shortened(data)));
 				return JSON.stringify({

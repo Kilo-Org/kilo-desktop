@@ -24,7 +24,7 @@ import {
 	type PeerAgentResult,
 } from "../../contracts";
 import { resolveAgentModel } from "../../shared/agent-models";
-import { chatSystemPrompt } from "../../shared/system-prompt";
+import { createdChatSystemPrompt } from "../../shared/system-prompt";
 
 export const MAX_PEER_AGENTS_PER_CALLER = 5;
 export const MAX_OPEN_AGENT_PANES_PER_CALLER = 5;
@@ -134,22 +134,6 @@ function targetWorkSession(
 	if (target?.createdByChatId !== caller.chatId) throw new Error(NOT_CREATED_BY_CALLER);
 	if (target.archived) throw new Error(SESSION_ARCHIVED);
 	return target.id;
-}
-
-async function buildSystemPrompt(
-	chats: DomainObjectHandle<typeof Chats>,
-	workSessionId: string,
-	created: ChatSummary,
-): Promise<string> {
-	const config = await chats.methods
-		.chatConfig({
-			chatId: created.id,
-			workSessionId,
-			workspaceId: created.workspaceId,
-			directory: created.directory,
-		})
-		.catch(() => undefined);
-	return chatSystemPrompt(created.workspaceFolders, config?.instructions ?? []);
 }
 
 /**
@@ -359,7 +343,7 @@ export function activateAgentTools(sdk: PluginSdk): void {
 						...(input.title ? { title: input.title } : {}),
 					});
 					openedPaneId = pane.id;
-					const system = await buildSystemPrompt(chats, workSessionId, created);
+					const system = await createdChatSystemPrompt(chats, workSessionId, created);
 					await chats.methods.prompt({
 						chatId: created.id,
 						parts: [{ type: "text", text: input.prompt }],

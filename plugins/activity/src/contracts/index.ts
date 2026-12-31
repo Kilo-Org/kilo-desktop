@@ -36,8 +36,10 @@ const attachmentFile = z.object({
 	data: z.string().max(Math.ceil(MAX_ATTACHMENT_BYTES / 3) * 4),
 });
 export type AttachmentFile = z.infer<typeof attachmentFile>;
-const title = z.string().trim().min(1).max(500);
-const note = z.string().trim().max(10_000);
+export const MAX_TITLE = 500;
+export const MAX_NOTE = 10_000;
+const title = z.string().trim().min(1).max(MAX_TITLE);
+const note = z.string().trim().max(MAX_NOTE);
 /** A task: suggested by a check, or added by the person (`manual`), who may give no evidence. */
 const card = discoverySuggestion.extend({
 	id: z.string(),
@@ -54,10 +56,16 @@ const card = discoverySuggestion.extend({
 	workSessionId: z.string().optional(),
 	/** When it was archived without a work session. */
 	archivedAt: z.number().optional(),
+	/** What finished it, when a check moved it to Done rather than the person. */
+	finished: z.string().optional(),
+	/** The person reopened it after a check finished it, so checks leave it alone. */
+	reopened: z.boolean().optional(),
 	/** Only the links of a deleted suggestion remain, so checks don't suggest it again. */
 	deleted: z.boolean().optional(),
 	/** It came back to To-do, so only a check that finds it finished removes it. */
 	kept: z.boolean().optional(),
+	/** A check added it, and the person has not opened, started, snoozed or checked it off yet. */
+	unread: z.boolean().optional(),
 });
 export type Card = z.infer<typeof card>;
 const taskInput = z.object({ id: z.string() });
@@ -119,6 +127,8 @@ export const Tasks = defineDomainObject({
 		readAttachment: method(attachmentInput, attachmentFile),
 		/** Shows an attachment in the OS file manager. */
 		revealAttachment: method(attachmentInput, z.undefined()),
+		/** The person opened the task's details. */
+		markRead: method(taskInput, z.undefined()),
 		/** Records the work session started from a task. */
 		startTask: method(taskInput.extend({ workSessionId: z.string() }), z.undefined()),
 		/** `id` is a task's, or a work session's that no task started. */

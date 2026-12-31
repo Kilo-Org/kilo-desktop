@@ -34,6 +34,7 @@ import {
 	type ComposerContext,
 	type PromptPart as MentionPart,
 } from "../contracts";
+import { attachedCardOf, cardAttachment, decodeDraft, encodeDraft } from "./composer/attached-card";
 import { ComposerContextContext, useComposerContext } from "./composer/composer-actions";
 import { resolveMentionParts, type MentionSource } from "./composer/mention-codec";
 import { useMentionSources } from "./composer/mention-triggers";
@@ -53,6 +54,7 @@ import {
 	serverCommandNames,
 	useSlashCommands,
 } from "./slash-commands/client-slash-commands";
+import { chatTitle } from "./panes/agent-pane-title";
 import { bindChatToPane } from "./panes/bind-pane-chat";
 import { ChatPaneOpeners } from "./panes/chat-pane-openers";
 import { FollowPlanApproval } from "./plan/follow-plan-approval";
@@ -545,10 +547,18 @@ function ShownComposerRegistration({
 }) {
 	const aui = useAui();
 	const text = useAuiState((state) => state.composer.text);
+	const attachments = useAuiState((state) => state.composer.attachments);
+	const cards = attachments.flatMap((attachment) => attachedCardOf(attachment) ?? []);
+	const draft = encodeDraft({ text, cards });
+	useNameChatAfterCard();
 	// Registering prefills an empty composer with the pane's draft, so it
 	// must happen once per mount: a re-run while a send has just emptied the
 	// composer (before its draft is cleared) would put the sent text back.
 	const latestFocusRoot = useLatestRef(focusRoot);
+	// Composer state lags what was just added to it, so when React repeats the
+	// effect (StrictMode) the composer still reads as empty: unlike text, cards
+	// restored again would show twice.
+	const cardsRestoredFrom = useRef<string | undefined>(undefined);
 	useEffect(
 		() =>
 			focus.register({
@@ -566,13 +576,55 @@ function ShownComposerRegistration({
 						);
 					}
 				},
+				getDraft: () => {
+					const { text, attachments } = aui.composer.getState();
+					return encodeDraft({
+						text,
+						cards: attachments.flatMap((attachment) => attachedCardOf(attachment) ?? []),
+					});
+				},
+				restoreDraft: (next) => {
+					const { text, cards } = decodeDraft(next);
+					aui.composer.setText(text);
+					if (cardsRestoredFrom.current === next) return;
+					cardsRestoredFrom.current = next;
+					for (const card of cards) {
+						void aui.composer.addAttachment(cardAttachment(card)).catch((error: unknown) => {
+							console.error("[kilo.chat] Could not attach a card", error);
+							toast.error(`Could not attach ${card.title}`);
+						});
+					}
+				},
 			}),
 		[aui, focus, paneId, workSessionId, latestFocusRoot],
 	);
 	useEffect(
-		() => focus.reportDraft(workSessionId, paneId, text),
-		[focus, paneId, workSessionId, text],
+		() => focus.reportDraft(workSessionId, paneId, draft),
+		[focus, paneId, workSessionId, draft],
 	);
 	useAuiEvent("composer.send", () => focus.clearDraft(workSessionId, paneId));
 	return null;
+}
+
+/**
+ * Kilo names a chat from its messages' visible text, which a card's isn't:
+ * a chat without a name that starts with a card is named after it.
+ */
+function useNameChatAfterCard(): void {
+	const chats = useDomainObject(Chats);
+	const { chatId } = useComposerContext();
+	const unnamed = useDomainObjectState(Chats, (state: DomainObjectState<typeof Chats>) => {
+		const chat = chatId ? state.chats[chatId] : undefined;
+		return chat !== undefined && !chatTitle(chat.title);
+	});
+	const attachments = useAuiState(
+		(state) => state.thread.messages.find((message) => message.role === "user")?.attachments,
+	);
+	const title = attachments?.flatMap((attachment) => attachedCardOf(attachment) ?? [])[0]?.title;
+	useEffect(() => {
+		if (!chats || !chatId || !unnamed || !title) return;
+		chats.methods
+			.rename({ id: chatId, title })
+			.catch((error: unknown) => console.warn("[kilo.chat] Could not name the chat", error));
+	}, [chats, chatId, unnamed, title]);
 }

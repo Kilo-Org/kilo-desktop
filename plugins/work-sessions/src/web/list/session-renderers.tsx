@@ -1,3 +1,4 @@
+import { CircleAlertIcon, CircleXIcon } from "lucide-react";
 import { useState, type ComponentType, type ReactNode } from "react";
 
 import {
@@ -8,6 +9,7 @@ import {
 	useKernel,
 } from "@kilo-desktop/kernel/web";
 import { Badge } from "@kilo-desktop/ui/components/badge";
+import { Spinner } from "@kilo-desktop/ui/components/spinner";
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
 import {
@@ -134,31 +136,65 @@ function SessionGlyph({ workSession: session, decorative = false }: WorkSessionG
 	);
 }
 
+/** The tint and the icon carry the status's colour; the text stays neutral, so it reads the same in each. */
 const STATUS_BADGE_CLASS_NAME: Record<WorkSessionStatusId, string> = {
-	approval: "bg-warning-surface text-warning-foreground",
-	input: "bg-warning-surface text-warning-foreground",
-	working: "bg-info-surface text-info-foreground",
-	done: "bg-success-surface text-success-foreground",
+	approval: "bg-warning-surface text-foreground *:data-icon:text-warning",
+	input: "bg-warning-surface text-foreground *:data-icon:text-warning",
+	working: "bg-info-surface text-foreground *:data-icon:text-info",
+	done: "bg-success-surface text-foreground *:data-icon:text-success",
+	failed: "bg-destructive/10 text-foreground *:data-icon:text-destructive",
 	idle: "bg-muted text-muted-foreground",
 	archived: "bg-muted text-muted-foreground",
 };
+
+/**
+ * The status's icon. Both ways of waiting for the person share one. A session
+ * with nothing going on has none.
+ */
+function StatusBadgeIcon({ status }: { readonly status: WorkSessionStatusId }) {
+	const props = { "aria-hidden": true, "data-icon": "inline-start" } as const;
+	switch (status) {
+		case "working":
+			return <Spinner {...props} className="motion-reduce:animate-none" />;
+		case "approval":
+		case "input":
+			return <CircleAlertIcon {...props} />;
+		case "failed":
+			return <CircleXIcon {...props} />;
+		case "done":
+			return <span {...props} className="mx-0.5 size-1.5 rounded-full bg-current" />;
+		default:
+			return null;
+	}
+}
+
+function statusText(status: WorkSessionStatusId): { label: string; className: string } {
+	if (status === "failed") return { label: "Failed", className: "text-destructive" };
+	if (status === "archived" || status === "idle")
+		return { label: SESSION_LIST_STATUS_LABELS[status], className: "" };
+	return SESSION_ROW_STATE_LABELS[status];
+}
 
 function SessionStatusLabel({
 	workSession: session,
 	labels,
 	variant = "text",
 }: WorkSessionStatusProps) {
-	const { rowState } = useSessionRowState(session);
-	const status = sessionStatus(session.archived, rowState);
-	const { label, className } =
-		status === "archived" || status === "idle"
-			? { label: SESSION_LIST_STATUS_LABELS[status], className: "" }
-			: SESSION_ROW_STATE_LABELS[status];
+	const { activity, rowState } = useSessionRowState(session);
+	const status = sessionStatus(session.archived, rowState, activity.lastError !== undefined);
+	const { label, className } = statusText(status);
 	const text = labels?.[status] ?? label;
 	const attributes = { "data-qa-id": "session-status", "data-status": status };
 	if (variant === "badge")
 		return (
-			<Badge {...attributes} className={cn("h-6 px-2.5", STATUS_BADGE_CLASS_NAME[status])}>
+			<Badge
+				{...attributes}
+				className={cn(
+					"h-6 gap-1.5 px-2.5 has-data-[icon=inline-start]:pl-2",
+					STATUS_BADGE_CLASS_NAME[status],
+				)}
+			>
+				<StatusBadgeIcon status={status} />
 				{text}
 			</Badge>
 		);

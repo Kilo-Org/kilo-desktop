@@ -75,6 +75,7 @@ export async function renderActivity(
 			data: PIXEL,
 		})),
 		revealAttachment: vi.fn(),
+		markRead: vi.fn<Methods["markRead"]>(),
 		startTask: vi.fn(),
 		snooze: vi.fn(),
 		unsnooze: vi.fn(),
@@ -129,6 +130,7 @@ export async function renderActivity(
 		],
 	});
 	return {
+		host,
 		window,
 		methods,
 		openExternal,

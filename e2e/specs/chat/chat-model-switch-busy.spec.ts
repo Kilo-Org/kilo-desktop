@@ -50,10 +50,12 @@ test("switching models while a turn is busy applies to the next turn @packaged",
 		await chatModelSelectorPage.verifyTriggerLabel(MODEL_SWITCH_BETA_DISPLAY_NAME);
 		await chatComposerPage.verifyChatBusy();
 		await chatStubProviderPage.verifyMatchingRequestCount(gatedMarker, 1);
-	} finally {
-		// Cleanup must not hide the original assertion failure.
+	} catch (error) {
+		// Cleanup after a failed assertion must not hide the original failure.
 		await chatStubProviderPage.releaseGatedReply(gatedMarker).catch(() => undefined);
+		throw error;
 	}
+	await chatStubProviderPage.releaseGatedReply(gatedMarker);
 	await chatComposerPage.verifyAssistantReplyVisible(data.gated.reply);
 	await chatComposerPage.verifyChatIdle();
 	await chatComposerPage.verifySessionTitled(data.title);

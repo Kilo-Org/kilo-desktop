@@ -1,4 +1,3 @@
-import { symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
@@ -29,39 +28,21 @@ describe("kilo.files/external-editors in main", () => {
 		expect(editorLauncher.open).toHaveBeenLastCalledWith("vscode", path.join(workspace, "src"));
 	});
 
-	it("opens nothing outside the folder, not even through a symlink into another workspace folder", async () => {
-		const { externalEditors, root, workspace, docs, editorLauncher } = await boot();
-		const open = (workspaceDirectory: string, relativePath: string) =>
-			externalEditors.methods.open({ workspaceDirectory, relativePath, editor: "vscode" });
-		await writeFile(path.join(root, "outside.txt"), "outside");
-		await symlink(root, path.join(workspace, "up"), "junction");
-		await symlink(docs, path.join(workspace, "docs-link"), "junction");
+	it("opens nothing when the path is refused, or without kilo.work-sessions' files", async () => {
+		for (const [options, refusal] of [
+			[{ denyFolders: true }, { code: "VALIDATION" }],
+			[{ withoutWorkSessions: true }, { code: "UNAVAILABLE" }],
+		] as const) {
+			const { externalEditors, workspace, editorLauncher } = await boot(options);
 
-		for (const relativePath of [
-			"../outside.txt",
-			"../docs/guide.md",
-			"up/outside.txt",
-			"docs-link/guide.md",
-		]) {
-			await expect(open(workspace, relativePath)).rejects.toMatchObject({ code: "VALIDATION" });
+			await expect(
+				externalEditors.methods.open({
+					workspaceDirectory: workspace,
+					relativePath: "hello.txt",
+					editor: "vscode",
+				}),
+			).rejects.toMatchObject(refusal);
+			expect(editorLauncher.open).not.toHaveBeenCalled();
 		}
-		await expect(open(root, "outside.txt")).rejects.toMatchObject({
-			code: "VALIDATION",
-			message: "Workspace directory is not registered.",
-		});
-		await expect(open(workspace, "missing.txt")).rejects.toMatchObject({ code: "NOT_FOUND" });
-		expect(editorLauncher.open).not.toHaveBeenCalled();
-	});
-
-	it("refuses to open anything without kilo.work-sessions' workspaces", async () => {
-		const { externalEditors, workspace } = await boot({ withoutWorkspaces: true });
-
-		await expect(
-			externalEditors.methods.open({
-				workspaceDirectory: workspace,
-				relativePath: "hello.txt",
-				editor: "vscode",
-			}),
-		).rejects.toMatchObject({ code: "UNAVAILABLE", message: "Workspaces are unavailable." });
 	});
 });

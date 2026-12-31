@@ -117,6 +117,11 @@ export const Files = defineDomainObject({
 		resolveFileLink: method(fileInputSchema, fileLinkResolutionSchema),
 		/** Which of the paths are files inside the folder. */
 		existingPaths: method(existingPathsInputSchema, z.object({ paths: z.array(z.string()) })),
+		/**
+		 * The absolute path of an existing file or folder, symlinks resolved, for
+		 * handing to another program; refused when it leads outside the folder.
+		 */
+		resolve: method(fileInputSchema, z.object({ path: z.string() })),
 		read: method(fileInputSchema, fileReadResultSchema),
 		/** Saves text over the revision the caller read, unless `force`. */
 		write: method(writeInputSchema, fileWriteResultSchema),

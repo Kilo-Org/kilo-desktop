@@ -143,6 +143,7 @@ const handlers = (): FileMethods => ({
 	}),
 	listFiles: async () => ({ paths: ["docs/readme.md", "src/index.ts"], truncated: false }),
 	existingPaths: async ({ relativePaths }) => ({ paths: relativePaths }),
+	resolve: async ({ relativePath }) => ({ path: `/workspace/${relativePath}` }),
 	resolveFileLink: async () => ({ kind: "none", paths: [], truncated: false }),
 	read: async ({ relativePath }) => ({
 		kind: "text",

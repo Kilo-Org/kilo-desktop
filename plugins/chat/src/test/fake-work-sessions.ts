@@ -181,6 +181,7 @@ export function fakeWorkSessionsMain(options: FakeWorkSessionsMainOptions = {}) 
 				listFiles: unused,
 				resolveFileLink: unused,
 				existingPaths: unused,
+				resolve: unused,
 				read: unused,
 				create: options.createFile ?? unused,
 				write: unused,

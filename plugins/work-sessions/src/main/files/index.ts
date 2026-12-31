@@ -51,6 +51,9 @@ export function activateFiles(sdk: PluginSdk): void {
 				existingPaths: async ({ workspaceDirectory, relativePaths }) => ({
 					paths: await service.existingPaths(workspaceDirectory, relativePaths),
 				}),
+				resolve: async ({ workspaceDirectory, relativePath }) => ({
+					path: await service.resolveEntryPath(workspaceDirectory, relativePath),
+				}),
 				read: ({ workspaceDirectory, relativePath }) =>
 					service.read(workspaceDirectory, relativePath),
 				create: ({ workspaceDirectory, relativePath, contents }) =>

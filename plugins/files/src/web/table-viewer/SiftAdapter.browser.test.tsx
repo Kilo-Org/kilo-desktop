@@ -251,6 +251,7 @@ describe("Sift adapter (real @nteract/sift)", () => {
 			list: async () => ({ paths: [], truncated: false }),
 			listFiles: async () => ({ paths: [], truncated: false }),
 			existingPaths: async ({ relativePaths }) => ({ paths: relativePaths }),
+			resolve: async ({ relativePath }) => ({ path: `/workspace/${relativePath}` }),
 			resolveFileLink: async () => ({ kind: "none", paths: [], truncated: false }),
 			read: async () => ({
 				kind: "text",

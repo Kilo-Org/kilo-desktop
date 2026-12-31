@@ -416,3 +416,19 @@ describe("FilesService creating", () => {
 		await expect(exists(path.join(workspace, "Chart.html"))).resolves.toBe(false);
 	});
 });
+
+describe("FilesService entry paths", () => {
+	it("resolves files and folders inside the folder, for external editors", async () => {
+		const { workspace, service } = await setUp();
+
+		await expect(service.resolveEntryPath(workspace, "src/lib")).resolves.toBe(
+			path.join(workspace, "src", "lib"),
+		);
+		await expect(service.resolveEntryPath(workspace, "src/a.ts")).resolves.toBe(
+			path.join(workspace, "src", "a.ts"),
+		);
+		await expect(service.resolveEntryPath(workspace, "src/missing")).rejects.toMatchObject({
+			code: "NOT_FOUND",
+		});
+	});
+});

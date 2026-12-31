@@ -332,7 +332,9 @@ export class FakeKiloServer {
 			headers: request.headers,
 		};
 		this.requests.push(recorded);
-		const [, first, id, action] = url.pathname.split("/");
+		const segments = url.pathname.split("/");
+		const [, first, id, action] = segments;
+		const [, kiloNs, kiloResource, kiloId, kiloAction] = segments;
 
 		if (url.pathname === "/global/event") {
 			await this.eventStreamGate;
@@ -373,7 +375,6 @@ export class FakeKiloServer {
 			return json(this.commands);
 		}
 		if (url.pathname === "/kilo/auth-status") return json({ authenticated: false });
-		const [, kiloNs, kiloResource, kiloId, kiloAction] = url.pathname.split("/");
 		if (
 			kiloNs === "kilocode" &&
 			kiloResource === "session" &&
@@ -388,7 +389,7 @@ export class FakeKiloServer {
 				const { status, message } = this.resumeError;
 				return json({ _tag: "InvalidRequestError", message }, status);
 			}
-			if (!this.canResume(chat, (recorded.body as { messageID?: string })?.messageID)) {
+			if (!this.#canResume(chat, (recorded.body as { messageID?: string })?.messageID)) {
 				return json({ _tag: "InvalidRequestError", message: CANNOT_RESUME }, 400);
 			}
 			if (this.resumeGate) await this.resumeGate;
@@ -476,22 +477,54 @@ export class FakeKiloServer {
 	/** Optional gate that holds `POST /kilocode/session/:id/resume` pending. */
 	resumeGate: Promise<void> | undefined;
 
-	/** Whether the chat's trailing turn is one the server would resume, as it checks. */
-	canResume(chat: FakeChat, messageID: string | undefined): boolean {
+	/** Whether the chat's trailing turn is one the server would resume, as `KiloSessionContinuation.target` checks. */
+	#canResume(chat: FakeChat, messageID: string | undefined): boolean {
 		const last = chat.messages.at(-1);
-		return last?.info.role === "assistant" && last.info.id === messageID;
+		if (last?.info.role !== "assistant" || last.info.id !== messageID) return false;
+		if (last.info.summary === true) return false;
+		const error = last.info.error;
+		if (error !== undefined) {
+			return typeof error === "object" && error !== null && "name" in error
+				? error.name === "MessageAbortedError"
+				: false;
+		}
+		const finish = last.info.finish;
+		return finish === undefined || finish === "tool-calls";
 	}
 
 	/** Records the prompt as the chat's next user message and publishes it, as Kilo does. */
-	#accept(chat: FakeChat, body: { messageID?: string; parts?: Record<string, unknown>[] }): void {
+	#accept(
+		chat: FakeChat,
+		body: {
+			messageID?: string;
+			parts?: Record<string, unknown>[];
+			agent?: string;
+			model?: Record<string, unknown>;
+			system?: string;
+		},
+	): void {
 		const parts = body.parts ?? [];
-		// In-place re-prompt (existing messageID with empty parts) keeps the
-		// original user message and its parts rather than appending a duplicate.
-		if (
-			body.messageID &&
-			parts.length === 0 &&
-			chat.messages.some((message) => message.info.id === body.messageID)
-		) {
+		// In-place re-prompt (existing messageID with empty parts): Kilo rewrites the
+		// message's info and saves no parts, so the stored parts stay and no
+		// duplicate is appended.
+		const existingIndex = body.messageID
+			? chat.messages.findIndex((message) => message.info.id === body.messageID)
+			: -1;
+		const existing = existingIndex >= 0 ? chat.messages[existingIndex] : undefined;
+		if (existing && parts.length === 0) {
+			const rewritten = {
+				...existing,
+				info: {
+					...existing.info,
+					...(body.agent ? { agent: body.agent } : {}),
+					...(body.model ? { model: body.model } : {}),
+					...(body.system ? { system: body.system } : {}),
+					time: { created: nextCreated() },
+				},
+			};
+			chat.messages[existingIndex] = rewritten;
+			// After the reply, as the real server publishes the prompt's events.
+			setTimeout(() => this.emit("message.updated", { info: rewritten.info }, chat.directory), 20);
 			return;
 		}
 		const id = body.messageID ?? `msg_user_${chat.messages.length + 1}`;

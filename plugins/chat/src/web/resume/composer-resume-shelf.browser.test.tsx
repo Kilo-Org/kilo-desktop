@@ -23,6 +23,7 @@ const shelf = () => page.getByTestId("kilo-resume-shelf");
 const shelfLabel = () => page.getByTestId("kilo-resume-label");
 const resumeButton = () => page.getByTestId("kilo-resume-button");
 const dismissButton = () => page.getByTestId("kilo-resume-dismiss");
+const shelfStatus = () => page.getByTestId("kilo-resume-status");
 
 function deferred() {
 	let resolve!: () => void;
@@ -30,6 +31,11 @@ function deferred() {
 		resolve = done;
 	});
 	return { promise, resolve };
+}
+
+/** Events emitted before the window subscribes to `/global/event` are lost. */
+async function eventStreamOpen(server: FakeKiloServer): Promise<void> {
+	await vi.waitFor(() => expect(server.openStreams).toBeGreaterThan(0));
 }
 
 function interruptedAssistant(
@@ -72,10 +78,12 @@ describe("ComposerResumeShelf", () => {
 
 		await expect.element(shelf()).toBeVisible();
 		await expect.element(shelfLabel()).toHaveTextContent("Response interrupted");
+		await eventStreamOpen(server);
 
 		await resumeButton().click();
 		await expect.element(resumeButton()).toBeDisabled();
 		await expect.element(resumeButton()).toHaveTextContent("Resuming…");
+		await expect.element(shelfStatus()).toHaveTextContent("Resuming…");
 
 		await vi.waitFor(() => {
 			expect(server.requestsTo("POST", "/kilocode/session/ses_int/resume")).toHaveLength(1);
@@ -148,6 +156,7 @@ describe("ComposerResumeShelf", () => {
 		});
 
 		await expect.element(shelfLabel()).toHaveTextContent("Response interrupted");
+		await eventStreamOpen(server);
 		await resumeButton().click();
 
 		await vi.waitFor(() => {
@@ -159,6 +168,8 @@ describe("ComposerResumeShelf", () => {
 			snapshotInitialization: "wait",
 		});
 		expect(server.chats.get("ses_user")?.messages).toHaveLength(1);
+		// Kilo republishes only the message's info, so the prompt keeps its text.
+		await expect.element(page.getByText("Run the migration")).toBeVisible();
 	});
 
 	it("can still be dismissed when Kilo accepts the resume but starts no turn", async () => {
@@ -178,13 +189,19 @@ describe("ComposerResumeShelf", () => {
 			chats: [chatSummary("ses_paused")],
 		});
 
+		await eventStreamOpen(server);
 		await resumeButton().click();
 		await vi.waitFor(() => {
 			expect(server.requestsTo("POST", "/session/ses_paused/prompt_async")).toHaveLength(1);
 		});
-		await expect.element(resumeButton()).toHaveTextContent("Resuming…");
+		// Settled with no run: the button stops claiming progress but stays latched,
+		// so a second click cannot queue another re-prompt, and Dismiss is the way out.
+		await expect.element(page.getByText("Run the migration")).toBeVisible();
+		await expect.element(resumeButton()).toBeDisabled();
+		await expect.element(resumeButton()).toHaveTextContent("Resume sent");
+		await expect.element(shelfStatus()).toHaveTextContent("Resume sent");
+		expect(server.requestsTo("POST", "/session/ses_paused/prompt_async")).toHaveLength(1);
 
-		await expect.element(dismissButton()).toBeEnabled();
 		await dismissButton().click();
 		await expect.element(shelf()).not.toBeInTheDocument();
 	});
@@ -389,6 +406,7 @@ describe("ComposerResumeShelf", () => {
 			chats: [chatSummary("ses_failed")],
 		});
 		await expect.element(shelf()).toBeVisible();
+		await eventStreamOpen(server);
 
 		server.emit(
 			"session.error",
@@ -431,6 +449,7 @@ describe("ComposerResumeShelf", () => {
 		await expect.element(page.getByTestId("kilo-permission-card")).toBeVisible();
 		await expect.element(shelf()).not.toBeInTheDocument();
 
+		await eventStreamOpen(server);
 		await page.getByTestId("kilo-permission-once").click();
 		server.emit("permission.replied", {
 			sessionID: "ses_perm",
@@ -464,6 +483,7 @@ describe("ComposerResumeShelf", () => {
 		await expect.element(page.getByText("Partial...")).toBeVisible();
 		await expect.element(shelf()).not.toBeInTheDocument();
 
+		await eventStreamOpen(server);
 		server.emit("session.idle", { sessionID: "ses_busy" });
 		await expect.element(shelf()).toBeVisible();
 	});

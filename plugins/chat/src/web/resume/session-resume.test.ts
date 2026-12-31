@@ -1,11 +1,15 @@
 import type { OpenCodeServerMessage, OpenCodeThreadState } from "@assistant-ui/react-opencode";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { FakeKiloServer, assistantMessage, userMessage } from "../../test/fake-kilo-server";
+import {
+	assistantMessage,
+	FakeKiloServer,
+	userMessage,
+	type FakeMessage,
+} from "../../test/fake-kilo-server";
 import { resolveResumeTarget, resumeInterruptedSession, type ResumeGuards } from "./session-resume";
 
 const IDLE_GUARDS: ResumeGuards = {
-	isRunning: false,
 	hasActiveSubagents: false,
 	hasPendingInteractions: false,
 	hasTurnError: false,
@@ -58,6 +62,12 @@ function assistantMsg(
 		parts: parts as unknown as OpenCodeServerMessage["parts"],
 		shadowParts: undefined,
 	};
+}
+
+/** The message as Kilo stores an interrupted turn: no finish on its info. */
+function unfinished(message: FakeMessage): FakeMessage {
+	const { finish: _finish, ...info } = message.info;
+	return { ...message, info };
 }
 
 function makeState(
@@ -197,14 +207,17 @@ describe("resolveResumeTarget", () => {
 			messageID: "a1",
 		});
 
-		// Answered, the note stays in the transcript and hides nothing.
+		// Answered, the note stays in the transcript, so the reply to it is the target.
 		const answered = makeState([
 			userMsg("u1"),
 			assistantMsg("a1", "u1", { finish: "stop" }),
 			userMsg("b1", [backgroundNote]),
-			assistantMsg("a2", "b1", { finish: "stop" }),
+			assistantMsg("a2", "b1"),
 		]);
-		expect(resolveResumeTarget(answered, IDLE_GUARDS)).toBeUndefined();
+		expect(resolveResumeTarget(answered, IDLE_GUARDS)).toMatchObject({
+			kind: "assistant",
+			messageID: "a2",
+		});
 	});
 
 	it("returns undefined for completed, non-abort-errored, plan_exit, summary, and subtask turns", () => {
@@ -265,15 +278,24 @@ describe("resolveResumeTarget", () => {
 
 		const emptyUser = makeState([userMsg("u1", [{ id: "p1", type: "text", text: "   " }])]);
 		expect(resolveResumeTarget(emptyUser, IDLE_GUARDS)).toBeUndefined();
+
+		const ignoredOnly = makeState([
+			userMsg("u1", [{ id: "p1", type: "text", text: "Attached context", ignored: true }]),
+		]);
+		expect(resolveResumeTarget(ignoredOnly, IDLE_GUARDS)).toBeUndefined();
+
+		// The server's continuation guard continues only an unset or "tool-calls" finish.
+		const unknownFinish = makeState([
+			userMsg("u1"),
+			assistantMsg("a1", "u1", { finish: "unknown" }),
+		]);
+		expect(resolveResumeTarget(unknownFinish, IDLE_GUARDS)).toBeUndefined();
 	});
 
 	it("returns undefined while loading, busy, syncing status, reverting, archived, or blocked", () => {
 		const interrupted = [userMsg("u1"), assistantMsg("a1", "u1")];
 
 		expect(resolveResumeTarget(undefined, IDLE_GUARDS)).toBeUndefined();
-		expect(
-			resolveResumeTarget(makeState(interrupted), { ...IDLE_GUARDS, isRunning: true }),
-		).toBeUndefined();
 		expect(
 			resolveResumeTarget(makeState(interrupted), { ...IDLE_GUARDS, hasActiveSubagents: true }),
 		).toBeUndefined();
@@ -332,6 +354,19 @@ describe("resolveResumeTarget", () => {
 	});
 });
 
+describe("resolveResumeTarget model", () => {
+	it("resumes on the last user message's model, as the loop does", () => {
+		const state = makeState([
+			userMsg("u1", undefined, { model: { providerID: "acme", modelID: "user-choice" } }),
+			assistantMsg("a1", "u1", { providerID: "kilo", modelID: "served-model" }),
+		]);
+		expect(resolveResumeTarget(state, IDLE_GUARDS)).toMatchObject({
+			kind: "assistant",
+			model: { providerID: "acme", modelID: "user-choice" },
+		});
+	});
+});
+
 describe("resumeInterruptedSession", () => {
 	it("resumes an interrupted assistant turn via kilocode.resumeSession and warms MCP first", async () => {
 		const server = new FakeKiloServer();
@@ -341,9 +376,12 @@ describe("resumeInterruptedSession", () => {
 			title: "Chat",
 			messages: [
 				userMessage("s1", "msg_u1", "Do the work"),
-				assistantMessage("s1", "msg_a1", "msg_u1", [
-					{ type: "text", text: "Started...", time: { start: 1, end: 2 } },
-				]),
+				// Interrupted: no finish, so the server resumes it.
+				unfinished(
+					assistantMessage("s1", "msg_a1", "msg_u1", [
+						{ type: "text", text: "Started...", time: { start: 1, end: 2 } },
+					]),
+				),
 			],
 		});
 		server.install();

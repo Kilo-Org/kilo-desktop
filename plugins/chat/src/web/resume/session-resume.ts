@@ -7,7 +7,6 @@ import { SNAPSHOT_INITIALIZATION, type PromptModelRef } from "../runtime/prompt-
 import { withMcpWarmup } from "../runtime/with-mcp-warmup";
 
 export type ResumeGuards = {
-	readonly isRunning: boolean;
 	readonly hasActiveSubagents: boolean;
 	readonly hasPendingInteractions: boolean;
 	/** Kilo reported the chat's last turn as failed (kilo.core's `lastError`). */
@@ -59,7 +58,7 @@ const isBackgroundSyntheticPart = (part: unknown): boolean =>
 
 const hasUserContentPart = (parts: readonly unknown[]): boolean =>
 	parts.some((part) => {
-		if (!isRecord(part) || part.synthetic === true) return false;
+		if (!isRecord(part) || part.synthetic === true || part.ignored === true) return false;
 		if (part.type === "file") return true;
 		return part.type === "text" && nonEmptyString(part.text) !== undefined;
 	});
@@ -104,16 +103,17 @@ const withoutUnansweredBackground = (
  * Resolves whether a chat's trailing turn was interrupted and can be resumed
  * without adding a new user prompt. Mirrors Kilo CLI's `KiloSessionContinuation.target`
  * and `resumeSession` handler guards, plus trailing unanswered user turns when
- * the app closed before any assistant message was created.
+ * the app closed before any assistant message was created. Callers pass no
+ * state while the chat runs, which covers the handler's run guard.
  */
 export function resolveResumeTarget(
 	state: OpenCodeThreadState | undefined,
 	guards: ResumeGuards,
 ): ResumeTarget | undefined {
 	if (!state?.session || state.loadState.type !== "ready") return undefined;
-	if (guards.isRunning || guards.hasActiveSubagents || guards.hasPendingInteractions) {
-		return undefined;
-	}
+	// The handler also refuses while a `suggest` follow-up is pending; the desktop
+	// has no suggestion surface to read one from, so that refusal becomes a toast.
+	if (guards.hasActiveSubagents || guards.hasPendingInteractions) return undefined;
 	if (state.sessionStatus?.type !== "idle" || isActiveRunState(state.runState)) return undefined;
 	if (Object.keys(state.pendingUserMessages).length > 0) return undefined;
 	if (state.session.revert || state.session.time?.archived) return undefined;
@@ -141,9 +141,11 @@ export function resolveResumeTarget(
 
 		const userModelRecord =
 			user.info?.role === "user" && isRecord(user.info.model) ? user.info.model : undefined;
+		// The resumed loop runs on the last user message's model, so it wins here and
+		// the assistant message's model is the fallback.
 		const model =
-			extractModel(last.info.providerID, last.info.modelID) ??
-			extractModel(userModelRecord?.providerID, userModelRecord?.modelID);
+			extractModel(userModelRecord?.providerID, userModelRecord?.modelID) ??
+			extractModel(last.info.providerID, last.info.modelID);
 
 		if (last.info.error) {
 			if (isRecord(last.info.error) && last.info.error.name === "MessageAbortedError") {
@@ -159,6 +161,8 @@ export function resolveResumeTarget(
 			return undefined;
 		}
 
+		// Only these two, as the server's continuation guard: it refuses a resume
+		// for any other finish (`"unknown"` included), so offering one would fail.
 		if (!last.info.finish || last.info.finish === "tool-calls") {
 			return {
 				kind: "assistant",
@@ -209,7 +213,10 @@ export function resolveResumeTarget(
  * Resumes an interrupted turn in place: unfinished/aborted assistant turns via
  * `POST /kilocode/session/:id/resume`, and unanswered trailing user turns via
  * in-place `POST /session/:id/prompt_async` with empty `parts` so existing
- * parts are preserved without creating a duplicate user message.
+ * parts are preserved without creating a duplicate user message. Kilo rewrites
+ * only the message's info for that request: it saves no new parts, and its
+ * `message.updated` projector upserts the message row alone, so the stored
+ * parts the run reads stay as they were.
  */
 export async function resumeInterruptedSession({
 	connection,

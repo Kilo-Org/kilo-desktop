@@ -102,6 +102,10 @@ export class EnvironmentsPage {
 		getLocatorByTestId("environments-create-channels-button");
 	private readonly createPackageEmpty = () =>
 		getLocatorByTestId("environments-create-package-empty");
+	private readonly createPackageResults = () =>
+		getLocatorByTestId("environments-create-package-results");
+	private readonly createPackageSearchError = () =>
+		getLocatorByTestId("environments-create-package-search-error");
 	private readonly createSubmit = () => getLocatorByTestId("environments-create-submit");
 	private readonly createSuccess = () => getLocatorByTestId("environments-create-success");
 	private readonly createPackageRow = (name: string) =>
@@ -1412,10 +1416,30 @@ export class EnvironmentsPage {
 		);
 		await pressPageKeyboard("Escape");
 		await expectElementToBeHidden(this.channelChooser(), "The channel chooser should close");
+		await this.waitForCreatePackageSearchSettled();
+	}
+
+	/**
+	 * Waits for the create dialog's channel search to finish. The results table keeps the previous
+	 * rows visible while a new query loads (`aria-busy="true"`), so availability checks must wait
+	 * for settled results or the empty state instead of reading stale rows.
+	 */
+	private async waitForCreatePackageSearchSettled(): Promise<void> {
+		const error = this.createPackageSearchError();
+		const settledResults = this.createPackageResults().and(getLocator('[aria-busy="false"]'));
+		const settled = settledResults.or(this.createPackageEmpty()).or(error);
+		await expectElementToBeVisible(settled, {
+			message: "The channel search should settle into results or the empty state",
+			timeout: environmentsData.packageTimeoutMs,
+		});
+		await expectElementToBeHidden(error, {
+			message: "The channel search should not fail",
+		});
 	}
 
 	/** Re-enabling the channel brings the package row back into the create dialog. */
 	async verifyCreatePackagesAvailable(packageName: string): Promise<void> {
+		await this.waitForCreatePackageSearchSettled();
 		await expectElementToBeVisible(this.createPackageRow(packageName), {
 			message: `Re-selecting the local channel should list "${packageName}"`,
 			timeout: environmentsData.packageTimeoutMs,

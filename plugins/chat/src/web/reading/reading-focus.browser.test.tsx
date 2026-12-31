@@ -3,7 +3,10 @@ import { page, userEvent } from "vitest/browser";
 
 import { definePlugin, KernelTelemetrySink, type TelemetryEnvelope } from "@kilo-desktop/kernel";
 import { testManifest } from "@kilo-desktop/kernel/testing";
-import { Reading, ReadingPresets } from "@kilo-desktop/plugin-shell/contracts";
+import {
+	ReadingPreferences,
+	TOGGLE_READING_MODE_COMMAND,
+} from "@kilo-desktop/plugin-work-sessions/contracts";
 import { readingBackgroundStyle } from "@kilo-desktop/ui/lib/reading/reading-theme";
 
 import { chatPaneObject } from "../../contracts";
@@ -95,7 +98,7 @@ async function showReply(
 	return host;
 }
 
-const inFocus = () => page.getByTestId("chat-focus-content");
+const inFocus = () => page.getByTestId("reading-mode-content");
 
 const REPLY_BLOCKS = [
 	"Plan",
@@ -145,8 +148,8 @@ describe("Reading Mode in the chat", () => {
 		expect(opacity("Then we fix the redirect after sign-in.")).toBe("");
 
 		// Turn on Dim other paragraphs from top-right Aa -> dims other paragraphs at 75%
-		await page.getByTestId("chat-reading-focus-trigger").click();
-		await page.getByTestId("chat-reading-focus-dimming-switch").click();
+		await page.getByTestId("reading-mode-trigger").click();
+		await page.getByTestId("reading-mode-dimming-switch").click();
 		await userEvent.keyboard("{Escape}"); // closes Aa popover
 
 		await expect.poll(() => opacity("Then we fix the redirect after sign-in.")).toBe("");
@@ -163,7 +166,7 @@ describe("Reading Mode in the chat", () => {
 		const envelopes: TelemetryEnvelope[] = [];
 		const host = await showReply(envelopes, { earlierTurn: true, withToolStep: true });
 		await host.host.renderer.kernelSdk.domainObjects
-			.get(Reading)!
+			.get(ReadingPreferences)!
 			.methods.update({ dimOtherParagraphs: true });
 		const opacity = (text: string) =>
 			(inFocus().getByText(text, { exact: true }).element() as HTMLElement).style.opacity;
@@ -206,7 +209,7 @@ describe("Reading Mode in the chat", () => {
 		const thread = () => page.getByTestId("kilo-chat-thread").element() as HTMLElement;
 		const initialChatSize = getComputedStyle(normalParagraph()).fontSize;
 
-		await host.host.renderer.kernelSdk.domainObjects.get(Reading)!.methods.update({
+		await host.host.renderer.kernelSdk.domainObjects.get(ReadingPreferences)!.methods.update({
 			background: "sepia",
 			font: "serif",
 			textSizeStep: 4,
@@ -219,10 +222,7 @@ describe("Reading Mode in the chat", () => {
 		await page.getByTestId("chat-message-action-read").click();
 		await expect.element(page.getByTestId("shell-takeover")).toBeVisible();
 
-		const triggerBox = page
-			.getByTestId("chat-reading-focus-trigger")
-			.element()
-			.getBoundingClientRect();
+		const triggerBox = page.getByTestId("reading-mode-trigger").element().getBoundingClientRect();
 		const exitBox = page.getByTestId("focus-exit").element().getBoundingClientRect();
 		expect(triggerBox.right).toBeLessThan(exitBox.left + 1);
 		expect(triggerBox.top).toBeLessThan(80);
@@ -244,55 +244,54 @@ describe("Reading Mode in the chat", () => {
 		const changed = () => envelopes.filter(({ name }) => name === "Reading Setting Changed");
 
 		await page.getByTestId("chat-message-action-read").click();
-		await page.getByTestId("chat-reading-focus-trigger").click();
+		await page.getByTestId("reading-mode-trigger").click();
 
 		// Save initial configuration as preset "test"
-		await page.getByTestId("chat-reading-focus-preset-save").click();
-		await page.getByTestId("chat-reading-focus-preset-name").fill("test");
-		await page.getByTestId("chat-reading-focus-preset-save-confirm").click();
+		await page.getByTestId("reading-mode-preset-save").click();
+		await page.getByTestId("reading-mode-preset-name").fill("test");
+		await page.getByTestId("reading-mode-preset-save-confirm").click();
 		await expect
-			.element(page.getByTestId("chat-reading-focus-presets-trigger"))
+			.element(page.getByTestId("reading-mode-presets-trigger"))
 			.toHaveTextContent("test");
 
 		// Tweak background and text width -> widens column and prompts Create new + boxed Update in place
-		await page.getByTestId("chat-reading-focus-background-sepia").click();
-		await page.getByTestId("chat-reading-focus-width-2").click();
+		await page.getByTestId("reading-mode-background-sepia").click();
+		await page.getByTestId("reading-mode-width-2").click();
 		await expect.poll(() => changed()).toHaveLength(2);
 		expect(page.getByTestId("focus-reader-content").element().getAttribute("style")).toContain(
 			"max-width: 1188px",
 		);
-		await expect.element(page.getByTestId("chat-reading-focus-preset-create-new")).toBeVisible();
-		await expect.element(page.getByTestId("chat-reading-focus-preset-update")).toBeVisible();
-		await page.getByTestId("chat-reading-focus-preset-update").click();
-		await expect
-			.element(page.getByTestId("chat-reading-focus-preset-update"))
-			.not.toBeInTheDocument();
+		await expect.element(page.getByTestId("reading-mode-preset-create-new")).toBeVisible();
+		await expect.element(page.getByTestId("reading-mode-preset-update")).toBeVisible();
+		await page.getByTestId("reading-mode-preset-update").click();
+		await expect.element(page.getByTestId("reading-mode-preset-update")).not.toBeInTheDocument();
 		expect(
-			host.host.renderer.kernelSdk.domainObjects.get(ReadingPresets)!.getState().presets[0]
+			host.host.renderer.kernelSdk.domainObjects.get(ReadingPreferences)!.getState().presets[0]
 				?.settings,
 		).toMatchObject({ background: "sepia", columnWidth: 2 });
 
-		const stored = host.host.storage.saved;
+		const stored = host.host.storageOf("kilo.work-sessions").saved;
 		stored.set = () => {
 			throw new Error("disk full");
 		};
-		await page.getByTestId("chat-reading-focus-background-light").click();
+		await page.getByTestId("reading-mode-background-light").click();
 
 		await expect.element(page.getByText("Couldn't save the reading setting").first()).toBeVisible();
 		expect(changed()).toHaveLength(2);
-		expect(host.host.renderer.kernelSdk.domainObjects.get(Reading)!.getState().background).toBe(
-			"sepia",
-		);
+		expect(
+			host.host.renderer.kernelSdk.domainObjects.get(ReadingPreferences)!.getState().settings
+				.background,
+		).toBe("sepia");
 	});
 
 	it("reports entering and leaving Reading Mode without any text, including via shortcut", async () => {
 		const envelopes: TelemetryEnvelope[] = [];
 		const host = await showReply(envelopes);
 		await expect
-			.poll(() => host.host.renderer.contextKeys.get("kilo.chat/focusAvailable"))
+			.poll(() => host.host.renderer.contextKeys.get("kilo.work-sessions/readingAvailable"))
 			.toBe(true);
 
-		await host.run("toggle-focus");
+		await host.host.renderer.commands.execute(TOGGLE_READING_MODE_COMMAND);
 		await expect.element(inFocus()).toBeInTheDocument();
 		await expect
 			.poll(() => envelopes.find(({ name }) => name === "Focus Entered")?.data)
@@ -304,6 +303,25 @@ describe("Reading Mode in the chat", () => {
 			.poll(() => envelopes.map(({ name }) => name).filter((name) => name.startsWith("Focus")))
 			.toEqual(["Focus Entered", "Focus Exited"]);
 		expect(JSON.stringify(envelopes.map(({ data }) => data))).not.toMatch(/login|redirect/u);
+	});
+
+	it("reports a round trip: leaving to send a prompt, then reading again", async () => {
+		const envelopes: TelemetryEnvelope[] = [];
+		await showReply(envelopes);
+		await page.getByTestId("chat-message-action-read").click();
+		await expect.element(inFocus()).toBeInTheDocument();
+		await userEvent.keyboard("{Escape}");
+		await expect.element(page.getByTestId("shell-takeover")).not.toBeInTheDocument();
+
+		await page.getByTestId("kilo-composer-input").fill("And the tests?");
+		await userEvent.keyboard("{Enter}");
+		await expect.element(page.getByText("And the tests?").first()).toBeVisible();
+		await page.getByText(REPLY_BLOCKS[1]!).first().hover();
+		await page.getByRole("button", { name: "Read from here" }).click();
+
+		await expect
+			.poll(() => envelopes.find(({ name }) => name === "Focus Round Trip")?.data)
+			.toMatchObject({ promptsSent: "1", copiedInFocus: false });
 	});
 
 	it("saves text selected in Reading Mode, marked in the reading background's inverted colours", async () => {

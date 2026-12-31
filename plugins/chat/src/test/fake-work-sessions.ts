@@ -1,7 +1,7 @@
 // A stand-in for kilo.work-sessions, for kilo.chat's tests: workspaces, work
 // sessions and panes in memory in main (a work session's chats are the ones
 // `createChat` made through kilo.core's chats, as kilo.work-sessions stamps
-// and records them), and each window's `window` object with one work
+// and records them), and each window's `work-session-navigation` object with one work
 // session open. kilo.work-sessions' own `fakeWorkSessionsMain` can't create
 // chats, which kilo.chat's starter and agent panes do.
 import { vi } from "vitest";
@@ -17,15 +17,15 @@ import {
 import { Chats, defineTool, Tool, type ChatSummary } from "@kilo-desktop/plugin-core/contracts";
 import {
 	EMPTY_WORK_SESSION_PANES,
+	Files,
 	OPEN_WORK_SESSION_TOOL_ID,
 	openWorkSessionInput,
 	PaneKind,
 	Panes,
 	SavedItems,
 	WorkSessions,
-	WorkSessionsWindow,
+	WorkSessionNavigation,
 	Workspaces,
-	type Authorization,
 	type OpenPaneInput,
 	type Pane,
 	type SavedItem,
@@ -33,6 +33,10 @@ import {
 	type WorkSessionPanes,
 	type Workspace,
 } from "@kilo-desktop/plugin-work-sessions/contracts";
+import {
+	activateReadingMode,
+	activateReadingPreferences,
+} from "@kilo-desktop/plugin-work-sessions/testing";
 
 import { AGENT_PANE_KIND } from "../contracts";
 
@@ -77,6 +81,12 @@ export function agentPane(patch: Partial<Pane> = {}): Pane {
 	};
 }
 
+export interface CreateFileInput {
+	readonly workspaceDirectory: string;
+	readonly relativePath: string;
+	readonly contents: string;
+}
+
 export interface FakeWorkSessionsMainOptions {
 	readonly workSessions?: readonly WorkSession[];
 	readonly workspaces?: readonly Workspace[];
@@ -84,8 +94,12 @@ export interface FakeWorkSessionsMainOptions {
 	readonly panes?: Readonly<Record<string, WorkSessionPanes>>;
 	/** Folder ids reported missing. */
 	readonly unavailableFolderIds?: readonly string[];
-	/** What `authorize` answers; allowed by default. */
-	readonly authorize?: (path: string) => Authorization;
+	/** Holds `createChat` until it settles, as a server call still in flight does. */
+	readonly holdCreateChat?: Promise<unknown>;
+	/** `Files.create`: the path of the file it made. */
+	readonly createFile?: (input: CreateFileInput) => { relativePath: string };
+	/** `WorkSessions.restoreCopy`; by default every folder is there. */
+	readonly restoreCopy?: (workSessionId: string) => { restored: boolean };
 }
 
 const unused = () => {
@@ -102,7 +116,6 @@ export function fakeWorkSessionsMain(options: FakeWorkSessionsMainOptions = {}) 
 		open: vi.fn<(input: OpenPaneInput) => void>(),
 		update: vi.fn(),
 		close: vi.fn(),
-		authorize: vi.fn(),
 		setLayout: vi.fn(),
 	};
 	let workSessions!: DomainObjectProvider<typeof WorkSessions>;
@@ -150,10 +163,7 @@ export function fakeWorkSessionsMain(options: FakeWorkSessionsMainOptions = {}) 
 				update: unused,
 				remove: unused,
 				setActive: () => undefined,
-				authorize: ({ path }) => {
-					calls.authorize(path);
-					return options.authorize?.(path) ?? { allowed: true, path };
-				},
+				authorize: ({ path }) => ({ allowed: true, path }),
 				checkFolders: () => undefined,
 				newFolderLocation: () => ({ path: null }),
 				newFolderPath: () => {
@@ -161,6 +171,25 @@ export function fakeWorkSessionsMain(options: FakeWorkSessionsMainOptions = {}) 
 				},
 				rememberNewFolderLocation: () => undefined,
 				revealInFileManager: () => ({ revealed: true }),
+			},
+		}));
+	}
+
+	function provideFiles(sdk: PluginSdk) {
+		sdk.domainObjects.provide(Files, () => ({
+			initialState: {},
+			methods: {
+				list: unused,
+				listFiles: unused,
+				resolveFileLink: unused,
+				existingPaths: unused,
+				resolve: unused,
+				read: unused,
+				create: options.createFile ?? unused,
+				write: unused,
+				vcsStatus: unused,
+				rename: unused,
+				trash: unused,
 			},
 		}));
 	}
@@ -190,6 +219,7 @@ export function fakeWorkSessionsMain(options: FakeWorkSessionsMainOptions = {}) 
 				},
 				createChat: async ({ id, agent, model, title, startedByChatId }, caller) => {
 					calls.createChat({ id, agent, model, title, caller: caller.pluginId });
+					if (options.holdCreateChat) await options.holdCreateChat;
 					const owner = workSessions.state.workSessions.find((candidate) => candidate.id === id);
 					if (!owner) throw new KernelError("NOT_FOUND", `No work session ${id}.`);
 					const chats = sdk.domainObjects.get(Chats);
@@ -261,6 +291,7 @@ export function fakeWorkSessionsMain(options: FakeWorkSessionsMainOptions = {}) 
 					if (removed) workSessions.emit("deleted", { workSession: removed });
 					return { deleted: true };
 				},
+				restoreCopy: ({ id }) => options.restoreCopy?.(id) ?? { restored: false },
 				isolationOptions: () => null,
 			},
 		}));
@@ -397,7 +428,9 @@ export function fakeWorkSessionsMain(options: FakeWorkSessionsMainOptions = {}) 
 
 	const entry: PluginEntry = definePlugin({
 		register(sdk) {
+			activateReadingPreferences(sdk);
 			provideWorkspaces(sdk);
+			provideFiles(sdk);
 			provideWorkSessions(sdk);
 			providePanes(sdk);
 			provideSaved(sdk);
@@ -427,33 +460,38 @@ export function fakeWorkSessionsMain(options: FakeWorkSessionsMainOptions = {}) 
 export type FakeWorkSessionsMain = ReturnType<typeof fakeWorkSessionsMain>;
 
 /**
- * kilo.work-sessions' per-window `window` object with `workSessionId` open
+ * kilo.work-sessions' per-window `work-session-navigation` object with `workSessionId` open
  * (or none), and the `workSessionActive` key; `openWorkSession`,
  * `openPane` and the `edit-workspace` command are recorded. A pop-out has
- * none, as in kilo.work-sessions.
+ * none, as in kilo.work-sessions. Reading Mode is the real one.
  */
-export function fakeWorkSessionsWindow(workSessionId: string | null) {
+export function fakeWorkSessionNavigation(workSessionId: string | null) {
 	const calls = {
 		openWorkSession: vi.fn<(workSessionId: string) => void>(),
+		/** Work sessions `openWorkSession` was asked to lay out with the default layout. */
+		applyDefaultLayout: vi.fn<(workSessionId: string) => void>(),
 		openPane: vi.fn<(kind: string) => void>(),
 		editWorkspace: vi.fn<(input: unknown) => void>(),
 	};
 	const entry: PluginEntry = definePlugin({
 		register(sdk) {
+			activateReadingMode(sdk);
 			if (sdk.context.get("kernel/secondaryWindow")) return;
-			const window: DomainObjectProvider<typeof WorkSessionsWindow> = sdk.domainObjects.provide(
-				WorkSessionsWindow,
+			const window: DomainObjectProvider<typeof WorkSessionNavigation> = sdk.domainObjects.provide(
+				WorkSessionNavigation,
 				() => ({
 					initialState: {
-						focus: null,
+						workspaceFocus: null,
 						activeWorkSessionId: workSessionId,
 						view: null,
 						detachedViews: [],
 					},
 					methods: {
-						setFocus: ({ focus }) => window.setState({ ...window.state, focus }),
+						setWorkspaceFocus: ({ workspaceFocus }) =>
+							window.setState({ ...window.state, workspaceFocus }),
 						openWorkSession: (input) => {
 							calls.openWorkSession(input.workSessionId);
+							if (input.applyDefaultLayout) calls.applyDefaultLayout(input.workSessionId);
 							window.setState({ ...window.state, activeWorkSessionId: input.workSessionId });
 							sdk.context.set("workSessionActive", true);
 						},

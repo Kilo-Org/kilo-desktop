@@ -11,7 +11,7 @@ import {
 
 import { FILE_ENTITY } from "../../contracts/panes.js";
 import { bootFilesHost, WORK_SESSION_ID } from "../../test/files-host.js";
-import type { ReadFile } from "../documents.js";
+import type { ReadFile } from "../files.js";
 import { MarkdownPreview } from "./MarkdownPreview.js";
 
 const read: ReadFile = async () => ({

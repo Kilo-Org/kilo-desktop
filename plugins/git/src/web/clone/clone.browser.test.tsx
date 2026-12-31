@@ -18,7 +18,7 @@ import {
 	bootGitHost,
 	type GitHost,
 	type GithubRepositoriesFake,
-	type RepositoryFake,
+	type GitHostOptions,
 } from "../../test/git-host";
 
 const CLONED: Workspace = {
@@ -114,16 +114,16 @@ function SourceHost({
 async function renderSource(
 	sourceKey: "kilo.git/github-repository" | "kilo.git/git-url",
 	options: {
-		repository?: RepositoryFake;
+		githubStatus?: GitHostOptions["githubStatus"];
 		github?: GithubRepositoriesFake;
-		cloneWorkspace?: () => unknown;
+		clone?: () => unknown;
 		desktop?: boolean;
 	} = {},
 ) {
 	const host: GitHost = await bootGitHost({
 		desktop: options.desktop ?? true,
-		cloneWorkspace: options.cloneWorkspace ?? (() => CLONED),
-		...(options.repository ? { repository: options.repository } : {}),
+		clone: options.clone ?? (() => CLONED),
+		...(options.githubStatus ? { githubStatus: options.githubStatus } : {}),
 		...(options.github ? { githubRepositories: options.github } : {}),
 	});
 	const onCreated = vi.fn();
@@ -149,7 +149,7 @@ describe("Git URL source", () => {
 		await create.click();
 
 		await vi.waitFor(() => expect(onCreated).toHaveBeenCalledWith(CLONED));
-		expect(host.calls("cloneWorkspace")).toEqual([
+		expect(host.calls("clone")).toEqual([
 			{
 				name: "app",
 				color: "#34D399",
@@ -180,7 +180,7 @@ describe("Git URL source", () => {
 describe("GitHub repository source", () => {
 	it("lists repositories by owner and clones the chosen one", async () => {
 		const { host, onCreated } = await renderSource("kilo.git/github-repository", {
-			repository: { githubCliStatus: () => ({ status: "ready" }) },
+			githubStatus: () => "ready",
 			github: {
 				list: () => ({
 					repositories: [repo("acme/app", { isPrivate: true }), repo("me/dots"), repo("acme/api")],
@@ -196,7 +196,7 @@ describe("GitHub repository source", () => {
 		await page.getByRole("button", { name: "Create workspace" }).click();
 
 		await vi.waitFor(() => expect(onCreated).toHaveBeenCalledWith(CLONED));
-		expect(host.calls("cloneWorkspace")).toEqual([
+		expect(host.calls("clone")).toEqual([
 			expect.objectContaining({ name: "api", source: { kind: "github", repository: "acme/api" } }),
 		]);
 	});
@@ -206,7 +206,7 @@ describe("GitHub repository source", () => {
 			repo(`acme/repo-${String(index).padStart(4, "0")}`),
 		);
 		await renderSource("kilo.git/github-repository", {
-			repository: { githubCliStatus: () => ({ status: "ready" }) },
+			githubStatus: () => "ready",
 			github: { list: () => ({ repositories: many, fetchedAt: 1, refreshing: false }) },
 		});
 		const list = page.getByTestId("github-repository-list");
@@ -224,7 +224,7 @@ describe("GitHub repository source", () => {
 			repo(`acme/repo-${String(index).padStart(2, "0")}`),
 		);
 		await renderSource("kilo.git/github-repository", {
-			repository: { githubCliStatus: () => ({ status: "ready" }) },
+			githubStatus: () => "ready",
 			github: { list: () => ({ repositories: many, fetchedAt: 1, refreshing: false }) },
 		});
 		const list = page.getByTestId("github-repository-list");
@@ -241,7 +241,7 @@ describe("GitHub repository source", () => {
 
 	it("tells assistive technology which repository is highlighted", async () => {
 		await renderSource("kilo.git/github-repository", {
-			repository: { githubCliStatus: () => ({ status: "ready" }) },
+			githubStatus: () => "ready",
 			github: {
 				list: () => ({
 					repositories: [repo("acme/app"), repo("acme/api")],
@@ -267,7 +267,7 @@ describe("GitHub repository source", () => {
 	it("doesn't pick a typed repository whose lookup settles after the person typed on", async () => {
 		let settleFirst!: () => void;
 		await renderSource("kilo.git/github-repository", {
-			repository: { githubCliStatus: () => ({ status: "ready" }) },
+			githubStatus: () => "ready",
 			github: {
 				list: () => ({ repositories: [repo("acme/app")], fetchedAt: 1, refreshing: false }),
 				resolve: ({ repository }: { repository: string }) =>
@@ -298,7 +298,7 @@ describe("GitHub repository source", () => {
 
 	it("goes back to the list to choose another repository", async () => {
 		await renderSource("kilo.git/github-repository", {
-			repository: { githubCliStatus: () => ({ status: "ready" }) },
+			githubStatus: () => "ready",
 			github: {
 				list: () => ({
 					repositories: [repo("acme/app"), repo("acme/api")],
@@ -322,7 +322,7 @@ describe("GitHub repository source", () => {
 
 	it("filters the list, and checks a typed repository that isn't in it", async () => {
 		const { host } = await renderSource("kilo.git/github-repository", {
-			repository: { githubCliStatus: () => ({ status: "ready" }) },
+			githubStatus: () => "ready",
 			github: {
 				list: () => ({ repositories: [repo("acme/app")], fetchedAt: 1, refreshing: false }),
 				resolve: ({ repository }: { repository: string }) => {
@@ -355,7 +355,7 @@ describe("GitHub repository source", () => {
 		let repositories = [repo("acme/old")];
 		let refreshing = true;
 		const { host } = await renderSource("kilo.git/github-repository", {
-			repository: { githubCliStatus: () => ({ status: "ready" }) },
+			githubStatus: () => "ready",
 			github: { list: () => ({ repositories, fetchedAt: 1, refreshing }) },
 		});
 		await expect.element(page.getByRole("option", { name: /old/ })).toBeVisible();
@@ -370,7 +370,7 @@ describe("GitHub repository source", () => {
 	it("explains a GitHub CLI that isn't installed and offers to get it", async () => {
 		let status: "missing" | "ready" = "missing";
 		const { host } = await renderSource("kilo.git/github-repository", {
-			repository: { githubCliStatus: () => ({ status }) },
+			githubStatus: () => status,
 			github: { list: () => ({ repositories: [], fetchedAt: 1, refreshing: false }) },
 		});
 
@@ -383,12 +383,12 @@ describe("GitHub repository source", () => {
 		await expect
 			.element(page.getByText("No repositories found for this GitHub account."))
 			.toBeVisible();
-		expect(host.calls("githubCliStatus")).toContainEqual({ force: true });
+		expect(host.calls("pullRequests.checkGithub")).toContainEqual({ force: true });
 	});
 
 	it("asks to sign in when the GitHub CLI isn't signed in", async () => {
 		await renderSource("kilo.git/github-repository", {
-			repository: { githubCliStatus: () => ({ status: "unauthenticated" }) },
+			githubStatus: () => "unauthenticated",
 			github: { list: () => ({ repositories: [], fetchedAt: 1, refreshing: false }) },
 		});
 
@@ -397,7 +397,7 @@ describe("GitHub repository source", () => {
 
 	it("explains a list that couldn't be loaded", async () => {
 		await renderSource("kilo.git/github-repository", {
-			repository: { githubCliStatus: () => ({ status: "ready" }) },
+			githubStatus: () => "ready",
 			github: {
 				list: () => {
 					throw new KernelError("BUSINESS", "Couldn't reach GitHub.");
@@ -411,12 +411,12 @@ describe("GitHub repository source", () => {
 
 	describe("warming up when the dialog opens", () => {
 		async function prepareSource(options: {
-			repository: RepositoryFake;
+			githubStatus: NonNullable<GitHostOptions["githubStatus"]>;
 			github?: GithubRepositoriesFake;
 		}) {
 			const host = await bootGitHost({
 				desktop: true,
-				repository: options.repository,
+				githubStatus: options.githubStatus,
 				...(options.github ? { githubRepositories: options.github } : {}),
 			});
 			const source = host.renderer.extensions
@@ -429,7 +429,7 @@ describe("GitHub repository source", () => {
 		it("loads the list once the GitHub CLI is signed in, so the picker shows it at once", async () => {
 			let resolveList!: (value: unknown) => void;
 			const host = await prepareSource({
-				repository: { githubCliStatus: () => ({ status: "ready" }) },
+				githubStatus: () => "ready",
 				github: {
 					list: () =>
 						new Promise((resolve) => {
@@ -455,11 +455,11 @@ describe("GitHub repository source", () => {
 
 		it("fetches no list while the GitHub CLI isn't signed in", async () => {
 			const host = await prepareSource({
-				repository: { githubCliStatus: () => ({ status: "unauthenticated" }) },
+				githubStatus: () => "unauthenticated",
 				github: { list: () => ({ repositories: [], fetchedAt: 1, refreshing: false }) },
 			});
 
-			await vi.waitFor(() => expect(host.calls("githubCliStatus")).toEqual([{}]));
+			await vi.waitFor(() => expect(host.calls("pullRequests.checkGithub")).toEqual([{}]));
 			expect(host.calls("github.list")).toEqual([]);
 		});
 	});

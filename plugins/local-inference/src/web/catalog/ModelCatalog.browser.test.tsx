@@ -439,7 +439,7 @@ describe("LocalModelCatalog Anaconda sign-in", () => {
 			keyStored = true;
 			const session: AuthSession = { status: "authenticated", user: { email: "dev@anaconda.com" } };
 			const catalog = catalogFor(session);
-			host.modelServer.update((state) => ({
+			host.modelCatalogs.update((state) => ({
 				...state,
 				catalogs: [catalog],
 			}));
@@ -473,9 +473,9 @@ describe("LocalModelCatalog Anaconda sign-in", () => {
 		const host: LocalInferenceHost = await bootLocalInferenceHost({
 			handlers: {
 				"catalog.list": list,
-				resolveCatalogAccess: resolveAccess,
-				signInToCatalog: signIn,
-				cancelCatalogSignIn: cancelSignIn,
+				resolveAccess,
+				signIn,
+				cancelSignIn,
 				"hardware.profile": async (): Promise<LocalInferenceHardwareProfile> => ({
 					name: "Apple M4 Pro",
 					kind: "unified-memory",

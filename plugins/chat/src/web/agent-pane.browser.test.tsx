@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import { KernelError } from "@kilo-desktop/kernel";
-import { Panes, type Pane } from "@kilo-desktop/plugin-work-sessions/contracts";
+import { PaneKind, Panes, type Pane } from "@kilo-desktop/plugin-work-sessions/contracts";
 
 import { chatPaneObject, COMPOSER_FOCUSED_KEY, Drafts } from "../contracts";
 import { agentPane, chatSummary, workSession } from "../test/chat-host";
@@ -78,6 +78,47 @@ const promptText = (request: RecordedRequest) =>
 		.join("");
 
 describe("a draft agent pane", () => {
+	it("keeps a draft name through first send, then renames the saved chat", async () => {
+		const host = await renderChat();
+		const pane = () => host.panes().panes[0]!;
+		const agent = host.host.renderer.extensions
+			.list(PaneKind)
+			.find((kind) => kind.key === pane().kind)!.implementation!;
+		await agent.rename!.save("wses_1", pane(), "Review");
+		await vi.waitFor(() => expect(pane().title).toBe("Review"));
+		expect(host.agent.calls.create).not.toHaveBeenCalled();
+		await send("Check the changes");
+		await promptsTo(host.server, "ses_new_1");
+		expect(host.agent.calls.create).toHaveBeenCalledWith(
+			expect.objectContaining({ title: "Review" }),
+		);
+		await agent.rename!.save("wses_1", pane(), "Final review");
+		await vi.waitFor(() => expect(agent.title!.get(pane())).toBe("Final review"));
+	});
+
+	it("applies a draft name chosen while its first chat is being created", async () => {
+		let finishCreate!: () => void;
+		const holdCreateChat = new Promise<void>((resolve) => {
+			finishCreate = resolve;
+		});
+		const host = await renderChat({ holdCreateChat });
+		const pane = () => host.panes().panes[0]!;
+		const agent = host.host.renderer.extensions
+			.list(PaneKind)
+			.find((kind) => kind.key === pane().kind)!.implementation!;
+		await send("Check the changes");
+		await vi.waitFor(() => expect(host.sessions.calls.createChat).toHaveBeenCalledOnce());
+		await agent.rename!.save("wses_1", pane(), "Final review");
+		await vi.waitFor(() => expect(pane().title).toBe("Final review"));
+		finishCreate();
+		await promptsTo(host.server, "ses_new_1");
+		expect(host.agent.calls.rename).toHaveBeenCalledWith({
+			id: "ses_new_1",
+			title: "Final review",
+		});
+		await vi.waitFor(() => expect(agent.title!.get(pane())).toBe("Final review"));
+	});
+
 	it("opens as a chat with messages will look: composer docked at the bottom, focused", async () => {
 		await renderChat();
 
@@ -227,6 +268,35 @@ describe("an agent pane with a chat", () => {
 		await expect.element(page.getByText(/^Worked for/)).toBeVisible();
 		await expect.element(page.getByTestId("kilo-chat-thread")).not.toHaveAttribute("data-draft");
 		expect(server.requestsTo("GET", "/session/ses_a")[0]!.directory).toBe("/projects/app");
+	});
+
+	it("sends only once the chat's folder is there, saying why when it can't be recreated", async () => {
+		const server = serverWithChat("ses_a", []);
+		let problem: string | null = "Could not recreate the worktree.";
+		const restores: string[] = [];
+		const host = await renderChat({
+			server,
+			pane: agentPane({ object: chatPaneObject("ses_a") }),
+			chats: [chatSummary("ses_a")],
+			restoreCopy: (id) => {
+				restores.push(id);
+				if (problem) throw new KernelError("BUSINESS", problem);
+				return { restored: true };
+			},
+		});
+		const prompts = () => server.requestsTo("POST", "/session/ses_a/prompt_async");
+		const notice = page.getByTestId("kilo-missing-folder");
+
+		await send("Hi");
+		await expect.element(notice.getByText("Could not recreate the worktree.")).toBeVisible();
+		expect(prompts()).toEqual([]);
+
+		problem = null;
+		await page.getByTestId("kilo-missing-folder-check").click();
+		await expect.element(notice).not.toBeInTheDocument();
+		await page.getByRole("button", { name: "Resume queue" }).click();
+		await vi.waitFor(() => expect(host.agent.calls.prompt).toHaveBeenCalledOnce());
+		expect(new Set(restores)).toEqual(new Set([workSession().id]));
 	});
 
 	it("starts a new chat in an agent pane naming none, though the session's chat is closed", async () => {
@@ -516,9 +586,13 @@ describe("a prompt queued while the agent works", () => {
 		return server;
 	}
 
-	async function queueWhileBusy(text: string) {
+	async function queueWhileBusy(
+		text: string,
+		options: Pick<NonNullable<Parameters<typeof renderChat>[0]>, "restoreCopy"> = {},
+	) {
 		const server = twoChats();
 		const host = await renderChat({
+			...options,
 			server,
 			pane: agentPane({ object: chatPaneObject("ses_a") }),
 			chats: [chatSummary("ses_a"), chatSummary("ses_b")],
@@ -553,6 +627,29 @@ describe("a prompt queued while the agent works", () => {
 		await expect
 			.element(page.getByTestId("kilo-composer-queue-item").getByText("Then add tests"))
 			.toBeVisible();
+	});
+
+	it("says why it wasn't sent when the chat's folder is gone, until the folder is back", async () => {
+		let missing = true;
+		const { server } = await queueWhileBusy("Then add tests", {
+			restoreCopy: () => {
+				if (missing) throw new KernelError("BUSINESS", "Could not recreate the worktree.");
+				return { restored: true };
+			},
+		});
+		const notice = page.getByTestId("kilo-missing-folder");
+
+		server.emit("session.status", { sessionID: "ses_a", status: { type: "idle" } });
+		server.emit("session.idle", { sessionID: "ses_a" });
+		await expect.element(notice.getByText("Could not recreate the worktree.")).toBeVisible();
+		expect(server.requestsTo("POST", "/session/ses_a/prompt_async")).toEqual([]);
+
+		missing = false;
+		await page.getByTestId("kilo-missing-folder-check").click();
+		await expect.element(notice).not.toBeInTheDocument();
+		await page.getByRole("button", { name: "Resume queue" }).click();
+		const [prompt] = await promptsTo(server, "ses_a");
+		expect(promptText(prompt!)).toBe("Then add tests");
 	});
 
 	it("is sent when the turn ends while another chat is shown, as it was queued", async () => {

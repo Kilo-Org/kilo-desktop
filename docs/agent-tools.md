@@ -90,7 +90,8 @@ sanitize alike keep the first.
 
 `run` receives `ToolCallContext`: `chatId`, `workSessionId` and `workspaceId` (the calling chat's
 stamp), `callId`, `external` and an abort `signal`. Desktop's Kilo plugin stamps every `desktop_*`
-call with `__anacondaDesktopKiloCaller` (chat and call id); the gateway strips it and reads the
+call with `__anacondaDesktopKiloCaller` (chat and call id; listed as a bare object, since the model is
+sent every tool's schema); the gateway strips it and reads the
 chat's stamp from `kilo.core/chats` at call time (a subagent's chat has its root's). A chat without
 a stamp gets `workSessionId: null`, as does every external app. Session-bound tools (opening
 panes, reading terminals) refuse such calls; they never fall back to the visually focused work
@@ -113,6 +114,10 @@ unarchived work sessions it created, can only start agents in its own, and an ag
 can start neither, also after a restart. Subagents are refused. Main can't navigate a window, so `show` goes through
 `WorkSessions.requestOpen`, whose `open-requested` event the main window follows; so does
 `start_agent`'s `activate` when the agent starts in another work session.
+
+Both are thin: `WorkSessions.create` (with `panes`) and `ChatPanes.startAgent` do the work and undo it
+when a step fails, for any caller. The caller checks, limits and loose input are the tools' own
+([What goes in the tool](./plugins/chat-and-tools.md#what-goes-in-the-tool)).
 
 ---
 

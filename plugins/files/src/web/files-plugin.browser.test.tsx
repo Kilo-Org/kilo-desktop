@@ -18,10 +18,10 @@ import {
 	WORK_SESSION_ID,
 	type FilesHost,
 } from "../test/files-host.js";
-import type { DocumentMethods } from "./documents.js";
+import type { FileMethods } from "./files.js";
 import { FILE_MENTION_RESULT_LIMIT } from "./mentions/file-mention-source.js";
 
-const documents = (overrides: Partial<DocumentMethods> = {}): Partial<DocumentMethods> => ({
+const files = (overrides: Partial<FileMethods> = {}): Partial<FileMethods> => ({
 	list: async ({ workspaceDirectory }) => ({
 		paths:
 			workspaceDirectory === "/docs"
@@ -42,8 +42,7 @@ const documents = (overrides: Partial<DocumentMethods> = {}): Partial<DocumentMe
 		revision: "a".repeat(64),
 	}),
 	write: async () => ({ status: "saved", revision: "b".repeat(64) }),
-	listExternalEditors: async () => ({ editors: [] }),
-	gitStatus: async () => null,
+	vcsStatus: async () => null,
 	...overrides,
 });
 
@@ -72,7 +71,7 @@ function searchContext(
 
 describe("the Files pane kind", () => {
 	it("is offered in new and open sessions as a document pane with its icon and close guard", async () => {
-		const host = await bootFilesHost({ documents: documents() });
+		const host = await bootFilesHost({ files: files() });
 		const kind = host.renderer.extensions
 			.list(PaneKind)
 			.find((candidate) => candidate.key === FILES_PANE_KIND)!;
@@ -92,7 +91,7 @@ describe("the Files pane kind", () => {
 	});
 
 	it("scopes its open-files rename subscription to the files pane-kind contribution", async () => {
-		const host = await bootFilesHost({ documents: documents() });
+		const host = await bootFilesHost({ files: files() });
 		const subscriptions = host.renderer.domainObjects.subscriptions();
 
 		expect(subscriptions.filter((sub) => sub.subscriber.kind === "plugin")).toEqual([]);
@@ -112,9 +111,9 @@ describe("the Files pane kind", () => {
 	});
 
 	it("shows a file kilo.work-sessions opened as an object, from its absolute path", async () => {
-		const read = vi.fn(documents().read!);
+		const read = vi.fn(files().read!);
 		const host = await bootFilesHost({
-			documents: documents({ read }),
+			files: files({ read }),
 			folders: [
 				{ path: "/workspace", isPrimary: true },
 				{ path: "/docs", isPrimary: false },
@@ -128,9 +127,9 @@ describe("the Files pane kind", () => {
 	});
 
 	it("reads a worktree session's files from its worktree", async () => {
-		const read = vi.fn(documents().read!);
+		const read = vi.fn(files().read!);
 		const host = await bootFilesHost({
-			documents: documents({ read }),
+			files: files({ read }),
 			directory: "/worktrees/fix",
 			panes: [openedFilePane("p1", "/worktrees/fix/src/App.tsx")],
 		});
@@ -145,9 +144,9 @@ describe("the Files pane kind", () => {
 	});
 
 	it("does not read an opened file outside the session's folders", async () => {
-		const read = vi.fn(documents().read!);
+		const read = vi.fn(files().read!);
 		const host = await bootFilesHost({
-			documents: documents({ read }),
+			files: files({ read }),
 			panes: [openedFilePane("p1", "/etc/hosts")],
 		});
 		host.render(<PaneHost host={host} paneId="p1" />);
@@ -169,7 +168,7 @@ describe("the Files pane kind", () => {
 		}));
 		const metadata = { workspaceDirectory: "/workspace", relativePath: "src/App.tsx" };
 		const host = await bootFilesHost({
-			documents: documents({ read }),
+			files: files({ read }),
 			panes: [filesPane("p1", { ...metadata, line: "100", revealRequest: "one" })],
 		});
 		host.render(<PaneHost host={host} paneId="p1" />);
@@ -183,7 +182,7 @@ describe("the Files pane kind", () => {
 
 describe("a Files pane's path (the tab menu's Copy path)", () => {
 	it("is the opened file's, else origin's folder and relative path; none for an explorer", async () => {
-		const host = await bootFilesHost({ documents: documents() });
+		const host = await bootFilesHost({ files: files() });
 		const path = filesPaneKind(host).path!;
 
 		expect(path(openedFilePane("o", "/work/app/src/App.tsx"))).toBe("/work/app/src/App.tsx");
@@ -197,7 +196,7 @@ describe("a Files pane's path (the tab menu's Copy path)", () => {
 describe("Open Files", () => {
 	it("shows the session's Files pane, or opens one, with ⌘⇧E", async () => {
 		const openPane = vi.fn((_input: { kind: string }) => undefined);
-		const host = await bootFilesHost({ documents: documents(), openPane });
+		const host = await bootFilesHost({ files: files(), openPane });
 
 		await expect(host.renderer.keyboard.dispatch("Shift+Meta+KeyE")).resolves.toBe(true);
 
@@ -206,9 +205,9 @@ describe("Open Files", () => {
 });
 
 describe("closing a Files pane", () => {
-	async function dirtyFilePane(write = vi.fn(documents().write!)) {
+	async function dirtyFilePane(write = vi.fn(files().write!)) {
 		const host = await bootFilesHost({
-			documents: documents({ write }),
+			files: files({ write }),
 			panes: [filesPane("p1", { workspaceDirectory: "/workspace", relativePath: "src/App.tsx" })],
 		});
 		host.render(<PaneHost host={host} paneId="p1" />);
@@ -224,7 +223,7 @@ describe("closing a Files pane", () => {
 	}
 
 	it("closes a pane without unsaved changes at once", async () => {
-		const host = await bootFilesHost({ documents: documents(), panes: [filesPane("p1")] });
+		const host = await bootFilesHost({ files: files(), panes: [filesPane("p1")] });
 		host.render(<PaneHost host={host} paneId="p1" />);
 		await expect.element(page.getByTestId("files-tree")).toBeVisible();
 
@@ -264,7 +263,7 @@ describe("closing a Files pane", () => {
 
 	it("saves and closes, or stays open when the save conflicts", async () => {
 		const write = vi
-			.fn<DocumentMethods["write"]>()
+			.fn<FileMethods["write"]>()
 			.mockResolvedValueOnce({ status: "conflict", diskRevision: "c".repeat(64) })
 			.mockResolvedValue({ status: "saved", revision: "d".repeat(64) });
 		const { canClose } = await dirtyFilePane(write);
@@ -286,14 +285,14 @@ describe("closing a Files pane", () => {
 
 describe("@ file mentions", () => {
 	it("contributes the @ trigger titled Files", async () => {
-		const host = await bootFilesHost({ documents: documents() });
+		const host = await bootFilesHost({ files: files() });
 
 		expect(mentionSource(host).metadata).toEqual({ trigger: "@", title: "Files" });
 	});
 
 	it("searches a single folder's files by path and resolves them to origin's @/relative paths", async () => {
-		const listFiles = vi.fn(documents().listFiles!);
-		const host = await bootFilesHost({ documents: documents({ listFiles }) });
+		const listFiles = vi.fn(files().listFiles!);
+		const host = await bootFilesHost({ files: files({ listFiles }) });
 		const { source } = mentionSource(host);
 		const context = searchContext([{ path: "/workspace", isPrimary: true }]);
 
@@ -311,7 +310,7 @@ describe("@ file mentions", () => {
 	});
 
 	it("uses absolute paths across folders, and the directory without a workspace", async () => {
-		const host = await bootFilesHost({ documents: documents() });
+		const host = await bootFilesHost({ files: files() });
 		const { source } = mentionSource(host);
 		const multi = searchContext([
 			{ path: "/workspace", isPrimary: true },
@@ -330,7 +329,7 @@ describe("@ file mentions", () => {
 
 	it("offers nothing from a folder it cannot list", async () => {
 		const host = await bootFilesHost({
-			documents: documents({
+			files: files({
 				listFiles: async () => {
 					throw new Error("denied");
 				},
@@ -352,7 +351,7 @@ describe("@ file mentions", () => {
 			"app.ts",
 		];
 		const host = await bootFilesHost({
-			documents: documents({ listFiles: async () => ({ paths, truncated: false }) }),
+			files: files({ listFiles: async () => ({ paths, truncated: false }) }),
 		});
 		const { source } = mentionSource(host);
 		const context = searchContext([{ path: "/workspace", isPrimary: true }]);
@@ -367,7 +366,7 @@ describe("@ file mentions", () => {
 	});
 
 	it("renders file-type icons for its items", async () => {
-		const host = await bootFilesHost({ documents: documents() });
+		const host = await bootFilesHost({ files: files() });
 		const [item] = await mentionSource(host).source.search(
 			"App.tsx",
 			searchContext([{ path: "/workspace", isPrimary: true }]),

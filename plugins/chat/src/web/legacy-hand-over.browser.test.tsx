@@ -80,7 +80,7 @@ describe("handing origin's choices over", () => {
 		await vi.waitFor(() => expect(storage.values[AUTO_APPROVE_HANDED_OVER_KEY]).toBe("1"));
 		expect(setMode).toHaveBeenCalledWith("auto");
 		expect(host.core.calls.setFavorite).toHaveBeenCalledTimes(1);
-		expect(host.core.models().state.preferences.favorites).toEqual([
+		expect(host.core.modelPreferences().state.favorites).toEqual([
 			{ aiProviderId: "acme", modelId: "fast-1" },
 			{ aiProviderId: "acme", modelId: "deep-2" },
 		]);

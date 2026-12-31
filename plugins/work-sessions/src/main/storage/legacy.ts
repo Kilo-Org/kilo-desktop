@@ -8,17 +8,21 @@ import {
 	type WorkSessionPanes,
 	type Workspace,
 } from "../../contracts/model";
+import { normalizeReadingPresets } from "@kilo-desktop/ui/lib/reading/presets";
+import { normalizeReadingSettings } from "@kilo-desktop/ui/lib/reading/settings";
+
 import { layoutPresetSchema, type LayoutPreset } from "../../contracts/ui/layout-presets";
 import type {
 	PersistedLayoutPresets,
 	PersistedPanes,
+	PersistedReadingPreferences,
 	PersistedWorkSessions,
 	PersistedWorkspaces,
 } from "./stores";
 
 /*
- * Readers for the kv values kilo.workspaces, kilo.sessions and
- * kilo.workbench kept, converted to kilo.work-sessions' vocabulary. Values
+ * Readers for the kv values kilo.workspaces, kilo.sessions, kilo.workbench
+ * and kilo.shell (reading) kept, converted to kilo.work-sessions' vocabulary. Values
  * are read leniently: an entry that doesn't convert is dropped, the rest is
  * kept.
  */
@@ -122,6 +126,18 @@ export function readLegacyLayoutPresets(raw: unknown): PersistedLayoutPresets {
 			? value.defaultPresetId
 			: null;
 	return { presets, defaultPresetId, importedFromOrigin: value.importedFromOrigin === true };
+}
+
+/** kilo.shell's `reading`: `preferences` and `presets.presets`; its count of visits is dropped. */
+export function readLegacyReading(raw: unknown): PersistedReadingPreferences {
+	const value = isRecord(raw) ? raw : {};
+	const { presets, activeId } = normalizeReadingPresets(value.presets);
+	return {
+		settings: normalizeReadingSettings(value.preferences),
+		presets: [...presets],
+		activePresetId: activeId,
+		lastSnapshotAt: typeof value.lastSnapshotAt === "number" ? value.lastSnapshotAt : null,
+	};
 }
 
 /** `upper`'s entries, then `lower`'s whose id `upper` doesn't have. */

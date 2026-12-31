@@ -1,31 +1,25 @@
-import { stat } from "node:fs/promises";
-import path from "node:path";
-
-import type { DomainObjectHandle, EntityRef, PluginSdk } from "@kilo-desktop/kernel";
+import type { DomainObjectHandle, PluginSdk } from "@kilo-desktop/kernel";
 import { Chats, defineTool, Tool, type ToolCallContext } from "@kilo-desktop/plugin-core/contracts";
 
 import {
-	FileEntity,
 	isAgentStartedChat,
 	OPEN_WORK_SESSION_TOOL_ID,
 	openWorkSessionInput,
 	Panes,
 	resolvePathInFolders,
-	UrlEntity,
 	workSessionFolders,
 	WorkSessions,
 	Workspaces,
+	type NewSessionPane,
 	type OpenWorkSessionInput,
 	type OpenWorkSessionPane,
 	type OpenWorkSessionResult,
-	type Pane,
 	type WorkSession,
 	type WorkSessionFolder,
 	type WorkSessionIsolation,
 } from "../../contracts/model";
-import { openerFor } from "../../contracts/model/openers";
 import { PaneKind } from "../../contracts/ui/pane-kind";
-import { isPathWithin } from "../workspaces/authorize";
+import { fileInFolder } from "../workspaces/file-in-folder";
 
 /** Lower than kilo.chat's cap on agent tabs: each work session may make a worktree. */
 export const MAX_OPEN_WORK_SESSIONS_PER_CALLER = 3;
@@ -34,6 +28,7 @@ const NO_CALLER_SESSION =
 	"Opening a session requires an originating Kilo chat session; visual focus is never used to pick the workspace.";
 const UNKNOWN_CALLER = "The originating Kilo chat session is not yet available to open sessions.";
 const UNAVAILABLE = "Sessions are unavailable right now.";
+const CANCELLED = "Opening the session was cancelled.";
 const SUBAGENT_DENIED =
 	"Subagents cannot open sessions. Return your findings to the parent agent instead.";
 const AGENT_STARTED_DENIED = "An agent started by another agent cannot open sessions.";
@@ -50,35 +45,18 @@ const DESCRIPTION =
 
 type WorkSessionsHandle = DomainObjectHandle<typeof WorkSessions>;
 
-/** A pane checked before the work session exists; a file is placed once its folder is known. */
-type PlannedPane =
-	| { readonly type: "kind"; readonly kind: string }
-	| { readonly type: "url"; readonly url: string }
-	| { readonly type: "file"; readonly folder: WorkSessionFolder; readonly relativePath: string };
-
-async function isFile(target: string): Promise<boolean> {
-	return stat(target).then(
-		(stats) => stats.isFile(),
-		() => false,
-	);
-}
-
-const inFolder = (folder: string, relativePath: string) =>
-	path.join(folder, ...relativePath.split("/"));
-
 /**
- * `open_work_session`: a new work session in the calling chat's workspace,
- * with panes in it. The caller is trusted context, never visual focus.
+ * `open_work_session`: `WorkSessions.create` for an agent, in the calling
+ * chat's workspace. The caller is trusted context, never visual focus.
  *
- * - Everything that can be refused is refused before anything is created: the
- *   caller (subagents and agent-started chats can't open work sessions), the
- *   caller's limit, and each pane. The limit counts saved work sessions
+ * - Only agents have these rules: subagents and agent-started chats can't open
+ *   work sessions, and a chat has a limit. It counts saved work sessions
  *   (`createdByChatId`), plus those being created, so neither a restart nor
  *   concurrent calls get past it.
- * - Files are resolved in the caller's folders and opened in the new work
- *   session's, so a new worktree shows its own copy.
- * - Whatever fails after creation, or a cancelled call, removes the work
- *   session again with the worktree made for it.
+ * - The agent's loose input is read here: pane kinds by their short name, file
+ *   paths in the caller's folders (its worktree, when it has one), and a new
+ *   worktree by default in a repository.
+ * - A cancelled call removes the work session it created.
  */
 export function activateAgentTools(sdk: PluginSdk): void {
 	const creating = new Map<string, number>();
@@ -116,77 +94,40 @@ export function activateAgentTools(sdk: PluginSdk): void {
 		}
 	}
 
-	function planKind(requested: string): PlannedPane {
-		const kinds = sdk.extensions.list(PaneKind);
-		const kind =
-			kinds.find(({ key }) => key === requested) ??
-			kinds.find(({ key }) => key.endsWith(`/${requested}`));
-		if (!kind) {
-			const available = kinds
-				.filter(({ metadata }) => metadata.launch.newSession)
-				.map(({ key }) => key);
-			throw new Error(`There is no "${requested}" tab. Available: ${available.join(", ")}.`);
-		}
-		const { title, launch, availableWhen, unavailableHint } = kind.metadata;
-		if (!launch.newSession) throw new Error(`A new session can't start with a ${title} tab.`);
-		if (availableWhen && !sdk.context.evaluate(availableWhen)) {
-			throw new Error(unavailableHint ?? `The ${title} tab is unavailable right now.`);
-		}
-		return { type: "kind", kind: kind.key };
+	/** The contribution key of a pane kind the agent may name shortly (`terminal`). */
+	function paneKindKey(requested: string): string {
+		const keys = sdk.extensions.list(PaneKind).map(({ key }): string => key);
+		return (
+			keys.find((key) => key === requested) ??
+			keys.find((key) => key.endsWith(`/${requested}`)) ??
+			requested
+		);
 	}
 
-	function planUrl(requested: string): PlannedPane {
-		const url = URL.canParse(requested) ? new URL(requested) : undefined;
-		if (url?.protocol !== "http:" && url?.protocol !== "https:") {
-			throw new Error(`"${requested}" is not a full HTTP or HTTPS URL.`);
-		}
-		if (!openerFor(sdk, { type: UrlEntity.id, id: url.href })) {
-			throw new Error("No tab opens web pages.");
-		}
-		return { type: "url", url: url.href };
-	}
-
-	/** The path with symlinks resolved, when it is in a workspace folder. */
-	async function authorizedPath(target: string): Promise<string | undefined> {
-		const authorized = await sdk.domainObjects
-			.get(Workspaces)
-			?.methods.authorize({ path: target, rule: "inside" });
-		return authorized?.allowed ? authorized.path : undefined;
-	}
-
-	/**
-	 * A workspace folder isn't enough: a symlink may lead into another
-	 * workspace, or from a worktree back into the checkout it was made from.
-	 */
-	async function requireInsideFolder(file: string, folder: string): Promise<void> {
-		const [target, root] = await Promise.all([authorizedPath(file), authorizedPath(folder)]);
-		if (!target || !root || !isPathWithin(target, root)) {
-			throw new Error(`"${file}" is outside the folder "${folder}".`);
-		}
-	}
-
-	async function planFile(
+	/** Places a file the agent sees in the caller's folders in the workspace's. */
+	async function readFilePane(
 		requested: string,
 		folders: readonly WorkSessionFolder[],
-	): Promise<PlannedPane> {
+		workspaceId: string | null,
+	): Promise<NewSessionPane> {
 		const resolved = resolvePathInFolders(folders, requested);
 		if (!resolved) throw new Error(`"${requested}" is outside the workspace's folders.`);
-		const { workspaceDirectory, relativePath } = resolved;
-		const file = inFolder(workspaceDirectory, relativePath);
-		await requireInsideFolder(file, workspaceDirectory);
-		if (!(await isFile(file))) throw new Error(`File not found (or not a file): "${requested}".`);
-		if (!openerFor(sdk, { type: FileEntity.id, id: file })) throw new Error("No tab opens files.");
-		const folder = folders.find((candidate) => candidate.path === workspaceDirectory)!;
-		return { type: "file", folder, relativePath };
+		const { workspaceDirectory: folder, relativePath: path } = resolved;
+		if (!(await fileInFolder(sdk.domainObjects, folder, path))) {
+			throw new Error(`File not found (or not a file): "${requested}".`);
+		}
+		const isPrimary = folders.some((entry) => entry.path === folder && entry.isPrimary);
+		return { file: isPrimary && primaryPath(workspaceId) ? { path } : { folder, path } };
 	}
 
-	function planPane(
+	async function readPane(
 		pane: OpenWorkSessionPane,
 		folders: readonly WorkSessionFolder[],
-	): PlannedPane | Promise<PlannedPane> {
-		if ("kind" in pane) return planKind(pane.kind);
-		if ("url" in pane) return planUrl(pane.url);
-		return planFile(pane.file, folders);
+		workspaceId: string | null,
+	): Promise<NewSessionPane> {
+		if ("kind" in pane) return { kind: paneKindKey(pane.kind) };
+		if ("url" in pane) return pane;
+		return readFilePane(pane.file, folders, workspaceId);
 	}
 
 	async function chooseIsolation(
@@ -207,41 +148,6 @@ export function activateAgentTools(sdk: PluginSdk): void {
 		return { kind: "new-copy", ...(baseBranch ? { baseBranch } : {}) };
 	}
 
-	/** The planned file in the new work session's own folder. */
-	async function fileInSession(
-		workSession: WorkSession,
-		{ folder, relativePath }: Extract<PlannedPane, { type: "file" }>,
-	): Promise<string> {
-		const root = folder.isPrimary
-			? (workSession.directory ?? primaryPath(workSession.workspaceId) ?? folder.path)
-			: folder.path;
-		const file = inFolder(root, relativePath);
-		await requireInsideFolder(file, root);
-		if (!(await isFile(file))) {
-			throw new Error(
-				`"${relativePath}" is not in the new session's folder. A new worktree has only committed files of its base branch.`,
-			);
-		}
-		return file;
-	}
-
-	async function openPane(
-		panes: DomainObjectHandle<typeof Panes>,
-		workSession: WorkSession,
-		planned: PlannedPane,
-		activate: boolean,
-	): Promise<Pane> {
-		const target = { workSessionId: workSession.id, activate };
-		if (planned.type === "kind") return panes.methods.open({ ...target, kind: planned.kind });
-		const ref: EntityRef =
-			planned.type === "url"
-				? { type: UrlEntity.id, id: planned.url }
-				: { type: FileEntity.id, id: await fileInSession(workSession, planned) };
-		const pane = await panes.methods.openObject({ ...target, ref });
-		if (!pane) throw new Error(`No tab opens "${ref.id}".`);
-		return pane;
-	}
-
 	function foldersOf(workspaceId: string | null): readonly WorkSessionFolder[] {
 		const workspaces = sdk.domainObjects.get(Workspaces)?.getState().workspaces ?? [];
 		return workspaces.find(({ id }) => id === workspaceId)?.folders ?? [];
@@ -252,7 +158,7 @@ export function activateAgentTools(sdk: PluginSdk): void {
 
 	async function discard(workSessions: WorkSessionsHandle, workSession: WorkSession) {
 		const warn = (error: unknown) =>
-			sdk.logger.warn(`Could not remove session ${workSession.id} after a failed open`, error);
+			sdk.logger.warn(`Could not remove session ${workSession.id} after a cancelled call`, error);
 		await workSessions.methods
 			.remove({ id: workSession.id, removeCopy: workSession.copyCreated === true })
 			.then(({ copyError }) => (copyError ? warn(copyError) : undefined), warn);
@@ -270,31 +176,25 @@ export function activateAgentTools(sdk: PluginSdk): void {
 
 		const workSession = await withinLimit(chatId, workSessions, async () => {
 			const folders = workSessionFolders(foldersOf(workspaceId), caller.directory);
-			const [planned, isolation] = await Promise.all([
-				Promise.all((input.panes ?? []).map(async (pane) => planPane(pane, folders))),
+			const [newPanes, isolation] = await Promise.all([
+				Promise.all((input.panes ?? []).map((pane) => readPane(pane, folders, workspaceId))),
 				chooseIsolation(input, workspaceId, workSessions),
 			]);
 			context.signal.throwIfAborted();
-			const created = await workSessions.methods.create({
-				workspaceId,
-				isolation,
-				createdByChatId: chatId,
-				...(input.title ? { title: input.title } : {}),
-			});
-			const throwIfCancelled = () => {
-				if (context.signal.aborted) throw new Error("Opening the session was cancelled.");
-			};
-			try {
-				for (const [index, pane] of planned.entries()) {
-					throwIfCancelled();
-					// In order: tabs show in the order they open.
-					// react-doctor-disable-next-line react-doctor/async-await-in-loop
-					await openPane(panes, created, pane, index === 0);
-				}
-				throwIfCancelled();
-			} catch (error) {
+			const created = await workSessions.methods
+				.create({
+					workspaceId,
+					isolation,
+					createdByChatId: chatId,
+					panes: newPanes,
+					...(input.title ? { title: input.title } : {}),
+				})
+				.catch((error: unknown) => {
+					throw context.signal.aborted ? new Error(CANCELLED, { cause: error }) : error;
+				});
+			if (context.signal.aborted) {
 				await discard(workSessions, created);
-				throw error;
+				throw new Error(CANCELLED);
 			}
 			return created;
 		});

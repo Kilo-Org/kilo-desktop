@@ -1,14 +1,13 @@
-import { useQuery } from "@tanstack/react-query";
 import { CheckIcon, GitBranchIcon } from "lucide-react";
 
-import { useDomainObject } from "@kilo-desktop/kernel/web";
+import { useDomainObjectState } from "@kilo-desktop/kernel/web";
 import type { ComposerContext } from "@kilo-desktop/plugin-chat/contracts";
+import { WorkSessions } from "@kilo-desktop/plugin-work-sessions/contracts";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@kilo-desktop/ui/components/tooltip";
 import { useCopyConfirmation } from "@kilo-desktop/ui/hooks/use-copy-to-clipboard";
 
-import { Repository } from "../../contracts";
 import { useCopyText } from "../changes/use-copy-text";
-import { branchesQuery, repositoryTypeQuery } from "../shared/repository-queries";
+import { useRepository } from "../shared/use-repository";
 import { InitializeGitButton } from "./InitializeGitButton";
 
 type Probe =
@@ -17,30 +16,23 @@ type Probe =
 	| { readonly kind: "detached" }
 	| { readonly kind: "other" };
 
-/**
- * What the footer shows for a directory: its repository's branch ("Detached
- * HEAD" without one), or that there is no repository. Read from the window's
- * repository cache, which the repository watcher refreshes when HEAD or the
- * refs change (a checkout anywhere), a worktree's branch is renamed, `init`
- * runs or the window regains focus.
- */
+/** What the footer shows for a directory: its repository's branch, or that there is no repository. */
 function useBranchProbe(directory: string): Probe | null {
-	const repository = useDomainObject(Repository);
-	const type = useQuery(repositoryTypeQuery(repository, directory));
-	const regular = type.data?.kind === "regular";
-	const branches = useQuery({
-		...branchesQuery(repository, directory),
-		enabled: repository !== null && regular,
-	});
-	if (type.isError) return { kind: "other" };
-	if (!type.data) return null;
-	if (type.data.kind === "missing") return { kind: "missing" };
-	if (!regular || branches.isError) return { kind: "other" };
-	if (branches.data === undefined) return null;
-	if (!branches.data) return { kind: "other" };
-	return branches.data.currentBranch
-		? { kind: "branch", branch: branches.data.currentBranch }
-		: { kind: "detached" };
+	const repository = useRepository(directory);
+	if (!repository) return null;
+	if (repository.kind === "missing") return { kind: "missing" };
+	if (repository.kind !== "regular") return { kind: "other" };
+	return repository.branch ? { kind: "branch", branch: repository.branch } : { kind: "detached" };
+}
+
+/** The branch of the worktree at `directory`, as its work session records it. */
+function useWorktreeBranch(directory: string): string | null {
+	const branch = useDomainObjectState(
+		WorkSessions,
+		({ workSessions }) =>
+			workSessions.find((session) => session.directory === directory && session.branch)?.branch,
+	);
+	return branch ?? null;
 }
 
 function CopyableBranchLabel({ branch }: { branch: string }) {
@@ -79,7 +71,13 @@ function CopyableBranchLabel({ branch }: { branch: string }) {
 }
 
 function BranchLabel({ directory }: { directory: string }) {
-	const probe = useBranchProbe(directory);
+	const probed = useBranchProbe(directory);
+	const worktreeBranch = useWorktreeBranch(directory);
+	// A removed worktree comes back on its branch with the next message.
+	const probe: Probe | null =
+		probed?.kind === "missing" && worktreeBranch
+			? { kind: "branch", branch: worktreeBranch }
+			: probed;
 	if (!probe) return null;
 	if (probe.kind === "missing") {
 		return (
@@ -111,7 +109,7 @@ function BranchLabel({ directory }: { directory: string }) {
  * The branch of the folder a chat works in (its worktree when it has one),
  * under the composer; "Initialize Git" when the folder is not a repository.
  * Hidden until the branch is known. Rendered over the window's repository
- * cache (`withRepositoryQueries`).
+ * cache (`withRepositoryQueries`), which Initialize Git refreshes.
  */
 export function GitBranchFooter({ directory }: ComposerContext) {
 	if (!directory) return null;

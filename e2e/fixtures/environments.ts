@@ -79,6 +79,9 @@ async function createCondaSandbox(): Promise<CondaSandbox> {
 	for (const pkg of environmentsData.packageDetail.bulkRemovePackages) {
 		await seedPackage(envsDir, environmentsData.packageDetail.bulkRemoveEnvName, pkg);
 	}
+	await seedEnvironment(envsDir, environmentsData.detailActions.cloneEnvName);
+	await seedEnvironment(envsDir, environmentsData.detailActions.deleteEnvName);
+	await seedEnvironment(envsDir, environmentsData.installLink.envName);
 	// One environment per directory: sorting by name (alpha, MIKE, zulu) and by
 	// location (sort-a, sort-b, sort-c) then produce different orders. MIKE is
 	// all caps to pin the sort's case handling.

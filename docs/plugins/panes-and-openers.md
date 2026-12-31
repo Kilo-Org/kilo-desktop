@@ -93,11 +93,11 @@ await panes?.methods.close({ workSessionId, paneId });
 - Listen to `Panes` `opened` / `closed` (in main) to create or clean up
   per-pane resources.
 - The window's open work session is
-  `WorkSessionsWindow.getState().activeWorkSessionId` (the
-  `kilo.work-sessions/window` domain object). To open your kind there as a
+  `WorkSessionNavigation.getState().activeWorkSessionId` (the
+  `kilo.work-sessions/work-session-navigation` domain object). To open your kind there as a
   person does from "+" (showing its existing pane, bringing a popped-out
   window forward; with no work session open, starting one from the New
-  Session page), call `WorkSessionsWindow.openPane({ kind })` — an "Open …"
+  Session page), call `WorkSessionNavigation.openPane({ kind })` — an "Open …"
   command should, rather than `Panes.open`. A new pane joins the active
   group as a tab; pass `placement: "group"` to give it its own tab group
   beside it, as the header "+" and Open Changes do.

@@ -12,6 +12,8 @@ import { Separator } from "@kilo-desktop/ui/components/separator";
 import { SUMMARY_CARD_FILL } from "@kilo-desktop/ui/components/summary-card";
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
+import type { AccountStoreError } from "@kilo-desktop/plugin-core/contracts";
+
 import { KiloMark } from "./KiloMark";
 
 const SIGN_IN_BENEFITS = [
@@ -25,22 +27,29 @@ export function KiloSignInCard({
 	onLogin,
 	onReconnect,
 	onSignOut,
+	onRefresh,
 	embedded = false,
 	expired = false,
 	reconnect = false,
+	storeError,
 }: {
 	onLogin: () => void;
 	/** Reconnects an existing pre-UTS Kilo sign-in instead of a fresh sign-in. */
 	onReconnect?: () => void;
-	/** Clears an inactive grant that keeps the account unavailable. */
+	/** Clears an inactive grant or broken local store that keeps the account unavailable. */
 	onSignOut?: () => void;
+	/** Re-checks local credential-store availability after external recovery. */
+	onRefresh?: () => void;
 	/** Skip the outer frame when nested inside another bordered card. */
 	embedded?: boolean;
 	/** The previous sign-in stopped working, so this asks to sign in again. */
 	expired?: boolean;
 	/** A previous Kilo sign-in on this device waits on the managed reconnect. */
 	reconnect?: boolean;
+	/** Local credential-store failure preventing sign-in until recovered. */
+	storeError?: AccountStoreError | undefined;
 }) {
+	const needsSignOut = (expired || storeError?.canSignOut === true) && Boolean(onSignOut);
 	return (
 		<div
 			className={cn("overflow-hidden", !embedded && cn(SUMMARY_CARD_FILL, "rounded-lg"))}
@@ -51,20 +60,24 @@ export function KiloSignInCard({
 				<h2 className="mt-4 text-sm font-medium">
 					{expired
 						? "Your Kilo sign-in has expired or was revoked"
-						: reconnect
-							? "Reconnect your Kilo account"
-							: "Connect your Kilo account"}
+						: storeError
+							? "Kilo credential store unavailable"
+							: reconnect
+								? "Reconnect your Kilo account"
+								: "Connect your Kilo account"}
 				</h2>
 				<p className="text-muted-foreground mt-1.5 max-w-sm text-sm text-balance">
 					{expired
 						? onSignOut
 							? "Sign out, then sign in again to keep using your models, credit balance, and team workspaces."
 							: "Sign in again to keep using your models, credit balance, and team workspaces."
-						: reconnect
-							? "A previous Kilo sign-in is still on this device. Reconnect it to keep your models, credit balance, and team workspaces."
-							: "One connection for frontier models, your credit balance, and team workspaces — without leaving the app."}
+						: storeError
+							? storeError.message
+							: reconnect
+								? "A previous Kilo sign-in is still on this device. Reconnect it to keep your models, credit balance, and team workspaces."
+								: "One connection for frontier models, your credit balance, and team workspaces — without leaving the app."}
 				</p>
-				{expired && onSignOut ? (
+				{needsSignOut ? (
 					<Button
 						type="button"
 						className="mt-4"
@@ -72,6 +85,15 @@ export function KiloSignInCard({
 						data-qa-id="kilo-account-sign-out"
 					>
 						Sign out
+					</Button>
+				) : storeError && onRefresh ? (
+					<Button
+						type="button"
+						className="mt-4"
+						onClick={onRefresh}
+						data-qa-id="kilo-account-store-retry"
+					>
+						Try again
 					</Button>
 				) : (
 					<Button

@@ -577,22 +577,24 @@ export class NotebookPage {
 		await expectElementToBeVisible(this.frame(second), "Selecting a tab should show its notebook");
 	}
 
-	/** The carousel toggle changes the arrangement and keeps both panes. */
+	/** The layout menu switches between carousel and tiles while keeping both panes. */
 	async verifyCarouselToggle(first: string, second: string): Promise<void> {
-		const toggle = this.arrangement();
-		await expectElementToBeVisible(toggle, "The session should offer its arrangement toggle");
-		await click(toggle);
-		await expectElementToHaveAttribute(toggle, "aria-pressed", "true", {
-			message: "The toggle should switch the session to the carousel arrangement",
+		const layoutMenu = this.arrangement();
+		await expectElementToBeVisible(layoutMenu, "The session should offer its layout menu");
+		await click(layoutMenu);
+		await click(getLocatorByTestId(notebookLocators.arrangementCarousel));
+		await expectElementToHaveAttribute(layoutMenu, "data-arrangement", "carousel", {
+			message: "Picking Carousel should switch the session to the carousel arrangement",
 		});
 		await expectElementToBeVisible(this.tab(first), "The carousel should keep the first notebook");
 		await expectElementToBeVisible(
 			this.tab(second),
 			"The carousel should keep the second notebook",
 		);
-		await click(toggle);
-		await expectElementToHaveAttribute(toggle, "aria-pressed", "false", {
-			message: "The toggle should switch back to the tiles arrangement",
+		await click(layoutMenu);
+		await click(getLocatorByTestId(notebookLocators.arrangementTiles));
+		await expectElementToHaveAttribute(layoutMenu, "data-arrangement", "tiles", {
+			message: "Picking Tiles should switch back to the tiles arrangement",
 		});
 	}
 

@@ -2,10 +2,12 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 
 import { mainHost, type KvStore, type PluginSdk } from "@kilo-desktop/kernel";
+import { isDefaultReadingSettings } from "@kilo-desktop/ui/lib/reading/settings";
 
 import {
 	readLegacyLayoutPresets,
 	readLegacyPanes,
+	readLegacyReading,
 	readLegacyWorkSessions,
 	readLegacyWorkspaces,
 	underById,
@@ -14,6 +16,7 @@ import {
 	adoptionStore,
 	layoutPresetsStore,
 	panesStore,
+	readingPreferencesStore,
 	workSessionsStore,
 	workspacesStore,
 } from "./stores";
@@ -56,8 +59,9 @@ interface Adoption {
 }
 
 /**
- * kilo.work-sessions took over kilo.workspaces, kilo.sessions and
- * kilo.workbench, whose kv values sit in sibling storage folders. Each is
+ * kilo.work-sessions took over kilo.workspaces, kilo.sessions,
+ * kilo.workbench and kilo.shell's reading preferences, whose kv values sit in
+ * sibling storage folders. Each is
  * adopted once, before any area opens its namespace, converted to the new
  * vocabulary (copies instead of worktrees, a pane's `object`, layout
  * presets). Usually there is nothing here yet; when an earlier launch could
@@ -150,6 +154,22 @@ function adoptions(sdk: PluginSdk): readonly Adoption[] {
 					presets,
 					defaultPresetId: own.defaultPresetId ?? legacyDefault,
 					importedFromOrigin: own.importedFromOrigin || legacy.importedFromOrigin,
+				});
+			},
+		},
+		{
+			source: "kilo.shell/reading",
+			pluginId: "kilo.shell",
+			namespace: "reading",
+			adopt: (raw) => {
+				const store = readingPreferencesStore(sdk);
+				const legacy = readLegacyReading(raw);
+				const own = store.snapshot();
+				store.set({
+					settings: isDefaultReadingSettings(own.settings) ? legacy.settings : own.settings,
+					presets: underById(own.presets, legacy.presets),
+					activePresetId: own.activePresetId ?? legacy.activePresetId,
+					lastSnapshotAt: own.lastSnapshotAt ?? legacy.lastSnapshotAt,
 				});
 			},
 		},

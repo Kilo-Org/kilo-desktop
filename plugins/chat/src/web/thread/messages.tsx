@@ -28,6 +28,7 @@ import {
 	useState,
 	type FC,
 	type PropsWithChildren,
+	type RefObject,
 } from "react";
 
 import type { DomainObjectState } from "@kilo-desktop/kernel";
@@ -48,6 +49,7 @@ import { cn } from "@kilo-desktop/ui/lib/utils";
 import { useIsAfterPendingBoundary } from "../checkpoints/checkpoint-revert";
 import { retryFailedPrompt } from "../checkpoints/retry-failed-prompt";
 import { retryFailedTurn } from "../checkpoints/retry-failed-turn";
+import { useWorkFolder } from "../composer/missing-folder";
 import { EditMessageButton } from "../checkpoints/edit-message-button";
 import { useRevertPending } from "../checkpoints/revert-pending";
 import { RevertToHereButton } from "../checkpoints/revert-to-here-button";
@@ -75,7 +77,7 @@ import {
 	isChatOnlyModel,
 	useOptionalChatModelSelection,
 } from "../selection/ChatModelSelectionContext";
-import { isKiloGatewayProvider, isKiloModelRef } from "../selection/model-catalog";
+import { isKiloGatewayProvider } from "../selection/model-catalog";
 import { useKiloSignIn } from "../selection/use-kilo-sign-in";
 import { useDelegationRevealNonce } from "../subagents/delegation-reveal-store";
 import { useSubagentActivity } from "../subagents/SubagentActivityContext";
@@ -101,6 +103,7 @@ import {
 	messageHasInFlightActivity,
 	openCodeTextIsStreaming,
 } from "./assistant-working-indicator-mode";
+import { AskModeNote } from "./ask-mode-note";
 import { UserMessageAttachments } from "./attachment";
 import { ReplyTextSurface } from "../reading/reading-ui";
 import { UserEditComposer } from "./user-edit-composer";
@@ -114,8 +117,14 @@ import {
 import { MarkdownText } from "./markdown-text";
 import { Reasoning } from "./reasoning";
 import { TooltipIconButton } from "./tooltip-icon-button";
+import { turnMetadata } from "./turn-metadata";
 import { useTracker } from "../shared/telemetry";
-import { isActionRefusal, isUnverifiedCompletion } from "./unverified-completion";
+import {
+	isActionRefusal,
+	isCompletionClaim,
+	isUnverifiedCompletion,
+	turnDidWork,
+} from "./unverified-completion";
 import { useShellCopyText } from "./use-shell-copy-text";
 import {
 	AssistantWorkingIndicator,
@@ -177,6 +186,7 @@ const KiloMessageErrorBanner: FC = () => {
 	const isLast = useAuiState((s) => s.message.isLast);
 	const signedIn = authenticated === true && isKiloSignInError(errorText);
 	const retrying = useRef(false);
+	const { prepare } = useWorkFolder();
 
 	const retry = () => {
 		if (retrying.current) return;
@@ -187,14 +197,16 @@ const KiloMessageErrorBanner: FC = () => {
 			assistantId: aui.message().getState().id,
 			...(session && connection
 				? {
-						retry: (userMessageId: string) =>
-							retryFailedTurn({
+						retry: async (userMessageId: string) => {
+							await prepare();
+							await retryFailedTurn({
 								connection,
 								sessionID: session.id,
 								directory: session.directory,
 								messageID: userMessageId,
 								...(model ? { model } : {}),
-							}),
+							});
+						},
 					}
 				: {}),
 			append: (text: string) => {
@@ -351,11 +363,17 @@ const UnverifiedCompletionNote: FC = () => (
 );
 
 /**
- * Reports an unverified-completion note once per message, and only for a turn
- * that settled on screen (not one loaded from history). The latch lives with
- * the message rather than the note, so a note that remounts when the same
- * turn runs and settles again does not report twice.
+ * True the first time it is asked about a message. Telemetry about a turn
+ * latches on this, kept with the message, so the same turn running and
+ * settling again does not report twice.
  */
+function isFirstReport(reportedId: RefObject<string | null>, messageId: string): boolean {
+	if (reportedId.current === messageId) return false;
+	reportedId.current = messageId;
+	return true;
+}
+
+/** Reports a chat-only model's note, and only for a turn that settled on screen. */
 function useUnverifiedCompletionReport({
 	messageId,
 	shown,
@@ -380,32 +398,58 @@ function useUnverifiedCompletionReport({
 		});
 	});
 	useEffect(() => {
-		if (!shown || reportedId.current === messageId) return;
-		reportedId.current = messageId;
-		report();
+		if (shown && isFirstReport(reportedId, messageId)) report();
 	}, [shown, messageId]);
 }
 
-interface TurnMetadata {
-	readonly agent: string | undefined;
-	readonly model: { providerID: string; modelID: string } | undefined;
-}
-
-/** The agent and model Kilo recorded for a turn. */
-function turnMetadata(metadata: { custom?: unknown } | undefined): TurnMetadata {
-	const custom = metadata?.custom as
-		| {
-				modelID?: unknown;
-				providerID?: unknown;
-				opencode?: { originalMessage?: { agent?: unknown } };
-		  }
-		| undefined;
-	const agent = custom?.opencode?.originalMessage?.agent;
-	const model = { providerID: custom?.providerID, modelID: custom?.modelID };
-	return {
-		agent: typeof agent === "string" ? agent : undefined,
-		model: isKiloModelRef(model) ? model : undefined,
-	};
+/**
+ * Counts a completion claim by a model with tools, true or not, once its turn
+ * settles on screen. Waits while the model's source is still loading, since
+ * its model could turn out to be chat-only. Earlier turns are scanned only as
+ * the claim is sent: a selector over them would run on every streamed token.
+ *
+ * A subagent's transcript has no model selection, so it is left out: nothing
+ * there tells a chat-only model apart, and its claims answer the agent that
+ * delegated to it, not the person.
+ */
+function useCompletionClaimReport({
+	messageId,
+	settledOnScreen,
+}: {
+	messageId: string;
+	settledOnScreen: boolean;
+}) {
+	const aui = useAui();
+	const selection = useOptionalChatModelSelection();
+	const modelSource = selection?.modelSource;
+	const claimed = useAuiState(
+		(s) => settledOnScreen && isCompletionClaim(s.message.parts, s.message.status),
+	);
+	const metadata = useAuiState((s) => s.message.metadata);
+	const turn = claimed ? turnMetadata(metadata) : undefined;
+	const localModel = turn?.model !== undefined && turn.model.providerID === modelSource?.providerId;
+	const hasTools =
+		selection !== null &&
+		turn?.model !== undefined &&
+		!(localModel && modelSource?.pending) &&
+		!isChatOnlyModel(modelSource, turn.model);
+	const track = useTracker();
+	const reportedId = useRef<string | null>(null);
+	const report = useEffectEvent(() => {
+		const { index, parts } = aui.message().getState();
+		const earlier = aui.thread().getState().messages.slice(0, index);
+		track(CHAT_TELEMETRY_EVENTS.completionClaimed, {
+			agent: turn?.agent ?? null,
+			localModel,
+			didWork: turnDidWork(parts),
+			earlierWork: earlier.some(
+				(message) => message.role === "assistant" && turnDidWork(message.content),
+			),
+		});
+	});
+	useEffect(() => {
+		if (hasTools && isFirstReport(reportedId, messageId)) report();
+	}, [hasTools, messageId]);
 }
 
 /** When a settled turn began and, once recorded, ended; null while it runs. */
@@ -608,6 +652,10 @@ const AssistantMessage: FC = () => {
 		chatOnlyModel,
 		reason: noteReason,
 	});
+	useCompletionClaimReport({
+		messageId,
+		settledOnScreen: settled && settledOnScreen,
+	});
 	const delegationToolCallIds = messageParts.flatMap((part) =>
 		part.type === "tool-call" && isDelegationTool(part.toolName) ? [part.toolCallId] : [],
 	);
@@ -719,6 +767,7 @@ const AssistantMessage: FC = () => {
 						<TurnStoppedNote timing={timing} />
 					) : null}
 					{unverifiedCompletion ? <UnverifiedCompletionNote /> : null}
+					{settled && isLastMessage ? <AskModeNote /> : null}
 					{isRunning ? (
 						<AssistantWorkingIndicator
 							overlay={hasRenderablePart}

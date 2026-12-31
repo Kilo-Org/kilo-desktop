@@ -6,7 +6,7 @@ import which from "which";
 
 import { KernelError } from "@kilo-desktop/kernel";
 
-import { EXTERNAL_EDITORS, type ExternalEditorId } from "../contracts/models";
+import { EXTERNAL_EDITORS, type ExternalEditorId } from "../contracts/external-editors";
 
 type ExternalEditorDefinition = (typeof EXTERNAL_EDITORS)[number];
 

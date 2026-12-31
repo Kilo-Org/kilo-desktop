@@ -1,4 +1,4 @@
-import { TABLE_LIMIT_BYTES } from "../../contracts/models.js";
+import { TABLE_LIMIT_BYTES } from "@kilo-desktop/plugin-work-sessions/contracts";
 
 /**
  * Ceilings for a table load, shared by the CSV and Parquet loaders. Loads are

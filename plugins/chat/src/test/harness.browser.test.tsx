@@ -3,11 +3,11 @@ import { describe, expect, it, vi } from "vitest";
 
 import { definePlugin } from "@kilo-desktop/kernel";
 import { useDomainObjectState } from "@kilo-desktop/kernel/web";
-import { Chats, Models } from "@kilo-desktop/plugin-core/contracts";
+import { Chats, ModelPreferences, Models } from "@kilo-desktop/plugin-core/contracts";
 import {
 	PaneKind,
 	WorkSessions,
-	WorkSessionsWindow,
+	WorkSessionNavigation,
 	type PaneProps,
 } from "@kilo-desktop/plugin-work-sessions/contracts";
 
@@ -40,7 +40,7 @@ describe("renderAgentPane", () => {
 			expect(document.querySelector('[data-qa-id="probe"]')?.textContent).toBe("ses_a"),
 		);
 		expect(
-			host.host.renderer.kernelSdk.domainObjects.get(WorkSessionsWindow)?.getState(),
+			host.host.renderer.kernelSdk.domainObjects.get(WorkSessionNavigation)?.getState(),
 		).toMatchObject({
 			activeWorkSessionId: "wses_1",
 		});
@@ -122,12 +122,15 @@ describe("renderInKernel", () => {
 				"Fast One, Deep Two",
 			),
 		);
-		await host.renderer.sdkFor("kilo.chat").domainObjects.get(Models)!.methods.setFavorite({
-			aiProviderId: "acme",
-			modelId: "fast-1",
-			favorite: true,
-		});
-		expect(host.core.models().state.preferences.favorites).toEqual([
+		await host.renderer
+			.sdkFor("kilo.chat")
+			.domainObjects.get(ModelPreferences)!
+			.methods.setFavorite({
+				aiProviderId: "acme",
+				modelId: "fast-1",
+				favorite: true,
+			});
+		expect(host.core.modelPreferences().state.favorites).toEqual([
 			{ aiProviderId: "acme", modelId: "fast-1" },
 		]);
 	});

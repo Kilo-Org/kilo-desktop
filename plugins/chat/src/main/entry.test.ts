@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { Tool, ToolApproval } from "@kilo-desktop/plugin-core/contracts";
 
-import { AutoApprove, Drafts, HtmlPages, MediaViewers, PromptQueues } from "../contracts";
+import { AutoApprove, Drafts, MediaViewers, PromptQueues } from "../contracts";
 import { chat, bootChatMain, recordingLogger, settle } from "./test-boot";
 import { workSession } from "../test/fake-work-sessions";
 import { chatMainEntry } from "./index";
@@ -28,7 +28,7 @@ describe("kilo.chat in main", () => {
 
 		expect(kernel.pluginState("kilo.chat")).toBe("active");
 		const get = kernel.kernelSdk.domainObjects;
-		for (const domainObject of [AutoApprove, Drafts, PromptQueues, HtmlPages, MediaViewers]) {
+		for (const domainObject of [AutoApprove, Drafts, PromptQueues, MediaViewers]) {
 			expect(get.get(domainObject), domainObject.id).not.toBeNull();
 		}
 		if (!withoutCore) {

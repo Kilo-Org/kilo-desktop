@@ -165,24 +165,14 @@
 			"description": "The legal documents shipped with the app, shown in About → Legal."
 		},
 		{
-			"id": "reading",
+			"id": "server-alert",
 			"home": "main",
-			"description": "Reading preferences for long text: reading theme, text size, line spacing and Focus."
-		},
-		{
-			"id": "reading-presets",
-			"home": "main",
-			"description": "Saved reading presets, the one in use and the one applied when Kilo opens."
-		},
-		{
-			"id": "reading-usage",
-			"home": "main",
-			"description": "Local counts of Focus visits, for content-free telemetry only."
+			"description": "The alert that the Kilo server has stopped working."
 		},
 		{
 			"id": "window",
 			"home": "renderer",
-			"description": "This window's shell runtime (menu, navigation, deep links, and server status notices)."
+			"description": "This window's shell runtime (menu, navigation and deep links)."
 		}
 	],
 	"contextKeys": [
@@ -190,6 +180,11 @@
 			"id": "takeoverShown",
 			"scope": "window",
 			"description": "True while a take-over (kilo.shell/takeover) covers this window."
+		},
+		{
+			"id": "windowGlass",
+			"scope": "window",
+			"description": "True while the system's frosted material shows behind this window (macOS, sidebar vibrancy on)."
 		}
 	],
 	"contributes": {
@@ -320,10 +315,6 @@
 				{
 					"id": "work-style-selected",
 					"name": "Work Style Selected"
-				},
-				{
-					"id": "reading-preferences-snapshot",
-					"name": "Reading Preferences Snapshot"
 				},
 				{
 					"id": "survey-prompt-shown",

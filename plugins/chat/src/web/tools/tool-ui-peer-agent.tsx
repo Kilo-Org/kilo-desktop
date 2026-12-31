@@ -3,9 +3,9 @@ import { memo } from "react";
 import { useDomainObject, useDomainObjectState } from "@kilo-desktop/kernel/web";
 import {
 	Panes,
-	WorkSessionsWindow,
+	WorkSessionNavigation,
 	type PanesState,
-	type WorkSessionsWindowState,
+	type WorkSessionNavigationState,
 } from "@kilo-desktop/plugin-work-sessions/contracts";
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
@@ -33,8 +33,8 @@ const PeerAgentToolUIImpl: ToolCallComponent = ({
 	const panes = useDomainObject(Panes);
 	const showWorkSession = useShowWorkSession();
 	const activeWorkSessionId = useDomainObjectState(
-		WorkSessionsWindow,
-		(state: WorkSessionsWindowState) => state.activeWorkSessionId,
+		WorkSessionNavigation,
+		(state: WorkSessionNavigationState) => state.activeWorkSessionId,
 	);
 	const parsedResult = readPeerAgentResult(result);
 	const elsewhere =

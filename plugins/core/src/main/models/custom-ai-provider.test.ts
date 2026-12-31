@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import { customAiProviderSchema } from "../../contracts";
+
 import {
 	fromKiloProviderEntry,
 	isCustomProviderPackage,
@@ -7,6 +9,7 @@ import {
 	sanitizeKiloProviderEntry,
 	toKiloProviderEntry,
 	withCustomProviderDeletions,
+	savedLimits,
 } from "./custom-ai-provider";
 
 describe("isCustomProviderPackage", () => {
@@ -130,7 +133,7 @@ describe("toKiloProviderEntry", () => {
 						modalities: { input: ["text", "image"], output: ["text"] },
 						limit: { context: 128_000, output: 8_000 },
 					},
-					small: { name: "Small", limit: { context: 4_096, output: 0 } },
+					small: { name: "Small", limit: { context: 4_096, output: 819 } },
 				},
 			},
 		});
@@ -243,6 +246,34 @@ describe("fromKiloProviderEntry", () => {
 		expect(fromKiloProviderEntry("openai", { options: { apiKey: "x" } }, true)).toBeNull();
 		expect(fromKiloProviderEntry("vllm", undefined, false)).toBeNull();
 	});
+
+	it("keeps a saved provider readable when a saved limit is outside the custom-provider range", () => {
+		const saved = fromKiloProviderEntry(
+			"hosted",
+			{
+				npm: "@ai-sdk/openai-compatible",
+				name: "Hosted",
+				options: { baseURL: "https://example.com/v1" },
+				models: {
+					small: { name: "Small", limit: { context: 128, output: 32 } },
+					huge: { name: "Huge", limit: { context: 200_000_000, output: 200_000_000 } },
+					hosted: { name: "Hosted 2M", limit: { context: 2_000_000, output: 65_536 } },
+				},
+			},
+			false,
+		);
+		expect(saved).toEqual({
+			aiProviderId: "hosted",
+			name: "Hosted",
+			baseUrl: "https://example.com/v1",
+			apiFormat: "openai-compatible",
+			models: [
+				{ modelId: "small", name: "Small", maxOutputTokens: 32 },
+				{ modelId: "huge", name: "Huge" },
+				{ modelId: "hosted", name: "Hosted 2M", contextWindow: 2_000_000, maxOutputTokens: 65_536 },
+			],
+		});
+	});
 });
 
 describe("withCustomProviderDeletions", () => {
@@ -303,5 +334,87 @@ describe("withCustomProviderDeletions", () => {
 			options: { baseURL: "https://example.com/v1", headers: { Authorization: "Bearer secret" } },
 		};
 		expect(withCustomProviderDeletions(existing, next).options.headers).toBeNull();
+	});
+
+	it("nulls an inline options.apiKey when the origin changes", () => {
+		const existing = { options: { baseURL: "https://example.com/v1", apiKey: "inline-secret" } };
+		const result = withCustomProviderDeletions(existing, {
+			...next,
+			options: { baseURL: "https://other.example/v1" },
+		});
+		expect((result.options as Record<string, unknown>).apiKey).toBeNull();
+	});
+
+	it("keeps an inline options.apiKey when the origin is unchanged (path only)", () => {
+		const existing = { options: { baseURL: "https://example.com/v1", apiKey: "inline-secret" } };
+		const result = withCustomProviderDeletions(existing, {
+			...next,
+			options: { baseURL: "https://example.com/api/v1" },
+		});
+		expect(result.options).not.toHaveProperty("apiKey");
+	});
+});
+
+describe("limits of a model with only a context", () => {
+	const saved = (contextWindow: number, maxOutputTokens?: number) => {
+		const result = toKiloProviderEntry(
+			customAiProviderSchema.parse({
+				aiProviderId: "vllm",
+				name: "vLLM",
+				baseUrl: "http://127.0.0.1:8000/v1",
+				models: [
+					{
+						modelId: "m",
+						name: "M",
+						contextWindow,
+						...(maxOutputTokens ? { maxOutputTokens } : {}),
+					},
+				],
+			}),
+			undefined,
+		);
+		if ("error" in result) throw new Error(result.error);
+		return result.value;
+	};
+
+	it.each([
+		[32_768, 6_553],
+		[65_536, 13_107],
+		[262_144, 32_000],
+	])("reserves part of a context of %i for the reply", (context, output) => {
+		const entry = saved(context);
+		expect(entry.models.m?.limit).toEqual({ context, output });
+	});
+
+	it("keeps a max output a person set", () => {
+		const entry = saved(65_536, 8_192);
+		expect(entry.models.m?.limit).toEqual({ context: 65_536, output: 8_192 });
+		expect(savedLimits(entry.models.m)).toEqual({ context: 65_536, output: 8_192 });
+	});
+
+	it("accepts hosted contexts above 1,048,576 and enforces the shared range in the schema", () => {
+		const base = {
+			aiProviderId: "hosted",
+			name: "Hosted",
+			baseUrl: "https://example.com/v1",
+		};
+		expect(
+			customAiProviderSchema.safeParse({
+				...base,
+				models: [{ modelId: "m", name: "M", contextWindow: 2_000_000 }],
+			}).success,
+		).toBe(true);
+		expect(
+			customAiProviderSchema.safeParse({
+				...base,
+				models: [{ modelId: "m", name: "M", contextWindow: 255 }],
+			}).success,
+		).toBe(false);
+		expect(
+			customAiProviderSchema.safeParse({
+				...base,
+				models: [{ modelId: "m", name: "M", contextWindow: 100_000_001 }],
+			}).success,
+		).toBe(false);
 	});
 });

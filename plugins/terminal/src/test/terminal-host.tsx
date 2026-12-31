@@ -26,7 +26,7 @@ import {
 	PaneKind,
 	Panes,
 	WORK_SESSIONS_DEFINITIONS,
-	WorkSessionsWindow,
+	WorkSessionNavigation,
 	type Pane,
 	type PaneImplementation,
 	type PaneProps,
@@ -119,10 +119,10 @@ export async function renderTerminalHost(
 		register(sdk) {
 			const activeWorkSessionId =
 				options.activeWorkSessionId === undefined ? "wses_1" : options.activeWorkSessionId;
-			sdk.domainObjects.provide(WorkSessionsWindow, () => ({
-				initialState: { focus: null, activeWorkSessionId, view: null, detachedViews: [] },
+			sdk.domainObjects.provide(WorkSessionNavigation, () => ({
+				initialState: { workspaceFocus: null, activeWorkSessionId, view: null, detachedViews: [] },
 				methods: {
-					setFocus: () => undefined,
+					setWorkspaceFocus: () => undefined,
 					openWorkSession: () => undefined,
 					closeWorkSession: () => undefined,
 					showView: () => undefined,

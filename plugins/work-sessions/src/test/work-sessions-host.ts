@@ -43,7 +43,7 @@ import {
 	WORK_SESSIONS_DEFINITIONS,
 	WORK_SESSIONS_PLUGIN_ID,
 	WorkSessions,
-	WorkSessionsWindow,
+	WorkSessionNavigation,
 	Workspaces,
 	type SessionCleanupState,
 	type IsolationOptions,
@@ -242,6 +242,7 @@ export function fakeWorkSessionsMain(initial: WorkSessionsMainState = {}) {
 							? { deleted: true, copyRemoved: false, copyError: initial.copyError }
 							: { deleted: true, copyRemoved: true };
 					},
+					restoreCopy: () => ({ restored: false }),
 					isolationOptions: async ({ workspaceId }) => {
 						calls.isolationOptions(workspaceId);
 						if (heldIsolation?.workspaceId === workspaceId) await heldIsolation.until;
@@ -482,6 +483,7 @@ export function fakeWorkSessionsMain(initial: WorkSessionsMainState = {}) {
 					},
 					restore: ({ item }) => {
 						write([...provider.state.items, item].sort((a, b) => b.createdAt - a.createdAt));
+						provider.emit("added", { item });
 						return item;
 					},
 				},
@@ -709,6 +711,7 @@ export interface TestPaneKind {
 	readonly component?: ComponentType<PaneProps>;
 	readonly icon?: PaneImplementation["icon"];
 	readonly title?: PaneImplementation["title"];
+	readonly rename?: PaneImplementation["rename"];
 	readonly canClose?: PaneImplementation["canClose"];
 	readonly prefetch?: PaneImplementation["prefetch"];
 	readonly path?: PaneImplementation["path"];
@@ -741,6 +744,7 @@ export function paneKindPlugin(
 						component: kind.component,
 						...(kind.icon ? { icon: kind.icon } : {}),
 						...(kind.title ? { title: kind.title } : {}),
+						...(kind.rename ? { rename: kind.rename } : {}),
 						...(kind.canClose ? { canClose: kind.canClose } : {}),
 						...(kind.prefetch ? { prefetch: kind.prefetch } : {}),
 						...(kind.path ? { path: kind.path } : {}),
@@ -764,6 +768,8 @@ export interface RenderWorkSessionsOptions extends WorkSessionsMainState {
 	readonly guests?: readonly GuestPlugin[];
 	/** localStorage seeded before the kernels start (a window's saved state). */
 	readonly localStorage?: Readonly<Record<string, string>>;
+	/** sessionStorage left by the same window before it reloaded. */
+	readonly sessionStorage?: Readonly<Record<string, string>>;
 	/** Opens this work session in the main window once it has rendered. */
 	readonly open?: string;
 	readonly beforeRender?: (main: MainKernel) => void;
@@ -803,6 +809,7 @@ export async function renderWorkSessions(options: RenderWorkSessionsOptions = {}
 			},
 			// Seeded before the kernels start, so the window reads it at activation.
 			localAppearance: storage,
+			...(options.sessionStorage ? { sessionStorage: options.sessionStorage } : {}),
 			beforeRender: (mainKernel) => {
 				if (options.clipboard !== false) fakeClipboard(mainKernel, copied);
 				options.beforeRender?.(mainKernel);
@@ -814,7 +821,7 @@ export async function renderWorkSessions(options: RenderWorkSessionsOptions = {}
 	);
 	const run = (command: string, args?: unknown) =>
 		host.renderer.commands.execute(`${WORK_SESSIONS_PLUGIN_ID}/${command}`, args);
-	const window = () => host.renderer.kernelSdk.domainObjects.get(WorkSessionsWindow)!;
+	const window = () => host.renderer.kernelSdk.domainObjects.get(WorkSessionNavigation)!;
 	const panesState = (workSessionId: string) =>
 		main.panes().state.byWorkSession[workSessionId] ?? EMPTY_WORK_SESSION_PANES;
 	if (options.open) await window().methods.openWorkSession({ workSessionId: options.open });

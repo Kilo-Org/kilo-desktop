@@ -11,7 +11,7 @@
 		"kilo.core/mcp-server": "optional",
 		"kilo.work-sessions/workspaces": "optional",
 		"kilo.work-sessions/work-sessions": "optional",
-		"kilo.work-sessions/window": "optional",
+		"kilo.work-sessions/work-session-navigation": "optional",
 		"kilo.chat/composer": "optional",
 		"kilo.shell/settings-section": "optional"
 	},

@@ -1,17 +1,20 @@
 import { definePlugin, KernelCommand, type DomainObjectAccess } from "@kilo-desktop/kernel";
 import { ComposerMention, MarkdownExtension } from "@kilo-desktop/plugin-chat/contracts";
-import { Takeover } from "@kilo-desktop/plugin-shell/contracts";
-import { PaneKind, Panes, WorkSessionsWindow } from "@kilo-desktop/plugin-work-sessions/contracts";
+import {
+	PaneKind,
+	Panes,
+	WorkSessionNavigation,
+	Files,
+} from "@kilo-desktop/plugin-work-sessions/contracts";
 
-import { Documents, FILES_PANE_KIND, filePanePath, OpenFiles } from "../contracts/index.js";
+import { FILES_PANE_KIND, filePanePath, OpenFiles } from "../contracts/index.js";
 import { OpenDocuments } from "./open-documents.js";
-import { createFilesQueryClient } from "./documents.js";
+import { createFilesQueryClient } from "./files.js";
 import { FilesTabIcon } from "./file-icons/FilesTabIcon.js";
-import { createFilesPane, withFilesRuntime, type FilesRuntime } from "./FilesPane.js";
+import { FilesPane, withFilesRuntime, type FilesRuntime } from "./FilesPane.js";
 import { refetchOnWindowFocus } from "./focus-refetch.js";
 import { createFilesMarkdownExtension } from "./markdown/FilesMarkdownExtension.js";
 import { createFileMentionSource } from "./mentions/file-mention-source.js";
-import { activateFilesReading, createFilesFocusTakeover } from "./reading/files-reading.js";
 import { implementFilesResourceActions } from "./resource-actions.js";
 
 /**
@@ -49,13 +52,10 @@ function shareOpenDocuments(
  * with a close guard for unsaved edits) and Open Files (⌘⇧E, shown or opened
  * through kilo.work-sessions' window), `@` file mentions in the composer, file links
  * in the agent's replies, the "Open with" and "Add to chat" actions on
- * files and folders, and Reading Mode over rendered Markdown (`kilo.shell/takeover`,
- * ⌘⇧F). The window keeps one cache of kilo.files reads for them.
+ * files and folders. Rendered Markdown can be read in Reading Mode. The window keeps one cache of kilo.files reads for them.
  */
 export const filesWebEntry = definePlugin({
 	register(sdk) {
-		const { reading, bindDomainObjects } = activateFilesReading(sdk);
-		sdk.extensions.implement(Takeover, "focus", createFilesFocusTakeover(reading));
 		const queries = createFilesQueryClient();
 		sdk.onDispose(() => queries.clear());
 		sdk.onDispose(refetchOnWindowFocus(queries));
@@ -63,22 +63,21 @@ export const filesWebEntry = definePlugin({
 		sdk.extensions.implementWith(PaneKind, "files", (ctx) => {
 			const documents = new OpenDocuments(() => ctx.domainObjects.get(OpenFiles));
 			ctx.onDispose(shareOpenDocuments(ctx.domainObjects, documents));
-			ctx.onDispose(bindDomainObjects(ctx.domainObjects));
-			const runtime: FilesRuntime = { queries, documents, reading };
+			const runtime: FilesRuntime = { queries, documents };
 			return {
-				component: withFilesRuntime(runtime, createFilesPane(reading)),
+				component: withFilesRuntime(runtime, FilesPane),
 				icon: FilesTabIcon,
 				canClose: documents.canClose,
 				path: filePanePath,
 			};
 		});
 		sdk.extensions.implement(KernelCommand, "open", () =>
-			sdk.domainObjects.get(WorkSessionsWindow)?.methods.openPane({ kind: FILES_PANE_KIND }),
+			sdk.domainObjects.get(WorkSessionNavigation)?.methods.openPane({ kind: FILES_PANE_KIND }),
 		);
 		sdk.extensions.implement(
 			ComposerMention,
 			"files",
-			createFileMentionSource(queries, () => sdk.domainObjects.get(Documents)),
+			createFileMentionSource(queries, () => sdk.domainObjects.get(Files)),
 		);
 		implementFilesResourceActions(sdk, queries);
 		sdk.extensions.implement(
@@ -86,7 +85,7 @@ export const filesWebEntry = definePlugin({
 			"file-links",
 			createFilesMarkdownExtension({
 				queries,
-				documents: () => sdk.domainObjects.get(Documents),
+				files: () => sdk.domainObjects.get(Files),
 				panes: () => sdk.domainObjects.get(Panes),
 			}),
 		);

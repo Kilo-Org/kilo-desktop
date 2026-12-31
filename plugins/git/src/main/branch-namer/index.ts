@@ -6,7 +6,7 @@ import {
 	type VcsImplementation,
 } from "@kilo-desktop/plugin-work-sessions/contracts";
 
-import { BranchNamer } from "../../contracts";
+import { BranchNamer, type BranchNaming } from "../../contracts";
 import {
 	createBranchNamer,
 	type ArmedChats,
@@ -71,6 +71,8 @@ function readArmed(saved: unknown): ArmedChats {
  *   the rename from kilo.git's own `vcs` (which announces
  *   `worktree-branch-renamed` and toasts it), then the work session takes the
  *   new branch (`setBranch`, which rewrites its chats' stamps too).
+ * - Its state shows the work sessions whose branch is still to be named; it
+ *   follows work sessions and chats too, since either can end eligibility.
  * - Progress per chat is kept in kv (`branch-namer`); a deleted work
  *   session's chats are dropped.
  */
@@ -115,9 +117,14 @@ export function activateBranchNamer(sdk: PluginSdk, { vcs }: BranchNamerOptions)
 			},
 			rename: (input) => vcs.renameCopyBranch(input),
 			hasCopyWork: (input) => vcs.hasCopyWork(input),
-			renamed: async ({ workSessionId, branch }) => {
-				await workSessions?.methods.setBranch({ id: workSessionId, branch });
+			renamed: async ({ workSessionId, directory, branch, previous }) => {
+				try {
+					await workSessions?.methods.setBranch({ id: workSessionId, branch });
+				} finally {
+					ctx.emit("named", { workSessionId, directory, branch, previous });
+				}
 			},
+			changed: () => publish(),
 			progress: {
 				load: () => readArmed(store.snapshot().armed),
 				save: (armed) => store.set({ armed }),
@@ -125,8 +132,27 @@ export function activateBranchNamer(sdk: PluginSdk, { vcs }: BranchNamerOptions)
 			log: (message) => ctx.logger.warn(message),
 		});
 
+		/** Eligibility is read here, not taken from the armed list, which keeps a chat until its next prompt. */
+		function publish(): void {
+			const namings = namer.namings();
+			const shown = ctx.state.byWorkSession;
+			if (namings.length === 0 && Object.keys(shown).length === 0) return;
+			const byWorkSession: Record<string, BranchNaming> = {};
+			for (const { chatId, naming } of namings) {
+				const eligible = target(chatId);
+				if (eligible) {
+					byWorkSession[eligible.workSessionId] = { status: naming ? "naming" : "waiting" };
+				}
+			}
+			const ids = Object.keys(byWorkSession);
+			const same =
+				ids.length === Object.keys(shown).length &&
+				ids.every((id) => shown[id]?.status === byWorkSession[id]!.status);
+			if (!same) ctx.setState({ byWorkSession });
+		}
+
 		return {
-			initialState: {},
+			initialState: { byWorkSession: {} },
 			methods: {},
 			start() {
 				let stopWorkSessions = () => {};
@@ -147,12 +173,15 @@ export function activateBranchNamer(sdk: PluginSdk, { vcs }: BranchNamerOptions)
 								}
 							}),
 							handle.on("deleted", ({ workSession }) => workSession.chatIds.forEach(namer.forget)),
+							handle.subscribe(publish),
 						];
 						stopWorkSessions = () => stops.forEach((stop) => stop());
+						publish();
 					},
 					removed() {
 						stopWorkSessions();
 						workSessions = undefined;
+						publish();
 					},
 				});
 				ctx.domainObjects.track(Chats, {
@@ -163,8 +192,10 @@ export function activateBranchNamer(sdk: PluginSdk, { vcs }: BranchNamerOptions)
 								namer.prompt({ chatId, text, model }),
 							),
 							handle.on("turn-ended", ({ chatId }) => namer.turnEnded(chatId)),
+							handle.subscribe(publish),
 						];
 						stopChats = () => stops.forEach((stop) => stop());
+						publish();
 					},
 					removed() {
 						stopChats();

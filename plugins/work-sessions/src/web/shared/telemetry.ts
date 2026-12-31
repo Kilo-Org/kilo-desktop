@@ -21,7 +21,12 @@ export type WorkSessionsEvent =
 	| "saved-toast-action"
 	| "saved-page-searched"
 	| "saved-page-filtered"
-	| "saved-action-failed";
+	| "saved-action-failed"
+	| "focus-entered"
+	| "focus-exited"
+	| "focus-entry-failed"
+	| "reading-control-opened"
+	| "reading-setting-changed";
 
 export type Track = (event: WorkSessionsEvent, data?: Record<string, unknown>) => void;
 

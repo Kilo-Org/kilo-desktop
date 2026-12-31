@@ -4,17 +4,17 @@ import { definePlugin, KernelCommand, type DomainObjectAccess } from "@kilo-desk
 import { Chats, KiloServer } from "@kilo-desktop/plugin-core/contracts";
 import {
 	PaneKind,
+	Panes,
 	WorkSessionAction,
 	WorkSessionStarter,
 } from "@kilo-desktop/plugin-work-sessions/contracts";
-
-import { Takeover } from "@kilo-desktop/plugin-shell/contracts";
 
 import {
 	ChatWindow,
 	ComposerAction,
 	MessageAction,
 	OPEN_WORK_SESSION_RENDERER_ID,
+	SelectionAction,
 	paneChatId,
 	PermissionRenderer,
 	START_AGENT_PERMISSION_RENDERER_ID,
@@ -24,6 +24,7 @@ import { AgentIcon, createAgentPane } from "./AgentPane";
 import { createCompactCommand } from "./compaction/compact-command";
 import { BUILTIN_COMPOSER_ACTIONS } from "./composer/builtin-actions";
 import { BUILTIN_MESSAGE_ACTIONS } from "./thread/builtin-message-actions";
+import { BUILTIN_SELECTION_ACTIONS } from "./saved/builtin-selection-actions";
 import { activateComposerFocus, ComposerFocus } from "./composer-focus";
 import { openWorkSessionPermissionRenderer } from "./interactions/open-work-session-permission";
 import { startAgentPermissionRenderer } from "./interactions/peer-agent-permission";
@@ -35,7 +36,6 @@ import { AgentsMenu } from "./panes/AgentsMenu";
 import { createPlanPane, PlanIcon } from "./plan/PlanPane";
 import { activateChatReading } from "./reading/chat-reading";
 import { activateChatSaved } from "./saved/chat-saved";
-import { createFocusTakeover } from "./reading/reading-ui";
 import { ChatServices } from "./runtime/chat-services";
 import { createChatSessionStarter } from "./starter/ChatSessionStarter";
 import { createSubagentPane, SubagentIcon } from "./subagents/SubagentPane";
@@ -50,8 +50,8 @@ const LOCALLY_HANDLED_COMMANDS = ["send-message", "new-line", "cycle-agent"] as 
  * window's composer domain object, its own composer actions and transcript
  * renderers, the composer's commands (`compact`, placed in the `/` menu by its
  * manifest), and which permission requests Auto approve answers
- * (`kilo.work-sessions/permission-auto-answer`), and Reading Mode (Focus
- * as a `kilo.shell/takeover`, the reading control). One `ChatServices` (the live
+ * (`kilo.work-sessions/permission-auto-answer`), and what its
+ * panes offer Reading Mode. One `ChatServices` (the live
  * connection to the Kilo server and its event stream) and one query cache are
  * shared by every pane in the window.
  */
@@ -74,12 +74,31 @@ export const chatWebEntry = definePlugin({
 		activateComposerFocus(sdk, focus);
 		const reading = activateChatReading(sdk, windowDomainObjects);
 		reading.saved = activateChatSaved(sdk, reading);
-		sdk.extensions.implement(Takeover, "focus", createFocusTakeover(reading));
 
 		sdk.extensions.implement(PaneKind, "agent", {
 			component: createAgentPane({ chat, focus, queries, reading }),
 			icon: AgentIcon,
 			title: createAgentPaneTitleSource(sdk),
+			rename: {
+				label: "Rename chat",
+				async save(workSessionId, pane, title) {
+					const id = paneChatId(pane);
+					if (id) {
+						const chats = sdk.domainObjects.get(Chats);
+						if (!chats) throw new Error("Kilo chats aren't available.");
+						await chats.methods.rename({ id, title });
+						return;
+					}
+					const panes = sdk.domainObjects.get(Panes);
+					if (!panes) throw new Error("Panes aren't available.");
+					await panes.methods.update({
+						workSessionId,
+						paneId: pane.id,
+						title,
+						metadata: { ...pane.metadata, namedDraft: "true" },
+					});
+				},
+			},
 			// Loads the chat the pane would show, so opening the work session shows it at once.
 			prefetch: ({ workSession, pane }) => {
 				const chatId = paneChatId(pane);
@@ -111,6 +130,9 @@ export const chatWebEntry = definePlugin({
 		}
 		for (const [id, implementation] of Object.entries(BUILTIN_MESSAGE_ACTIONS)) {
 			sdk.extensions.implement(MessageAction, id, implementation);
+		}
+		for (const [id, implementation] of Object.entries(BUILTIN_SELECTION_ACTIONS)) {
+			sdk.extensions.implement(SelectionAction, id, implementation);
 		}
 		sdk.extensions.implement(KernelCommand, "compact", createCompactCommand(chat));
 		for (const [id, implementation] of Object.entries(BUILTIN_TOOL_RENDERERS)) {

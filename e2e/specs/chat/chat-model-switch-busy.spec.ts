@@ -50,13 +50,11 @@ test("switching models while a turn is busy applies to the next turn @packaged",
 		await chatModelSelectorPage.verifyTriggerLabel(MODEL_SWITCH_BETA_DISPLAY_NAME);
 		await chatComposerPage.verifyChatBusy();
 		await chatStubProviderPage.verifyMatchingRequestCount(gatedMarker, 1);
-
-		await chatStubProviderPage.releaseGatedReply(gatedMarker);
-		await chatComposerPage.verifyAssistantReplyVisible(data.gated.reply);
-		await chatComposerPage.verifyChatIdle();
 	} finally {
 		await chatStubProviderPage.releaseGatedReply(gatedMarker);
 	}
+	await chatComposerPage.verifyAssistantReplyVisible(data.gated.reply);
+	await chatComposerPage.verifyChatIdle();
 	await chatComposerPage.verifySessionTitled(data.title);
 	await chatModelSelectorPage.verifyTriggerLabel(MODEL_SWITCH_BETA_DISPLAY_NAME);
 

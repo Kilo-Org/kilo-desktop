@@ -78,7 +78,11 @@ export function useCopyConfirmation(
 		setObservedValue(expectedValue);
 		setExpired(state);
 	}
-	const isCopied = state.value !== undefined && !state.error && expired !== state;
+	const isCopied =
+		state.value !== undefined &&
+		!state.error &&
+		expired !== state &&
+		(expectedValue === undefined || state.value === expectedValue);
 	const reportError = useEffectEvent((error: Error) => options?.onError?.(error));
 	const confirmFor = useEffectEvent(() => options?.copiedDuration ?? 2000);
 	useEffect(() => {

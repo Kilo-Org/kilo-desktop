@@ -138,4 +138,29 @@ describe("CopyButton", () => {
 
 		expect(nameOf(button)).toBe("Copy");
 	});
+
+	it("does not confirm a stale in-flight copy after its value changes", async () => {
+		let resolveWrite!: () => void;
+		const writeText = vi.fn<(text: string) => Promise<void>>(
+			() =>
+				new Promise<void>((resolve) => {
+					resolveWrite = resolve;
+				}),
+		);
+		const view = (value: string) => (
+			<TooltipProvider>
+				<CopyButton value={value} writeText={writeText} data-qa-id="copy" />
+			</TooltipProvider>
+		);
+		const { baseElement, rerender } = render(view("first"));
+		const button = page.elementLocator(baseElement).getByTestId("copy");
+
+		await button.click();
+		rerender(view("second"));
+		await act(async () => {
+			resolveWrite();
+		});
+
+		expect(nameOf(button)).toBe("Copy");
+	});
 });

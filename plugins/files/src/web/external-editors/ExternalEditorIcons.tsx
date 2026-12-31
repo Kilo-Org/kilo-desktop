@@ -4,7 +4,7 @@ import { type FC, type SVGProps, useId } from "react";
 import { currentPlatform, isMac, isWindows } from "@kilo-desktop/ui/lib/reveal-in-file-manager";
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
-import type { ExternalEditorId } from "../../contracts/models.js";
+import type { ExternalEditorId } from "../../contracts/external-editors.js";
 
 export type ExternalEditorIcon = FC<SVGProps<SVGSVGElement>>;
 

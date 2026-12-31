@@ -246,6 +246,34 @@ describe("fromKiloProviderEntry", () => {
 		expect(fromKiloProviderEntry("openai", { options: { apiKey: "x" } }, true)).toBeNull();
 		expect(fromKiloProviderEntry("vllm", undefined, false)).toBeNull();
 	});
+
+	it("keeps a saved provider readable when a saved limit is outside the custom-provider range", () => {
+		const saved = fromKiloProviderEntry(
+			"hosted",
+			{
+				npm: "@ai-sdk/openai-compatible",
+				name: "Hosted",
+				options: { baseURL: "https://example.com/v1" },
+				models: {
+					small: { name: "Small", limit: { context: 128, output: 32 } },
+					huge: { name: "Huge", limit: { context: 200_000_000, output: 200_000_000 } },
+					hosted: { name: "Hosted 2M", limit: { context: 2_000_000, output: 65_536 } },
+				},
+			},
+			false,
+		);
+		expect(saved).toEqual({
+			aiProviderId: "hosted",
+			name: "Hosted",
+			baseUrl: "https://example.com/v1",
+			apiFormat: "openai-compatible",
+			models: [
+				{ modelId: "small", name: "Small", maxOutputTokens: 32 },
+				{ modelId: "huge", name: "Huge" },
+				{ modelId: "hosted", name: "Hosted 2M", contextWindow: 2_000_000, maxOutputTokens: 65_536 },
+			],
+		});
+	});
 });
 
 describe("withCustomProviderDeletions", () => {
@@ -362,5 +390,31 @@ describe("limits of a model with only a context", () => {
 		const entry = saved(65_536, 8_192);
 		expect(entry.models.m?.limit).toEqual({ context: 65_536, output: 8_192 });
 		expect(savedLimits(entry.models.m)).toEqual({ context: 65_536, output: 8_192 });
+	});
+
+	it("accepts hosted contexts above 1,048,576 and enforces the shared range in the schema", () => {
+		const base = {
+			aiProviderId: "hosted",
+			name: "Hosted",
+			baseUrl: "https://example.com/v1",
+		};
+		expect(
+			customAiProviderSchema.safeParse({
+				...base,
+				models: [{ modelId: "m", name: "M", contextWindow: 2_000_000 }],
+			}).success,
+		).toBe(true);
+		expect(
+			customAiProviderSchema.safeParse({
+				...base,
+				models: [{ modelId: "m", name: "M", contextWindow: 255 }],
+			}).success,
+		).toBe(false);
+		expect(
+			customAiProviderSchema.safeParse({
+				...base,
+				models: [{ modelId: "m", name: "M", contextWindow: 100_000_001 }],
+			}).success,
+		).toBe(false);
 	});
 });

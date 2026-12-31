@@ -7,7 +7,7 @@ import { Chats, ModelPreferences, Models } from "@kilo-desktop/plugin-core/contr
 import {
 	PaneKind,
 	WorkSessions,
-	WorkSessionsWindow,
+	WorkSessionNavigation,
 	type PaneProps,
 } from "@kilo-desktop/plugin-work-sessions/contracts";
 
@@ -40,7 +40,7 @@ describe("renderAgentPane", () => {
 			expect(document.querySelector('[data-qa-id="probe"]')?.textContent).toBe("ses_a"),
 		);
 		expect(
-			host.host.renderer.kernelSdk.domainObjects.get(WorkSessionsWindow)?.getState(),
+			host.host.renderer.kernelSdk.domainObjects.get(WorkSessionNavigation)?.getState(),
 		).toMatchObject({
 			activeWorkSessionId: "wses_1",
 		});

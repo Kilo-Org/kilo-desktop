@@ -3,7 +3,7 @@ import { page } from "vitest/browser";
 
 import {
 	EMPTY_WORK_SESSION_PANES,
-	WorkSessionsWindow,
+	WorkSessionNavigation,
 } from "@kilo-desktop/plugin-work-sessions/contracts";
 import { testWebEntry } from "@kilo-desktop/plugin-work-sessions/testing";
 
@@ -65,7 +65,7 @@ describe("prefetching a work session's chats", () => {
 		await sessionRow.hover();
 		await vi.waitFor(() => expect(historyReads()).toBe(1));
 		await host.host.renderer.kernelSdk.domainObjects
-			.get(WorkSessionsWindow)!
+			.get(WorkSessionNavigation)!
 			.methods.openWorkSession({ workSessionId: "wses_b" });
 
 		await expect.element(page.getByText("Answer B")).toBeVisible();
@@ -79,7 +79,7 @@ describe("prefetching a work session's chats", () => {
 		await vi.waitFor(() => expect(historyReads()).toBe(1));
 		server.emit("session.status", { sessionID: "ses_b", status: { type: "busy" } });
 		await host.host.renderer.kernelSdk.domainObjects
-			.get(WorkSessionsWindow)!
+			.get(WorkSessionNavigation)!
 			.methods.openWorkSession({ workSessionId: "wses_b" });
 
 		await expect.element(page.getByText("Answer B")).toBeVisible();

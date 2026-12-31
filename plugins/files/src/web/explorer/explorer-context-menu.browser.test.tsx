@@ -15,13 +15,11 @@ import {
 	type FilesHost,
 	type FilesHostOptions,
 } from "../../test/files-host.js";
-import type { DocumentMethods } from "../documents.js";
+import type { FileMethods } from "../files.js";
 
-const documents = (overrides: Partial<DocumentMethods> = {}): Partial<DocumentMethods> => ({
+const files = (overrides: Partial<FileMethods> = {}): Partial<FileMethods> => ({
 	list: async () => ({ paths: ["src/", "src/index.ts", "README.md"], truncated: false }),
 	gitStatus: async () => null,
-	listExternalEditors: async () => ({ editors: ["vscode", "cursor"] }),
-	openExternalEditor: async () => ({ opened: true }),
 	rename: async ({ relativePath, newName }) => ({
 		relativePath: [...relativePath.split("/").slice(0, -1), newName].join("/"),
 	}),
@@ -30,12 +28,13 @@ const documents = (overrides: Partial<DocumentMethods> = {}): Partial<DocumentMe
 });
 
 async function renderExplorer(
-	overrides: Partial<DocumentMethods> = {},
-	options: Omit<FilesHostOptions, "documents"> = {},
+	overrides: Partial<FileMethods> = {},
+	options: Omit<FilesHostOptions, "files"> = {},
 ) {
 	const host = await bootFilesHost({
+		externalEditors: { list: async () => ({ editors: ["vscode", "cursor"] }) },
 		...options,
-		documents: documents(overrides),
+		files: files(overrides),
 		panes: [filesPane("explorer"), ...(options.panes ?? [])],
 		activePaneId: "explorer",
 	});
@@ -92,9 +91,9 @@ const text = (contents: string): FileReadResult => ({
 });
 
 /** The explorer beside a pane showing a file, both rendered as the canvas would. */
-async function renderWithFilePane(overrides: Partial<DocumentMethods>, filePane: Pane) {
+async function renderWithFilePane(overrides: Partial<FileMethods>, filePane: Pane) {
 	const host = await bootFilesHost({
-		documents: documents(overrides),
+		files: files(overrides),
 		panes: [filesPane("explorer"), filePane],
 		activePaneId: filePane.id,
 	});
@@ -179,8 +178,11 @@ describe("the explorer's context menu", () => {
 	});
 
 	it("opens a file or a folder in a chosen editor", async () => {
-		const openExternalEditor = vi.fn(async () => ({ opened: true as const }));
-		await renderExplorer({ openExternalEditor });
+		const open = vi.fn(async () => ({ opened: true as const }));
+		await renderExplorer(
+			{},
+			{ externalEditors: { list: async () => ({ editors: ["vscode", "cursor"] }), open } },
+		);
 
 		await rightClick("src/");
 		await expect.element(menuItem("open")).toBeVisible();
@@ -189,7 +191,7 @@ describe("the explorer's context menu", () => {
 		await menuItem("open-with-cursor").click();
 
 		await vi.waitFor(() =>
-			expect(openExternalEditor).toHaveBeenCalledWith({
+			expect(open).toHaveBeenCalledWith({
 				workspaceDirectory: "/workspace",
 				relativePath: "src",
 				editor: "cursor",
@@ -229,7 +231,7 @@ describe("the explorer's context menu", () => {
 	});
 
 	it("renames inline, moving the tab that shows the file, without opening it", async () => {
-		const rename = vi.fn(documents().rename!);
+		const rename = vi.fn(files().rename!);
 		const host = await renderExplorer(
 			{ rename },
 			{ panes: [openedFilePane("readme", "/workspace/README.md")] },
@@ -278,7 +280,7 @@ describe("the explorer's context menu", () => {
 		["a name already taken", "src", '"src" already exists.'],
 		["a name with a slash", "docs/README.md", 'Name cannot include "/".'],
 	])("reports a rename the tree refuses itself (%s)", async (_case, newName, description) => {
-		const rename = vi.fn(documents().rename!);
+		const rename = vi.fn(files().rename!);
 		const host = await renderExplorer({ rename });
 
 		await renameEntry("README.md", newName);
@@ -292,8 +294,8 @@ describe("the explorer's context menu", () => {
 
 	describe("with a file open in a tab", () => {
 		it("carries the tab's unsaved edits to the renamed file, saving them there", async () => {
-			const read = vi.fn<DocumentMethods["read"]>(async () => text("# Readme\n"));
-			const write = vi.fn<DocumentMethods["write"]>(async () => ({
+			const read = vi.fn<FileMethods["read"]>(async () => text("# Readme\n"));
+			const write = vi.fn<FileMethods["write"]>(async () => ({
 				status: "saved" as const,
 				revision: "b".repeat(64),
 			}));
@@ -328,7 +330,7 @@ describe("the explorer's context menu", () => {
 		});
 
 		it("carries unsaved edits of a file inside a renamed folder", async () => {
-			const read = vi.fn<DocumentMethods["read"]>(async () => text("export {};\n"));
+			const read = vi.fn<FileMethods["read"]>(async () => text("export {};\n"));
 			const host = await renderWithFilePane(
 				{ read },
 				openedFilePane("index", "/workspace/src/index.ts"),
@@ -350,7 +352,7 @@ describe("the explorer's context menu", () => {
 
 		it("opens the renamed file in a tab whose file was still loading", async () => {
 			const pending: (() => void)[] = [];
-			const read = vi.fn<DocumentMethods["read"]>(({ relativePath }) =>
+			const read = vi.fn<FileMethods["read"]>(({ relativePath }) =>
 				relativePath === "README.md"
 					? new Promise((resolve) => pending.push(() => resolve(text("# old\n"))))
 					: Promise.resolve(text("# Guide\n")),
@@ -375,7 +377,7 @@ describe("the explorer's context menu", () => {
 		});
 
 		it("opens the renamed file in a tab whose file failed to load", async () => {
-			const read = vi.fn<DocumentMethods["read"]>(async ({ relativePath }) => {
+			const read = vi.fn<FileMethods["read"]>(async ({ relativePath }) => {
 				if (relativePath === "README.md") throw new Error("Permission denied");
 				return text("# Guide\n");
 			});
@@ -408,7 +410,7 @@ describe("the explorer's context menu", () => {
 
 		it("refuses to rename while the tab is saving", async () => {
 			let finishSave!: () => void;
-			const rename = vi.fn(documents().rename!);
+			const rename = vi.fn(files().rename!);
 			await renderWithFilePane(
 				{
 					read: async () => text("# Readme\n"),
@@ -475,9 +477,9 @@ describe("the explorer's context menu", () => {
 
 	describe("with a file open in a popped-out window", () => {
 		/** The explorer in the main window and the file's pane in a pop-out. */
-		async function renderAcrossWindows(overrides: Partial<DocumentMethods>, filePane: Pane) {
+		async function renderAcrossWindows(overrides: Partial<FileMethods>, filePane: Pane) {
 			const host = await bootFilesHost({
-				documents: documents(overrides),
+				files: files(overrides),
 				panes: [filesPane("explorer"), filePane],
 				activePaneId: filePane.id,
 			});
@@ -499,7 +501,7 @@ describe("the explorer's context menu", () => {
 		const reported = (host: FilesHost, matches: (entry: OpenFile) => boolean) =>
 			vi.waitFor(() =>
 				expect(
-					host.renderer.kernelSdk.domainObjects.get(OpenFiles)?.getState().documents.some(matches),
+					host.renderer.kernelSdk.domainObjects.get(OpenFiles)?.getState().files.some(matches),
 				).toBe(true),
 			);
 
@@ -523,11 +525,11 @@ describe("the explorer's context menu", () => {
 		});
 
 		it("carries the pop-out's unsaved edits to the renamed file", async () => {
-			const write = vi.fn<DocumentMethods["write"]>(async () => ({
+			const write = vi.fn<FileMethods["write"]>(async () => ({
 				status: "saved" as const,
 				revision: "b".repeat(64),
 			}));
-			const read = vi.fn<DocumentMethods["read"]>(async () => text("# Readme\n"));
+			const read = vi.fn<FileMethods["read"]>(async () => text("# Readme\n"));
 			const host = await renderAcrossWindows(
 				{ read, write },
 				openedFilePane("readme", "/workspace/README.md"),
@@ -551,7 +553,7 @@ describe("the explorer's context menu", () => {
 
 		it("refuses to rename while the pop-out is saving", async () => {
 			let finishSave!: () => void;
-			const rename = vi.fn(documents().rename!);
+			const rename = vi.fn(files().rename!);
 			const host = await renderAcrossWindows(
 				{
 					read: async () => text("# Readme\n"),
@@ -581,7 +583,7 @@ describe("the explorer's context menu", () => {
 
 	it("moves an entry to the trash only once the person confirms, removing its row at once", async () => {
 		const trash = vi.fn(async () => ({ trashed: true as const }));
-		const list = vi.fn(documents().list!);
+		const list = vi.fn(files().list!);
 		await renderExplorer({ trash, list });
 
 		await rightClick("src/");

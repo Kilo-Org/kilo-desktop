@@ -6,14 +6,12 @@ import { provideNavigation } from "./navigation";
 import { provideNotifications } from "./notifications";
 import { provideSurveyPrompt, type SurveyPromptOptions } from "./feedback";
 import { provideOnboarding, type OnboardingOptions } from "./onboarding";
-import { provideReading, type ReadingOptions } from "./reading";
 import { provideServerAlert } from "./server-alert";
 import { originPath, shellTelemetry } from "./telemetry";
 
 export interface ShellMainOptions extends OnboardingOptions {
 	/** The legal documents shipped beside the app; none when omitted. */
 	readonly legalResources?: (sdk: PluginSdk) => LegalResources;
-	readonly reading?: ReadingOptions;
 	readonly surveyPrompt?: SurveyPromptOptions;
 }
 
@@ -25,7 +23,6 @@ export function createShellMainEntry(options: ShellMainOptions = {}): PluginEntr
 		register(sdk) {
 			const track = shellTelemetry(sdk);
 			provideAppearance(sdk);
-			provideReading(sdk, track, options.reading);
 			provideOnboarding(sdk, {
 				...options,
 				onEvent: (event) => {

@@ -2,7 +2,7 @@
 // (its server and chats backed by a FakeKiloServer: chat statuses follow the
 // server's, and prompts and stops reach it as kilo.core sends them; models;
 // the account) and kilo.work-sessions (workspaces, work sessions and panes in
-// memory, and the window's `window` object), and kilo.chat's panes rendered
+// memory, and the window's `work-session-navigation` object), and kilo.chat's panes rendered
 // as kilo.work-sessions' canvas renders them.
 import { render } from "@testing-library/react";
 import { StrictMode, useState, type ReactNode } from "react";
@@ -21,7 +21,7 @@ import {
 	WORK_SESSIONS_DEFINITIONS,
 	WorkSessionStarter,
 	WorkSessions,
-	WorkSessionsWindow,
+	WorkSessionNavigation,
 	type Pane,
 	type PaneImplementation,
 	type PaneProps,
@@ -50,7 +50,7 @@ import {
 	WORKSPACE,
 	agentPane,
 	fakeWorkSessionsMain,
-	fakeWorkSessionsWindow,
+	fakeWorkSessionNavigation,
 	workSession,
 } from "./fake-work-sessions";
 import { EMPTY_ENTRY } from "./kernel-harness";
@@ -197,7 +197,7 @@ export async function renderAgentPane(options: ChatHostOptions = {}) {
 		...(options.declinedSignIns ? { declinedSignInTools: options.declinedSignIns } : {}),
 		onChatCreated: (chat) => workSessions.attachChat(chat),
 	});
-	const window = fakeWorkSessionsWindow(options.starter ? null : initialWorkSession.id);
+	const window = fakeWorkSessionNavigation(options.starter ? null : initialWorkSession.id);
 	const copied: string[] = [];
 	const telemetry = telemetrySink();
 	const host = await renderShell(
@@ -240,7 +240,7 @@ export async function renderAgentPane(options: ChatHostOptions = {}) {
 	// The real window entry launches on the New Session page; open the work session as the fake does.
 	if (options.workSessionsWeb && !options.starter) {
 		await renderer.kernelSdk.domainObjects
-			.get(WorkSessionsWindow)
+			.get(WorkSessionNavigation)
 			?.methods.openWorkSession({ workSessionId: initialWorkSession.id });
 	}
 	const directory = options.directory === undefined ? "/projects/app" : options.directory;

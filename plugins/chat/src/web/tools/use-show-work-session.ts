@@ -1,13 +1,13 @@
 import { KernelWindows } from "@kilo-desktop/kernel";
 import { useDomainObject } from "@kilo-desktop/kernel/web";
-import { WorkSessions, WorkSessionsWindow } from "@kilo-desktop/plugin-work-sessions/contracts";
+import { WorkSessions, WorkSessionNavigation } from "@kilo-desktop/plugin-work-sessions/contracts";
 
 /**
  * Shows a work session in this window or, from a pop-out (which has no
- * `WorkSessionsWindow`), in the main window, brought to the front.
+ * `WorkSessionNavigation`), in the main window, brought to the front.
  */
 export function useShowWorkSession(): (workSessionId: string) => Promise<void> {
-	const window = useDomainObject(WorkSessionsWindow);
+	const window = useDomainObject(WorkSessionNavigation);
 	const workSessions = useDomainObject(WorkSessions);
 	const windows = useDomainObject(KernelWindows);
 	return async (workSessionId) => {

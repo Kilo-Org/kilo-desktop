@@ -209,7 +209,7 @@ export const MAX_BATCHED_DIRECTORIES = 200;
 
 /** A repository the signed-in GitHub CLI user can reach, as listed for cloning. */
 export const githubRepositorySchema = z.object({
-	/** `owner/name`, which `cloneWorkspace` accepts as a GitHub source. */
+	/** `owner/name`, which `Repositories.clone` accepts as a GitHub source. */
 	nameWithOwner: z.string(),
 	name: z.string(),
 	description: z.string().nullable(),
@@ -229,7 +229,7 @@ export const githubRepositoryListingSchema = z.object({
 	refreshing: z.boolean(),
 });
 
-/** Where `cloneWorkspace` clones from. */
+/** Where `Repositories.clone` clones from. */
 export const cloneSourceSchema = z.discriminatedUnion("kind", [
 	/** `owner/name` or a GitHub URL, cloned with the GitHub CLI and its sign-in. */
 	z.object({ kind: z.literal("github"), repository: z.string().trim().min(1).max(2048) }),

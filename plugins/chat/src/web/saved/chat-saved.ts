@@ -7,7 +7,7 @@ import {
 	SHOW_SAVED_COMMAND,
 	SavedItems,
 	SavedSource,
-	WorkSessionsWindow,
+	WorkSessionNavigation,
 	type SavedItem,
 	type SavedRevealResult,
 } from "@kilo-desktop/plugin-work-sessions/contracts";
@@ -186,7 +186,7 @@ export class ChatSaved {
 		const text = item.source === CHAT_TEXT_SOURCE ? parseTextAnchor(item.anchor) : null;
 		if (!text && !parseBookmarkAnchor(item.anchor)) return "unavailable";
 		await this.reading.leave();
-		const window = this.sdk.domainObjects.get(WorkSessionsWindow);
+		const window = this.sdk.domainObjects.get(WorkSessionNavigation);
 		const panes = this.sdk.domainObjects.get(Panes);
 		if (!window || !panes) return "unavailable";
 		const pending = this.reveals.request(

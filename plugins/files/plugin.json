@@ -13,7 +13,7 @@
 		"kilo.work-sessions/vcs": "optional",
 		"kilo.work-sessions/work-sessions": "optional",
 		"kilo.work-sessions/panes": "optional",
-		"kilo.work-sessions/window": "optional",
+		"kilo.work-sessions/work-session-navigation": "optional",
 		"kilo.work-sessions/pane-kind": "optional",
 		"kilo.work-sessions/reading-mode": "optional",
 		"kilo.work-sessions/opener": "optional",
@@ -31,14 +31,19 @@
 	},
 	"domainObjects": [
 		{
-			"id": "documents",
+			"id": "files",
 			"home": "main",
-			"description": "Listing, reading and saving files inside workspace folders."
+			"description": "The files and folders inside workspace folders, and what can be done with them."
 		},
 		{
 			"id": "open-files",
 			"home": "main",
 			"description": "The files Files panes show in every window, and whether they hold unsaved edits."
+		},
+		{
+			"id": "external-editors",
+			"home": "main",
+			"description": "The code editors installed on this computer, and opening files in them."
 		}
 	],
 	"contributes": {

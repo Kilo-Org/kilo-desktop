@@ -1,6 +1,6 @@
 import { KernelCommand, type PluginSdk } from "@kilo-desktop/kernel";
 
-import { WorkSessions, WorkSessionsWindow, Workspaces } from "../../contracts";
+import { WorkSessions, WorkSessionNavigation, Workspaces } from "../../contracts";
 import { startFromNewWorkSessionPage } from "../shared/new-work-session-start";
 import { startNewWorkSession } from "./new-session";
 
@@ -13,7 +13,7 @@ export function activateHome(sdk: PluginSdk): void {
 	sdk.extensions.implement(KernelCommand, "new-work-session", () =>
 		startNewWorkSession({
 			workSessions: sdk.domainObjects.get(WorkSessions),
-			window: sdk.domainObjects.get(WorkSessionsWindow),
+			window: sdk.domainObjects.get(WorkSessionNavigation),
 			workspaces: sdk.domainObjects.get(Workspaces),
 		}),
 	);

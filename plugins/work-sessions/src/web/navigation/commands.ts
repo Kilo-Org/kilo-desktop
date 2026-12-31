@@ -5,7 +5,7 @@ import {
 	PaneKind,
 	Panes,
 	paneWindows,
-	WorkSessionsWindow,
+	WorkSessionNavigation,
 	type Pane,
 	type PaneImplementation,
 	type WorkSessionPanes,
@@ -42,7 +42,7 @@ const commandOf =
 
 function openWorkSession(sdk: PluginSdk, workSessionId: string): void {
 	void sdk.domainObjects
-		.get(WorkSessionsWindow)
+		.get(WorkSessionNavigation)
 		?.methods.openWorkSession({ workSessionId })
 		.catch(() => undefined);
 }
@@ -58,7 +58,7 @@ export function implementWorkSessionCommands(
 ): void {
 	const command = commandOf(sdk);
 	const activeId = () =>
-		sdk.domainObjects.get(WorkSessionsWindow)?.getState().activeWorkSessionId ?? undefined;
+		sdk.domainObjects.get(WorkSessionNavigation)?.getState().activeWorkSessionId ?? undefined;
 	const step = (delta: 1 | -1) => {
 		const workSessionId = adjacentId(visibleWorkSessions.get(), activeId(), delta);
 		if (workSessionId) openWorkSession(sdk, workSessionId);
@@ -117,7 +117,9 @@ export function implementPaneCommands(sdk: PluginSdk): void {
 	const command = commandOf(sdk);
 	const track = trackerFor(sdk);
 	const current = () => {
-		const workSessionId = sdk.domainObjects.get(WorkSessionsWindow)?.getState().activeWorkSessionId;
+		const workSessionId = sdk.domainObjects
+			.get(WorkSessionNavigation)
+			?.getState().activeWorkSessionId;
 		const panes = sdk.domainObjects.get(Panes);
 		if (!workSessionId || !panes) return null;
 		const state = sessionPanesOf(panes, workSessionId);

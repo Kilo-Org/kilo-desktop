@@ -1,7 +1,7 @@
 // Test host for kilo.git's window areas: main and a window linked in memory,
 // with stand-ins (their real manifests and contracts) for kilo.work-sessions
 // (workspaces, file changes, the `hasVcs` key, work sessions, panes and each
-// window's `window` object), kilo.shell's theme and kilo.git's own main
+// window's `work-session-navigation` object), kilo.shell's theme and kilo.git's own main
 // (repository and pull requests; its
 // repositories are real, over the faked repository), plus the host's `kernel/os` and
 // `kernel/clipboard` and, on request, kilo.files' file opener. Pieces of
@@ -41,7 +41,7 @@ import {
 	Panes,
 	WORK_SESSIONS_DEFINITIONS,
 	WorkSessions,
-	WorkSessionsWindow,
+	WorkSessionNavigation,
 	Workspaces,
 	type NewWorkSessionOptionProps,
 	type OpenPaneInput,
@@ -57,7 +57,6 @@ import { TooltipProvider } from "@kilo-desktop/ui/components/tooltip";
 import manifest from "../../plugin.json";
 import {
 	CHANGES_PANE_KIND,
-	Clone,
 	DEFAULT_WORKTREE_CLEANUP_STATE,
 	GIT_DEFINITIONS,
 	GithubRepositories,
@@ -237,7 +236,7 @@ export interface GitHostOptions {
 	readonly activeWorkSessionId?: string | null;
 	/** The work sessions view shown over the open work session. */
 	readonly view?: string;
-	/** What `WorkSessionsWindow.openPane` does; by default it opens the pane in the open work session. */
+	/** What `WorkSessionNavigation.openPane` does; by default it opens the pane in the open work session. */
 	readonly openPane?: (input: { kind: string; placement?: "tab" | "group" | undefined }) => void;
 	readonly theme?: ThemeState;
 	/** kilo.git's pull requests in main; its methods are recorded. */
@@ -270,8 +269,8 @@ export interface GitHostOptions {
 	readonly newFolderLocation?: string | null;
 	/** Fakes for `kilo.git/github-repositories`, by method name; absent leaves it unprovided. */
 	readonly githubRepositories?: GithubRepositoriesFake;
-	/** `kilo.git/clone`'s `cloneWorkspace`, recorded as `cloneWorkspace`; absent leaves it unprovided. */
-	readonly cloneWorkspace?: (input: never) => unknown;
+	/** What `Repositories.clone` answers; NOT_FOUND by default. */
+	readonly clone?: (input: never) => unknown;
 	/** Initial state of `kilo.git/worktree-cleanup` in main. */
 	readonly worktreeCleanup?: Partial<WorktreeCleanupState>;
 }
@@ -407,34 +406,28 @@ export async function bootGitHost(options: GitHostOptions = {}) {
 			const fake = options.repository ?? {};
 			repositories = activateRepositories(sdk, {
 				source: repositorySource(fake),
-				actions: Object.fromEntries(
-					[...READS, ...ACTIONS].map((key) => [
-						key,
-						async (input: { directory: string }) => {
-							record(key, input);
-							const method = fake[key];
-							if (!method) return unused(key)();
-							try {
-								return await method(input as never);
-							} finally {
-								if (!READS.has(key)) repositories?.refresh(input.directory);
-							}
-						},
-					]),
-				) as unknown as RepositoryActions,
-			});
-			const cloneFake = options.cloneWorkspace;
-			if (cloneFake) {
-				sdk.domainObjects.provide(Clone, () => ({
-					initialState: {},
-					methods: {
-						cloneWorkspace: (input) => {
-							record("cloneWorkspace", input);
-							return cloneFake(input as never) as never;
-						},
+				actions: {
+					clone: (input) => {
+						record("clone", input);
+						return (options.clone ?? unused("clone"))(input as never) as never;
 					},
-				}));
-			}
+					...(Object.fromEntries(
+						[...READS, ...ACTIONS].map((key) => [
+							key,
+							async (input: { directory: string }) => {
+								record(key, input);
+								const method = fake[key];
+								if (!method) return unused(key)();
+								try {
+									return await method(input as never);
+								} finally {
+									if (!READS.has(key)) repositories?.refresh(input.directory);
+								}
+							},
+						]),
+					) as unknown as Omit<RepositoryActions, "clone">),
+				},
+			});
 			const githubFake = options.githubRepositories;
 			if (githubFake) {
 				githubRepositories = sdk.domainObjects.provide(GithubRepositories, () => ({
@@ -489,15 +482,15 @@ export async function bootGitHost(options: GitHostOptions = {}) {
 		options.activeWorkSessionId === undefined ? WORK_SESSION_ID : options.activeWorkSessionId;
 	const workSessionsWeb: PluginEntry = definePlugin({
 		register(sdk) {
-			sdk.domainObjects.provide(WorkSessionsWindow, () => ({
+			sdk.domainObjects.provide(WorkSessionNavigation, () => ({
 				initialState: {
-					focus: null,
+					workspaceFocus: null,
 					activeWorkSessionId,
 					view: options.view ?? null,
 					detachedViews: [],
 				},
 				methods: {
-					setFocus: () => undefined,
+					setWorkspaceFocus: () => undefined,
 					openWorkSession: () => undefined,
 					closeWorkSession: () => undefined,
 					showView: () => undefined,

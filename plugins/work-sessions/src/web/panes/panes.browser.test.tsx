@@ -698,7 +698,7 @@ describe("layout telemetry", () => {
 	});
 });
 
-describe("WorkSessionsWindow.openPane (for other plugins' commands)", () => {
+describe("WorkSessionNavigation.openPane (for other plugins' commands)", () => {
 	it("opens the kind once, then shows the pane it already has", async () => {
 		const { window, state, calls } = await renderPanes({
 			panes: withPanes([pane("a"), pane("g", "test.panes/guarded", "notes.md")], "g"),
@@ -791,6 +791,37 @@ describe("without pane kinds", () => {
 		});
 
 		await expect.element(page.getByTestId("pane-unavailable")).toBeVisible();
+	});
+});
+
+describe("a pane that crashes", () => {
+	it("says so, and shows its content again on Retry", async () => {
+		let broken = true;
+		const logError = vi.spyOn(console, "error").mockImplementation(() => {});
+		await renderWorkSessions({
+			workSessions: [SESSION],
+			open: SESSION.id,
+			guests: [
+				paneKindPlugin("test.fragile", [
+					{
+						id: "thing",
+						component: () => {
+							if (broken) throw new Error("boom");
+							return <p>Fragile body</p>;
+						},
+					},
+				]),
+			],
+			panes: withPanes([pane("x", "test.fragile/thing", "Fragile")]),
+		});
+		const crashed = page.getByTestId("pane-crashed");
+		await expect.element(crashed).toBeVisible();
+
+		broken = false;
+		await crashed.getByRole("button", { name: "Retry" }).click();
+
+		await expect.element(page.getByText("Fragile body")).toBeVisible();
+		logError.mockRestore();
 	});
 });
 

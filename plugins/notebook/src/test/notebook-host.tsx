@@ -1,7 +1,7 @@
 // Test host for kilo.notebook's web entry: main and a window linked in memory,
 // with `kilo.notebook/notebooks` answered by the test (main's real entry needs
 // Node), and stand-ins under their real manifests and definitions for
-// kilo.work-sessions (panes and openers in main, the window's `window` object
+// kilo.work-sessions (panes and openers in main, the window's `work-session-navigation` object
 // with `paneTargetActive`), kilo.core's account (and its `signedIn` key),
 // kilo.shell's theme and kilo.chat's extension points. Panes render as
 // kilo.work-sessions' canvas renders them.
@@ -37,7 +37,7 @@ import workSessionsManifest from "@kilo-desktop/plugin-work-sessions/plugin.json
 import {
 	PaneKind,
 	WORK_SESSIONS_DEFINITIONS,
-	WorkSessionsWindow,
+	WorkSessionNavigation,
 	type Pane,
 	type PaneImplementation,
 	type PaneProps,
@@ -186,15 +186,15 @@ export async function bootNotebookHost(options: NotebookHostOptions = {}) {
 	});
 	const workSessionsWeb: PluginEntry = definePlugin({
 		register(sdk) {
-			sdk.domainObjects.provide(WorkSessionsWindow, () => ({
+			sdk.domainObjects.provide(WorkSessionNavigation, () => ({
 				initialState: {
-					focus: null,
+					workspaceFocus: null,
 					activeWorkSessionId: SESSION_ID,
 					view: null,
 					detachedViews: [],
 				},
 				methods: {
-					setFocus: () => undefined,
+					setWorkspaceFocus: () => undefined,
 					openWorkSession: () => undefined,
 					closeWorkSession: () => undefined,
 					showView: () => undefined,

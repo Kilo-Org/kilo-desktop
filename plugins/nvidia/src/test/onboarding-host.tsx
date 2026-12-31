@@ -18,7 +18,7 @@ import {
 	LOCAL_INFERENCE_DEFINITIONS,
 	LocalModels,
 	MODEL_CATALOG_FLAG,
-	ModelServer,
+	ModelCatalogs,
 	type LocalModel,
 	type ModelDownload,
 	type ModelDownloadIdentity,
@@ -106,10 +106,10 @@ function fakeCore(sdk: PluginSdk): void {
 
 export async function renderNvidiaOnboarding(options: NvidiaOnboardingOptions = {}) {
 	let nvidia: PluginSdk | undefined;
-	let server: DomainObjectProvider<typeof ModelServer> | undefined;
+	let catalogs: DomainObjectProvider<typeof ModelCatalogs> | undefined;
 	let models: DomainObjectProvider<typeof LocalModels> | undefined;
 	const setDownloads = (downloads: ModelDownload[]) =>
-		server!.update((state) => ({ ...state, downloads }));
+		catalogs!.update((state) => ({ ...state, downloads }));
 	const recommendedModels = vi.fn(async (_input: unknown): Promise<RecommendedModels> =>
 		options.recommend ? options.recommend() : { coding: [BEST_MODEL, SECOND_MODEL], small: [] },
 	);
@@ -131,10 +131,10 @@ export async function renderNvidiaOnboarding(options: NvidiaOnboardingOptions = 
 				initialState: { models: [...(options.models ?? [])] },
 				methods: methodsOf(LocalModels) as never,
 			}));
-			server = sdk.domainObjects.provide(ModelServer, () => ({
-				initialState: { status: { status: "idle" as const }, downloads: [], catalogs: [] },
+			catalogs = sdk.domainObjects.provide(ModelCatalogs, () => ({
+				initialState: { catalogs: [], downloads: [] },
 				methods: {
-					...methodsOf(ModelServer),
+					...methodsOf(ModelCatalogs),
 					recommendedModels: (input: unknown) => recommendedModels(input),
 					startDownload: (input: ModelDownloadIdentity) => startDownload(input),
 					cancelDownload: (input: ModelDownloadIdentity) => cancelDownload(input),

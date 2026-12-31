@@ -1442,7 +1442,7 @@ describe("AiProviderList", () => {
 		const editor = screen.getByTestId("kilo-providers-editor-vllm");
 		const context = editor.getByTestId("kilo-providers-model-context-0");
 		const error = editor.getByText(
-			'Context for "qwen" must be a whole number from 256 to 1,048,576',
+			'Context for "qwen" must be a whole number from 256 to 100,000,000',
 		);
 
 		await context.fill("1.5");
@@ -1453,7 +1453,7 @@ describe("AiProviderList", () => {
 		await expect.element(error).toBeVisible();
 
 		// Enter saves the form from the field itself.
-		await context.fill("65536k");
+		await context.fill("100000k");
 		await userEvent.keyboard("{Enter}");
 		await expect.element(error).toBeVisible();
 		expect(methods.saveCustomAiProvider).not.toHaveBeenCalled();
@@ -1561,6 +1561,63 @@ describe("AiProviderList", () => {
 			.element(screen.getByTestId("kilo-providers-model-id-input"))
 			.toHaveAttribute("aria-invalid", "true");
 		await expect.element(screen.getByText('Model ID "duplicate" is already added')).toBeVisible();
+	});
+
+	it("virtualizes large model lists while keeping table semantics, typed text and validation across scrolls", async () => {
+		const many = Array.from({ length: 100 }, (_, index) => ({
+			modelId: `model-${index}`,
+			name: `Model ${index}`,
+			contextWindow: 32_768,
+		}));
+		const { screen, methods } = await renderList(savedWith(...many));
+		await screen.getByTestId("kilo-providers-toggle-vllm").click();
+		const editor = screen.getByTestId("kilo-providers-editor-vllm");
+
+		const table = editor.getByRole("table", { name: "Models" });
+		await expect.element(table).toBeVisible();
+		await expect.element(editor.getByTestId("kilo-providers-model-row-0")).toBeVisible();
+
+		const renderedRows = table
+			.element()
+			.querySelectorAll('[data-qa-id^="kilo-providers-model-row-"]');
+		expect(renderedRows.length).toBeGreaterThan(0);
+		expect(renderedRows.length).toBeLessThan(many.length);
+
+		// Type invalid text in row 0 without blurring, then scroll row 0 out of view.
+		await editor.getByTestId("kilo-providers-model-context-0").fill("1.5");
+		const scroller = editor.getByTestId("kilo-providers-models-scroll").element();
+		scroller.scrollTop = scroller.scrollHeight;
+		scroller.dispatchEvent(new Event("scroll"));
+
+		await expect.element(editor.getByTestId("kilo-providers-model-row-99")).toBeVisible();
+		await expect.element(editor.getByTestId("kilo-providers-model-row-0")).not.toBeInTheDocument();
+		await expect
+			.element(
+				editor.getByText('Context for "model-0" must be a whole number from 256 to 100,000,000'),
+			)
+			.toBeVisible();
+		await editor.getByTestId("kilo-providers-custom-save").click();
+		expect(methods.saveCustomAiProvider).not.toHaveBeenCalled();
+
+		// Scroll back to top: typed invalid text and aria-invalid are preserved.
+		scroller.scrollTop = 0;
+		scroller.dispatchEvent(new Event("scroll"));
+		await expect.element(editor.getByTestId("kilo-providers-model-context-0")).toHaveValue("1.5");
+		await expect
+			.element(editor.getByTestId("kilo-providers-model-context-0"))
+			.toHaveAttribute("aria-invalid", "true");
+
+		// Fix row 0 without blurring, scroll it out of view again, and save.
+		await editor.getByTestId("kilo-providers-model-context-0").fill("64k");
+		scroller.scrollTop = scroller.scrollHeight;
+		scroller.dispatchEvent(new Event("scroll"));
+		await expect.element(editor.getByTestId("kilo-providers-model-row-0")).not.toBeInTheDocument();
+
+		await editor.getByTestId("kilo-providers-custom-save").click();
+		await vi.waitFor(() => expect(methods.saveCustomAiProvider).toHaveBeenCalledOnce());
+		const savedModels = methods.saveCustomAiProvider.mock.calls[0]?.[0]?.models;
+		expect(savedModels).toHaveLength(100);
+		expect(savedModels?.[0]).toMatchObject({ modelId: "model-0", contextWindow: 65_536 });
 	});
 
 	it("confirms before removing a custom provider definition", async () => {

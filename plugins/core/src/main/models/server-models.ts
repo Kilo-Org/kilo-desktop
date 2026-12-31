@@ -1,5 +1,6 @@
 import { KernelError } from "@kilo-desktop/kernel";
 
+import { isWithinCustomModelLimitRange } from "../../contracts";
 import {
 	isRecord,
 	requestServer,
@@ -62,7 +63,7 @@ export async function listServerModels(
 
 function serverModel(id: string, entry: Record<string, unknown>): ServerModel {
 	const length = entry.max_model_len;
-	return typeof length === "number" && Number.isInteger(length) && length > 0
+	return isWithinCustomModelLimitRange(length, "contextWindow")
 		? { id, contextWindow: length }
 		: { id };
 }

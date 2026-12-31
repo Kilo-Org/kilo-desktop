@@ -1,6 +1,5 @@
 import {
 	definePlugin,
-	environmentReady,
 	KernelError,
 	type DomainObjectAccess,
 	KernelTrash,
@@ -9,8 +8,7 @@ import {
 } from "@kilo-desktop/kernel";
 import { Panes, Vcs, Workspaces } from "@kilo-desktop/plugin-work-sessions/contracts";
 
-import { Documents } from "../contracts";
-import type { ExternalEditorId } from "../contracts/models";
+import { Files } from "../contracts";
 import { basename, FILE_ENTITY, FILES_PANE_KIND } from "../contracts/panes";
 import { ExternalEditorService } from "./external-editors";
 import { FilesService } from "./files-service";
@@ -18,11 +16,7 @@ import { createGitStatusLookup } from "./git-status";
 import { provideOpenFiles } from "./open-files";
 import { openDocument } from "./open-document";
 import { implementOpenTool } from "./open-tool";
-
-export interface ExternalEditorLauncher {
-	listAvailable(): Promise<readonly ExternalEditorId[]>;
-	open(editor: ExternalEditorId, targetPath: string): Promise<void>;
-}
+import { provideExternalEditors, type ExternalEditorLauncher } from "./provide-external-editors";
 
 export interface FilesMainOptions {
 	/** Overrides how external editors are found and launched (tests). */
@@ -71,21 +65,21 @@ function nameOpenedFilePanes(
 }
 
 /**
- * kilo.files in main. `documents` is origin's file service: every call
+ * kilo.files in main. `files` is origin's file service: every call
  * re-authorizes its folder with `kilo.work-sessions/workspaces` and keeps
  * file targets inside it after resolving symlinks; tree decorations come
- * from `kilo.work-sessions/vcs`. `documents.open`, and the `open` agent tool
+ * from `kilo.work-sessions/vcs`. `files.open`, and the `open` agent tool
  * over it, show a work session's file through kilo.work-sessions' openers; file
  * panes any opener creates are titled with their file's name. `open-files`
- * tracks what every window's Files panes show (see `provideOpenFiles`).
+ * tracks what every window's Files panes show (see `provideOpenFiles`), and
+ * `external-editors` opens files in the editors installed on this computer.
  */
 export function createFilesMainEntry(options: FilesMainOptions = {}): PluginEntry {
 	return definePlugin({
 		register(sdk) {
-			const editorLauncher = options.editorLauncher ?? new ExternalEditorService();
 			let service!: FilesService;
 
-			sdk.domainObjects.provide(Documents, (ctx) => {
+			sdk.domainObjects.provide(Files, (ctx) => {
 				service = new FilesService({
 					authorize: authorizeFolder(ctx),
 					trash: async (absolutePath) => {
@@ -110,6 +104,9 @@ export function createFilesMainEntry(options: FilesMainOptions = {}): PluginEntr
 						existingPaths: async ({ workspaceDirectory, relativePaths }) => ({
 							paths: await service.existingPaths(workspaceDirectory, relativePaths),
 						}),
+						resolve: async ({ workspaceDirectory, relativePath }) => ({
+							path: await service.resolveEntryPath(workspaceDirectory, relativePath),
+						}),
 						read: ({ workspaceDirectory, relativePath }) =>
 							service.read(workspaceDirectory, relativePath),
 						write: ({ workspaceDirectory, relativePath, contents, expectedRevision, force }) =>
@@ -117,17 +114,6 @@ export function createFilesMainEntry(options: FilesMainOptions = {}): PluginEntr
 						gitStatus: async ({ workspaceDirectory }) => {
 							const entries = await service.gitStatus(workspaceDirectory);
 							return entries === null ? null : { entries };
-						},
-						// Editors are found on PATH, so both wait for the complete environment.
-						listExternalEditors: async () => {
-							await environmentReady(ctx);
-							return { editors: [...(await editorLauncher.listAvailable())] };
-						},
-						openExternalEditor: async ({ workspaceDirectory, relativePath, editor }) => {
-							await environmentReady(ctx);
-							const targetPath = await service.resolveEntryPath(workspaceDirectory, relativePath);
-							await editorLauncher.open(editor, targetPath);
-							return { opened: true as const };
 						},
 						open: (input) =>
 							openDocument(
@@ -150,6 +136,7 @@ export function createFilesMainEntry(options: FilesMainOptions = {}): PluginEntr
 			});
 
 			provideOpenFiles(sdk);
+			provideExternalEditors(sdk, options.editorLauncher ?? new ExternalEditorService());
 
 			implementOpenTool(sdk);
 		},

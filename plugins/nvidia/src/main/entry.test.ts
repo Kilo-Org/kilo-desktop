@@ -63,8 +63,6 @@ function localInferenceStandIn(
 				sdk.domainObjects.provide(ModelServer, () => ({
 					initialState: {
 						status: { status: "idle" as const },
-						downloads: [],
-						catalogs: [],
 					},
 					methods: methods as never,
 				}));

@@ -24,9 +24,6 @@
 		"kilo.shell/notifications": "optional",
 		"kilo.shell/takeover": "optional",
 		"kilo.shell/theme": "optional",
-		"kilo.shell/reading": "optional",
-		"kilo.shell/reading-presets": "optional",
-		"kilo.shell/reading-usage": "optional",
 		"kernel/windows": "optional",
 		"kernel/clipboard": "optional",
 		"kernel/notifications": "optional",
@@ -121,14 +118,19 @@
 			"entity": "kilo.work-sessions/pane"
 		},
 		{
-			"id": "window",
+			"id": "work-session-navigation",
 			"home": "renderer",
-			"description": "This window's view of the work sessions: focused workspace, open work session or work sessions view, and opening panes."
+			"description": "Where this window is among the work sessions, and moving between them, their views and panes."
 		},
 		{
 			"id": "reading-mode",
 			"home": "renderer",
 			"description": "What this window is reading full-window, and when that ends."
+		},
+		{
+			"id": "reading-preferences",
+			"home": "main",
+			"description": "How the person likes Reading Mode to look: its settings and saved presets."
 		},
 		{
 			"id": "layout-presets",
@@ -1103,6 +1105,10 @@
 				{
 					"id": "reading-control-opened",
 					"name": "Reading Control Opened"
+				},
+				{
+					"id": "reading-preferences-snapshot",
+					"name": "Reading Preferences Snapshot"
 				},
 				{
 					"id": "reading-setting-changed",

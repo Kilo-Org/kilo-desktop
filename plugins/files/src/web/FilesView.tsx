@@ -42,7 +42,7 @@ import {
 } from "@kilo-desktop/ui/components/empty";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@kilo-desktop/ui/components/tooltip";
 
-import { Documents, FILES_TELEMETRY_EVENTS } from "../contracts/index.js";
+import { Files, FILES_TELEMETRY_EVENTS } from "../contracts/index.js";
 import type { FileReadResult } from "../contracts/models.js";
 import {
 	absoluteFilePath,
@@ -54,7 +54,7 @@ import {
 import { openFile } from "../shared/open-file.js";
 import { useOpenDocument, type CloseRequest } from "./open-documents.js";
 import { PaneCloseDialog } from "@kilo-desktop/ui/components/pane-close-dialog";
-import { documentsUnavailable, type ReadFile, type WriteFile } from "./documents.js";
+import { filesUnavailable, type ReadFile, type WriteFile } from "./files.js";
 import { useDocumentWatcher } from "./document/document-watcher.js";
 import { FileEditor, FilesEditProvider } from "./document/FileEditor.js";
 import { useFileSession } from "./document/file-session.js";
@@ -209,7 +209,7 @@ function FilesViewContent({
 	workspaceFolders,
 	metadata,
 }: FilesViewContentProps) {
-	const documents = useDomainObject(Documents);
+	const files = useDomainObject(Files);
 	const panes = useDomainObject(Panes);
 	const telemetry = useDomainObject(KernelTelemetry);
 	const queryClient = useQueryClient();
@@ -278,9 +278,9 @@ function FilesViewContent({
 					reason: "preview-deferred",
 					byteLength: 0,
 				} satisfies FileReadResult)
-			: (documents?.methods.read({ workspaceDirectory: requestedDirectory, relativePath }) ??
-				documentsUnavailable());
-	const writeFile: WriteFile = (args) => documents?.methods.write(args) ?? documentsUnavailable();
+			: (files?.methods.read({ workspaceDirectory: requestedDirectory, relativePath }) ??
+				filesUnavailable());
+	const writeFile: WriteFile = (args) => files?.methods.write(args) ?? filesUnavailable();
 	const {
 		selectedPath,
 		workspaceDirectory: documentWorkspaceDirectory,
@@ -525,8 +525,7 @@ function FilesViewContent({
 	const workspaceListQuery = useQuery({
 		queryKey: filesListQueryKey(workspaceListDirectory),
 		queryFn: () =>
-			documents?.methods.list({ workspaceDirectory: workspaceListDirectory }) ??
-			documentsUnavailable(),
+			files?.methods.list({ workspaceDirectory: workspaceListDirectory }) ?? filesUnavailable(),
 		enabled: shouldLoadWorkspaceList,
 		// Events missed while unmounted must not hide behind staleTime when the
 		// explorer comes back.
@@ -542,8 +541,8 @@ function FilesViewContent({
 	const gitStatusQuery = useQuery({
 		queryKey: gitStatusQueryKey,
 		queryFn: () =>
-			documents?.methods.gitStatus({ workspaceDirectory: workspaceListDirectory }) ??
-			documentsUnavailable(),
+			files?.methods.gitStatus({ workspaceDirectory: workspaceListDirectory }) ??
+			filesUnavailable(),
 		enabled: shouldLoadWorkspaceList,
 		// Events missed while unmounted must not hide behind staleTime when the
 		// explorer comes back (FilesTree, which drives the watcher subscription,
@@ -661,8 +660,7 @@ function FilesViewContent({
 		return () => window.removeEventListener("keydown", onKeyDown);
 	}, [dirty, isActivePane, saveCurrent]);
 
-	const readForMarkdown: ReadFile = (args) =>
-		documents?.methods.read(args) ?? documentsUnavailable();
+	const readForMarkdown: ReadFile = (args) => files?.methods.read(args) ?? filesUnavailable();
 	const imagePreview: LightboxItem | null =
 		file?.kind === "image" && selectedPath
 			? {

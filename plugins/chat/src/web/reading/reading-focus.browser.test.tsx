@@ -3,8 +3,10 @@ import { page, userEvent } from "vitest/browser";
 
 import { definePlugin, KernelTelemetrySink, type TelemetryEnvelope } from "@kilo-desktop/kernel";
 import { testManifest } from "@kilo-desktop/kernel/testing";
-import { Reading, ReadingPresets } from "@kilo-desktop/plugin-shell/contracts";
-import { TOGGLE_READING_MODE_COMMAND } from "@kilo-desktop/plugin-work-sessions/contracts";
+import {
+	ReadingPreferences,
+	TOGGLE_READING_MODE_COMMAND,
+} from "@kilo-desktop/plugin-work-sessions/contracts";
 import { readingBackgroundStyle } from "@kilo-desktop/ui/lib/reading/reading-theme";
 
 import { chatPaneObject } from "../../contracts";
@@ -164,7 +166,7 @@ describe("Reading Mode in the chat", () => {
 		const envelopes: TelemetryEnvelope[] = [];
 		const host = await showReply(envelopes, { earlierTurn: true, withToolStep: true });
 		await host.host.renderer.kernelSdk.domainObjects
-			.get(Reading)!
+			.get(ReadingPreferences)!
 			.methods.update({ dimOtherParagraphs: true });
 		const opacity = (text: string) =>
 			(inFocus().getByText(text, { exact: true }).element() as HTMLElement).style.opacity;
@@ -207,7 +209,7 @@ describe("Reading Mode in the chat", () => {
 		const thread = () => page.getByTestId("kilo-chat-thread").element() as HTMLElement;
 		const initialChatSize = getComputedStyle(normalParagraph()).fontSize;
 
-		await host.host.renderer.kernelSdk.domainObjects.get(Reading)!.methods.update({
+		await host.host.renderer.kernelSdk.domainObjects.get(ReadingPreferences)!.methods.update({
 			background: "sepia",
 			font: "serif",
 			textSizeStep: 4,
@@ -264,11 +266,11 @@ describe("Reading Mode in the chat", () => {
 		await page.getByTestId("reading-mode-preset-update").click();
 		await expect.element(page.getByTestId("reading-mode-preset-update")).not.toBeInTheDocument();
 		expect(
-			host.host.renderer.kernelSdk.domainObjects.get(ReadingPresets)!.getState().presets[0]
+			host.host.renderer.kernelSdk.domainObjects.get(ReadingPreferences)!.getState().presets[0]
 				?.settings,
 		).toMatchObject({ background: "sepia", columnWidth: 2 });
 
-		const stored = host.host.storage.saved;
+		const stored = host.host.storageOf("kilo.work-sessions").saved;
 		stored.set = () => {
 			throw new Error("disk full");
 		};
@@ -276,9 +278,10 @@ describe("Reading Mode in the chat", () => {
 
 		await expect.element(page.getByText("Couldn't save the reading setting").first()).toBeVisible();
 		expect(changed()).toHaveLength(2);
-		expect(host.host.renderer.kernelSdk.domainObjects.get(Reading)!.getState().background).toBe(
-			"sepia",
-		);
+		expect(
+			host.host.renderer.kernelSdk.domainObjects.get(ReadingPreferences)!.getState().settings
+				.background,
+		).toBe("sepia");
 	});
 
 	it("reports entering and leaving Reading Mode without any text, including via shortcut", async () => {

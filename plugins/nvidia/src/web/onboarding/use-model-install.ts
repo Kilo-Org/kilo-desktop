@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useDomainObject, useDomainObjectState } from "@kilo-desktop/kernel/web";
 import {
 	LocalModels,
-	ModelServer,
+	ModelCatalogs,
 	type ModelDownload,
 	type RecommendedModel,
 } from "@kilo-desktop/plugin-local-inference/contracts";
@@ -15,16 +15,16 @@ const errorText = (error: unknown) => (error instanceof Error ? error.message : 
 
 /** The NVIDIA catalog's best coding model for this machine; null when none fits. */
 export function useRecommendedCodingModel() {
-	const server = useDomainObject(ModelServer);
+	const catalogs = useDomainObject(ModelCatalogs);
 	return useQuery({
 		queryKey: ["kilo.nvidia", "recommended-coding-model"],
 		queryFn: async (): Promise<RecommendedModel | null> => {
-			const { coding } = await server!.methods.recommendedModels({
+			const { coding } = await catalogs!.methods.recommendedModels({
 				source: NVIDIA_MODEL_CATALOG_SOURCE,
 			});
 			return coding[0] ?? null;
 		},
-		enabled: server !== null,
+		enabled: catalogs !== null,
 		retry: false,
 		// The offer must not change under the person while the step is open.
 		staleTime: Number.POSITIVE_INFINITY,
@@ -71,7 +71,7 @@ function installState(
  * is gone; this only starts, cancels and follows it.
  */
 export function useModelInstall(recommended: RecommendedModel | null): ModelInstall {
-	const server = useDomainObject(ModelServer);
+	const catalogs = useDomainObject(ModelCatalogs);
 	const [starting, setStarting] = useState(false);
 	const [requestError, setRequestError] = useState<string | null>(null);
 	const isRecommended = (entry: {
@@ -82,7 +82,7 @@ export function useModelInstall(recommended: RecommendedModel | null): ModelInst
 		entry.source === NVIDIA_MODEL_CATALOG_SOURCE &&
 		entry.modelId === recommended?.model.id &&
 		entry.quantizationId === recommended.quantizationId;
-	const download = useDomainObjectState(ModelServer, (state) =>
+	const download = useDomainObjectState(ModelCatalogs, (state) =>
 		state.downloads.find(isRecommended),
 	);
 	const installed = useDomainObjectState(LocalModels, (state) =>
@@ -95,21 +95,21 @@ export function useModelInstall(recommended: RecommendedModel | null): ModelInst
 	};
 
 	const install = async () => {
-		if (!server || !identity) return;
+		if (!catalogs || !identity) return;
 		setStarting(true);
 		setRequestError(null);
 		try {
-			await server.methods.startDownload(identity);
+			await catalogs.methods.startDownload(identity);
 		} catch (error) {
 			setRequestError(errorText(error));
 		}
 		setStarting(false);
 	};
 	const cancel = async () => {
-		if (!server || !identity) return;
+		if (!catalogs || !identity) return;
 		setRequestError(null);
 		try {
-			await server.methods.cancelDownload(identity);
+			await catalogs.methods.cancelDownload(identity);
 		} catch (error) {
 			setRequestError(errorText(error));
 		}

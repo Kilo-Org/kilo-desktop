@@ -53,12 +53,16 @@ export interface RepositorySource {
 	lines(directory: string): Promise<{ additions: number; deletions: number }>;
 }
 
-/** Git's own reads and actions, run by the repository area's git service in any authorized folder. */
+/**
+ * Git's own reads and actions: the repository area's git service runs them in
+ * any authorized folder, and the clone area makes new ones.
+ */
 export type RepositoryActions = Pick<
 	DomainObjectMethodImpls<typeof Repositories>,
 	| "branches"
 	| "worktrees"
 	| "getDiffContents"
+	| "clone"
 	| "init"
 	| "checkout"
 	| "fetch"
@@ -164,7 +168,8 @@ function checkoutsMoved(gitPaths: readonly string[]): ReadonlySet<string> {
  * - Reads are single-flight per folder: a change during one is remembered and
  *   read once when it settles, since git processes can't be taken back.
  * - Git's actions run in the repository area, which reports back through
- *   `refresh` when one changed something.
+ *   `refresh` when one changed something. `clone` runs in the clone area; its
+ *   folder is followed once it is a workspace's.
  * - A failed read keeps what was known, and failing to read the working tree
  *   doesn't cost the branch (the last known one is kept until the branch is
  *   another); `unavailable` is only for a folder

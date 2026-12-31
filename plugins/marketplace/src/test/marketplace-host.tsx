@@ -30,7 +30,7 @@ import workSessionsManifest from "@kilo-desktop/plugin-work-sessions/plugin.json
 import {
 	WORK_SESSIONS_DEFINITIONS,
 	WorkSessions,
-	WorkSessionsWindow,
+	WorkSessionNavigation,
 	Workspaces,
 } from "@kilo-desktop/plugin-work-sessions/contracts";
 import { TooltipProvider } from "@kilo-desktop/ui/components/tooltip";
@@ -122,9 +122,9 @@ const workSessionsWeb = (
 		? {
 				entry: definePlugin({
 					register(sdk) {
-						sdk.domainObjects.provide(WorkSessionsWindow, () => ({
+						sdk.domainObjects.provide(WorkSessionNavigation, () => ({
 							initialState: {
-								focus: null,
+								workspaceFocus: null,
 								activeWorkSessionId: activeWorkSession.id ?? "wses_active",
 								view: null,
 								detachedViews: [],

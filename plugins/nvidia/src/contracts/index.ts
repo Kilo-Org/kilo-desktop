@@ -12,7 +12,7 @@ export const NVIDIA_PLUGIN_ID = "kilo.nvidia";
 /** Its `kilo.local-inference/model-catalog` contribution id. */
 export const NVIDIA_MODEL_CATALOG = "nvidia-models";
 
-/** The catalog's `source` key in `model-server` state and downloads. */
+/** The catalog's `source` key in `model-catalogs` state and downloads. */
 export const NVIDIA_MODEL_CATALOG_SOURCE = `${NVIDIA_PLUGIN_ID}/${NVIDIA_MODEL_CATALOG}`;
 
 /** Its `kilo.local-inference/launch-recipe` contribution id. */

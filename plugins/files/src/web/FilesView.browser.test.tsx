@@ -18,7 +18,8 @@ import {
 	type FilesHostOptions,
 	type Folder,
 } from "../test/files-host.js";
-import type { DocumentMethods } from "./documents.js";
+import type { ExternalEditorMethods } from "./external-editors/external-editor-list.js";
+import type { FileMethods } from "./files.js";
 
 interface ViewProps {
 	readonly instanceId?: string;
@@ -85,13 +86,14 @@ async function rerenderWith(
 }
 
 async function renderView(
-	documents: Partial<DocumentMethods>,
+	files: Partial<FileMethods>,
 	props: ViewProps = {},
-	options: Omit<FilesHostOptions, "documents" | "folders" | "panes"> & { width?: number } = {},
+	options: Omit<FilesHostOptions, "files" | "folders" | "panes"> & { width?: number } = {},
 ) {
 	const { width = 900, ...hostOptions } = options;
 	const host = await bootFilesHost({
-		documents,
+		files,
+		externalEditors: editors(),
 		folders: foldersOf(props),
 		panes: [paneOf(props)],
 		...hostOptions,
@@ -108,13 +110,14 @@ async function renderView(
 // one query cache, so a save in one pane must invalidate the git status query
 // observed by the other.
 async function renderExplorerAndFilePane(
-	documents: Partial<DocumentMethods>,
+	files: Partial<FileMethods>,
 	filePaneProps: ViewProps,
 	explorerProps: ViewProps = {},
 ) {
 	const explorer = paneOf({ instanceId: "files-explorer", title: "Files", ...explorerProps });
 	const host = await bootFilesHost({
-		documents,
+		files,
+		externalEditors: editors(),
 		folders: foldersOf(filePaneProps),
 		panes: [explorer, paneOf(filePaneProps)],
 		activePaneId: filePaneProps.instanceId ?? PANE_ID,
@@ -127,13 +130,20 @@ async function renderExplorerAndFilePane(
 	};
 }
 
-const handlers = (): DocumentMethods => ({
+const editors = (overrides: Partial<ExternalEditorMethods> = {}): ExternalEditorMethods => ({
+	list: async () => ({ editors: ["cursor", "vscode"] }),
+	open: async () => ({ opened: true }),
+	...overrides,
+});
+
+const handlers = (): FileMethods => ({
 	list: async () => ({
 		paths: ["docs/", "docs/readme.md", "src/", "src/index.ts"],
 		truncated: false,
 	}),
 	listFiles: async () => ({ paths: ["docs/readme.md", "src/index.ts"], truncated: false }),
 	existingPaths: async ({ relativePaths }) => ({ paths: relativePaths }),
+	resolve: async ({ relativePath }) => ({ path: `/workspace/${relativePath}` }),
 	resolveFileLink: async () => ({ kind: "none", paths: [], truncated: false }),
 	read: async ({ relativePath }) => ({
 		kind: "text",
@@ -142,8 +152,6 @@ const handlers = (): DocumentMethods => ({
 		truncated: false,
 		revision: "a".repeat(64),
 	}),
-	listExternalEditors: async () => ({ editors: ["cursor", "vscode"] }),
-	openExternalEditor: async () => ({ opened: true }),
 	rename: async ({ relativePath, newName }) => ({
 		relativePath: [...relativePath.split("/").slice(0, -1), newName].join("/"),
 	}),
@@ -324,7 +332,7 @@ describe("FilesView", () => {
 	it("switches between workspace folders from a selector above search", async () => {
 		const service = handlers();
 		const read = vi.fn(service.read);
-		const list = vi.fn<DocumentMethods["list"]>(async ({ workspaceDirectory }) => ({
+		const list = vi.fn<FileMethods["list"]>(async ({ workspaceDirectory }) => ({
 			paths:
 				workspaceDirectory === "/reference"
 					? ["guides/", "guides/reference.md"]
@@ -363,7 +371,7 @@ describe("FilesView", () => {
 	});
 
 	it("opens the workspace file requested by contributed tab metadata", async () => {
-		const read = vi.fn<DocumentMethods["read"]>(async () => ({
+		const read = vi.fn<FileMethods["read"]>(async () => ({
 			kind: "text",
 			contents: "first line\nsecond line\nthird line",
 			byteLength: 32,
@@ -404,8 +412,8 @@ describe("FilesView", () => {
 	});
 
 	it("reads a requested file before loading and caching its workspace list", async () => {
-		let finishRead!: (result: Awaited<ReturnType<DocumentMethods["read"]>>) => void;
-		const read = vi.fn<DocumentMethods["read"]>(
+		let finishRead!: (result: Awaited<ReturnType<FileMethods["read"]>>) => void;
+		const read = vi.fn<FileMethods["read"]>(
 			() =>
 				new Promise((resolve) => {
 					finishRead = resolve;
@@ -413,15 +421,16 @@ describe("FilesView", () => {
 		);
 		const service = handlers();
 		const list = vi.fn(service.list);
-		const listExternalEditors = vi.fn(service.listExternalEditors);
+		const listEditors = vi.fn(editors().list);
 		const view = await renderView(
-			{ ...service, list, listExternalEditors, read },
+			{ ...service, list, read },
 			{
 				metadata: {
 					workspaceDirectory: "/workspace",
 					relativePath: "docs/readme.md",
 				},
 			},
+			{ externalEditors: editors({ list: listEditors }) },
 		);
 
 		await vi.waitFor(() => expect(read).toHaveBeenCalledOnce());
@@ -438,7 +447,7 @@ describe("FilesView", () => {
 			truncated: false,
 			revision: "a".repeat(64),
 		});
-		await vi.waitFor(() => expect(listExternalEditors).toHaveBeenCalledOnce());
+		await vi.waitFor(() => expect(listEditors).toHaveBeenCalledOnce());
 		expect(list).not.toHaveBeenCalled();
 
 		await view.rerenderView({
@@ -456,12 +465,12 @@ describe("FilesView", () => {
 		});
 		expect(document.querySelector('[data-qa-id="files-tree"]')).toBeNull();
 		expect(list).not.toHaveBeenCalled();
-		expect(listExternalEditors).toHaveBeenCalledOnce();
+		expect(listEditors).toHaveBeenCalledOnce();
 	});
 
 	it("scrolls to and places the caret at a requested source location", async () => {
 		const lines = Array.from({ length: 200 }, () => "0123456789");
-		const write = vi.fn<DocumentMethods["write"]>(async () => ({
+		const write = vi.fn<FileMethods["write"]>(async () => ({
 			status: "saved",
 			revision: "b".repeat(64),
 		}));
@@ -511,7 +520,7 @@ describe("FilesView", () => {
 	});
 
 	it("saves an open document back to the workspace it was read from", async () => {
-		const write = vi.fn<DocumentMethods["write"]>(async () => ({
+		const write = vi.fn<FileMethods["write"]>(async () => ({
 			status: "saved",
 			revision: "b".repeat(64),
 		}));
@@ -680,7 +689,7 @@ describe("FilesView", () => {
 
 	it("refetches git status when the refresh button is clicked", async () => {
 		let externallyChanged = false;
-		const gitStatus = vi.fn<DocumentMethods["gitStatus"]>(async () =>
+		const gitStatus = vi.fn<FileMethods["gitStatus"]>(async () =>
 			externallyChanged ? { entries: [{ path: "docs/readme.md", status: "untracked" }] } : null,
 		);
 		await renderView({ ...handlers(), gitStatus });
@@ -710,11 +719,11 @@ describe("FilesView", () => {
 
 	it("refreshes explorer git status decorations after a file pane saves", async () => {
 		let saved = false;
-		const write = vi.fn<DocumentMethods["write"]>(async () => {
+		const write = vi.fn<FileMethods["write"]>(async () => {
 			saved = true;
 			return { status: "saved", revision: "b".repeat(64) };
 		});
-		const gitStatus = vi.fn<DocumentMethods["gitStatus"]>(async () =>
+		const gitStatus = vi.fn<FileMethods["gitStatus"]>(async () =>
 			saved ? { entries: [{ path: "src/index.ts", status: "modified" }] } : null,
 		);
 		await renderExplorerAndFilePane({ ...handlers(), write, gitStatus }, filePane("src/index.ts"));
@@ -745,15 +754,15 @@ describe("FilesView", () => {
 
 	it("refreshes the explorer's git status after saving a document whose folder was removed", async () => {
 		let saved = false;
-		const write = vi.fn<DocumentMethods["write"]>(async () => {
+		const write = vi.fn<FileMethods["write"]>(async () => {
 			saved = true;
 			return { status: "saved", revision: "b".repeat(64) };
 		});
-		const list = vi.fn<DocumentMethods["list"]>(async ({ workspaceDirectory }) => ({
+		const list = vi.fn<FileMethods["list"]>(async ({ workspaceDirectory }) => ({
 			paths: workspaceDirectory === "/other" ? ["src/", "src/index.ts"] : ["readme.md"],
 			truncated: false,
 		}));
-		const gitStatus = vi.fn<DocumentMethods["gitStatus"]>(async ({ workspaceDirectory }) =>
+		const gitStatus = vi.fn<FileMethods["gitStatus"]>(async ({ workspaceDirectory }) =>
 			saved && workspaceDirectory === "/workspace"
 				? { entries: [{ path: "readme.md", status: "added" }] }
 				: null,
@@ -795,11 +804,11 @@ describe("FilesView", () => {
 
 	it("refreshes git decorations from a watcher batch without re-listing the workspace", async () => {
 		let externallyChanged = false;
-		const list = vi.fn<DocumentMethods["list"]>(async () => ({
+		const list = vi.fn<FileMethods["list"]>(async () => ({
 			paths: ["docs/", "docs/readme.md", "src/", "src/index.ts"],
 			truncated: false,
 		}));
-		const gitStatus = vi.fn<DocumentMethods["gitStatus"]>(async () =>
+		const gitStatus = vi.fn<FileMethods["gitStatus"]>(async () =>
 			externallyChanged ? { entries: [{ path: "docs/readme.md", status: "untracked" }] } : null,
 		);
 		const view = await renderView({ ...handlers(), list, gitStatus });
@@ -832,7 +841,7 @@ describe("FilesView", () => {
 
 	it("adds a watcher-created file to the tree without any refresh action", async () => {
 		let created = false;
-		const list = vi.fn<DocumentMethods["list"]>(async () => ({
+		const list = vi.fn<FileMethods["list"]>(async () => ({
 			paths: created
 				? ["created-file.txt", "docs/", "docs/readme.md", "src/", "src/index.ts"]
 				: ["docs/", "docs/readme.md", "src/", "src/index.ts"],
@@ -853,7 +862,7 @@ describe("FilesView", () => {
 	// event paths are backslash-joined, and the tree must still refresh.
 	it("adds a watcher-created file to the tree (Windows paths)", async () => {
 		let created = false;
-		const list = vi.fn<DocumentMethods["list"]>(async () => ({
+		const list = vi.fn<FileMethods["list"]>(async () => ({
 			paths: created
 				? ["created-file.txt", "docs/", "docs/readme.md", "src/", "src/index.ts"]
 				: ["docs/", "docs/readme.md", "src/", "src/index.ts"],
@@ -872,7 +881,7 @@ describe("FilesView", () => {
 
 	it("removes a watcher-deleted file and refetches the list for a never-listed delete", async () => {
 		let deleted = false;
-		const list = vi.fn<DocumentMethods["list"]>(async () => ({
+		const list = vi.fn<FileMethods["list"]>(async () => ({
 			paths: deleted
 				? ["docs/", "docs/readme.md", "src/", "src/index.ts"]
 				: ["docs/", "docs/readme.md", "src/", "src/index.ts", "temp-file.txt"],
@@ -895,11 +904,11 @@ describe("FilesView", () => {
 	});
 
 	it("ignores watcher batches for other workspace roots", async () => {
-		const list = vi.fn<DocumentMethods["list"]>(async () => ({
+		const list = vi.fn<FileMethods["list"]>(async () => ({
 			paths: ["docs/", "docs/readme.md", "src/", "src/index.ts"],
 			truncated: false,
 		}));
-		const gitStatus = vi.fn<DocumentMethods["gitStatus"]>(async () => null);
+		const gitStatus = vi.fn<FileMethods["gitStatus"]>(async () => null);
 		fakeWatcherClock();
 		const view = await renderView({ ...handlers(), list, gitStatus });
 		await vi.waitFor(() => expect(treeItem("docs/")).not.toBeNull());
@@ -916,7 +925,7 @@ describe("FilesView", () => {
 
 	it("preserves expansion across a watcher refresh, including flattened chains", async () => {
 		let created = false;
-		const list = vi.fn<DocumentMethods["list"]>(async () => ({
+		const list = vi.fn<FileMethods["list"]>(async () => ({
 			paths: created
 				? [
 						"created-file.txt",
@@ -957,7 +966,7 @@ describe("FilesView", () => {
 
 	it("updates the editor content when the open file changes on disk", async () => {
 		let externalChange = false;
-		const read = vi.fn<DocumentMethods["read"]>(async () => ({
+		const read = vi.fn<FileMethods["read"]>(async () => ({
 			kind: "text",
 			contents: externalChange ? "const version = 2;" : "const version = 1;",
 			byteLength: 18,
@@ -977,7 +986,7 @@ describe("FilesView", () => {
 	// and event paths are backslash-joined. The open document must still reload.
 	it("updates the editor content when the open file changes on disk (Windows paths)", async () => {
 		let externalChange = false;
-		const read = vi.fn<DocumentMethods["read"]>(async () => ({
+		const read = vi.fn<FileMethods["read"]>(async () => ({
 			kind: "text",
 			contents: externalChange ? "const version = 2;" : "const version = 1;",
 			byteLength: 18,
@@ -999,7 +1008,7 @@ describe("FilesView", () => {
 	});
 
 	it("does not reload a dirty open file when it changes on disk", async () => {
-		const read = vi.fn<DocumentMethods["read"]>(async () => ({
+		const read = vi.fn<FileMethods["read"]>(async () => ({
 			kind: "text",
 			contents: "const version = 1;",
 			byteLength: 18,
@@ -1020,13 +1029,13 @@ describe("FilesView", () => {
 	});
 
 	it("does not issue a watcher-triggered read while a new file open is in flight", async () => {
-		type ReadResult = Awaited<ReturnType<DocumentMethods["read"]>>;
+		type ReadResult = Awaited<ReturnType<FileMethods["read"]>>;
 		let resolveSecondRead!: (result: ReadResult) => void;
 		const secondReadDeferred = new Promise<ReadResult>((resolve) => {
 			resolveSecondRead = resolve;
 		});
 		let readCallCount = 0;
-		const read = vi.fn<DocumentMethods["read"]>(({ relativePath }) => {
+		const read = vi.fn<FileMethods["read"]>(({ relativePath }) => {
 			readCallCount++;
 			if (readCallCount === 1) {
 				// First read (file A) resolves immediately.
@@ -1073,7 +1082,7 @@ describe("FilesView", () => {
 	});
 
 	it("does not clobber editor state when the file content is unchanged", async () => {
-		const read = vi.fn<DocumentMethods["read"]>(async () => ({
+		const read = vi.fn<FileMethods["read"]>(async () => ({
 			kind: "text",
 			contents: "const version = 1;",
 			byteLength: 18,
@@ -1091,7 +1100,7 @@ describe("FilesView", () => {
 	});
 
 	it("ignores watcher batches for other files and other roots", async () => {
-		const read = vi.fn<DocumentMethods["read"]>(async () => ({
+		const read = vi.fn<FileMethods["read"]>(async () => ({
 			kind: "text",
 			contents: "const version = 1;",
 			byteLength: 18,
@@ -1116,13 +1125,13 @@ describe("FilesView", () => {
 
 	it("refetches both workspace queries when the window regains focus", async () => {
 		let externallyChanged = false;
-		const list = vi.fn<DocumentMethods["list"]>(async () => ({
+		const list = vi.fn<FileMethods["list"]>(async () => ({
 			paths: externallyChanged
 				? ["created-file.txt", "docs/", "docs/readme.md", "src/", "src/index.ts"]
 				: ["docs/", "docs/readme.md", "src/", "src/index.ts"],
 			truncated: false,
 		}));
-		const gitStatus = vi.fn<DocumentMethods["gitStatus"]>(async () =>
+		const gitStatus = vi.fn<FileMethods["gitStatus"]>(async () =>
 			externallyChanged ? { entries: [{ path: "docs/readme.md", status: "untracked" }] } : null,
 		);
 		await renderView({ ...handlers(), list, gitStatus });
@@ -1259,16 +1268,16 @@ describe("FilesView", () => {
 	});
 
 	it("opens the selected file in an available external editor and remembers the choice", async () => {
-		const openExternalEditor = vi.fn<DocumentMethods["openExternalEditor"]>(async () => ({
-			opened: true,
-		}));
-		await renderView({ ...handlers(), openExternalEditor }, filePane("src/index.ts"));
+		const open = vi.fn<ExternalEditorMethods["open"]>(async () => ({ opened: true }));
+		await renderView(handlers(), filePane("src/index.ts"), {
+			externalEditors: editors({ open }),
+		});
 
 		await page.getByTestId("files-external-editor-menu").click();
 		await page.getByRole("menuitem", { name: "VS Code" }).click();
 
 		await vi.waitFor(() =>
-			expect(openExternalEditor).toHaveBeenCalledWith({
+			expect(open).toHaveBeenCalledWith({
 				workspaceDirectory: "/workspace",
 				relativePath: "src/index.ts",
 				editor: "vscode",
@@ -1302,11 +1311,10 @@ describe("FilesView", () => {
 		});
 
 		it("offers the file manager when no editor is installed", async () => {
-			const host = await renderView(
-				{ ...handlers(), listExternalEditors: async () => ({ editors: [] }) },
-				filePane("src/index.ts"),
-				{ desktop: true },
-			);
+			const host = await renderView(handlers(), filePane("src/index.ts"), {
+				desktop: true,
+				externalEditors: editors({ list: async () => ({ editors: [] }) }),
+			});
 
 			await page.getByTestId("files-external-editor-menu").click();
 			await expect.element(page.getByTestId("files-external-editor-file-manager")).toBeVisible();
@@ -1350,17 +1358,17 @@ describe("FilesView", () => {
 	});
 
 	it("opens a file in the default preferred editor", async () => {
-		const openExternalEditor = vi.fn<DocumentMethods["openExternalEditor"]>(async () => ({
-			opened: true,
-		}));
-		await renderView({ ...handlers(), openExternalEditor }, filePane("src/index.ts"));
+		const open = vi.fn<ExternalEditorMethods["open"]>(async () => ({ opened: true }));
+		await renderView(handlers(), filePane("src/index.ts"), {
+			externalEditors: editors({ open }),
+		});
 
 		const openButton = page.getByTestId("files-open-external-editor");
 		await expect.element(openButton).toBeEnabled();
 
 		await openButton.click();
 		await vi.waitFor(() =>
-			expect(openExternalEditor).toHaveBeenCalledWith({
+			expect(open).toHaveBeenCalledWith({
 				workspaceDirectory: "/workspace",
 				relativePath: "src/index.ts",
 				editor: "cursor",
@@ -1407,15 +1415,13 @@ describe("FilesView", () => {
 	});
 
 	it("shows an inline error when an external editor cannot be opened", async () => {
-		await renderView(
-			{
-				...handlers(),
-				openExternalEditor: async () => {
+		await renderView(handlers(), filePane("src/index.ts"), {
+			externalEditors: editors({
+				open: async () => {
 					throw new Error("VS Code could not be launched");
 				},
-			},
-			filePane("src/index.ts"),
-		);
+			}),
+		});
 
 		await page.getByTestId("files-external-editor-menu").click();
 		await page.getByRole("menuitem", { name: "VS Code" }).click();
@@ -1426,13 +1432,9 @@ describe("FilesView", () => {
 	});
 
 	it("uses the file-operation fallback for a non-Error launch rejection", async () => {
-		await renderView(
-			{
-				...handlers(),
-				openExternalEditor: async () => Promise.reject("launch failed"),
-			},
-			filePane("src/index.ts"),
-		);
+		await renderView(handlers(), filePane("src/index.ts"), {
+			externalEditors: editors({ open: async () => Promise.reject("launch failed") }),
+		});
 
 		await page.getByTestId("files-open-external-editor").click();
 
@@ -1450,13 +1452,9 @@ describe("FilesView", () => {
 	});
 
 	it("explains when no external editors are installed", async () => {
-		await renderView(
-			{
-				...handlers(),
-				listExternalEditors: async () => ({ editors: [] }),
-			},
-			filePane("src/index.ts"),
-		);
+		await renderView(handlers(), filePane("src/index.ts"), {
+			externalEditors: editors({ list: async () => ({ editors: [] }) }),
+		});
 		await expect.element(page.getByTestId("files-open-external-editor")).toBeDisabled();
 
 		await page.getByTestId("files-external-editor-menu").click();
@@ -1465,12 +1463,17 @@ describe("FilesView", () => {
 	});
 
 	it("surfaces external editor discovery failures", async () => {
-		await renderView({
-			...handlers(),
-			listExternalEditors: async () => {
-				throw new Error("Editor discovery failed");
+		await renderView(
+			handlers(),
+			{},
+			{
+				externalEditors: editors({
+					list: async () => {
+						throw new Error("Editor discovery failed");
+					},
+				}),
 			},
-		});
+		);
 
 		await expect
 			.element(page.getByTestId("files-external-editor-error"))
@@ -1505,7 +1508,7 @@ describe("FilesView", () => {
 			resolveFirstSave = resolve;
 		});
 		const write = vi
-			.fn<DocumentMethods["write"]>()
+			.fn<FileMethods["write"]>()
 			.mockImplementationOnce(async () => firstSave)
 			.mockResolvedValue({ status: "saved", revision: "c".repeat(64) });
 		await renderView({ ...handlers(), write }, filePane("src/index.ts"));
@@ -1533,7 +1536,7 @@ describe("FilesView", () => {
 		const pendingSave = new Promise<SaveResult>((resolve) => {
 			resolveSave = resolve;
 		});
-		const write = vi.fn<DocumentMethods["write"]>(async () => pendingSave);
+		const write = vi.fn<FileMethods["write"]>(async () => pendingSave);
 		const view = await renderView({ ...handlers(), write }, filePane("src/index.ts"));
 		await replaceEditorText("saved source change");
 
@@ -1548,7 +1551,7 @@ describe("FilesView", () => {
 	});
 
 	it("offers Reading Mode over rendered Markdown: the reading control and Focus with ⌘⇧F", async () => {
-		const markdownHandlers: DocumentMethods = {
+		const markdownHandlers: FileMethods = {
 			...handlers(),
 			read: async () => ({
 				kind: "text",
@@ -1620,7 +1623,7 @@ describe("FilesView", () => {
 	});
 
 	it("renders relative Markdown links as file chips that open a new pane", async () => {
-		const markdownHandlers: DocumentMethods = {
+		const markdownHandlers: FileMethods = {
 			...handlers(),
 			read: async ({ relativePath }) => ({
 				kind: "text",
@@ -1653,7 +1656,7 @@ describe("FilesView", () => {
 	});
 
 	it("renders Mermaid fences as diagrams in Markdown preview", async () => {
-		const read: DocumentMethods["read"] = async () => ({
+		const read: FileMethods["read"] = async () => ({
 			kind: "text",
 			contents: "# Diagram\n\n```mermaid\nflowchart LR\n  Start --> Done\n```",
 			byteLength: 58,
@@ -1675,7 +1678,7 @@ describe("FilesView", () => {
 	it.each(["diagram.mmd", "diagram.mermaid"])(
 		"renders standalone %s files by default and toggles to source",
 		async (relativePath) => {
-			const read: DocumentMethods["read"] = async () => ({
+			const read: FileMethods["read"] = async () => ({
 				kind: "text",
 				contents: "flowchart TD\n  Input --> Output",
 				byteLength: 30,
@@ -1695,7 +1698,7 @@ describe("FilesView", () => {
 	);
 
 	it("opens a diagram file as source when targeting a line", async () => {
-		const read: DocumentMethods["read"] = async () => ({
+		const read: FileMethods["read"] = async () => ({
 			kind: "text",
 			contents: "flowchart TD\n  Input --> Output",
 			byteLength: 30,
@@ -1714,7 +1717,7 @@ describe("FilesView", () => {
 	});
 
 	it("shows an alert and the source when a diagram file cannot be rendered", async () => {
-		const read: DocumentMethods["read"] = async () => ({
+		const read: FileMethods["read"] = async () => ({
 			kind: "text",
 			contents: "notADiagram\n  this is not Mermaid",
 			byteLength: 32,
@@ -1730,7 +1733,7 @@ describe("FilesView", () => {
 	});
 
 	describe("Markdown preview find", () => {
-		const readme: DocumentMethods["read"] = async () => ({
+		const readme: FileMethods["read"] = async () => ({
 			kind: "text",
 			contents: "# Read me\n\nInstall the deps, then install the app.",
 			byteLength: 52,
@@ -1769,7 +1772,7 @@ describe("FilesView", () => {
 	});
 
 	it("loads workspace-relative Markdown images and leaves fragment links in the preview", async () => {
-		const read = vi.fn<DocumentMethods["read"]>(async ({ relativePath }) =>
+		const read = vi.fn<FileMethods["read"]>(async ({ relativePath }) =>
 			relativePath === "assets/diagram.png"
 				? { kind: "image", mimeType: "image/png", base64: "AQID", byteLength: 3 }
 				: {
@@ -1808,7 +1811,7 @@ describe("FilesView", () => {
 	});
 
 	it("keeps a text fallback when a Markdown image cannot be read", async () => {
-		const read = vi.fn<DocumentMethods["read"]>(async ({ relativePath }) => {
+		const read = vi.fn<FileMethods["read"]>(async ({ relativePath }) => {
 			if (relativePath === "assets/missing.png") throw new Error("File not found");
 			return {
 				kind: "text",
@@ -1826,7 +1829,7 @@ describe("FilesView", () => {
 	});
 
 	it("shows image and deferred preview states", async () => {
-		const previewHandlers: DocumentMethods = {
+		const previewHandlers: FileMethods = {
 			...handlers(),
 			list: async () => ({ paths: ["image.png", "manual.pdf"], truncated: false }),
 			read: async ({ relativePath }) =>
@@ -1847,7 +1850,7 @@ describe("FilesView", () => {
 		canvas.width = 40;
 		canvas.height = 20;
 		const base64 = canvas.toDataURL("image/png").split(",")[1]!;
-		const read: DocumentMethods["read"] = async () => ({
+		const read: FileMethods["read"] = async () => ({
 			kind: "image",
 			mimeType: "image/png",
 			base64,
@@ -1874,7 +1877,7 @@ describe("FilesView", () => {
 	});
 
 	it("previews a diagram file in the zoomable viewer, without in-place zoom", async () => {
-		const read: DocumentMethods["read"] = async () => ({
+		const read: FileMethods["read"] = async () => ({
 			kind: "text",
 			contents: "flowchart TD\n  Input --> Output",
 			byteLength: 30,
@@ -1910,7 +1913,7 @@ describe("FilesView", () => {
 			.toBeVisible();
 
 		cleanup();
-		const truncatedHandlers: DocumentMethods = {
+		const truncatedHandlers: FileMethods = {
 			...handlers(),
 			list: async () => ({ paths: ["large.txt", "archive.zip"], truncated: true }),
 			read: async ({ relativePath }) =>
@@ -1985,7 +1988,7 @@ describe("FilesView", () => {
 
 	it("continues a guarded file switch after overwriting a conflict", async () => {
 		const write = vi
-			.fn<DocumentMethods["write"]>()
+			.fn<FileMethods["write"]>()
 			.mockResolvedValueOnce({ status: "conflict", diskRevision: "c".repeat(64) })
 			.mockResolvedValueOnce({ status: "saved", revision: "d".repeat(64) });
 		const view = await renderView({ ...handlers(), write }, filePane("src/index.ts"));
@@ -2001,7 +2004,7 @@ describe("FilesView", () => {
 
 	it("keeps conflicts dirty and allows explicit overwrite", async () => {
 		const write = vi
-			.fn<DocumentMethods["write"]>()
+			.fn<FileMethods["write"]>()
 			.mockResolvedValueOnce({ status: "conflict", diskRevision: "c".repeat(64) })
 			.mockResolvedValueOnce({ status: "saved", revision: "d".repeat(64) });
 		await renderView({ ...handlers(), write }, filePane("src/index.ts"));
@@ -2015,13 +2018,13 @@ describe("FilesView", () => {
 	});
 
 	it("typing while a watcher-triggered refresh read is in flight keeps the edit", async () => {
-		type ReadResult = Awaited<ReturnType<DocumentMethods["read"]>>;
+		type ReadResult = Awaited<ReturnType<FileMethods["read"]>>;
 		let resolveSecondRead!: (result: ReadResult) => void;
 		const secondReadDeferred = new Promise<ReadResult>((resolve) => {
 			resolveSecondRead = resolve;
 		});
 		let readCallCount = 0;
-		const read = vi.fn<DocumentMethods["read"]>(() => {
+		const read = vi.fn<FileMethods["read"]>(() => {
 			readCallCount++;
 			if (readCallCount === 1) {
 				return Promise.resolve({
@@ -2066,14 +2069,14 @@ describe("FilesView", () => {
 	});
 
 	it("a save started while a watcher refresh read is in flight completes without conflict", async () => {
-		type ReadResult = Awaited<ReturnType<DocumentMethods["read"]>>;
-		type WriteResult = Awaited<ReturnType<DocumentMethods["write"]>>;
+		type ReadResult = Awaited<ReturnType<FileMethods["read"]>>;
+		type WriteResult = Awaited<ReturnType<FileMethods["write"]>>;
 		let resolveRefreshRead!: (result: ReadResult) => void;
 		const refreshReadDeferred = new Promise<ReadResult>((resolve) => {
 			resolveRefreshRead = resolve;
 		});
 		let readCallCount = 0;
-		const read = vi.fn<DocumentMethods["read"]>(() => {
+		const read = vi.fn<FileMethods["read"]>(() => {
 			readCallCount++;
 			if (readCallCount === 1) {
 				return Promise.resolve({
@@ -2091,7 +2094,7 @@ describe("FilesView", () => {
 		const writeDeferred = new Promise<WriteResult>((resolve) => {
 			resolveWrite = resolve;
 		});
-		const write = vi.fn<DocumentMethods["write"]>(async () => writeDeferred);
+		const write = vi.fn<FileMethods["write"]>(async () => writeDeferred);
 
 		const view = await renderView({ ...handlers(), read, write }, filePane("src/index.ts"));
 		await vi.waitFor(() => expect(diffsContentEditable()?.textContent).toContain("a = 1"));
@@ -2126,7 +2129,7 @@ describe("FilesView", () => {
 	});
 
 	it("gitStatus refetches on explorer remount within staleTime without a window focus event", async () => {
-		const gitStatus = vi.fn<DocumentMethods["gitStatus"]>(async () => null);
+		const gitStatus = vi.fn<FileMethods["gitStatus"]>(async () => null);
 		const view = await renderView({ ...handlers(), gitStatus });
 		await vi.waitFor(() => expect(gitStatus).toHaveBeenCalledOnce());
 		await gitStatus.mock.results[0]?.value;
@@ -2141,7 +2144,7 @@ describe("FilesView", () => {
 
 	it("can cancel a conflict or reload the disk version", async () => {
 		const read = vi
-			.fn<DocumentMethods["read"]>()
+			.fn<FileMethods["read"]>()
 			.mockResolvedValueOnce({
 				kind: "text",
 				contents: "first",
@@ -2156,7 +2159,7 @@ describe("FilesView", () => {
 				truncated: false,
 				revision: "c".repeat(64),
 			});
-		const write = vi.fn<DocumentMethods["write"]>(async () => ({
+		const write = vi.fn<FileMethods["write"]>(async () => ({
 			status: "conflict",
 			diskRevision: "c".repeat(64),
 		}));
@@ -2175,14 +2178,14 @@ describe("FilesView", () => {
 	});
 
 	it("keeps a diagram file in source mode when reloading after a conflict", async () => {
-		const read = vi.fn<DocumentMethods["read"]>(async () => ({
+		const read = vi.fn<FileMethods["read"]>(async () => ({
 			kind: "text",
 			contents: "flowchart TD\n  Input --> Output",
 			byteLength: 30,
 			truncated: false,
 			revision: "a".repeat(64),
 		}));
-		const write = vi.fn<DocumentMethods["write"]>(async () => ({
+		const write = vi.fn<FileMethods["write"]>(async () => ({
 			status: "conflict",
 			diskRevision: "c".repeat(64),
 		}));

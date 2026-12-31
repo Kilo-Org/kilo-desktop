@@ -2,7 +2,7 @@ import type { AnyDomainObject, DomainObjectHandle, PluginSdk } from "@kilo-deskt
 import {
 	WorkSessions,
 	WorkSessionsView,
-	WorkSessionsWindow,
+	WorkSessionNavigation,
 	Workspaces,
 	type WorkSession,
 	type WorkSessionFacetSource,
@@ -110,7 +110,7 @@ export function createPullRequestFacet(
 export function reportShownDirectories(sdk: PluginSdk, windowId: string): void {
 	const sources: Partial<
 		Sources & {
-			window: Watched<typeof WorkSessionsWindow>;
+			window: Watched<typeof WorkSessionNavigation>;
 			repositories: Watched<typeof Repositories>;
 		}
 	> = {};
@@ -160,7 +160,7 @@ export function reportShownDirectories(sdk: PluginSdk, windowId: string): void {
 			...(workSession ? { workSessionId: workSession.id } : {}),
 		});
 	};
-	sources.window = watch(sdk, WorkSessionsWindow, report);
+	sources.window = watch(sdk, WorkSessionNavigation, report);
 	sources.workSessions = watch(sdk, WorkSessions, report);
 	sources.workspaces = watch(sdk, Workspaces, report);
 	sources.repositories = watch(sdk, Repositories, report);

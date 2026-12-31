@@ -36,9 +36,9 @@ const viewsPlugin = {
 	web: definePlugin({
 		register(sdk: PluginSdk) {
 			sdk.extensions.implement(WorkSessionsView, "timeline", {
-				component: ({ focus, openWorkSession, detached }: WorkSessionsViewProps) => (
+				component: ({ workspaceFocus, openWorkSession, detached }: WorkSessionsViewProps) => (
 					<div data-qa-id="timeline">
-						<span data-qa-id="timeline-focus">{focus ?? "all"}</span>
+						<span data-qa-id="timeline-focus">{workspaceFocus ?? "all"}</span>
 						<span data-qa-id="timeline-detached">{detached ? "detached" : "in place"}</span>
 						<button type="button" onClick={() => openWorkSession("a")}>
 							Open a

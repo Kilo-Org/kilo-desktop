@@ -1,3 +1,4 @@
+import { isWithinCustomModelLimitRange } from "../../contracts";
 import {
 	isRecord,
 	requestServer,
@@ -39,9 +40,7 @@ function serverRoot(base: string): string {
 function contextOf(props: Record<string, unknown> | undefined | null): number | undefined {
 	const settings = props?.default_generation_settings;
 	const context = isRecord(settings) ? settings.n_ctx : undefined;
-	return typeof context === "number" && Number.isInteger(context) && context > 0
-		? context
-		: undefined;
+	return isWithinCustomModelLimitRange(context, "contextWindow") ? context : undefined;
 }
 
 /**

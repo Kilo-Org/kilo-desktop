@@ -24,8 +24,8 @@ export interface GitMainOptions extends RepositoryOptions {
  * own contracts and the plugins below it: the repository (one git service
  * behind the `kilo.work-sessions/vcs` contribution and the `kilo-git` patch
  * protocol), the repositories people work in and what git can do in them
- * (`kilo.git/repositories`), cloning a repository into a new workspace
- * (`kilo.git/clone` and `kilo.git/github-repositories`), the pull request of
+ * (`kilo.git/repositories`, including cloning one into a new workspace), the
+ * GitHub repositories to clone (`kilo.git/github-repositories`), the pull request of
  * each work session's directory and the session cleanup rules built on
  * it, the branch namer that renames a new copy's
  * branch once its chat's task is clear, and the Changes pane
@@ -43,12 +43,12 @@ export function createGitMainEntry(options: GitMainOptions = {}): PluginEntry {
 				createClient: () => client,
 				repositories: () => repositories,
 			});
+			const { clone } = activateClone(sdk, { client });
 			const repositories = activateRepositories(sdk, {
 				source: repository.repositorySource,
-				actions: repository.repositoryActions,
+				actions: { ...repository.repositoryActions, clone },
 				...(options.now ? { now: options.now } : {}),
 			});
-			activateClone(sdk, { client });
 			activatePullRequests(sdk, {
 				source: options.pullRequestSource ?? repository.pullRequestSource,
 				...(options.now ? { now: options.now } : {}),

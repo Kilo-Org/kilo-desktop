@@ -9,6 +9,7 @@ import {
 import { activateKeybindings } from "./keybindings";
 import { activateLayoutPresets, type LayoutPresetsOptions } from "./layout-presets";
 import { activatePanes, type PanesOptions } from "./panes";
+import { activateReadingPreferences } from "./reading-preferences";
 import { activateSaved, type SavedOptions } from "./saved";
 import {
 	activateSessionCleanup,
@@ -48,6 +49,7 @@ export function createWorkSessionsMainEntry(options: WorkSessionsMainOptions): P
 			activateWorkspaces(sdk, options.workspaces?.(sdk));
 			fileWatcher = activateFileWatcher(sdk, options.fileWatcher(sdk));
 			await activateLayoutPresets(sdk, options.layoutPresets?.(sdk));
+			activateReadingPreferences(sdk);
 			activateWorkSessions(sdk, options.workSessions?.(sdk));
 			activatePanes(sdk, options.panes?.(sdk));
 			activateSaved(sdk, options.saved?.(sdk));

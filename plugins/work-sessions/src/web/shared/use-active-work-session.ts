@@ -2,20 +2,20 @@ import { useDomainObjectState } from "@kilo-desktop/kernel/web";
 
 import {
 	WorkSessions,
-	WorkSessionsWindow,
+	WorkSessionNavigation,
 	Workspaces,
 	type WorkSession,
 	type WorkSessionsState,
-	type WorkSessionsWindowState,
+	type WorkSessionNavigationState,
 	type Workspace,
 	type WorkspacesState,
 } from "../../contracts";
 
-const selectActiveId = (state: WorkSessionsWindowState) => state.activeWorkSessionId;
+const selectActiveId = (state: WorkSessionNavigationState) => state.activeWorkSessionId;
 
 /** The work session open in this window, or null on the New Session page. */
 export function useActiveWorkSession(): WorkSession | null {
-	const activeId = useDomainObjectState(WorkSessionsWindow, selectActiveId) ?? null;
+	const activeId = useDomainObjectState(WorkSessionNavigation, selectActiveId) ?? null;
 	return useWorkSession(activeId);
 }
 

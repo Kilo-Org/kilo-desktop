@@ -27,7 +27,7 @@ import { FILES_PLUGIN_ID, OpenFiles, type OpenFile } from "../contracts";
  * - entries go with their window (closed, or reset when it loads again,
  *   since a reloaded window has no documents) and with their pane (closed).
  *
- * Renames are announced through it (`moved`) rather than by `documents`
+ * Renames are announced through it (`moved`) rather than by `files`
  * because they belong to a work session's panes; the event is emitted
  * before `announceMove` returns, so every window hears it before the panes
  * the renaming window updates next.
@@ -37,8 +37,8 @@ export function provideOpenFiles(sdk: PluginSdk): void {
 		const keyOf = (entry: { workSessionId: string; paneId: string }) =>
 			`${entry.workSessionId}\u0000${entry.paneId}`;
 		const keep = (predicate: (entry: OpenFile) => boolean) => {
-			const documents = ctx.state.documents.filter(predicate);
-			if (documents.length !== ctx.state.documents.length) ctx.setState({ documents });
+			const files = ctx.state.files.filter(predicate);
+			if (files.length !== ctx.state.files.length) ctx.setState({ files });
 		};
 
 		const pruneClosedPanes = () => {
@@ -53,14 +53,14 @@ export function provideOpenFiles(sdk: PluginSdk): void {
 		};
 
 		return {
-			initialState: { documents: [] },
+			initialState: { files: [] },
 			methods: {
 				report: (input, caller) => {
 					const windowId = reportingWindow(caller);
 					const key = keyOf(input);
 					ctx.setState({
-						documents: [
-							...ctx.state.documents.filter((entry) => keyOf(entry) !== key),
+						files: [
+							...ctx.state.files.filter((entry) => keyOf(entry) !== key),
 							{ ...input, windowId },
 						],
 					});
@@ -109,7 +109,7 @@ export function provideOpenFiles(sdk: PluginSdk): void {
 
 function reportingWindow(caller: DomainObjectCaller): string {
 	if (caller.pluginId !== FILES_PLUGIN_ID || caller.process !== "renderer" || !caller.windowId) {
-		throw new KernelError("PERMISSION_DENIED", "Only kilo.files' windows report their documents.");
+		throw new KernelError("PERMISSION_DENIED", "Only kilo.files' windows report their files.");
 	}
 	return caller.windowId;
 }

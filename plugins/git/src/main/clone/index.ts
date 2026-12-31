@@ -1,7 +1,8 @@
 import { environmentReady, mainHost, type PluginSdk } from "@kilo-desktop/kernel";
 import { Workspaces } from "@kilo-desktop/plugin-work-sessions/contracts";
 
-import { Clone, GithubRepositories } from "../../contracts";
+import { GithubRepositories } from "../../contracts";
+import type { RepositoryActions } from "../repositories";
 import { afterEnvironment, type GitClientSlice } from "../shared/git-client";
 import { cloneWorkspace } from "./clone-workspace";
 import { cloneGitUrl } from "./git-url-clone";
@@ -13,14 +14,17 @@ export interface CloneAreaDeps {
 }
 
 /**
- * The clone area: `kilo.git/clone` (cloning a repository into a new
- * workspace) and `kilo.git/github-repositories` (the GitHub CLI user's
- * repositories, persisted under kv namespace `github-repositories` and
- * announced as `refreshed` after a background refresh). A GitHub source
+ * The clone area: what `kilo.git/repositories` runs to clone a repository
+ * into a new workspace, and `kilo.git/github-repositories` (the GitHub CLI
+ * user's repositories, persisted under kv namespace `github-repositories`
+ * and announced as `refreshed` after a background refresh). A GitHub source
  * clones with `gh`, a URL with git; kilo.work-sessions' workspaces are looked
  * up per call. Activation spawns nothing.
  */
-export function activateClone(sdk: PluginSdk, deps: CloneAreaDeps): void {
+export function activateClone(
+	sdk: PluginSdk,
+	deps: CloneAreaDeps,
+): Pick<RepositoryActions, "clone"> {
 	const ready = () => environmentReady(sdk);
 	const client = afterEnvironment(deps.client, ready);
 	const store = mainHost(sdk).storage.kv<PersistedRepositoryListing>({
@@ -39,17 +43,14 @@ export function activateClone(sdk: PluginSdk, deps: CloneAreaDeps): void {
 			resolve: ({ repository }) => github.resolve(repository),
 		},
 	}));
-	sdk.domainObjects.provide(Clone, (ctx) => ({
-		initialState: {},
-		methods: {
-			cloneWorkspace: (input) =>
-				cloneWorkspace(input, {
-					workspaces: ctx.domainObjects.get(Workspaces)?.methods ?? null,
-					clone: (source, destination) =>
-						source.kind === "github"
-							? github.clone({ repository: source.repository, destination })
-							: cloneGitUrl(client, { url: source.url, destination }),
-				}),
-		},
-	}));
+	return {
+		clone: (input) =>
+			cloneWorkspace(input, {
+				workspaces: sdk.domainObjects.get(Workspaces)?.methods ?? null,
+				clone: (source, destination) =>
+					source.kind === "github"
+						? github.clone({ repository: source.repository, destination })
+						: cloneGitUrl(client, { url: source.url, destination }),
+			}),
+	};
 }

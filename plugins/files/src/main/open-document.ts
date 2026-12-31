@@ -21,7 +21,7 @@ export interface OpenDocumentDependencies {
 
 const reason = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause));
 
-/** `documents.open`: checks the path is a file of the work session, then shows it there. */
+/** `files.open`: checks the path is a file of the work session, then shows it there. */
 export async function openDocument(
 	{ domainObjects, existingPaths }: OpenDocumentDependencies,
 	{ workSessionId, path, line, column }: z.output<typeof openFileInputSchema>,

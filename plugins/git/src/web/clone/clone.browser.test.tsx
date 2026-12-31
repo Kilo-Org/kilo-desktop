@@ -116,13 +116,13 @@ async function renderSource(
 	options: {
 		githubStatus?: GitHostOptions["githubStatus"];
 		github?: GithubRepositoriesFake;
-		cloneWorkspace?: () => unknown;
+		clone?: () => unknown;
 		desktop?: boolean;
 	} = {},
 ) {
 	const host: GitHost = await bootGitHost({
 		desktop: options.desktop ?? true,
-		cloneWorkspace: options.cloneWorkspace ?? (() => CLONED),
+		clone: options.clone ?? (() => CLONED),
 		...(options.githubStatus ? { githubStatus: options.githubStatus } : {}),
 		...(options.github ? { githubRepositories: options.github } : {}),
 	});
@@ -149,7 +149,7 @@ describe("Git URL source", () => {
 		await create.click();
 
 		await vi.waitFor(() => expect(onCreated).toHaveBeenCalledWith(CLONED));
-		expect(host.calls("cloneWorkspace")).toEqual([
+		expect(host.calls("clone")).toEqual([
 			{
 				name: "app",
 				color: "#34D399",
@@ -196,7 +196,7 @@ describe("GitHub repository source", () => {
 		await page.getByRole("button", { name: "Create workspace" }).click();
 
 		await vi.waitFor(() => expect(onCreated).toHaveBeenCalledWith(CLONED));
-		expect(host.calls("cloneWorkspace")).toEqual([
+		expect(host.calls("clone")).toEqual([
 			expect.objectContaining({ name: "api", source: { kind: "github", repository: "acme/api" } }),
 		]);
 	});

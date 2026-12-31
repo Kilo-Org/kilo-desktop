@@ -31,8 +31,8 @@ afterEach(() => {
 });
 
 /**
- * A stand-in `model-catalog` contribution titled "Anaconda", as `model-server`
- * reports it: signing in through `signInToCatalog` changes its access.
+ * A stand-in `model-catalog` contribution titled "Anaconda", as `model-catalogs`
+ * reports it: signing in through `signIn` changes its access.
  */
 function anacondaCatalog() {
 	let host: LocalInferenceHost | undefined;
@@ -40,7 +40,7 @@ function anacondaCatalog() {
 	const signIn = vi.fn(async () => {
 		signedInAs = "u1";
 		const catalog = signedIn("u1");
-		host!.modelServer.update((state) => ({
+		host!.modelCatalogs.update((state) => ({
 			...state,
 			catalogs: [catalog],
 		}));
@@ -70,7 +70,7 @@ async function openCatalog(anaconda: ReturnType<typeof anacondaCatalog>) {
 	const host = await bootLocalInferenceHost({
 		handlers: {
 			listCatalog,
-			signInToCatalog: anaconda.signIn,
+			signIn: anaconda.signIn,
 			status: async () => ({ status: "ready", loadedModelIds: [] }),
 			usage: async () => usageSnapshot,
 			hardwareProfile: async () => ({
@@ -171,10 +171,10 @@ describe("the model catalog and its model-catalog contribution", () => {
 				listCatalog: async () => {
 					throw new KernelError("BUSINESS", "Sign in first.");
 				},
-				signInToCatalog: async () => {
+				signIn: async () => {
 					throw new Error("The browser could not be opened.");
 				},
-				cancelCatalogSignIn: async () => {
+				cancelSignIn: async () => {
 					throw new Error("ignored");
 				},
 				hardwareProfile: async () => ({

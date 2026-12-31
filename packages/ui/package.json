@@ -27,7 +27,7 @@
 	"dependencies": {
 		"@assistant-ui/react": "0.15.35",
 		"@assistant-ui/react-markdown": "^0.14.25",
-		"@base-ui/react": "^1.9.0",
+		"@base-ui/react": "^1.10.0",
 		"@lobehub/icons": "^6.21.0",
 		"@lottiefiles/dotlottie-react": "0.22.6",
 		"@lottiefiles/dotlottie-web": "0.86.0",

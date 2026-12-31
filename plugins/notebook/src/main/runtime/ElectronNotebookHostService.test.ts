@@ -92,7 +92,7 @@ function relay(
 		onFrame: vi.fn(() => () => undefined),
 		onClose: vi.fn(() => () => undefined),
 		close: vi.fn(async () => undefined),
-	};
+	} as unknown as RelaySession;
 }
 
 function port() {

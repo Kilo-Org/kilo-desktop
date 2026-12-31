@@ -69,6 +69,7 @@ import {
 	notebookConnectionArgsSchema,
 	Notebooks,
 	RUNTIMED_DAEMON_KEY,
+	type NotebookEnvHandoverState,
 	type NotebookOpenFileResult,
 	type NotebookSaveResult,
 	type NotebookStatus,
@@ -260,6 +261,21 @@ export function createNotebookMainEntry(options: NotebookMainOptions): PluginEnt
 			const host = mainHost(sdk);
 			const settings = new NotebookSettingsStore(host.storage);
 			const notebookState = new NotebookStateStore(host.storage);
+			const handoverStore = host.storage.kv<{
+				notebooks: Record<string, NotebookEnvHandoverState>;
+				directories: Record<string, NotebookEnvHandoverState>;
+			}>({
+				namespace: "conda-handover",
+				defaults: { notebooks: {}, directories: {} },
+			});
+			try {
+				handoverStore.set({ notebooks: {}, directories: {} });
+			} catch {
+				// Best effort — diagnosis still works without the snapshot file.
+			}
+			const handoverStatePath = host.storage.dir
+				? path.join(host.storage.dir, "conda-handover.json")
+				: undefined;
 			const explicitSocket =
 				options.socketPath ?? (process.env["RUNTIMED_SOCKET_PATH"]?.trim() || undefined);
 			const runtimeChannel = options.runtimeChannel ?? NTERACT_RELEASE.channel;
@@ -421,6 +437,15 @@ export function createNotebookMainEntry(options: NotebookMainOptions): PluginEnt
 							const { [notebookId]: _removed, ...rest } = state.envHandover;
 							return { ...state, envHandover: rest };
 						});
+						try {
+							const current = handoverStore.snapshot();
+							if (notebookId in current.notebooks) {
+								const { [notebookId]: _removed, ...rest } = current.notebooks;
+								handoverStore.set({ ...current, notebooks: rest });
+							}
+						} catch {
+							// Best effort.
+						}
 						void telemetry.setNotebookActive(notebookId, false).catch(reportTelemetryError);
 					},
 					onEnvironmentSetupRequested: (request) => coordinator.handleHostSetupRequest(request),
@@ -439,11 +464,23 @@ export function createNotebookMainEntry(options: NotebookMainOptions): PluginEnt
 				workspaceConda: () => notebooksCtx!.domainObjects.get(WorkspaceConda),
 				...(options.homeDirectory ? { homeDirectory: options.homeDirectory } : {}),
 				getState: (notebookId) => notebooks.state.envHandover[notebookId],
-				onStateChange: (notebookId, next) =>
+				onStateChange: (notebookId, next) => {
 					notebooks.update((state) => ({
 						...state,
 						envHandover: { ...state.envHandover, [notebookId]: next },
-					})),
+					}));
+					try {
+						const current = handoverStore.snapshot();
+						handoverStore.set({
+							notebooks: { ...current.notebooks, [notebookId]: next },
+							directories: next.workingDirectory
+								? { ...current.directories, [next.workingDirectory]: next }
+								: current.directories,
+						});
+					} catch {
+						// Best effort.
+					}
+				},
 				triggerKernelStart: (notebookId) => hostService?.triggerKernelStart?.(notebookId) ?? false,
 			});
 			const release = async () => {
@@ -532,7 +569,11 @@ export function createNotebookMainEntry(options: NotebookMainOptions): PluginEnt
 				ServerEnv,
 				NOTEBOOK_SERVER_ENV_CONTRIBUTION,
 				notebookServerEnv(
-					{ runtimedNodePath: options.resolveRuntimedNodeEntry?.(), socketPath },
+					{
+						runtimedNodePath: options.resolveRuntimedNodeEntry?.(),
+						socketPath,
+						handoverStatePath,
+					},
 					sdk.logger,
 				),
 			);

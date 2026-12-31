@@ -28,7 +28,7 @@ import {
 	Notebooks,
 	RUNTIMED_DAEMON_KEY,
 } from "../contracts/index.js";
-import { findRuntimedArtifact } from "../packaging/artifacts.js";
+import { findRuntimedArtifact, NTERACT_RELEASE } from "../packaging/artifacts.js";
 import { NOTEBOOK_ID } from "../test/fake-host-service.js";
 import { notebookPane, SESSION_ID } from "../test/sessions-host.js";
 import type { NotebookMainOptions } from "./entry.js";
@@ -66,16 +66,16 @@ const ownMessages = (messages: unknown[][]) =>
 	messages.filter(([message]) => !String(message).startsWith("[kilo.notebook] Contribution"));
 
 describe("kilo.notebook in main", () => {
-	it("uses the stable singleton for the pinned notebook release", async () => {
+	it("uses the pinned release channel singleton by default", async () => {
 		vi.stubEnv("RUNTIMED_SOCKET_PATH", "");
 		const host = await boot({ useDefaultSocket: true });
 		await host.notebooks.methods.status(undefined);
 		expect(host.services.options()).toMatchObject({
-			runtimeChannel: "stable",
+			runtimeChannel: NTERACT_RELEASE.channel,
 		});
 		const source = serverEnvOf(host)!;
 		expect(source.read()["RUNTIMED_SOCKET_PATH"]).toBe(
-			resolveDaemonSocketPath({ channel: "stable" }),
+			resolveDaemonSocketPath({ channel: NTERACT_RELEASE.channel }),
 		);
 	});
 
@@ -358,6 +358,7 @@ describe("kilo.notebook in main", () => {
 				.find((contribution) => contribution.pluginId === "kilo.notebook")?.metadata,
 		).toMatchObject({ type: "kilo-plugin" });
 		expect(serverEnvOf(host)?.read()).toEqual({
+			KILO_NOTEBOOK_HANDOVER_STATE_PATH: path.join(host.storage.dir, "conda-handover.json"),
 			NTERACT_RUNTIMED_NODE_PATH: RUNTIMED_NODE_ENTRY,
 			RUNTIMED_SOCKET_PATH: SOCKET_PATH,
 		});
@@ -938,6 +939,24 @@ describe("kilo.notebook in main", () => {
 			});
 			expect(errored.status).toBe("error");
 			expect(errored.error).toContain("POLICY_BLOCKED:");
+			expect(serverEnvOf(host)?.read()["KILO_NOTEBOOK_HANDOVER_STATE_PATH"]).toBe(
+				path.join(host.storage.dir, "conda-handover.json"),
+			);
+			expect(
+				host.storage
+					.kv<{ notebooks: Record<string, unknown>; directories: Record<string, unknown> }>({
+						namespace: "conda-handover",
+						defaults: { notebooks: {}, directories: {} },
+					})
+					.snapshot(),
+			).toMatchObject({
+				notebooks: {
+					[NOTEBOOK_ID]: { status: "error", envName: "proj-env" },
+				},
+				directories: {
+					[workspace]: { status: "error", envName: "proj-env" },
+				},
+			});
 
 			failPolicy = false;
 			const built = await host.notebooks.methods.setupEnvironment({

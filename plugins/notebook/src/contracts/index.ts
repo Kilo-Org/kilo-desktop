@@ -49,6 +49,7 @@ export const NOTEBOOK_CONDA_CHAT_CONFIG = "notebook-conda";
 export const NOTEBOOK_SERVER_ENV = {
 	runtimedNodePath: "NTERACT_RUNTIMED_NODE_PATH",
 	socketPath: "RUNTIMED_SOCKET_PATH",
+	handoverStatePath: "KILO_NOTEBOOK_HANDOVER_STATE_PATH",
 } as const;
 
 /**

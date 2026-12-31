@@ -2687,4 +2687,103 @@ describe("SidecarCondaBackend", () => {
 			backend.dispose();
 		});
 	});
+
+	describe("progress reporting", () => {
+		it("derives human-readable conda setup steps from bridge stderr when JSON-RPC progress is absent", async () => {
+			const messages: string[] = [];
+			mockConnection.sendRequest.mockImplementation(async (method: string) => {
+				if (isHealthCheck(method)) return {};
+				if (method === "conda.create_from_file") {
+					mockProcess.stderr.push(
+						[
+							"INFO:conda.core.subdir_data:Fetching repodata from https://repo.anaconda.cloud/repo/main/osx-arm64",
+							"INFO:conda.core.subdir_data:Fetching repodata from https://repo.anaconda.cloud/repo/main/noarch",
+							"INFO:conda.resolve:Solving environment for /Users/test/.conda/envs/nb",
+							"INFO:conda.core.package_cache_data:Downloading and Extracting Packages",
+							"INFO:conda.core.link:===> UNLINKING PACKAGE: defaults::pillow-8.4.0-py310_0 <===",
+							"INFO:conda.core.link:===> LINKING PACKAGE: defaults::numpy-base-2.5.5-py314hb4b2851_0 <===",
+							"  prefix=/Users/test/.conda/envs/nb",
+							"  source=/Users/test/.conda/pkgs/numpy-base-2.5.5-py314hb4b2851_0",
+							"INFO:conda.core.link:===> LINKING PACKAGE: defaults::ipykernel-7.3.0-py314hca03da5_0 <===",
+						].join("\n") + "\n",
+					);
+					await new Promise<void>((resolve) => setImmediate(resolve));
+					return {
+						prefix: "/Users/test/.conda/envs/nb",
+						success: true,
+						dry_run: false,
+						message: "ok",
+					};
+				}
+				return {};
+			});
+
+			const backend = createBackend();
+			await backend.createFromFile(
+				{ file: "/Users/test/environment.yml", name: "nb" },
+				{ onProgress: (msg) => messages.push(msg) },
+			);
+
+			expect(messages).toEqual([
+				"Solving environment…",
+				"Fetching channel metadata…",
+				"Solving environment…",
+				"Downloading and extracting packages…",
+				"Removing pillow…",
+				"Installing numpy-base…",
+				"Installing ipykernel…",
+			]);
+			backend.dispose();
+		});
+
+		it("yields to structured conda.transactionProgress notifications once the bridge emits them", async () => {
+			const notificationHandlers = new Map<string, (payload: unknown) => void>();
+			Object.assign(mockConnection, {
+				onNotification: vi.fn((method: string, cb: (payload: unknown) => void) => {
+					notificationHandlers.set(method, cb);
+				}),
+			});
+			const messages: string[] = [];
+			mockConnection.sendRequest.mockImplementation(
+				async (method: string, params?: Record<string, unknown>) => {
+					if (isHealthCheck(method)) return {};
+					if (method === "conda.create") {
+						const token = params?.progress_token as string;
+						notificationHandlers.get("conda.transactionProgress")?.({
+							progress_token: token,
+							message: "Solving environment (structured)…",
+						});
+						mockProcess.stderr.push(
+							"INFO:conda.core.link:===> LINKING PACKAGE: defaults::ipykernel-7.3.0-py314hca03da5_0 <===\n",
+						);
+						await new Promise<void>((resolve) => setImmediate(resolve));
+						notificationHandlers.get("conda.transactionProgress")?.({
+							progress_token: token,
+							message: "Applying transaction (structured)…",
+						});
+						return {
+							prefix: "/Users/test/.conda/envs/nb",
+							success: true,
+							dry_run: false,
+							message: "ok",
+						};
+					}
+					return {};
+				},
+			);
+
+			const backend = createBackend();
+			await backend.create(
+				{ name: "nb", packages: ["ipykernel"] },
+				{ onProgress: (msg) => messages.push(msg) },
+			);
+
+			expect(messages).toEqual([
+				"Solving environment…",
+				"Solving environment (structured)…",
+				"Applying transaction (structured)…",
+			]);
+			backend.dispose();
+		});
+	});
 });

@@ -25,6 +25,7 @@ import {
 	notebookIdOf,
 	notebookOpenState,
 	Notebooks,
+	type NotebookEnvHandoverState,
 	type NotebookEnvSetupAction,
 } from "../contracts/index.js";
 import { useCloseGuard } from "./close-guards.js";
@@ -154,8 +155,12 @@ function NotebookPaneContent({
 	const viewRef = useRef<HTMLDivElement>(null);
 	const frameRef = useRef<HTMLIFrameElement>(null);
 	const autoStartedRef = useRef<string | null>(null);
+	const [inspectSettledKey, setInspectSettledKey] = useState<string | null>(null);
+	const [autoSetupFinishedKey, setAutoSetupFinishedKey] = useState<string | null>(null);
 	const frameSrc = notebookId ? nteractSrc(notebookId) : undefined;
 	const desktopFrame = frameSrc?.startsWith(DESKTOP_SCHEME_PREFIX) ?? false;
+	const inspectKey =
+		desktopFrame && notebookId && directory && notebooks ? `${notebookId}\u0000${directory}` : null;
 	const [retryVersion, setRetryVersion] = useState(0);
 	// Each check is tagged with the attempt and handle it ran for; until a result
 	// for the current pair lands, the runtime reads as "checking".
@@ -207,9 +212,17 @@ function NotebookPaneContent({
 	useEffect(() => {
 		if (!desktopFrame || !notebookId || !directory || !notebooks) return;
 		if (runtime.status !== "available") return;
+		const currentKey = `${notebookId}\u0000${directory}`;
+		let cancelled = false;
 		void notebooks.methods
 			.inspectEnvironment({ notebookId, workingDirectory: directory })
-			.catch(() => undefined);
+			.catch(() => undefined)
+			.finally(() => {
+				if (!cancelled) setInspectSettledKey(currentKey);
+			});
+		return () => {
+			cancelled = true;
+		};
 	}, [desktopFrame, directory, notebookId, notebooks, runtime.status]);
 
 	useEffect(() => {
@@ -230,7 +243,10 @@ function NotebookPaneContent({
 					? { channels: handover.channels }
 					: {}),
 			})
-			.catch(() => undefined);
+			.catch(() => undefined)
+			.finally(() => {
+				setAutoSetupFinishedKey(key);
+			});
 	}, [desktopFrame, directory, handover, notebookId, notebooks, pane]);
 
 	useEffect(() => {
@@ -336,6 +352,17 @@ function NotebookPaneContent({
 		return () => window.removeEventListener("message", onMessage);
 	}, [mode, frameSrc]);
 
+	const pendingAutoSetupKey =
+		inspectKey && !notebookFileOf(pane) && handover && handover.status in AUTO_SETUP_ACTION
+			? `${inspectKey}\u0000${AUTO_SETUP_ACTION[handover.status as keyof typeof AUTO_SETUP_ACTION]}`
+			: null;
+	const maskFrameForEnvSetup =
+		inspectKey !== null &&
+		(inspectSettledKey !== inspectKey ||
+			handover?.status === "checking" ||
+			handover?.status === "running" ||
+			(pendingAutoSetupKey !== null && autoSetupFinishedKey !== pendingAutoSetupKey));
+
 	return (
 		<div ref={viewRef} className="bg-pane flex min-h-0 flex-1 flex-col" data-qa-id="notebook-view">
 			{openState === "error" ? (
@@ -430,23 +457,58 @@ function NotebookPaneContent({
 							}}
 						/>
 					) : null}
-					{/* Deliberately no `sandbox` attribute. The trusted nteract application is
-					isolated from the app renderer by its dedicated protocol origin and CSP.
-					Untrusted notebook output is separately confined in output-frame.html.
-					Sandboxing this application frame while granting both scripts and its own
-					origin would add no boundary and would interfere with browser capabilities
-					the notebook shell legitimately uses. */}
-					{/* react-doctor-disable-next-line react-doctor/iframe-missing-sandbox */}
-					<iframe
-						ref={frameRef}
-						src={frameSrc}
-						title="nteract notebook"
-						className="min-h-0 flex-1 border-0"
-						allow="clipboard-read; clipboard-write; fullscreen"
-						data-qa-id="notebook-frame"
-					/>
+					<div className="relative flex min-h-0 flex-1 flex-col">
+						{maskFrameForEnvSetup ? <NotebookEnvSetupMask handover={handover} /> : null}
+						{/* Deliberately no `sandbox` attribute. The trusted nteract application is
+						isolated from the app renderer by its dedicated protocol origin and CSP.
+						Untrusted notebook output is separately confined in output-frame.html.
+						Sandboxing this application frame while granting both scripts and its own
+						origin would add no boundary and would interfere with browser capabilities
+						the notebook shell legitimately uses. */}
+						{/* react-doctor-disable-next-line react-doctor/iframe-missing-sandbox */}
+						<iframe
+							ref={frameRef}
+							src={frameSrc}
+							title="nteract notebook"
+							className={
+								maskFrameForEnvSetup
+									? "pointer-events-none invisible min-h-0 flex-1 border-0"
+									: "min-h-0 flex-1 border-0"
+							}
+							allow="clipboard-read; clipboard-write; fullscreen"
+							data-qa-id="notebook-frame"
+						/>
+					</div>
 				</>
 			)}
+		</div>
+	);
+}
+
+function NotebookEnvSetupMask({
+	handover,
+}: {
+	readonly handover: NotebookEnvHandoverState | undefined;
+}) {
+	const step =
+		handover?.status === "running"
+			? (handover.progressMessage ?? "Preparing conda environment…")
+			: "Checking workspace environment…";
+	const description = handover?.envName ? `Environment: ${handover.envName}` : null;
+	return (
+		<div
+			className="bg-pane absolute inset-0 z-10 flex items-center justify-center"
+			data-qa-id="notebook-env-setup-mask"
+		>
+			<Empty>
+				<EmptyHeader>
+					<EmptyMedia variant="icon">
+						<Spinner aria-hidden="true" />
+					</EmptyMedia>
+					<EmptyTitle>{step}</EmptyTitle>
+					{description ? <EmptyDescription>{description}</EmptyDescription> : null}
+				</EmptyHeader>
+			</Empty>
 		</div>
 	);
 }

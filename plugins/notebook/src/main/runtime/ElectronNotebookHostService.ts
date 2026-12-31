@@ -750,11 +750,11 @@ export class ElectronNotebookHostService {
 					return {};
 				case "settings.rotateInstallId":
 					return randomUUID();
+				case "conda.requestEnvironmentSetup": {
+					const accepted = await this.#handleEnvironmentSetupRequest(session, params);
+					return { accepted };
+				}
 				default: {
-					if ((method as string) === "conda.requestEnvironmentSetup") {
-						const accepted = await this.#handleEnvironmentSetupRequest(session, params);
-						return { accepted };
-					}
 					const unsupported: never = method;
 					throw new Error(`Unsupported Electron notebook host method: ${String(unsupported)}`);
 				}

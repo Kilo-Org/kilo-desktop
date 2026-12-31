@@ -724,6 +724,119 @@ describe("nteract Kilo plugin", () => {
 				kernel_error: { reason: "conda_env_build_failed", details: CONDA_ERROR },
 			});
 		});
+
+		it("surfaces Kilo Desktop POLICY_BLOCKED handover details instead of generic CondaEnvYmlMissing", async () => {
+			const dir = await mkdtemp(path.join(os.tmpdir(), "notebook-handover-diag-"));
+			const statePath = path.join(dir, "conda-handover.json");
+			await writeFile(
+				statePath,
+				JSON.stringify({
+					notebooks: {
+						[NOTEBOOK_ID]: {
+							status: "error",
+							workingDirectory: "/projects/demo",
+							ymlPath: "/projects/demo/environment.yml",
+							envName: "nb-policy-test-2",
+							error:
+								'POLICY_BLOCKED: pillow 8.4.0 is blocked by your organization\'s policy\n[policy] {"blocked":[{"package":"pillow","version":"8.4.0","channel":"defaults","org":"ob-merced","policy":"organization_policy","policyId":"pol-1","reason":"CVE score of 9.8 is greater than 9 and CVE status is \'active\'"}]}',
+						},
+					},
+					directories: {},
+				}),
+			);
+			vi.stubEnv("KILO_NOTEBOOK_HANDOVER_STATE_PATH", statePath);
+
+			const hooks = await diagnoseHooks({
+				getRuntimeStatus: vi.fn(async () => ({
+					lifecycle: "Error",
+					errorReason: "CondaEnvYmlMissing",
+					errorDetails:
+						"Conda environment 'nb-policy-test-2' for /projects/demo/environment.yml is not built yet.",
+				})),
+				getDependencyStatus: vi.fn(async () => ({ fingerprint: "environment-1" })),
+			});
+
+			const result = await hooks.tool.notebooks_diagnose.execute(
+				{ notebook_id: NOTEBOOK_ID },
+				toolContext(),
+			);
+			vi.unstubAllEnvs();
+
+			expect(result.title).toBe("Notebook error diagnosed");
+			expect(result.metadata).toEqual({ notebook_id: NOTEBOOK_ID, has_error: true });
+			const output = JSON.parse(result.output);
+			expect(output.summary).toContain("Blocked by your organization's policy");
+			expect(output.summary).toContain("pillow 8.4.0");
+			expect(output.summary).toContain("organization_policy");
+			expect(output.summary).toContain("ob-merced");
+			expect(output.conda_handover).toEqual({
+				status: "error",
+				code: "POLICY_BLOCKED",
+				message: "pillow 8.4.0 is blocked by your organization's policy",
+				env_name: "nb-policy-test-2",
+				yml_path: "/projects/demo/environment.yml",
+				policy: {
+					blocked: [
+						{
+							package: "pillow",
+							version: "8.4.0",
+							channel: "defaults",
+							org: "ob-merced",
+							policy: "organization_policy",
+							policyId: "pol-1",
+							reason: "CVE score of 9.8 is greater than 9 and CVE status is 'active'",
+						},
+					],
+				},
+			});
+		});
+
+		it("reports in-progress Kilo Desktop conda setup instead of a false HostCondaSetupRequired error", async () => {
+			const dir = await mkdtemp(path.join(os.tmpdir(), "notebook-handover-running-"));
+			const statePath = path.join(dir, "conda-handover.json");
+			await writeFile(
+				statePath,
+				JSON.stringify({
+					notebooks: {},
+					directories: {
+						"/projects/demo": {
+							status: "running",
+							workingDirectory: "/projects/demo",
+							envName: "nb-policy-test-2",
+							progressMessage: "Installing ipykernel…",
+						},
+					},
+				}),
+			);
+			vi.stubEnv("KILO_NOTEBOOK_HANDOVER_STATE_PATH", statePath);
+
+			const hooks = await diagnoseHooks({
+				getRuntimeStatus: vi.fn(async () => ({
+					lifecycle: "Error",
+					errorReason: "HostCondaSetupRequired",
+					errorDetails: "Conda environment setup is managed by Kilo Desktop.",
+				})),
+				getDependencyStatus: vi.fn(async () => ({ fingerprint: "environment-1" })),
+			});
+
+			const result = await hooks.tool.notebooks_diagnose.execute(
+				{ notebook_id: NOTEBOOK_ID },
+				toolContext(),
+			);
+			vi.unstubAllEnvs();
+
+			expect(result.title).toBe("Notebook diagnosed");
+			expect(result.metadata).toEqual({ notebook_id: NOTEBOOK_ID, has_error: false });
+			const output = JSON.parse(result.output);
+			expect(output.kernel_error).toBeNull();
+			expect(output.summary).toContain("currently setting up the conda environment");
+			expect(output.summary).toContain("Installing ipykernel…");
+			expect(output.conda_handover).toEqual({
+				status: "running",
+				progress_message: "Installing ipykernel…",
+				env_name: "nb-policy-test-2",
+			});
+		});
 	});
 
 	describe("dependency approval", () => {

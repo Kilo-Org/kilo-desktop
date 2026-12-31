@@ -1,4 +1,4 @@
-import { readlink, realpath, stat } from "node:fs/promises";
+import { readFile, readlink, realpath, stat } from "node:fs/promises";
 import { createRequire } from "node:module";
 import path from "node:path";
 
@@ -526,6 +526,153 @@ async function readKernelError(session: Session): Promise<KernelError | undefine
 const APPROVAL_HINT =
 	"The user can click Review in the notebook's banner, or use notebooks_dependencies action approve_trust.";
 
+interface PersistedHandoverEntry {
+	status?: string;
+	workingDirectory?: string;
+	ymlPath?: string;
+	envName?: string;
+	progressMessage?: string;
+	error?: string;
+}
+
+interface CondaHandoverDiagnosis {
+	summaryOverride?: string;
+	suppressHostPlaceholderError?: boolean;
+	report: Record<string, unknown>;
+}
+
+const HOST_HANDOVER_REASONS = new Set([
+	"HostCondaSetupRequired",
+	"CondaHostManaged",
+	"CondaEnvYmlMissing",
+	"host_conda_setup_required",
+	"conda_host_managed",
+	"conda_env_yml_missing",
+]);
+
+const POLICY_TRAILER_MARKER = "\n[policy] ";
+const ERROR_CODE_PREFIX_RE = /^([A-Z][A-Z0-9_]+):\s*([\s\S]*)$/;
+
+function parseHandoverError(raw: string): {
+	code?: string;
+	message: string;
+	policy?: Record<string, unknown>;
+} {
+	const markerIndex = raw.lastIndexOf(POLICY_TRAILER_MARKER);
+	const body = markerIndex >= 0 ? raw.slice(0, markerIndex) : raw;
+	let policy: Record<string, unknown> | undefined;
+	if (markerIndex >= 0) {
+		try {
+			const parsed: unknown = JSON.parse(raw.slice(markerIndex + POLICY_TRAILER_MARKER.length));
+			if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+				policy = parsed as Record<string, unknown>;
+			}
+		} catch {
+			// Ignore malformed trailer.
+		}
+	}
+	const codeMatch = ERROR_CODE_PREFIX_RE.exec(body.trim());
+	if (codeMatch) {
+		return {
+			code: codeMatch[1]!,
+			message: codeMatch[2]!.trim(),
+			...(policy ? { policy } : {}),
+		};
+	}
+	return { message: body.trim(), ...(policy ? { policy } : {}) };
+}
+
+function summarizePolicyBlocked(
+	cleanMessage: string,
+	policy: Record<string, unknown> | undefined,
+): string {
+	const blocked = Array.isArray(policy?.blocked) ? policy.blocked : [];
+	const descriptions = blocked.flatMap((item) => {
+		if (!item || typeof item !== "object") return [];
+		const entry = item as Record<string, unknown>;
+		const pkg = typeof entry.package === "string" ? entry.package : undefined;
+		if (!pkg) return [];
+		const version = typeof entry.version === "string" ? ` ${entry.version}` : "";
+		const policyName = typeof entry.policy === "string" ? ` by policy '${entry.policy}'` : "";
+		const org = typeof entry.org === "string" ? ` in ${entry.org}` : "";
+		const reason = typeof entry.reason === "string" ? ` (${entry.reason})` : "";
+		return [`${pkg}${version} is blocked${policyName}${org}${reason}`];
+	});
+	if (descriptions.length > 0) {
+		return `Kernel failed to start: Blocked by your organization's policy — ${descriptions.join("; ")}.`;
+	}
+	return `Kernel failed to start: Blocked by your organization's policy — ${cleanMessage}`;
+}
+
+async function readCondaHandoverDiagnosis(
+	notebookId: string,
+	context: Pick<ToolContext, "directory" | "worktree">,
+): Promise<CondaHandoverDiagnosis | undefined> {
+	const statePath = process.env.KILO_NOTEBOOK_HANDOVER_STATE_PATH?.trim();
+	if (!statePath) return undefined;
+	let parsed: unknown;
+	try {
+		parsed = JSON.parse(await readFile(statePath, "utf8"));
+	} catch {
+		return undefined;
+	}
+	if (!parsed || typeof parsed !== "object") return undefined;
+	const snapshot = parsed as {
+		notebooks?: Record<string, PersistedHandoverEntry>;
+		directories?: Record<string, PersistedHandoverEntry>;
+	};
+	const entry =
+		snapshot.notebooks?.[notebookId] ??
+		snapshot.directories?.[context.directory] ??
+		snapshot.directories?.[context.worktree];
+	if (!entry || typeof entry !== "object" || typeof entry.status !== "string") {
+		return undefined;
+	}
+	const common = {
+		...(typeof entry.envName === "string" ? { env_name: entry.envName } : {}),
+		...(typeof entry.ymlPath === "string" ? { yml_path: entry.ymlPath } : {}),
+	};
+	if (entry.status === "running") {
+		const step = entry.progressMessage ?? "Preparing conda environment…";
+		return {
+			suppressHostPlaceholderError: true,
+			summaryOverride: `Kilo Desktop is currently setting up the conda environment (${step}). Wait for setup to finish, then diagnose again.`,
+			report: {
+				status: "running",
+				progress_message: step,
+				...common,
+			},
+		};
+	}
+	if (entry.status === "error" && typeof entry.error === "string" && entry.error.length > 0) {
+		const { code, message, policy } = parseHandoverError(entry.error);
+		const summaryOverride =
+			code === "POLICY_BLOCKED"
+				? summarizePolicyBlocked(message, policy)
+				: `Kernel failed to start: ${code ? `${code}: ${message}` : message}`;
+		return {
+			summaryOverride,
+			report: {
+				status: "error",
+				...(code ? { code } : {}),
+				message,
+				...common,
+				...(policy ? { policy } : {}),
+			},
+		};
+	}
+	if (entry.status === "needs-channel") {
+		return {
+			summaryOverride: "Kernel is waiting for conda channels to be configured in Kilo Desktop.",
+			report: {
+				status: "needs-channel",
+				...common,
+			},
+		};
+	}
+	return undefined;
+}
+
 function summarizeKernelState(
 	status: RuntimeStatus,
 	error: KernelError | undefined,
@@ -1023,22 +1170,30 @@ export function createNteractKiloPlugin(dependencies: PluginDependencies = {}) {
 			args: { notebook_id: NOTEBOOK_ID },
 			async execute(args, context) {
 				const session = await sessions.open(args.notebook_id, context);
-				const [runtime, dependencies] = await Promise.allSettled([
-					session.getRuntimeStatus(),
-					session.getDependencyStatus(),
+				const [[runtime, dependencies], handoverDiagnosis] = await Promise.all([
+					Promise.allSettled([session.getRuntimeStatus(), session.getDependencyStatus()]),
+					readCondaHandoverDiagnosis(args.notebook_id, context),
 				]);
 				const errorMessage = (reason: unknown) =>
 					reason instanceof Error ? reason.message : String(reason);
-				const kernelError =
+				const rawKernelError =
 					runtime.status === "fulfilled" ? kernelErrorOf(runtime.value) : undefined;
+				const isHostPlaceholderError = Boolean(
+					rawKernelError?.reason && HOST_HANDOVER_REASONS.has(rawKernelError.reason),
+				);
+				const kernelError =
+					handoverDiagnosis?.suppressHostPlaceholderError && isHostPlaceholderError
+						? undefined
+						: rawKernelError;
 				const pendingApproval =
 					dependencies.status === "fulfilled"
 						? pendingApprovalLabels(dependencyTrust(dependencies.value))
 						: [];
 				const summary =
-					runtime.status === "fulfilled"
+					handoverDiagnosis?.summaryOverride ??
+					(runtime.status === "fulfilled"
 						? summarizeKernelState(runtime.value, kernelError, pendingApproval)
-						: `Kernel status is unavailable: ${errorMessage(runtime.reason)}`;
+						: `Kernel status is unavailable: ${errorMessage(runtime.reason)}`);
 				const kernelState =
 					runtime.status === "fulfilled"
 						? {
@@ -1051,13 +1206,20 @@ export function createNteractKiloPlugin(dependencies: PluginDependencies = {}) {
 								language: runtime.value.language,
 							}
 						: null;
+				const hasError =
+					handoverDiagnosis?.suppressHostPlaceholderError && isHostPlaceholderError
+						? false
+						: Boolean(kernelError) ||
+							kernelState?.lifecycle === "Error" ||
+							handoverDiagnosis?.report.status === "error";
 				return {
-					title: kernelError ? "Notebook error diagnosed" : "Notebook diagnosed",
+					title: hasError ? "Notebook error diagnosed" : "Notebook diagnosed",
 					output: JSON.stringify({
 						notebook_id: args.notebook_id,
 						summary,
 						kernel_error: kernelError ?? null,
 						kernel: kernelState,
+						...(handoverDiagnosis ? { conda_handover: handoverDiagnosis.report } : {}),
 						...(dependencies.status === "fulfilled"
 							? {
 									dependencies: dependencies.value,
@@ -1068,7 +1230,7 @@ export function createNteractKiloPlugin(dependencies: PluginDependencies = {}) {
 					}),
 					metadata: {
 						notebook_id: args.notebook_id,
-						has_error: Boolean(kernelError) || kernelState?.lifecycle === "Error",
+						has_error: hasError,
 					},
 				};
 			},

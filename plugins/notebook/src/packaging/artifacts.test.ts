@@ -42,8 +42,10 @@ describe("notebook distribution artifacts", () => {
 
 	it("selects runtimed by platform and rejects unsupported targets", () => {
 		expect(getRuntimedArtifact("win32", "x64").executable).toBe("runtimed.exe");
-		expect(getRuntimedArtifact("linux", "arm64").assetName).toBe("runtimed-linux-arm64");
-		expect(getRuntimedArtifact("win32", "arm64").assetName).toBe("runtimed-windows-arm64.exe");
+		expect(getRuntimedArtifact("linux", "arm64").assetName).toBe("runtimed-nightly-linux-arm64");
+		expect(getRuntimedArtifact("win32", "arm64").assetName).toBe(
+			"runtimed-nightly-windows-arm64.exe",
+		);
 		expect(findRuntimedArtifact("win32", "ia32")).toBeUndefined();
 		expect(() => getRuntimedArtifact("win32", "ia32")).toThrow(
 			/runtimed is not configured for win32\/ia32/,

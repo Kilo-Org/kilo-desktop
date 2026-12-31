@@ -317,7 +317,14 @@ export class SidecarCondaBackend implements CondaBackend {
 	#connecting: Promise<MessageConnection> | null = null;
 	/** Calls between entering `#call` and settling, including those still waiting for a connection. */
 	#activeCalls = 0;
-	readonly #progressListeners = new Map<string, (message: string) => void>();
+	readonly #progressListeners = new Map<
+		string,
+		{
+			report: (message: string) => void;
+			lastMessage?: string;
+			hasStructuredProgress: boolean;
+		}
+	>();
 
 	constructor(options: SidecarCondaBackendOptions) {
 		this.#command = options.command ?? [options.bridgeBinaryPath!];
@@ -870,7 +877,13 @@ export class SidecarCondaBackend implements CondaBackend {
 		const onProgress = ctx?.onProgress;
 		if (!onProgress) return this.#call<T>(method, params, ctx, options);
 		const token = randomUUID();
-		this.#progressListeners.set(token, onProgress);
+		const entry = {
+			report: onProgress,
+			lastMessage: "Solving environment…",
+			hasStructuredProgress: false,
+		};
+		this.#progressListeners.set(token, entry);
+		onProgress("Solving environment…");
 		try {
 			return await this.#call<T>(method, { ...params, progress_token: token }, ctx, options);
 		} finally {
@@ -1008,12 +1021,26 @@ export class SidecarCondaBackend implements CondaBackend {
 			onStartupFailure = reject;
 		});
 
-		// Pipe stderr to our logger for diagnostics
+		// Pipe stderr to our logger for diagnostics and derive fallback progress steps
+		// while the bridge has not yet emitted structured `conda.transactionProgress`.
+		let stderrBuffer = "";
 		child.stderr?.on("data", (chunk: Buffer) => {
-			for (const line of chunk.toString().split("\n")) {
+			stderrBuffer += chunk.toString();
+			const lines = stderrBuffer.split("\n");
+			stderrBuffer = lines.pop() ?? "";
+			for (const line of lines) {
 				const trimmed = line.trim();
-				if (trimmed) {
-					this.#logger.info(`[bridge-stderr] ${trimmed}`);
+				if (!trimmed) continue;
+				this.#logger.info(`[bridge-stderr] ${trimmed}`);
+				if (this.#progressListeners.size === 1) {
+					const [activeEntry] = this.#progressListeners.values();
+					if (activeEntry && !activeEntry.hasStructuredProgress) {
+						const step = parseCondaStderrProgress(trimmed);
+						if (step && activeEntry.lastMessage !== step) {
+							activeEntry.lastMessage = step;
+							activeEntry.report(step);
+						}
+					}
 				}
 			}
 		});
@@ -1066,7 +1093,13 @@ export class SidecarCondaBackend implements CondaBackend {
 						: typeof payload.phase === "string"
 							? payload.phase
 							: undefined;
-				if (message) listener(message);
+				if (message) {
+					listener.hasStructuredProgress = true;
+					if (listener.lastMessage !== message) {
+						listener.lastMessage = message;
+						listener.report(message);
+					}
+				}
 			});
 		}
 		connection.listen();
@@ -1502,4 +1535,40 @@ interface RepodataFindResult {
 		version: string | null;
 		versions: Record<string, { size: number }>;
 	};
+}
+
+const LINK_PACKAGE_RE = /===>\s*(UNLINKING|LINKING)\s+PACKAGE:\s*(?:[^:\s]+::)?([^\s<]+)/;
+
+function distPackageName(dist: string): string {
+	const parts = dist.split("-");
+	return parts.length > 2 ? parts.slice(0, -2).join("-") : dist;
+}
+
+function parseCondaStderrProgress(line: string): string | null {
+	const linkMatch = LINK_PACKAGE_RE.exec(line);
+	if (linkMatch) {
+		const [, action, dist] = linkMatch;
+		const pkg = distPackageName(dist!);
+		return action === "UNLINKING" ? `Removing ${pkg}…` : `Installing ${pkg}…`;
+	}
+	if (
+		line.includes("conda.core.subdir_data:") ||
+		/Fetching repodata|Collecting package metadata/i.test(line)
+	) {
+		return "Fetching channel metadata…";
+	}
+	if (
+		line.includes("conda.resolve:") ||
+		line.includes("conda_libmamba_solver") ||
+		/Solving environment/i.test(line)
+	) {
+		return "Solving environment…";
+	}
+	if (
+		line.includes("conda.core.package_cache_data:") ||
+		/Downloading and Extracting Packages/i.test(line)
+	) {
+		return "Downloading and extracting packages…";
+	}
+	return null;
 }

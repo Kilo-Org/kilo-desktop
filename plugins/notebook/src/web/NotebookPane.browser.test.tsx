@@ -432,7 +432,7 @@ describe("the Notebook pane", () => {
 			.toBeVisible();
 	});
 
-	it("inspects the workspace environment without blocking the notebook frame, and auto-creates default conda envs", async () => {
+	it("masks the mounted notebook frame with setup progress while creating the workspace conda env, then reveals the same frame", async () => {
 		vi.stubEnv("VITE_NTERACT_ORIGIN", DESKTOP_ORIGIN);
 		let finishSetup!: () => void;
 		const host = await renderPane(
@@ -446,21 +446,28 @@ describe("the Notebook pane", () => {
 						channels: ["defaults"],
 						dependencies: ["ipykernel"],
 					}),
-					setupEnvironment: () =>
-						new Promise((resolve) => {
+					setupEnvironment: async (input) => {
+						await host.setEnvHandover(input.notebookId, {
+							status: "running",
+							workingDirectory: input.workingDirectory,
+							envName: input.envName,
+							progressMessage: "Installing ipykernel…",
+							jobId: "job-setup-1",
+						});
+						return new Promise((resolve) => {
 							finishSetup = () =>
 								resolve({
 									status: "ready",
 									workingDirectory: "/projects",
 									envName: "projects",
 								});
-						}),
+						});
+					},
 				},
 			},
 			"/projects",
 		);
 
-		await expect.element(page.getByTestId("notebook-frame")).toBeVisible();
 		await vi.waitFor(
 			() =>
 				expect(host.calls.inspect).toEqual([
@@ -468,7 +475,6 @@ describe("the Notebook pane", () => {
 				]),
 			WAIT,
 		);
-		await expect.element(page.getByTestId("notebook-env-handover")).toBeVisible();
 		await vi.waitFor(
 			() =>
 				expect(host.calls.setup).toEqual([
@@ -482,11 +488,25 @@ describe("the Notebook pane", () => {
 				]),
 			WAIT,
 		);
+		const mountedFrame = frame();
+		expect(mountedFrame).not.toBeNull();
+		const mask = page.getByTestId("notebook-env-setup-mask");
+		await expect.element(mask).toBeVisible();
+		await expect.element(mask.getByText("Installing ipykernel…")).toBeVisible();
+		await expect.element(mask.getByText("Environment: projects")).toBeVisible();
+		expect(mountedFrame?.classList.contains("invisible")).toBe(true);
+
 		finishSetup();
+		await vi.waitFor(
+			() => expect(document.querySelector('[data-qa-id="notebook-env-setup-mask"]')).toBeNull(),
+			WAIT,
+		);
 		await vi.waitFor(
 			() => expect(document.querySelector('[data-qa-id="notebook-env-handover"]')).toBeNull(),
 			WAIT,
 		);
+		await expect.element(page.getByTestId("notebook-frame")).toBeVisible();
+		expect(frame()).toBe(mountedFrame);
 	});
 
 	it("surfaces unbuilt environment.yml handover, policy blocks, sign-in, no-channels, and coexisting notices in KD", async () => {

@@ -500,7 +500,7 @@ export class EnvironmentsPage {
 			message: "A failed clone should show its inline error",
 			timeout: environmentsData.cloneTimeoutMs,
 		});
-		await expectElementToContainText(error, "An environment already exists", {
+		await expectElementToContainText(error, environmentsData.existingEnvironmentMessage, {
 			message: "A name collision should report that the environment already exists",
 		});
 		await expectElementToBeVisible(
@@ -1326,7 +1326,7 @@ export class EnvironmentsPage {
 		await fill(this.createNameInput(), environmentsData.seededEnvName);
 		await expectElementToContainText(
 			this.createPrefixError(),
-			`An environment already exists at ${prefix}.`,
+			`${environmentsData.existingEnvironmentMessage} at ${prefix}.`,
 			{ message: "The popup should report the seeded environment at the target prefix" },
 		);
 		await expectElementToBeDisabled(this.createSubmit(), {
@@ -1384,11 +1384,9 @@ export class EnvironmentsPage {
 			message: "Create should stay disabled while the name is empty",
 		});
 		await fill(this.createNameInput(), environmentsData.edgeFlows.invalidCreateName);
-		await expectElementToContainText(
-			this.createNameError(),
-			environmentsData.importFlow.invalidNameMessage,
-			{ message: "The create dialog should show the environment name rule" },
-		);
+		await expectElementToContainText(this.createNameError(), environmentsData.nameRuleMessage, {
+			message: "The create dialog should show the environment name rule",
+		});
 		await expectElementToBeDisabled(this.createSubmit(), {
 			message: "Create should stay disabled for a malformed name",
 		});

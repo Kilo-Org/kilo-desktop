@@ -20,8 +20,9 @@
  *   `notebook` embedded host, with outputs confined to `output-frame.html`.
  * - The Kilo server loads the notebook tool plugin as a static
  *   `kilo.core/agent-extension`; its environment (`@runtimed/node`, the
- *   daemon's socket) is the `kilo.core/server-env` source `runtimed`. The
- *   desktop notebook tools are `kilo.core/tool`s (signed in only).
+ *   daemon's socket, the conda handover snapshot `notebooks_diagnose` reads)
+ *   is the `kilo.core/server-env` source `runtimed`. The desktop notebook
+ *   tools are `kilo.core/tool`s (signed in only).
  * - kilo.work-sessions and kilo.core are optional: panes are
  *   tracked, and their absence never fails activation.
  * - "Trust new notebooks", the workspace environment file and runtime
@@ -69,7 +70,6 @@ import {
 	notebookConnectionArgsSchema,
 	Notebooks,
 	RUNTIMED_DAEMON_KEY,
-	type NotebookEnvHandoverState,
 	type NotebookOpenFileResult,
 	type NotebookSaveResult,
 	type NotebookStatus,
@@ -77,6 +77,7 @@ import {
 import { findRuntimedArtifact, NTERACT_RELEASE } from "../packaging/artifacts.js";
 import { resolveNotebookBundleRoot } from "./embedding/notebook-bundle-path.js";
 import { electronMainPort } from "./electron-port.js";
+import { HANDOVER_SNAPSHOT_FILE, HandoverSnapshotFile } from "./environment/handover-snapshot.js";
 import { WorkspaceCondaCoordinator } from "./environment/workspace-conda-coordinator.js";
 import { importOriginNotebookData } from "./import-origin.js";
 import { NotebookPanes } from "./notebook-panes.js";
@@ -261,20 +262,11 @@ export function createNotebookMainEntry(options: NotebookMainOptions): PluginEnt
 			const host = mainHost(sdk);
 			const settings = new NotebookSettingsStore(host.storage);
 			const notebookState = new NotebookStateStore(host.storage);
-			const handoverStore = host.storage.kv<{
-				notebooks: Record<string, NotebookEnvHandoverState>;
-				directories: Record<string, NotebookEnvHandoverState>;
-			}>({
-				namespace: "conda-handover",
-				defaults: { notebooks: {}, directories: {} },
-			});
-			try {
-				handoverStore.set({ notebooks: {}, directories: {} });
-			} catch {
-				// Best effort — diagnosis still works without the snapshot file.
-			}
 			const handoverStatePath = host.storage.dir
-				? path.join(host.storage.dir, "conda-handover.json")
+				? path.join(host.storage.dir, HANDOVER_SNAPSHOT_FILE)
+				: undefined;
+			const handoverSnapshot = handoverStatePath
+				? new HandoverSnapshotFile({ path: handoverStatePath, logger: sdk.logger })
 				: undefined;
 			const explicitSocket =
 				options.socketPath ?? (process.env["RUNTIMED_SOCKET_PATH"]?.trim() || undefined);
@@ -437,15 +429,7 @@ export function createNotebookMainEntry(options: NotebookMainOptions): PluginEnt
 							const { [notebookId]: _removed, ...rest } = state.envHandover;
 							return { ...state, envHandover: rest };
 						});
-						try {
-							const current = handoverStore.snapshot();
-							if (notebookId in current.notebooks) {
-								const { [notebookId]: _removed, ...rest } = current.notebooks;
-								handoverStore.set({ ...current, notebooks: rest });
-							}
-						} catch {
-							// Best effort.
-						}
+						handoverSnapshot?.delete(notebookId);
 						void telemetry.setNotebookActive(notebookId, false).catch(reportTelemetryError);
 					},
 					onEnvironmentSetupRequested: (request) => coordinator.handleHostSetupRequest(request),
@@ -469,17 +453,7 @@ export function createNotebookMainEntry(options: NotebookMainOptions): PluginEnt
 						...state,
 						envHandover: { ...state.envHandover, [notebookId]: next },
 					}));
-					try {
-						const current = handoverStore.snapshot();
-						handoverStore.set({
-							notebooks: { ...current.notebooks, [notebookId]: next },
-							directories: next.workingDirectory
-								? { ...current.directories, [next.workingDirectory]: next }
-								: current.directories,
-						});
-					} catch {
-						// Best effort.
-					}
+					handoverSnapshot?.set(notebookId, next);
 				},
 				triggerKernelStart: (notebookId) => hostService?.triggerKernelStart?.(notebookId) ?? false,
 			});
@@ -492,6 +466,8 @@ export function createNotebookMainEntry(options: NotebookMainOptions): PluginEnt
 				if (disposed) return;
 				disposed = true;
 				stopped = true;
+				// Independent of the teardown below, so it starts first.
+				const snapshotCleared = handoverSnapshot?.dispose();
 				try {
 					await environmentHost.dispose();
 				} finally {
@@ -501,7 +477,11 @@ export function createNotebookMainEntry(options: NotebookMainOptions): PluginEnt
 						try {
 							await trust.dispose();
 						} finally {
-							await release();
+							try {
+								await release();
+							} finally {
+								await snapshotCleared;
+							}
 						}
 					}
 				}

@@ -4,7 +4,9 @@
 // src/test/sessions-host.ts), kilo.shell (its points) and a kilo.files-like
 // opener; nteract's host service is src/test/fake-host-service.ts. Any
 // stand-in can be left out to check kilo.notebook works without it.
-import { rm } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 
 import {
 	definePlugin,
@@ -114,7 +116,11 @@ export function removeLater(directory: string): string {
 export async function bootNotebookMain(options: BootOptions = {}) {
 	const services = createFakeHostServices();
 	const sessions = createSessionsHost(options.panes ?? []);
-	const storage = createMemoryStorage("/memory/kilo.notebook");
+	// kv stays in memory; the directory is real for files the plugin owns there
+	// (the conda handover snapshot).
+	const storage = createMemoryStorage(
+		removeLater(await mkdtemp(path.join(os.tmpdir(), "notebook-storage-"))),
+	);
 	const embedded: EmbeddedHostRegistration[] = [];
 	const stub = (registration: PluginRegistration, withEntry: boolean): PluginRegistration =>
 		withEntry ? { ...registration, entry: definePlugin({ register() {} }) } : registration;

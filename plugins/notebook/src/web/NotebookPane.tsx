@@ -53,7 +53,24 @@ const AUTO_SETUP_ACTION = {
 	"needs-build-yml": "build-yml",
 } as const satisfies Partial<Record<string, NotebookEnvSetupAction>>;
 
+/**
+ * Creating the workspace's first environment writes its `environment.yml`, so
+ * it starts on its own only while "Automatically create environment.yml" is on;
+ * otherwise the banner asks first.
+ */
+function autoSetupActionFor(
+	handover: NotebookEnvHandoverState,
+	autoCreateEnvironmentFile: boolean,
+): NotebookEnvSetupAction | null {
+	if (!(handover.status in AUTO_SETUP_ACTION)) return null;
+	const action = AUTO_SETUP_ACTION[handover.status as keyof typeof AUTO_SETUP_ACTION];
+	return action === "create-default" && !autoCreateEnvironmentFile ? null : action;
+}
+
 const selectMode = (state: { mode: "light" | "dark" }) => state.mode;
+const selectAutoCreateEnvironmentFile = (state: {
+	settings: { autoCreateEnvironmentFile: boolean };
+}) => state.settings.autoCreateEnvironmentFile;
 
 /**
  * The Notebook pane: nteract's notebook UI framed from its own protocol host,
@@ -152,6 +169,12 @@ function NotebookPaneContent({
 	const handover = useDomainObjectState(Notebooks, (state) =>
 		notebookId ? state.envHandover[notebookId] : undefined,
 	);
+	const autoCreateEnvironmentFile =
+		useDomainObjectState(Notebooks, selectAutoCreateEnvironmentFile) === true;
+	const autoSetupAction =
+		handover && !notebookFileOf(pane)
+			? autoSetupActionFor(handover, autoCreateEnvironmentFile)
+			: null;
 	const viewRef = useRef<HTMLDivElement>(null);
 	const frameRef = useRef<HTMLIFrameElement>(null);
 	const autoStartedRef = useRef<string | null>(null);
@@ -227,17 +250,15 @@ function NotebookPaneContent({
 
 	useEffect(() => {
 		if (!desktopFrame || !notebookId || !directory || !notebooks || !handover) return;
-		if (notebookFileOf(pane)) return;
-		if (!(handover.status in AUTO_SETUP_ACTION)) return;
-		const action = AUTO_SETUP_ACTION[handover.status as keyof typeof AUTO_SETUP_ACTION];
-		const key = `${notebookId}\u0000${directory}\u0000${action}`;
+		if (!autoSetupAction) return;
+		const key = `${notebookId}\u0000${directory}\u0000${autoSetupAction}`;
 		if (autoStartedRef.current === key) return;
 		autoStartedRef.current = key;
 		void notebooks.methods
 			.setupEnvironment({
 				notebookId,
 				workingDirectory: directory,
-				action,
+				action: autoSetupAction,
 				...(handover.envName ? { envName: handover.envName } : {}),
 				...(handover.channels && handover.channels.length > 0
 					? { channels: handover.channels }
@@ -247,7 +268,7 @@ function NotebookPaneContent({
 			.finally(() => {
 				setAutoSetupFinishedKey(key);
 			});
-	}, [desktopFrame, directory, handover, notebookId, notebooks, pane]);
+	}, [autoSetupAction, desktopFrame, directory, handover, notebookId, notebooks]);
 
 	useEffect(() => {
 		if (!frameSrc || !notebookId) return;
@@ -353,9 +374,7 @@ function NotebookPaneContent({
 	}, [mode, frameSrc]);
 
 	const pendingAutoSetupKey =
-		inspectKey && !notebookFileOf(pane) && handover && handover.status in AUTO_SETUP_ACTION
-			? `${inspectKey}\u0000${AUTO_SETUP_ACTION[handover.status as keyof typeof AUTO_SETUP_ACTION]}`
-			: null;
+		inspectKey && autoSetupAction ? `${inspectKey}\u0000${autoSetupAction}` : null;
 	const maskFrameForEnvSetup =
 		inspectKey !== null &&
 		(inspectSettledKey !== inspectKey ||
@@ -497,13 +516,15 @@ function NotebookEnvSetupMask({
 	const description = handover?.envName ? `Environment: ${handover.envName}` : null;
 	return (
 		<div
+			role="status"
+			aria-live="polite"
 			className="bg-pane absolute inset-0 z-10 flex items-center justify-center"
 			data-qa-id="notebook-env-setup-mask"
 		>
 			<Empty>
 				<EmptyHeader>
 					<EmptyMedia variant="icon">
-						<Spinner aria-hidden="true" />
+						<Spinner role="presentation" aria-hidden="true" />
 					</EmptyMedia>
 					<EmptyTitle>{step}</EmptyTitle>
 					{description ? <EmptyDescription>{description}</EmptyDescription> : null}

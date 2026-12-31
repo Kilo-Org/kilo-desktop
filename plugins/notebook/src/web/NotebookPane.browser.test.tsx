@@ -509,6 +509,49 @@ describe("the Notebook pane", () => {
 		expect(frame()).toBe(mountedFrame);
 	});
 
+	it("asks before creating a workspace's first conda environment when automatic environment.yml creation is off", async () => {
+		vi.stubEnv("VITE_NTERACT_ORIGIN", DESKTOP_ORIGIN);
+		const host = await renderPane(
+			notebookPane("pane_a", { notebookId: NOTEBOOK_ID }),
+			{
+				settings: { autoCreateEnvironmentFile: false, trustNewNotebooks: false },
+				notebooks: {
+					inspectEnvironment: () => ({
+						status: "needs-create-default",
+						workingDirectory: "/projects",
+						envName: "projects",
+						channels: ["defaults"],
+						dependencies: ["ipykernel"],
+					}),
+				},
+			},
+			"/projects",
+		);
+
+		await expect.element(page.getByTestId("notebook-env-create")).toBeVisible();
+		await vi.waitFor(
+			() => expect(document.querySelector('[data-qa-id="notebook-env-setup-mask"]')).toBeNull(),
+			WAIT,
+		);
+		await expect.element(page.getByTestId("notebook-frame")).toBeVisible();
+		expect(host.calls.setup).toEqual([]);
+
+		await page.getByTestId("notebook-env-create").click();
+		await vi.waitFor(
+			() =>
+				expect(host.calls.setup).toEqual([
+					{
+						notebookId: NOTEBOOK_ID,
+						workingDirectory: "/projects",
+						action: "create-default",
+						envName: "projects",
+						channels: ["defaults"],
+					},
+				]),
+			WAIT,
+		);
+	});
+
 	it("surfaces unbuilt environment.yml handover, policy blocks, sign-in, no-channels, and coexisting notices in KD", async () => {
 		vi.stubEnv("VITE_NTERACT_ORIGIN", DESKTOP_ORIGIN);
 		const host = await renderPane(

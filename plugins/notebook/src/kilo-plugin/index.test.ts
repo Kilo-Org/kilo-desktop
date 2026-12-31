@@ -837,6 +837,77 @@ describe("nteract Kilo plugin", () => {
 				env_name: "nb-policy-test-2",
 			});
 		});
+
+		async function stubHandoverSnapshot(entry: Record<string, unknown>) {
+			const dir = await mkdtemp(path.join(os.tmpdir(), "notebook-handover-stale-"));
+			const statePath = path.join(dir, "conda-handover.json");
+			await writeFile(
+				statePath,
+				JSON.stringify({ notebooks: { [NOTEBOOK_ID]: entry }, directories: {} }),
+			);
+			vi.stubEnv("KILO_NOTEBOOK_HANDOVER_STATE_PATH", statePath);
+		}
+
+		it("trusts a running kernel over an earlier Kilo Desktop setup failure", async () => {
+			await stubHandoverSnapshot({
+				status: "error",
+				workingDirectory: "/projects/demo",
+				error: "POLICY_BLOCKED: pillow 8.4.0 is blocked by your organization's policy",
+			});
+			const hooks = await diagnoseHooks({
+				getRuntimeStatus: vi.fn(async () => ({ lifecycle: "Running", activity: "Idle" })),
+				getDependencyStatus: vi.fn(async () => ({ fingerprint: "environment-1" })),
+			});
+
+			try {
+				const result = await hooks.tool.notebooks_diagnose.execute(
+					{ notebook_id: NOTEBOOK_ID },
+					toolContext(),
+				);
+
+				expect(result.metadata).toEqual({ notebook_id: NOTEBOOK_ID, has_error: false });
+				const output = JSON.parse(result.output);
+				expect(output.summary).toBe("Kernel is running (Idle).");
+				expect(output).not.toHaveProperty("conda_handover");
+			} finally {
+				vi.unstubAllEnvs();
+			}
+		});
+
+		it("keeps a genuine kernel error while Kilo Desktop reports setup in progress", async () => {
+			await stubHandoverSnapshot({
+				status: "running",
+				workingDirectory: "/projects/demo",
+				progressMessage: "Installing ipykernel…",
+			});
+			const hooks = await diagnoseHooks({
+				getRuntimeStatus: vi.fn(async () => ({
+					lifecycle: "Error",
+					errorReason: "conda_env_build_failed",
+					errorDetails: CONDA_ERROR,
+				})),
+				getDependencyStatus: vi.fn(async () => ({ fingerprint: "environment-1" })),
+			});
+
+			try {
+				const result = await hooks.tool.notebooks_diagnose.execute(
+					{ notebook_id: NOTEBOOK_ID },
+					toolContext(),
+				);
+
+				expect(result.metadata).toEqual({ notebook_id: NOTEBOOK_ID, has_error: true });
+				const output = JSON.parse(result.output);
+				expect(output.kernel_error).toEqual({
+					reason: "conda_env_build_failed",
+					details: CONDA_ERROR,
+				});
+				expect(output.summary).toBe(
+					`Kernel failed to start: conda_env_build_failed: ${CONDA_ERROR}`,
+				);
+			} finally {
+				vi.unstubAllEnvs();
+			}
+		});
 	});
 
 	describe("dependency approval", () => {

@@ -1170,7 +1170,7 @@ export function createNteractKiloPlugin(dependencies: PluginDependencies = {}) {
 			args: { notebook_id: NOTEBOOK_ID },
 			async execute(args, context) {
 				const session = await sessions.open(args.notebook_id, context);
-				const [[runtime, dependencies], handoverDiagnosis] = await Promise.all([
+				const [[runtime, dependencies], storedHandoverDiagnosis] = await Promise.all([
 					Promise.allSettled([session.getRuntimeStatus(), session.getDependencyStatus()]),
 					readCondaHandoverDiagnosis(args.notebook_id, context),
 				]);
@@ -1181,6 +1181,14 @@ export function createNteractKiloPlugin(dependencies: PluginDependencies = {}) {
 				const isHostPlaceholderError = Boolean(
 					rawKernelError?.reason && HOST_HANDOVER_REASONS.has(rawKernelError.reason),
 				);
+				// Kilo Desktop's handover state explains the kernel only while the runtime is
+				// blocked on host-managed setup (or unreadable): once the environment exists
+				// the runtime launches without Kilo Desktop, so an earlier setup failure must
+				// not override a running kernel or a different error.
+				const handoverDiagnosis =
+					runtime.status === "rejected" || isHostPlaceholderError
+						? storedHandoverDiagnosis
+						: undefined;
 				const kernelError =
 					handoverDiagnosis?.suppressHostPlaceholderError && isHostPlaceholderError
 						? undefined
@@ -1206,12 +1214,11 @@ export function createNteractKiloPlugin(dependencies: PluginDependencies = {}) {
 								language: runtime.value.language,
 							}
 						: null;
-				const hasError =
-					handoverDiagnosis?.suppressHostPlaceholderError && isHostPlaceholderError
-						? false
-						: Boolean(kernelError) ||
-							kernelState?.lifecycle === "Error" ||
-							handoverDiagnosis?.report.status === "error";
+				const hasError = handoverDiagnosis?.suppressHostPlaceholderError
+					? false
+					: Boolean(kernelError) ||
+						kernelState?.lifecycle === "Error" ||
+						handoverDiagnosis?.report.status === "error";
 				return {
 					title: hasError ? "Notebook error diagnosed" : "Notebook diagnosed",
 					output: JSON.stringify({

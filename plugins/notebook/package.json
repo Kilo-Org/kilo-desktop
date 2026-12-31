@@ -33,6 +33,7 @@
 		"@kilo-desktop/plugin-shell": "workspace:*",
 		"@kilo-desktop/plugin-work-sessions": "workspace:*",
 		"@kilo-desktop/ui": "workspace:*",
+		"atomically": "catalog:",
 		"koffi": "3.5.1",
 		"lucide-react": "catalog:",
 		"react": "^19.3.1",

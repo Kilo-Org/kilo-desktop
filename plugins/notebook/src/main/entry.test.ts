@@ -939,24 +939,17 @@ describe("kilo.notebook in main", () => {
 			});
 			expect(errored.status).toBe("error");
 			expect(errored.error).toContain("POLICY_BLOCKED:");
-			expect(serverEnvOf(host)?.read()["KILO_NOTEBOOK_HANDOVER_STATE_PATH"]).toBe(
-				path.join(host.storage.dir, "conda-handover.json"),
+			const snapshotPath = serverEnvOf(host)?.read()["KILO_NOTEBOOK_HANDOVER_STATE_PATH"];
+			expect(snapshotPath).toBe(path.join(host.storage.dir, "conda-handover.json"));
+			const readSnapshot = async () => JSON.parse(await readFile(snapshotPath!, "utf8")) as unknown;
+			await vi.waitFor(
+				async () =>
+					expect(await readSnapshot()).toMatchObject({
+						notebooks: { [NOTEBOOK_ID]: { status: "error", envName: "proj-env" } },
+						directories: { [workspace]: { status: "error", envName: "proj-env" } },
+					}),
+				WAIT,
 			);
-			expect(
-				host.storage
-					.kv<{ notebooks: Record<string, unknown>; directories: Record<string, unknown> }>({
-						namespace: "conda-handover",
-						defaults: { notebooks: {}, directories: {} },
-					})
-					.snapshot(),
-			).toMatchObject({
-				notebooks: {
-					[NOTEBOOK_ID]: { status: "error", envName: "proj-env" },
-				},
-				directories: {
-					[workspace]: { status: "error", envName: "proj-env" },
-				},
-			});
 
 			failPolicy = false;
 			const built = await host.notebooks.methods.setupEnvironment({
@@ -966,6 +959,9 @@ describe("kilo.notebook in main", () => {
 			});
 			expect(built.status).toBe("ready");
 			expect(host.services.kernelStarts).toContain(NOTEBOOK_ID);
+
+			await host.main.stop();
+			expect(await readSnapshot()).toEqual({ notebooks: {}, directories: {} });
 		});
 
 		it("steps aside completely when only non-conda markers exist", async () => {

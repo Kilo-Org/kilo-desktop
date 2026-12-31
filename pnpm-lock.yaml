@@ -2350,6 +2350,9 @@ importers:
       '@kilo-desktop/ui':
         specifier: workspace:*
         version: link:../../packages/ui
+      atomically:
+        specifier: 'catalog:'
+        version: 2.1.1
       koffi:
         specifier: 3.5.1
         version: 3.5.1

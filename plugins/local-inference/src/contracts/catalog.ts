@@ -151,6 +151,28 @@ export const attachDownloadToChatInputSchema = modelDownloadIdentitySchema.exten
 });
 export type AttachDownloadToChatInput = z.infer<typeof attachDownloadToChatInputSchema>;
 
+/** Something a download identity can be matched against: a download, a record, an installed model's catalog. */
+export interface DownloadIdentityMatch {
+	readonly source?: string | undefined;
+	readonly modelId?: string | undefined;
+	readonly quantizationId?: string | undefined;
+}
+
+/**
+ * True when `candidate` is the model `identity` names, treating a candidate
+ * that names no source as the default catalog. Every place that pairs a
+ * download with its record, chat card or installed model applies this rule.
+ */
+export function matchesDownloadIdentity(
+	identity: DownloadIdentityMatch,
+	candidate: DownloadIdentityMatch,
+	defaultSource?: string,
+): boolean {
+	if (candidate.modelId !== identity.modelId) return false;
+	if (candidate.quantizationId !== identity.quantizationId) return false;
+	return (candidate.source ?? defaultSource) === (identity.source ?? defaultSource);
+}
+
 /** Every byte a quantization downloads: its main file and the files it needs. */
 export function quantizationDownloadBytes(quantization: ModelCatalogQuantization): number {
 	return (quantization.files ?? []).reduce(

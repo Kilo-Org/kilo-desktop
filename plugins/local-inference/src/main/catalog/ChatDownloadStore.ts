@@ -2,6 +2,7 @@ import type { KvStore } from "@kilo-desktop/kernel";
 
 import {
 	chatDownloadRecordSchema,
+	matchesDownloadIdentity,
 	type AttachDownloadToChatInput,
 	type ChatDownloadRecord,
 	type LocalModel,
@@ -43,11 +44,7 @@ function matchesDownload(
 	download: ModelDownload,
 	defaultSource: string | undefined,
 ): boolean {
-	return (
-		record.modelId === download.modelId &&
-		record.quantizationId === download.quantizationId &&
-		(record.source ?? defaultSource) === (download.source ?? defaultSource)
-	);
+	return matchesDownloadIdentity(record, download, defaultSource);
 }
 
 function applyDownload(record: ChatDownloadRecord, download: ModelDownload): ChatDownloadRecord {
@@ -84,18 +81,13 @@ export class ChatDownloadStore {
 		defaultSource?: string,
 	): ChatDownloadRecord {
 		const targetSource = input.source ?? defaultSource;
-		const matchingDownload = downloads.find(
-			(download) =>
-				download.modelId === input.modelId &&
-				download.quantizationId === input.quantizationId &&
-				(download.source ?? defaultSource) === targetSource,
+		const matchingDownload = downloads.find((download) =>
+			matchesDownloadIdentity(input, download, defaultSource),
 		);
 		const existingIndex = this.#records.findIndex(
 			(record) =>
 				record.chatId === input.chatId &&
-				record.modelId === input.modelId &&
-				record.quantizationId === input.quantizationId &&
-				(record.source ?? defaultSource) === targetSource &&
+				matchesDownloadIdentity(input, record, defaultSource) &&
 				(isInFlight(record.status) || record.startedAt === input.startedAt),
 		);
 
@@ -174,9 +166,8 @@ export class ChatDownloadStore {
 			const installed = installedModels.find(
 				(model) =>
 					model.available &&
-					model.catalog?.modelId === record.modelId &&
-					model.catalog?.quantizationId === record.quantizationId &&
-					(model.catalog.source ?? defaultSource) === (record.source ?? defaultSource),
+					model.catalog &&
+					matchesDownloadIdentity(record, model.catalog, defaultSource),
 			);
 			if (installed) {
 				return {

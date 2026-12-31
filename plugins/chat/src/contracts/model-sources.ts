@@ -116,6 +116,18 @@ export interface ModelSourcePrepareOptions {
 	readonly signal?: AbortSignal;
 }
 
+/**
+ * The prefix a model source gives a `modelId` that stands for a catalog
+ * quantization still downloading (`prepare` resolves it to an installed id).
+ * A prompt addressed to one cannot be sent as it is, so the queue holds it.
+ */
+export const PENDING_CATALOG_MODEL_PREFIX = "catalog:";
+
+/** True for a model id that only `ModelSource.prepare` can resolve to a real model. */
+export function isPendingCatalogModelId(modelId: string): boolean {
+	return modelId.startsWith(PENDING_CATALOG_MODEL_PREFIX);
+}
+
 export interface ModelSourcePrepareResult {
 	/** When an uninstalled catalog token resolves to an installed `modelId`, the installed `modelId` to prompt with. */
 	readonly modelId?: string;

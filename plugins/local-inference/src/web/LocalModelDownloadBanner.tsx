@@ -11,7 +11,7 @@ import {
 import { Button } from "@kilo-desktop/ui/components/button";
 import { Spinner } from "@kilo-desktop/ui/components/spinner";
 
-import { ModelServer, type ModelDownload } from "../contracts/index";
+import { ModelServer, matchesDownloadIdentity, type ModelDownload } from "../contracts/index";
 import { formatFileSize } from "./models/model-format";
 import {
 	getTrackedDownload,
@@ -80,9 +80,7 @@ function LocalModelDownloadBanner({
 					(chatDownloads ?? []).some(
 						(record) =>
 							record.chatId === context.chatId &&
-							record.modelId === download.modelId &&
-							record.quantizationId === download.quantizationId &&
-							(record.source ?? defaultSource) === (download.source ?? defaultSource),
+							matchesDownloadIdentity(download, record, defaultSource ?? undefined),
 					))),
 	);
 	const primary = matching[0];
@@ -94,9 +92,7 @@ function LocalModelDownloadBanner({
 			? (chatDownloads ?? []).find(
 					(record) =>
 						record.chatId === context.chatId &&
-						record.modelId === primary.modelId &&
-						record.quantizationId === primary.quantizationId &&
-						(record.source ?? defaultSource) === (primary.source ?? defaultSource),
+						matchesDownloadIdentity(primary, record, defaultSource ?? undefined),
 				)
 			: undefined;
 	const label =

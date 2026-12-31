@@ -8,6 +8,7 @@ import { toast } from "@kilo-desktop/ui/components/sonner";
 import {
 	LOCAL_AI_PROVIDER_ID,
 	ModelServer,
+	matchesDownloadIdentity,
 	type LocalModel,
 	type ModelDownload,
 } from "../contracts/index";
@@ -29,13 +30,11 @@ function resolveCompletedModelId(
 	defaultSource: string | undefined,
 ): string | undefined {
 	if (download.localModelId) return download.localModelId;
-	const targetSource = download.source ?? defaultSource;
 	return models.find(
 		(model) =>
 			model.available &&
-			model.catalog?.modelId === download.modelId &&
-			model.catalog?.quantizationId === download.quantizationId &&
-			(model.catalog.source ?? defaultSource) === targetSource,
+			model.catalog !== undefined &&
+			matchesDownloadIdentity(download, model.catalog, defaultSource),
 	)?.id;
 }
 
@@ -137,12 +136,10 @@ function LocalModelToastView({ tracker }: { readonly tracker: PickerDownloadTrac
 						: {}),
 				});
 			} else if (download.status === "failed" && tracked.notifiedStatus !== "failed") {
-				const waiting = composer?.getState().waitingOnModel;
-				const pendingId = pendingCatalogModelId(tracked.identity);
+				// Announce every failure: the composer stops waiting on the model as
+				// soon as preparation fails, so this toast is the only account of why
+				// the prompt it was holding is not sending.
 				tracker.markNotified(download, "failed", defaultSource);
-				if (waiting?.aiProviderId === LOCAL_AI_PROVIDER_ID && waiting.modelId === pendingId) {
-					continue;
-				}
 				toast.error(`Could not download ${tracked.label}`, {
 					...(download.error ? { description: download.error } : {}),
 				});

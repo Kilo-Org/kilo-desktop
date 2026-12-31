@@ -15,6 +15,7 @@ import { Spinner } from "@kilo-desktop/ui/components/spinner";
 import {
 	LOCAL_AI_PROVIDER_ID,
 	ModelServer,
+	matchesDownloadIdentity,
 	type ChatDownloadRecord,
 	type LocalModel,
 } from "../contracts/index";
@@ -30,13 +31,11 @@ function resolveInstalledId(
 	defaultSource: string | undefined,
 ): string | undefined {
 	if (record.localModelId) return record.localModelId;
-	const targetSource = record.source ?? defaultSource;
 	return installed.find(
 		(model) =>
 			model.available &&
-			model.catalog?.modelId === record.modelId &&
-			model.catalog?.quantizationId === record.quantizationId &&
-			(model.catalog.source ?? defaultSource) === targetSource,
+			model.catalog !== undefined &&
+			matchesDownloadIdentity(record, model.catalog, defaultSource),
 	)?.id;
 }
 
@@ -108,6 +107,7 @@ function ChatDownloadCard({
 				<span
 					data-qa-id="local-model-chat-download-text"
 					className="text-foreground min-w-0 flex-1 truncate font-medium"
+					aria-live="polite"
 				>
 					{headerText}
 				</span>
@@ -136,8 +136,16 @@ function ChatDownloadCard({
 				) : null}
 			</div>
 			{effectiveStatus === "downloading" ? (
-				<div className="bg-foreground/10 h-1 w-full overflow-hidden rounded-full">
+				<div
+					role="progressbar"
+					aria-label={`Downloading ${record.label}`}
+					aria-valuemin={0}
+					aria-valuemax={100}
+					aria-valuenow={record.percentage}
+					className="bg-foreground/10 h-1 w-full overflow-hidden rounded-full"
+				>
 					<div
+						aria-hidden="true"
 						className="bg-primary h-full transition-all"
 						style={{ width: `${Math.max(2, record.percentage)}%` }}
 					/>
@@ -180,18 +188,12 @@ function LocalModelChatDownloadItems({
 	// Include any tracked origin download whose `attachDownloadToChat` IPC is still in flight.
 	for (const tracked of snapshot.values()) {
 		if (tracked.origin.kind !== "chat" || tracked.origin.chatId !== context.chatId) continue;
-		const alreadyPersisted = records.some(
-			(record) =>
-				record.modelId === tracked.identity.modelId &&
-				record.quantizationId === tracked.identity.quantizationId &&
-				(record.source ?? defaultSource) === (tracked.identity.source ?? defaultSource),
+		const alreadyPersisted = records.some((record) =>
+			matchesDownloadIdentity(tracked.identity, record, defaultSource),
 		);
 		if (alreadyPersisted) continue;
-		const live = liveDownloads.find(
-			(download) =>
-				download.modelId === tracked.identity.modelId &&
-				download.quantizationId === tracked.identity.quantizationId &&
-				(download.source ?? defaultSource) === (tracked.identity.source ?? defaultSource),
+		const live = liveDownloads.find((download) =>
+			matchesDownloadIdentity(tracked.identity, download, defaultSource),
 		);
 		records.push({
 			id: `pending:${tracked.key}`,

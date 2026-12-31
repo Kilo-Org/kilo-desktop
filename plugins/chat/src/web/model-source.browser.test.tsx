@@ -640,6 +640,74 @@ describe("the model-source point", () => {
 			.toHaveTextContent("Llama 3.1 8B (Q8_0)");
 	});
 
+	it("keeps saying it waits for the model when a queue held for it is paused", async () => {
+		const pendingModelId = "catalog:nvidia:qwen2-1.5b:q4_k_m";
+		const selectCatalogQuantization = vi.fn(async () => ({ modelId: pendingModelId }));
+		await renderAgentPane({
+			models: {
+				...TEST_MODELS,
+				aiProviders: {
+					...TEST_MODELS.aiProviders,
+					...modelsWithLocalModel.aiProviders,
+				},
+				models: {
+					...TEST_MODELS.models,
+					...modelsWithLocalModel.models,
+				},
+			},
+			plugins: [
+				localSource({
+					State: ({ children }) =>
+						children(
+							state({
+								modelIds: ["qwen"],
+								catalogModels: [
+									{
+										id: "nvidia:qwen2-1.5b",
+										name: "Qwen2.5 1.5B",
+										sourceTitle: "NVIDIA",
+										sourceIcon: "nvidia",
+										defaultQuantizationId: "q4_k_m",
+										quantizations: [
+											{
+												id: "q4_k_m",
+												label: "Q4_K_M",
+												sizeBytes: 986_000_000,
+												recommended: true,
+												targetModelId: pendingModelId,
+											},
+										],
+									},
+								],
+							}),
+						),
+					selectCatalogQuantization,
+					prepare: () => new Promise<never>(() => {}),
+				}),
+			],
+		});
+
+		await page.getByTestId("kilo-model-selector-trigger").click();
+		await page.getByTestId(`kilo-model-selector-rail-${LOCAL}`).click();
+		await page.getByTestId("kilo-model-catalog-option-nvidia:qwen2-1.5b").click();
+		await expect
+			.element(page.getByTestId("kilo-model-selector-trigger"))
+			.toHaveTextContent("Qwen2.5 1.5B (Q4_K_M)");
+
+		await send("Hello local");
+		const toggle = page.getByTestId("kilo-composer-queue-toggle");
+		await expect.element(toggle).toHaveTextContent("1 queued · Waiting for model");
+
+		// Pausing a held queue must not claim it is merely "Paused": nothing can be
+		// sent or resumed until a ready model is chosen, and the button says so.
+		await page.getByTestId("kilo-composer-queue-pause").click();
+		await expect.element(toggle).toHaveTextContent("1 queued · Waiting for model");
+		await expect.element(page.getByTestId("kilo-composer-queue-paused")).not.toBeInTheDocument();
+		await expect
+			.element(page.getByRole("button", { name: "Choose a model to send these" }))
+			.toBeDisabled();
+	});
+
 	it("still offers a catalog model's uninstalled quantizations once another one is installed", async () => {
 		const selectCatalogQuantization = vi.fn(async () => ({ modelId: "llama3-8b-q8-0" }));
 		await renderAgentPane({

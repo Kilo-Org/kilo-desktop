@@ -23,6 +23,7 @@ import {
 	LocalModels,
 	MODEL_CATALOG_FLAG,
 	ModelServer,
+	matchesDownloadIdentity,
 	quantizationDownloadBytes,
 	type LocalInferenceHardwareProfile,
 	type LocalModel,
@@ -54,6 +55,13 @@ import {
 
 const PENDING: ModelSourceState = { status: null, modelIds: [], pending: true };
 const CATALOG_ID_SEP = "\u0000";
+
+/**
+ * How long a prompt waits on a downloading model without seeing any change in
+ * its download before it fails: a download whose record vanished, or one that
+ * settles without ever registering, must not hold the prompt forever.
+ */
+const MODEL_DOWNLOAD_IDLE_TIMEOUT_MS = 15 * 60_000;
 
 const selectStatus = (state: ModelServerState) => state.status;
 const selectModelIds = (state: LocalModelsState) =>
@@ -102,16 +110,12 @@ function findMatchingInstalledModel(
 	identity: ModelDownloadIdentity,
 	defaultSource: string | undefined,
 ): LocalModel | undefined {
-	const targetSource = identity.source ?? defaultSource;
-	return installed.find((model) => {
-		if (!model.available || !model.catalog) return false;
-		const modelSource = model.catalog.source ?? defaultSource;
-		return (
-			model.catalog.modelId === identity.modelId &&
-			model.catalog.quantizationId === identity.quantizationId &&
-			modelSource === targetSource
-		);
-	});
+	return installed.find(
+		(model) =>
+			model.available &&
+			model.catalog !== undefined &&
+			matchesDownloadIdentity(identity, model.catalog, defaultSource),
+	);
 }
 
 function findMatchingDownload(
@@ -119,13 +123,7 @@ function findMatchingDownload(
 	identity: ModelDownloadIdentity,
 	defaultSource: string | undefined,
 ): ModelDownload | undefined {
-	const targetSource = identity.source ?? defaultSource;
-	return downloads.find(
-		(download) =>
-			download.modelId === identity.modelId &&
-			download.quantizationId === identity.quantizationId &&
-			(download.source ?? defaultSource) === targetSource,
-	);
+	return downloads.find((download) => matchesDownloadIdentity(identity, download, defaultSource));
 }
 
 function buildPickerCatalogModels({
@@ -136,7 +134,6 @@ function buildPickerCatalogModels({
 	hasKiloModelsDomain,
 	downloads,
 	defaultSource,
-	onMeta,
 }: {
 	readonly catalogEntries: readonly {
 		readonly source: string;
@@ -150,17 +147,9 @@ function buildPickerCatalogModels({
 	readonly hasKiloModelsDomain: boolean;
 	readonly downloads: readonly ModelDownload[];
 	readonly defaultSource: string | undefined;
-	readonly onMeta: (
-		id: string,
-		meta: {
-			readonly name: string;
-			readonly sourceTitle: string;
-			readonly sourceIcon: string;
-			readonly quantLabels: ReadonlyMap<string, string>;
-		},
-	) => void;
-}): readonly ModelSourceCatalogModel[] {
-	if (!hardware || catalogEntries.length === 0) return [];
+}): { readonly models: readonly ModelSourceCatalogModel[]; readonly meta: CatalogMetaMap } {
+	const meta: CatalogMetaMap = new Map();
+	if (!hardware || catalogEntries.length === 0) return { models: [], meta };
 	const results: ModelSourceCatalogModel[] = [];
 	let recommendedRank = 0;
 
@@ -214,7 +203,7 @@ function buildPickerCatalogModels({
 				model.numParameters > 0 ? formatParameterCount(model.numParameters) : undefined,
 			].filter((part): part is string => Boolean(part));
 			const catalogModelId = encodeCatalogEntryId(source, model.id);
-			onMeta(catalogModelId, {
+			meta.set(catalogModelId, {
 				name: model.name,
 				sourceTitle: title,
 				sourceIcon: icon ?? title,
@@ -236,7 +225,7 @@ function buildPickerCatalogModels({
 			});
 		}
 	}
-	return results;
+	return { models: results, meta };
 }
 
 function buildInstalledModelBadges(
@@ -297,10 +286,13 @@ type CatalogMetaMap = Map<
 	}
 >;
 
+/** A box the plugin owns; the State renderer republishes the catalog's labels in an effect. */
+type CatalogMetaRef = { current: CatalogMetaMap };
+
 function LocalModelSourceState({
 	children,
-	catalogMeta,
-}: ModelSourceStateProps & { readonly catalogMeta: CatalogMetaMap }) {
+	catalogMetaRef,
+}: ModelSourceStateProps & { readonly catalogMetaRef: CatalogMetaRef }) {
 	const catalogEnabled = useFlag(MODEL_CATALOG_FLAG);
 	const client = useLocalInference();
 	const serverHandle = useDomainObject(ModelServer);
@@ -322,9 +314,11 @@ function LocalModelSourceState({
 			if (summary.access.status !== "resolving") continue;
 			if (resolvedSourcesRef.current.has(summary.source)) continue;
 			resolvedSourcesRef.current.add(summary.source);
-			void serverHandle.methods
-				.resolveCatalogAccess({ source: summary.source })
-				.catch(() => undefined);
+			void serverHandle.methods.resolveCatalogAccess({ source: summary.source }).catch(() => {
+				// Forget the attempt so the next state change tries again: a source
+				// left "resolving" would spin the rail until the window reloads.
+				resolvedSourcesRef.current.delete(summary.source);
+			});
 		}
 	}, [catalogEnabled, catalogs, serverHandle]);
 
@@ -344,20 +338,6 @@ function LocalModelSourceState({
 		),
 	});
 
-	if (status === null || status === undefined || modelIds === null || modelIds === undefined) {
-		return children(PENDING);
-	}
-
-	if (!catalogEnabled) {
-		return children({
-			status: parseLocalInferenceStatus(status),
-			modelIds: splitIds(modelIds),
-			pending: false,
-			chatOnlyModelIds: splitIds(chatOnlyIds),
-			lockedChatOnlyModelIds: splitIds(lockedChatOnlyIds),
-		});
-	}
-
 	const catalogEntries = signedInCatalogs.flatMap((summary, index) => {
 		const data = catalogQueries[index]?.data;
 		return data
@@ -372,7 +352,7 @@ function LocalModelSourceState({
 			: [];
 	});
 	const defaultSource = catalogs[0]?.source;
-	const catalogModels = buildPickerCatalogModels({
+	const catalogListing = buildPickerCatalogModels({
 		catalogEntries,
 		hardware: hardwareQuery.data,
 		installedModels,
@@ -380,10 +360,29 @@ function LocalModelSourceState({
 		hasKiloModelsDomain,
 		downloads,
 		defaultSource,
-		onMeta: (id, meta) => {
-			catalogMeta.set(id, meta);
-		},
 	});
+	// Replacing the box's map (rather than writing into a shared one while
+	// rendering) keeps render pure and drops the labels of models a catalog no
+	// longer lists.
+	useEffect(() => {
+		catalogMetaRef.current = catalogListing.meta;
+	}, [catalogMetaRef, catalogListing.meta]);
+
+	if (status === null || status === undefined || modelIds === null || modelIds === undefined) {
+		return children(PENDING);
+	}
+
+	if (!catalogEnabled) {
+		return children({
+			status: parseLocalInferenceStatus(status),
+			modelIds: splitIds(modelIds),
+			pending: false,
+			chatOnlyModelIds: splitIds(chatOnlyIds),
+			lockedChatOnlyModelIds: splitIds(lockedChatOnlyIds),
+		});
+	}
+
+	const catalogModels = catalogListing.models;
 	const modelBadges = buildInstalledModelBadges(installedModels, catalogs, defaultSource);
 	const catalogNotices = buildCatalogNotices(catalogs, (source) => {
 		void serverHandle?.methods.signInToCatalog({ source }).catch(() => undefined);
@@ -420,7 +419,7 @@ export function localModelSource(
 	navigation: () => DomainObjectHandle<typeof Navigation> | null,
 	tracker: PickerDownloadTracker,
 ): ModelSourceImplementation {
-	const catalogMeta: CatalogMetaMap = new Map();
+	const catalogMetaRef: CatalogMetaRef = { current: new Map() };
 
 	const methods = () => {
 		const handle = server();
@@ -436,7 +435,13 @@ export function localModelSource(
 		if (!srv) throw new Error("The Local Model Server is unavailable.");
 		const defaultSource = srv.getState().catalogs[0]?.source;
 
-		const check = (): { readyModelId?: string; error?: Error; needsStart?: boolean } => {
+		const check = (): {
+			readyModelId?: string;
+			error?: Error;
+			needsStart?: boolean;
+			progress?: string;
+			status?: string;
+		} => {
 			const currentServer = server()?.getState();
 			const currentLocal = localModels()?.getState().models ?? [];
 			const download = findMatchingDownload(
@@ -444,6 +449,10 @@ export function localModelSource(
 				identity,
 				defaultSource,
 			);
+			const progress = download
+				? `${download.status}:${download.transferredBytes}:${download.localModelId ?? ""}`
+				: undefined;
+			const status = download?.status;
 			if (download?.status === "failed") {
 				return { error: new Error(download.error ?? "Could not download the local model.") };
 			}
@@ -454,12 +463,18 @@ export function localModelSource(
 			const candidateId =
 				(download?.status === "completed" ? download.localModelId : undefined) ?? installed?.id;
 			if (!candidateId) {
-				return { needsStart: download === undefined };
+				return {
+					needsStart: download === undefined,
+					...(progress ? { progress } : {}),
+					...(status ? { status } : {}),
+				};
 			}
 			const coreModels = kiloModels()?.getState();
 			if (coreModels) {
 				const key = modelKey({ aiProviderId: LOCAL_AI_PROVIDER_ID, modelId: candidateId });
-				if (!coreModels.models[key]) return {};
+				if (!coreModels.models[key]) {
+					return { ...(progress ? { progress } : {}), ...(status ? { status } : {}) };
+				}
 			}
 			return { readyModelId: candidateId };
 		};
@@ -474,14 +489,67 @@ export function localModelSource(
 
 		return new Promise<string>((resolve, reject) => {
 			const cleanups: Array<() => void> = [];
+			let settled = false;
+			let watchdog: ReturnType<typeof setTimeout> | undefined;
+			let restarting = false;
+			let lastProgress = initial.progress;
+			/** The last status seen for this download, to tell "lost mid-flight" from "settled". */
+			let lastStatus = initial.status;
 			const finish = (fn: () => void) => {
+				if (settled) return;
+				settled = true;
+				clearTimeout(watchdog);
 				for (const stop of cleanups.splice(0)) stop();
 				fn();
 			};
+			const armWatchdog = () => {
+				clearTimeout(watchdog);
+				watchdog = setTimeout(
+					() =>
+						finish(() =>
+							reject(
+								new Error(
+									`The local model download did not progress for ${Math.round(
+										MODEL_DOWNLOAD_IDLE_TIMEOUT_MS / 60_000,
+									)} minutes.`,
+								),
+							),
+						),
+					MODEL_DOWNLOAD_IDLE_TIMEOUT_MS,
+				);
+			};
 			const evaluate = () => {
 				const next = check();
-				if (next.error) finish(() => reject(next.error));
-				else if (next.readyModelId) finish(() => resolve(next.readyModelId!));
+				if (next.error) {
+					finish(() => reject(next.error!));
+					return;
+				}
+				if (next.readyModelId) {
+					finish(() => resolve(next.readyModelId!));
+					return;
+				}
+				// A record lost mid-flight (pruned, or dropped by a restart) never
+				// registers the model, so ask for the download again. One that settled
+				// is only waiting for registration, which the watchdog bounds.
+				const lostMidFlight =
+					next.needsStart &&
+					lastStatus !== undefined &&
+					lastStatus !== "completed" &&
+					lastStatus !== "verifying";
+				if (next.status !== undefined) lastStatus = next.status;
+				if (lostMidFlight && !restarting) {
+					restarting = true;
+					void srv.methods
+						.startDownload(identity)
+						.catch((error: unknown) => finish(() => reject(error)))
+						.finally(() => {
+							restarting = false;
+						});
+				}
+				if (next.progress !== lastProgress) {
+					lastProgress = next.progress;
+					armWatchdog();
+				}
 			};
 			if (signal) {
 				const onAbort = () =>
@@ -499,12 +567,14 @@ export function localModelSource(
 			if (lm) cleanups.push(lm.subscribe(evaluate));
 			const km = kiloModels();
 			if (km) cleanups.push(km.subscribe(evaluate));
+			armWatchdog();
 			evaluate();
 		});
 	}
 
 	return {
-		State: (props) => createElement(LocalModelSourceState, { ...props, catalogMeta }),
+		State: (props) =>
+			createElement(LocalModelSourceState, { ...props, catalogMetaRef: catalogMetaRef }),
 		start: async () => {
 			await methods().connect(undefined);
 		},
@@ -516,7 +586,7 @@ export function localModelSource(
 				modelId: decoded.modelId,
 				quantizationId,
 			};
-			const meta = catalogMeta.get(catalogModelId);
+			const meta = catalogMetaRef.current.get(catalogModelId);
 			const quantLabel = meta?.quantLabels.get(quantizationId) ?? quantizationId;
 			const label = meta ? `${meta.name} (${quantLabel})` : `${decoded.modelId} (${quantLabel})`;
 			const defaultSource = server()?.getState().catalogs[0]?.source;

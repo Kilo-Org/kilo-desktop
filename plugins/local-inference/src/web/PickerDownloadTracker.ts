@@ -1,4 +1,8 @@
-import type { ComposerContext, DraftChatCreatedEvent } from "@kilo-desktop/plugin-chat/contracts";
+import {
+	PENDING_CATALOG_MODEL_PREFIX,
+	type ComposerContext,
+	type DraftChatCreatedEvent,
+} from "@kilo-desktop/plugin-chat/contracts";
 
 import type { ModelDownloadIdentity } from "../contracts/index";
 
@@ -35,7 +39,7 @@ export interface TrackedPickerDownload {
 	readonly notifiedStatus?: "completed" | "failed";
 }
 
-const PENDING_PREFIX = "catalog:";
+const PENDING_PREFIX = PENDING_CATALOG_MODEL_PREFIX;
 
 export function pickerDownloadKey(identity: ModelDownloadIdentity, defaultSource?: string): string {
 	const source = identity.source ?? defaultSource ?? "";

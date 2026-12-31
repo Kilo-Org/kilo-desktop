@@ -102,7 +102,14 @@ const QueuePauseButton: FC<{
 	controls: OpenCodeMessageQueueControls;
 	resumeDisabled: boolean;
 }> = ({ controls, resumeDisabled }) => {
-	const label = controls.paused ? "Resume queue" : "Pause queue";
+	// A queue held for a model can't be resumed until a ready model is chosen, so
+	// name the way out instead of offering "Resume queue" on a dead button.
+	const blocked = controls.paused && resumeDisabled;
+	const label = blocked
+		? "Choose a model to send these"
+		: controls.paused
+			? "Resume queue"
+			: "Pause queue";
 	return (
 		<TooltipIconButton
 			tooltip={label}
@@ -112,7 +119,7 @@ const QueuePauseButton: FC<{
 			size="icon-xs"
 			className="text-muted-foreground hover:text-foreground size-6"
 			aria-label={label}
-			disabled={controls.paused && resumeDisabled}
+			disabled={blocked}
 			onClick={controls.paused ? controls.resume : controls.pause}
 			data-qa-id="kilo-composer-queue-pause"
 		>
@@ -222,10 +229,12 @@ export const ComposerQueue: FC<{ steerOnEnter: boolean }> = ({ steerOnEnter }) =
 			>
 				<span>
 					{items.length} queued
-					{controls?.paused ? (
-						<span data-qa-id="kilo-composer-queue-paused"> · Paused</span>
-					) : queueHeldForModel ? (
+					{queueHeldForModel ? (
+						// A download that stopped leaves the queue paused and held: saying
+						// "Paused" alone would hide why nothing can be sent or resumed.
 						<span data-qa-id="kilo-composer-queue-waiting-model"> · Waiting for model</span>
+					) : controls?.paused ? (
+						<span data-qa-id="kilo-composer-queue-paused"> · Paused</span>
 					) : null}
 					{controls?.editingId ? (
 						<span data-qa-id="kilo-composer-queue-editing"> · Editing</span>
@@ -407,6 +416,7 @@ const QueueItemRow: FC<QueueItemRowProps> = ({
 									size="xs"
 									variant="ghost"
 									disabled={sendNowDisabled}
+									{...(sendNowDisabled ? { title: "Choose a model to send these" } : {})}
 									className={cn(
 										"text-muted-foreground hover:text-foreground text-[11px]",
 										ROW_ACTION_REVEAL_CLASS,

@@ -33,6 +33,7 @@ import {
 } from "../test/local-inference-host";
 import { localInferenceWebEntry, LocalModelServerSettings } from "./index";
 import { LocalModelLoadingToast } from "./LocalModelLoadingToast";
+import { pendingCatalogModelId } from "./PickerDownloadTracker";
 
 const WAIT = { timeout: 10_000 };
 
@@ -731,5 +732,46 @@ describe("kilo.local-inference's renderer entry without other plugins", () => {
 		await expect.element(page.getByTestId("local-model-server-page"), WAIT).toBeVisible();
 		await expect.element(page.getByTestId("local-model-server-error"), WAIT).toBeVisible();
 		expect(errors).toEqual([]);
+	});
+
+	it("asks for the download again when its record disappears instead of waiting forever", async () => {
+		const identity = {
+			source: ANACONDA_CATALOG.source,
+			modelId: "qwen3-8b",
+			quantizationId: "q4_k_m",
+		};
+		const download = (patch: Partial<ModelDownload>): ModelDownload => ({
+			...identity,
+			status: "downloading",
+			transferredBytes: 0,
+			totalBytes: 5_000_000_000,
+			percentage: 0,
+			...patch,
+		});
+		const startDownload = vi.fn(async (): Promise<ModelDownload> => download({}));
+		const host = await bootLocalInferenceHost({
+			webEntry: localInferenceWebEntry,
+			handlers: { startDownload },
+			initialState: { catalogs: [ANACONDA_CATALOG] },
+		});
+		const [source] = host.renderer.extensions.list(ModelSource);
+
+		const preparing = source!.implementation!.prepare!(pendingCatalogModelId(identity)).then(
+			() => "resolved" as const,
+			(error: Error) => error,
+		);
+		await vi.waitFor(() => expect(startDownload).toHaveBeenCalledTimes(1));
+
+		// The record shows up, then settles away before Kilo registers the model.
+		await host.update({ downloads: [download({ transferredBytes: 1 })] });
+		await host.update({ downloads: [] });
+
+		await vi.waitFor(() => expect(startDownload).toHaveBeenCalledTimes(2));
+
+		// The re-started run is cancelled: the prompt fails instead of hanging.
+		await host.update({ downloads: [download({ status: "cancelled", transferredBytes: 1 })] });
+		await expect(preparing).resolves.toMatchObject({
+			message: expect.stringMatching(/cancelled/i),
+		});
 	});
 });

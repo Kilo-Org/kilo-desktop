@@ -1,6 +1,7 @@
 import type { ModelRef } from "@kilo-desktop/plugin-core/contracts";
 
 import {
+	isPendingCatalogModelId,
 	queuePreview,
 	type ChatQueue,
 	type PreparedText,
@@ -183,7 +184,10 @@ export class ChatPromptQueue {
 
 	releaseModelHold(model: ModelRef, variant?: string): void {
 		const held = this.#heldForModel;
-		if (!held && !this.#entries.some((e) => e.prompt.model?.modelId.startsWith("catalog:"))) {
+		if (
+			!held &&
+			!this.#entries.some((e) => isPendingCatalogModelId(e.prompt.model?.modelId ?? ""))
+		) {
 			return;
 		}
 		this.#entries = this.#entries.map((entry) => {
@@ -193,7 +197,7 @@ export class ChatPromptQueue {
 				(held &&
 					entryModel?.aiProviderId === held.aiProviderId &&
 					entryModel.modelId === held.modelId) ||
-				entryModel?.modelId.startsWith("catalog:");
+				Boolean(entryModel && isPendingCatalogModelId(entryModel.modelId));
 			if (!matchesHeld) return entry;
 			const { variant: _oldVariant, ...withoutVariant } = entry.prompt;
 			return {

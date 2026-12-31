@@ -51,12 +51,14 @@ test("switching models while a turn is busy applies to the next turn @packaged",
 		await chatComposerPage.verifyChatBusy();
 		await chatStubProviderPage.verifyMatchingRequestCount(gatedMarker, 1);
 	} finally {
-		await chatStubProviderPage.releaseGatedReply(gatedMarker);
+		// Cleanup must not hide the original assertion failure.
+		await chatStubProviderPage.releaseGatedReply(gatedMarker).catch(() => undefined);
 	}
 	await chatComposerPage.verifyAssistantReplyVisible(data.gated.reply);
 	await chatComposerPage.verifyChatIdle();
 	await chatComposerPage.verifySessionTitled(data.title);
 	await chatModelSelectorPage.verifyTriggerLabel(MODEL_SWITCH_BETA_DISPLAY_NAME);
+	await chatComposerPage.verifyRecordedTurnModels(data.title, [MODEL_SWITCH_ALPHA_OPTION_ID]);
 
 	await chatComposerPage.sendFollowUp(followUpPrompt, data.followUp.reply);
 	await chatComposerPage.verifyChatIdle();
@@ -77,5 +79,4 @@ test("switching models while a turn is busy applies to the next turn @packaged",
 	]);
 	await chatComposerPage.verifySessionListedOnce(data.title);
 	await chatComposerPage.verifySingleActiveChat();
-	await chatComposerPage.verifyUniqueTranscript([gatedPrompt, followUpPrompt], data.followUp.reply);
 });

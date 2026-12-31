@@ -88,9 +88,11 @@ async function createCondaSandbox(): Promise<CondaSandbox> {
 	await seedEnvironment(sortEnvsDirs[0], environmentsData.sortEnvNames.zulu);
 	await seedEnvironment(sortEnvsDirs[1], environmentsData.sortEnvNames.alpha);
 	await seedEnvironment(sortEnvsDirs[2], environmentsData.sortEnvNames.mike);
-	// Keep real operations hermetic: offline, no default packages, and the
-	// vendored file:// channel holding the real package the add/remove flow installs.
+	// Keep real operations hermetic: offline, no default packages, and vendored file:// channels —
+	// the package channel the add/remove flow installs from, plus a search-only channel for
+	// channel-filtering assertions.
 	const channelUrl = new URL("../testdata/conda-channel", import.meta.url).href;
+	const secondaryChannelUrl = new URL("../testdata/conda-secondary-channel", import.meta.url).href;
 	const condarcPath = path.join(root, "condarc");
 	await writeFile(
 		condarcPath,
@@ -101,6 +103,7 @@ async function createCondaSandbox(): Promise<CondaSandbox> {
 			"default_channels: []",
 			"channels:",
 			`  - ${channelUrl}`,
+			`  - ${secondaryChannelUrl}`,
 			"",
 		].join("\n"),
 	);
@@ -110,6 +113,7 @@ async function createCondaSandbox(): Promise<CondaSandbox> {
 		condarcPath,
 		sortEnvsDirs,
 		channelUrl,
+		secondaryChannelUrl,
 	};
 }
 

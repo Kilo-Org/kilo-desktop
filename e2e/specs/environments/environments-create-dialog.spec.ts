@@ -65,6 +65,32 @@ test.describe("Conda Environments create popup", () => {
 		await environmentsPage.verifyEnvironmentListed(environmentsData.createdEnvName);
 	});
 
+	test("verify the create dialog validates empty and malformed names", async ({
+		environmentsPage,
+	}) => {
+		await environmentsPage.openCreateDialog();
+		await environmentsPage.verifyCreateNameValidation();
+		await environmentsPage.cancelCreateDialog();
+	});
+
+	test("verify toggling the local channel filters the create package search", async ({
+		environmentsPage,
+	}) => {
+		const localPackage = environmentsData.packageActions.packageName;
+		const secondaryPackage = environmentsData.edgeFlows.secondaryChannelPackage;
+		await environmentsPage.openCreateDialog();
+		await environmentsPage.selectSandboxCreateChannels();
+		await environmentsPage.verifyCreatePackagesAvailable(localPackage);
+		await environmentsPage.verifyCreatePackagesAvailable(secondaryPackage);
+		await environmentsPage.toggleCreateLocalChannel(false);
+		await environmentsPage.verifyCreatePackageHidden(localPackage);
+		await environmentsPage.verifyCreatePackagesAvailable(secondaryPackage);
+		await environmentsPage.toggleCreateLocalChannel(true);
+		await environmentsPage.verifyCreatePackagesAvailable(localPackage);
+		await environmentsPage.verifyCreatePackagesAvailable(secondaryPackage);
+		await environmentsPage.cancelCreateDialog();
+	});
+
 	test("verify removing a selected package clears the create dialog's selection", async ({
 		environmentsPage,
 	}) => {

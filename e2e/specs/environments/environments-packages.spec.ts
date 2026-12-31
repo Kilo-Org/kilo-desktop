@@ -18,7 +18,8 @@ test.describe("Conda Environments actions", () => {
 		await settingsPage.verifySectionOpened(CONDA_ENVIRONMENTS_SECTION);
 	});
 
-	test.afterEach(async ({ settingsPage }) => {
+	test.afterEach(async ({ environmentsPage, settingsPage }) => {
+		await environmentsPage.dismissDeleteDialogIfOpen();
 		await settingsPage.returnToAppIfOpen();
 	});
 
@@ -27,6 +28,14 @@ test.describe("Conda Environments actions", () => {
 		await environmentsPage.createEmptyEnvironment(name);
 		await environmentsPage.deleteEnvironment(name);
 		await environmentsPage.verifyEnvironmentDeleted(name);
+	});
+
+	test("verify cancelling delete from the row menu keeps the environment", async ({
+		environmentsPage,
+	}) => {
+		await environmentsPage.openDeleteDialogFromRow(environmentsData.seededEnvName);
+		await environmentsPage.cancelDeleteDialog();
+		await environmentsPage.verifyEnvironmentListed(environmentsData.seededEnvName);
 	});
 
 	test("verify a package can be added to an environment", async ({ environmentsPage }) => {

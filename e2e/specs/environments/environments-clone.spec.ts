@@ -37,6 +37,35 @@ test.describe("Conda Environments clone", () => {
 		await environmentsPage.verifyEnvironmentListed(name);
 	});
 
+	test("verify cloning a non-empty environment copies its packages", async ({
+		environmentsPage,
+	}) => {
+		const sourceName = uniqueEnvironmentName(environmentsData.edgeFlows.cloneSourcePrefix);
+		const cloneName = uniqueEnvironmentName(environmentsData.edgeFlows.clonePackagePrefix);
+		const packageName = environmentsData.packageActions.packageName;
+		await environmentsPage.createEmptyEnvironment(sourceName);
+		await environmentsPage.addPackage(sourceName, packageName);
+		await environmentsPage.verifyPackageInstalled(packageName);
+		await environmentsPage.goBackToEnvironmentList();
+		await environmentsPage.openCloneDialog(sourceName);
+		await environmentsPage.typeCloneName(cloneName);
+		await environmentsPage.submitClone();
+		await environmentsPage.waitForCloneDialogToClose();
+		await environmentsPage.verifyEnvironmentCloned(cloneName);
+		await environmentsPage.openEnvironment(cloneName);
+		await environmentsPage.verifyPackagesListed([packageName]);
+	});
+
+	test("verify cloning onto an existing environment name shows an error and keeps the dialog open", async ({
+		environmentsPage,
+	}) => {
+		await environmentsPage.openCloneDialog(environmentsData.packageActions.cloneEnvName);
+		await environmentsPage.typeCloneName(environmentsData.seededEnvName);
+		await environmentsPage.submitClone();
+		await environmentsPage.verifyCloneFailed();
+		await environmentsPage.cancelCloneDialog();
+	});
+
 	test("verify the clone dialog rejects an invalid name", async ({ environmentsPage }) => {
 		await environmentsPage.openCloneDialog(environmentsData.seededEnvName);
 		await environmentsPage.typeCloneName("has space");

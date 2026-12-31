@@ -21,12 +21,18 @@ export type CondaSandbox = {
 	condarcPath: string;
 	sortEnvsDirs: readonly [string, string, string];
 	channelUrl: string;
+	secondaryChannelUrl: string;
 };
+
+const ENVIRONMENT_NAME_RULE_MESSAGE =
+	"Name must start with a letter or digit and contain only letters, digits, '.', '_', or '-'.";
 
 /** Settings → Conda Environments (kilo.environments) copy and the sandbox's environment names. */
 export const environmentsData = {
 	flagMissingMessage:
 		"Settings should list Conda Environments; package:e2e must force the `environments-feature` flag on",
+	nameRuleMessage: ENVIRONMENT_NAME_RULE_MESSAGE,
+	existingEnvironmentMessage: "An environment already exists",
 	/** Seeded on disk in the worker's conda sandbox before the app starts. */
 	seededEnvName: "e2e-seeded",
 	/** A reserved conda name, checked by the real main-process prefix check. */
@@ -122,6 +128,17 @@ export const environmentsData = {
 			{ name: "e2e-alpha", version: "1.0.0", channel: "defaults" },
 		],
 	},
+	/** Edge-case fixtures for list, create, clone, delete, and import flows. */
+	edgeFlows: {
+		invalidCreateName: "name with space",
+		malformedImportName: "e2e-malformed",
+		malformedImportFileName: "malformed.yml",
+		malformedImportContent: "name: e2e-malformed\ndependencies: [unterminated\n",
+		uppercaseImportFileName: "ENVIRONMENT.YML",
+		cloneSourcePrefix: "e2e-clone-source",
+		clonePackagePrefix: "e2e-clone-packages",
+		secondaryChannelPackage: "e2e-secondary",
+	},
 	/** Environment detail navigation and header actions. */
 	detailActions: {
 		cloneEnvName: "e2e-detail-clone",
@@ -169,8 +186,7 @@ export const environmentsData = {
 		yamlFileName: "environment.yaml",
 		invalidFileName: "notes.txt",
 		invalidName: "name with space",
-		invalidNameMessage:
-			"Name must start with a letter or digit and contain only letters, digits, '.', '_', or '-'.",
+		invalidNameMessage: ENVIRONMENT_NAME_RULE_MESSAGE,
 		readFailureMessage: "Could not read the selected file. Select it again.",
 	},
 	/** Product budget for the create dialog's first package page. */

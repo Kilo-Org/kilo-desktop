@@ -1,5 +1,7 @@
 {
-	"info": { "subdir": "noarch" },
+	"info": {
+		"subdir": "noarch"
+	},
 	"packages": {},
 	"packages.conda": {
 		"pybind11-abi-5-hd3eb1b0_0.conda": {
@@ -15,6 +17,20 @@
 			"subdir": "noarch",
 			"timestamp": 1712163766000,
 			"version": "5"
+		},
+		"e2e-conflict-1.0.0-h0.conda": {
+			"build": "h0",
+			"build_number": 0,
+			"depends": ["e2e-missing-dependency >=1"],
+			"license": "BSD-3-Clause",
+			"md5": "00000000000000000000000000000000",
+			"name": "e2e-conflict",
+			"noarch": "generic",
+			"sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+			"size": 1,
+			"subdir": "noarch",
+			"timestamp": 1712163766000,
+			"version": "1.0.0"
 		}
 	},
 	"removed": [],

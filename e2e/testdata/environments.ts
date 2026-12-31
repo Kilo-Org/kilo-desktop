@@ -132,12 +132,22 @@ export const environmentsData = {
 	createPackage: {
 		envNamePrefix: "e2e-create-pkg",
 	},
+	/** Edge-case fixtures for package update, filtering, conflict, and install-link flows. */
+	packageEdges: {
+		conflictPackage: "e2e-conflict",
+		conflictPackageVersion: "1.0.0",
+		rowUpdateEnvName: "e2e-package-row-update",
+		filterUpgradableEnvName: "e2e-package-upgradable-filter",
+		filterNonUpgradableName: "e2e-alpha",
+		filterNonUpgradableVersion: "1.0.0",
+	},
 	/** Anaconda.org install links routed into the environments page. */
 	installLink: {
 		envName: "e2e-install-link-target",
 		createEnvNamePrefix: "e2e-install-link-new",
 		searchQuery: "install-link-target",
 		searchNoMatchQuery: "no-such-link-env-xyz",
+		invalidMessage: "This install link is invalid.",
 	},
 	/**
 	 * Assertion budget for the bridge's solver preview and install/remove jobs.

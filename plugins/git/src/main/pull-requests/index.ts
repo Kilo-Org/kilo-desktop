@@ -1,6 +1,5 @@
 import {
 	KernelFlags,
-	KernelWindows,
 	mainHost,
 	type DomainObjectContext,
 	type DomainObjectHandle,
@@ -34,6 +33,8 @@ import {
 	type PullRequestsState,
 } from "../../contracts";
 import {
+	foldersOnScreen,
+	NOTHING_ON_SCREEN,
 	primaryFolderByWorkspace,
 	workSessionPullRequestDirectory,
 	type DirectoryBranch,
@@ -53,12 +54,6 @@ export { PrStatusScheduler } from "./scheduler";
 export interface PullRequestsOptions {
 	readonly source: PullRequestSource;
 	readonly now?: () => number;
-}
-
-interface WindowReport {
-	readonly directories: readonly string[];
-	readonly visible: boolean;
-	readonly workSessionId?: string | undefined;
 }
 
 interface BranchTarget extends DirectoryBranch {
@@ -82,13 +77,12 @@ interface BranchTarget extends DirectoryBranch {
  *   one, so finishing a task by returning to `main` keeps its pull request.
  *   Each such branch is a target of its own, keyed by `branchEntryKey` where
  *   a directory's is its path, since the checkout may have moved on.
- * - Windows report what they show (`setActive`): the directories of their
- *   open work session, polled on the short interval (as is that work
- *   session's own branch in a shared checkout), and whether they are visible. Polling starts with the first visible window; afterwards every
+ * - The directories of the work sessions on screen
+ *   (`kilo.work-sessions/work-sessions`) are polled on the short interval, as
+ *   are those work sessions' own branches in a shared checkout. Polling starts with the first visible window; afterwards every
  *   directory a live work session uses keeps its long interval while no
  *   window is visible (the short one pauses; archived-only directories wait),
- *   and becoming visible syncs every directory once. A closed
- *   window's report is dropped (`kernel/windows`).
+ *   and becoming visible syncs every directory once.
  * - `create` makes a draft and records it here at once, so a window closing
  *   midway can't lose it.
  * - Lookups are silent: an unusable GitHub CLI only updates `githubStatus`
@@ -111,7 +105,7 @@ export function activatePullRequests(
 		namespace: "pull-requests",
 		defaults: { byDirectory: {}, byBranch: {}, sessionBranches: {} },
 	});
-	const reports = new Map<string, WindowReport>();
+	let screen = NOTHING_ON_SCREEN;
 	const visibilityListeners = new Set<() => void>();
 	let targets: PrStatusTarget[] = [];
 	let branchTargets: ReadonlyMap<string, DirectoryBranch> = new Map();
@@ -133,16 +127,6 @@ export function activatePullRequests(
 					githubStatus: null,
 				},
 				methods: {
-					setActive: ({ windowId, directories, visible, workSessionId }) => {
-						const wasVisible = isVisible();
-						reports.set(windowId, { directories, visible, workSessionId });
-						updateTargets();
-						if (!isVisible()) return;
-						if (!started) {
-							started = true;
-							scheduler.start();
-						} else if (!wasVisible) notifyVisibility();
-					},
 					refresh: ({ directory, settle }) => {
 						void scheduler.request(directory, settle ?? false);
 					},
@@ -168,9 +152,7 @@ export function activatePullRequests(
 		},
 	);
 
-	function isVisible(): boolean {
-		return [...reports.values()].some((report) => report.visible);
-	}
+	const isVisible = () => screen.visible;
 	function notifyVisibility(): void {
 		for (const listener of visibilityListeners) listener();
 	}
@@ -390,14 +372,9 @@ export function activatePullRequests(
 
 	/**
 	 * Each branch a work session in a shared checkout last worked on, whether a
-	 * live one did, and whether a visible window shows one that did.
+	 * live one did, and whether one that did is on screen.
 	 */
 	function workSessionBranches(): Map<string, BranchTarget> {
-		const shown = new Set(
-			[...reports.values()].flatMap(({ visible, workSessionId }) =>
-				visible && workSessionId ? [workSessionId] : [],
-			),
-		);
 		const allWorkspaces = workspaces?.getState().workspaces ?? [];
 		const primaryFolders = primaryFolderByWorkspace(allWorkspaces);
 		const branches = new Map<string, BranchTarget>();
@@ -412,16 +389,13 @@ export function activatePullRequests(
 				directory,
 				branch,
 				live: (known?.live ?? false) || !workSession.archived,
-				active: (known?.active ?? false) || shown.has(workSession.id),
+				active: (known?.active ?? false) || screen.workSessionIds.has(workSession.id),
 			});
 		}
 		return branches;
 	}
 
 	function updateTargets(): void {
-		const shown = new Set(
-			[...reports.values()].flatMap((report) => (report.visible ? report.directories : [])),
-		);
 		const directories = workSessionDirectories();
 		const branches = workSessionBranches();
 		branchTargets = branches;
@@ -429,7 +403,7 @@ export function activatePullRequests(
 			...[...directories].map(([directory, live]) => ({
 				id: directory,
 				directory,
-				active: shown.has(directory),
+				active: screen.directories.has(directory),
 				live,
 			})),
 			...[...branches].map(([key, { active, live }]) => ({
@@ -453,9 +427,22 @@ export function activatePullRequests(
 		if (started) void scheduler.syncTargets(targets);
 	}
 
+	/** Which work sessions there are, where they work or which are on screen may have changed. */
+	function lookAgain(): void {
+		const wasVisible = screen.visible;
+		screen = workSessions
+			? foldersOnScreen(workSessions.getState(), workspaces?.getState().workspaces ?? [])
+			: NOTHING_ON_SCREEN;
+		updateTargets();
+		if (!screen.visible) return;
+		if (!started) {
+			started = true;
+			scheduler.start();
+		} else if (!wasVisible) notifyVisibility();
+	}
+
 	let stopWorkSessions = () => {};
 	let stopWorkspaces = () => {};
-	let stopWindows = () => {};
 	let stopChats = () => {};
 	let stopRepositories = () => {};
 	prCtx!.onDispose(() => {
@@ -463,14 +450,13 @@ export function activatePullRequests(
 		stopRepositories();
 		stopWorkSessions();
 		stopWorkspaces();
-		stopWindows();
 		scheduler.stop();
 	});
 	prCtx!.domainObjects.track(WorkSessions, {
 		added: (handle) => {
 			workSessions = handle;
-			stopWorkSessions = handle.subscribe(updateTargets);
-			updateTargets();
+			stopWorkSessions = handle.subscribe(lookAgain);
+			lookAgain();
 		},
 		removed: () => {
 			stopWorkSessions();
@@ -480,8 +466,8 @@ export function activatePullRequests(
 	prCtx!.domainObjects.track(Workspaces, {
 		added: (handle) => {
 			workspaces = handle;
-			stopWorkspaces = handle.subscribe(updateTargets);
-			updateTargets();
+			stopWorkspaces = handle.subscribe(lookAgain);
+			lookAgain();
 		},
 		removed: () => {
 			stopWorkspaces();
@@ -510,20 +496,6 @@ export function activatePullRequests(
 			});
 		},
 		removed: () => stopRepositories(),
-	});
-	prCtx!.domainObjects.track(KernelWindows, {
-		added: (windows) => {
-			stopWindows = windows.subscribe(({ windows: open }) => {
-				let pruned = false;
-				for (const windowId of reports.keys()) {
-					if (open[windowId]) continue;
-					reports.delete(windowId);
-					pruned = true;
-				}
-				if (pruned) updateTargets();
-			});
-		},
-		removed: () => stopWindows(),
 	});
 	return provider;
 }

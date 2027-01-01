@@ -73,8 +73,8 @@ export type RepositoryEntry = z.output<typeof repositoryEntrySchema>;
  * The git repositories in the folders people work in: every workspace folder
  * and every work session's folder that isn't archived. The branch of each is
  * kept current, so a switch in a work session no one is looking at is seen
- * too; uncommitted changes and ahead / behind only for the folders visible
- * windows show. Nothing is read before the first window is visible. Keyed by
+ * too; uncommitted changes and ahead / behind only for the folders of
+ * work sessions on screen. Nothing is read before the first window is visible. Keyed by
  * the folder; a worktree has an entry of its own.
  *
  * The methods run git in any folder inside a workspace folder (VALIDATION
@@ -89,15 +89,6 @@ export const Repositories = defineDomainObject({
 	lookup: (state, directory) => state.byDirectory[directory],
 	entity: RepositoryEntity,
 	methods: {
-		/** The folders a window shows (its open work session's), and whether it is visible. */
-		setShown: method(
-			z.object({
-				windowId: z.string().min(1),
-				directories: z.array(path).max(64),
-				visible: z.boolean(),
-			}),
-			nothing,
-		),
 		/** Reads the folder again now, following it from now on when nothing else has it open. */
 		refresh: method(directoryInput, nothing),
 		/** Null when `directory` is not in a repository. */

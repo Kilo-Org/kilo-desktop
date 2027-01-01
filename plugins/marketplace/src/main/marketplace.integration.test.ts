@@ -111,6 +111,7 @@ async function bootMarketplace(
 				if (options.workSessions) {
 					sdk.domainObjects.provide(WorkSessions, () => ({
 						initialState: {
+							onScreen: {},
 							workSessions: options.workSessions!.map((session) => ({
 								...session,
 								title: "Session",

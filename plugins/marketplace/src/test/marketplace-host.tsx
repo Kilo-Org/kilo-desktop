@@ -86,6 +86,7 @@ const workSessionsMain = (
 				const sessionId = activeWorkSession.id ?? "wses_active";
 				sdk.domainObjects.provide(WorkSessions, () => ({
 					initialState: {
+						onScreen: {},
 						workSessions: [
 							{
 								id: sessionId,

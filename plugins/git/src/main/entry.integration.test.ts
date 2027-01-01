@@ -539,17 +539,13 @@ describe("kilo.git repositories", () => {
 		const repoDir = initRepo();
 		execGit(repoDir, ["config", "commit.gpgsign", "false"]);
 		execGit(repoDir, ["remote", "add", "origin", "https://github.com/acme/app.git"]);
-		const { repositories, vcs, addWorkspaceFolder } = await boot();
+		const { repositories, vcs, addWorkspaceFolder, show } = await boot();
 		addWorkspaceFolder(repoDir);
 		const worktree = await vcs.createCopy({ directory: repoDir });
 		const at = (directory: string) => repositories.getState().byDirectory[directory];
 		fs.writeFileSync(path.join(repoDir, "one.txt"), "a\nb\n");
 
-		await repositories.methods.setShown({
-			windowId: "main",
-			directories: [repoDir],
-			visible: true,
-		});
+		show(repoDir);
 		await repositories.methods.refresh({ directory: worktree.directory });
 
 		await expect

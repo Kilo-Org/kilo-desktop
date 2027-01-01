@@ -34,7 +34,6 @@
 		"kilo.shell/theme": "optional",
 		"kilo.shell/notifications": "optional",
 		"kilo.shell/setting": "optional",
-		"kernel/windows": "optional",
 		"kernel/os": "optional",
 		"kernel/clipboard": "optional",
 		"kernel/system": "optional"
@@ -89,7 +88,7 @@
 		{
 			"id": "window",
 			"home": "renderer",
-			"description": "This window's git query cache invalidation and active pull-request directories."
+			"description": "Keeps this window's cached branches and worktrees current."
 		}
 	],
 	"contributes": {

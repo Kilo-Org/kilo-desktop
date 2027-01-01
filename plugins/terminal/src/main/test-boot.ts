@@ -127,7 +127,7 @@ function fakeWorkSessionsMain(
 				},
 			}));
 			workSessions = sdk.domainObjects.provide(WorkSessions, () => ({
-				initialState: { workSessions: listed },
+				initialState: { onScreen: {}, workSessions: listed },
 				methods: {
 					create: () => WORK_SESSION,
 					createChat: unused,
@@ -143,6 +143,7 @@ function fakeWorkSessionsMain(
 					},
 					restoreCopy: ({ id }) => restoreCopy(id),
 					isolationOptions: () => null,
+					reportOnScreen: () => undefined,
 					requestOpen: () => undefined,
 				},
 			}));

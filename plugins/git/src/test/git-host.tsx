@@ -319,7 +319,18 @@ export async function bootGitHost(options: GitHostOptions = {}) {
 			}));
 			sdk.context.set("hasVcs", options.vcs ?? true);
 			workSessions = sdk.domainObjects.provide(WorkSessions, () => ({
-				initialState: { workSessions: options.workSessions ?? [workSession(WORK_SESSION_ID)] },
+				initialState: {
+					onScreen: {
+						main: {
+							workSessionId:
+								options.view || options.activeWorkSessionId === null
+									? null
+									: (options.activeWorkSessionId ?? WORK_SESSION_ID),
+							visible: true,
+						},
+					},
+					workSessions: options.workSessions ?? [workSession(WORK_SESSION_ID)],
+				},
 				methods: {
 					create: unused("create"),
 					createChat: unused("createChat"),
@@ -332,12 +343,13 @@ export async function bootGitHost(options: GitHostOptions = {}) {
 						const list = workSessions.state.workSessions.map((candidate) =>
 							candidate.id === id ? { ...candidate, branch } : candidate,
 						);
-						workSessions.setState({ workSessions: list });
+						workSessions.setState({ ...workSessions.state, workSessions: list });
 						return list.find((candidate) => candidate.id === id)!;
 					},
 					restoreCopy: () => ({ restored: false }),
 					remove: unused("remove"),
 					isolationOptions: () => null,
+					reportOnScreen: () => undefined,
 					requestOpen: () => undefined,
 				},
 			}));
@@ -386,7 +398,6 @@ export async function bootGitHost(options: GitHostOptions = {}) {
 					...options.pullRequests,
 				},
 				methods: {
-					setActive: (input) => void record("pullRequests.setActive", input),
 					refresh: (input) => void record("pullRequests.refresh", input),
 					checkGithub: (input) => {
 						record("pullRequests.checkGithub", input);
@@ -599,7 +610,7 @@ export async function bootGitHost(options: GitHostOptions = {}) {
 			}),
 		setWorkSessions: (list: WorkSession[]) =>
 			act(async () => {
-				workSessions.setState({ workSessions: list });
+				workSessions.setState({ ...workSessions.state, workSessions: list });
 				await main.flush();
 			}),
 		/** kilo.git's main announces that a background GitHub list refresh settled. */

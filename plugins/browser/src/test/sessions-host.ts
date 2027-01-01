@@ -165,7 +165,7 @@ export function createSessionsHost(options: SessionsHostOptions = {}): SessionsH
 				}));
 			}
 			workSessions = sdk.domainObjects.provide(WorkSessions, () => ({
-				initialState: { workSessions: [session()] },
+				initialState: { onScreen: {}, workSessions: [session()] },
 				methods: {
 					create: unused,
 					createChat: unused,
@@ -177,6 +177,7 @@ export function createSessionsHost(options: SessionsHostOptions = {}): SessionsH
 					remove: unused,
 					restoreCopy: unused,
 					isolationOptions: () => null,
+					reportOnScreen: () => undefined,
 					requestOpen: () => undefined,
 				},
 			}));
@@ -265,7 +266,7 @@ export function createSessionsHost(options: SessionsHostOptions = {}): SessionsH
 			await sdkRef.domainObjects.get(Panes)!.methods.close({ workSessionId, paneId });
 		},
 		deleteSession: (workSessionId = SESSION_ID) => {
-			workSessions.setState({ workSessions: [] });
+			workSessions.setState({ ...workSessions.state, workSessions: [] });
 			workSessions.emit("deleted", { workSession: session(workSessionId) });
 		},
 		updates,

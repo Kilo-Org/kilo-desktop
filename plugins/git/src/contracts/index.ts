@@ -122,7 +122,7 @@ export type PullRequestsState = z.output<typeof pullRequestsStateSchema>;
 /**
  * The pull request of each work session's directory (its copy, else its
  * workspace's primary folder), looked up in the background with the GitHub
- * CLI: every directory every 2 minutes, the ones windows show every 15
+ * CLI: every directory every 2 minutes, those of the work sessions on screen every 15
  * seconds, at most 3 lookups at a time; a directory failing 5 times in a row
  * rests for 15 minutes. Once a window has shown, the 2-minute lookups go on
  * while none is visible. Work sessions sharing a checkout are told apart by
@@ -137,20 +137,6 @@ export const PullRequests = defineDomainObject({
 	lookup: (state, directory) => state.byDirectory[directory],
 	entity: PullRequestEntity,
 	methods: {
-		/**
-		 * The directories a window shows (its open work session's), and whether
-		 * it is visible. `workSessionId` is that work session, whose own branch
-		 * is polled too when it shares a checkout.
-		 */
-		setActive: method(
-			z.object({
-				windowId: z.string().min(1),
-				directories: z.array(path).max(64),
-				visible: z.boolean(),
-				workSessionId: z.string().min(1).optional(),
-			}),
-			nothing,
-		),
 		/** Looks the directory's pull request up now; `settle` looks again after 2 s and 8 s. */
 		refresh: method(z.object({ directory: path, settle: z.boolean().optional() }), nothing),
 		/**
@@ -227,11 +213,11 @@ export const BranchNamer = defineDomainObject({
 	},
 });
 
-/** This window's git query cache invalidation and active pull-request directories. */
+/** Keeps this window's cached branches and worktrees current. */
 export const GitWindowDomain = defineDomainObject({
 	id: "kilo.git/window",
 	home: "renderer",
-	description: "This window's git query cache invalidation and active pull-request directories.",
+	description: "Keeps this window's cached branches and worktrees current.",
 	state: z.object({}),
 });
 

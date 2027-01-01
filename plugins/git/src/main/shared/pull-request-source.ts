@@ -1,4 +1,9 @@
-import type { WorkSession, Workspace } from "@kilo-desktop/plugin-work-sessions/contracts";
+import {
+	onScreenNow,
+	type WorkSession,
+	type WorkSessionsState,
+	type Workspace,
+} from "@kilo-desktop/plugin-work-sessions/contracts";
 
 import type {
 	GithubCliStatus,
@@ -72,4 +77,34 @@ export function workSessionPullRequestDirectory(
 	}
 	const workspace = workspaces.find((candidate) => candidate.id === workSession.workspaceId);
 	return workspace?.folders.find((folder) => folder.isPrimary)?.path ?? null;
+}
+
+export interface FoldersOnScreen {
+	/** Whether any window is visible, whatever it shows. */
+	readonly visible: boolean;
+	readonly workSessionIds: ReadonlySet<string>;
+	/** Where the work sessions on screen work. */
+	readonly directories: ReadonlySet<string>;
+}
+
+export const NOTHING_ON_SCREEN: FoldersOnScreen = {
+	visible: false,
+	workSessionIds: new Set(),
+	directories: new Set(),
+};
+
+/** The folders of the work sessions a person can see right now. */
+export function foldersOnScreen(
+	{ workSessions, onScreen }: WorkSessionsState,
+	workspaces: readonly Workspace[],
+): FoldersOnScreen {
+	const { visible, workSessionIds } = onScreenNow(onScreen);
+	const shown = workSessions.filter(({ id }) => workSessionIds.has(id));
+	return {
+		visible,
+		workSessionIds,
+		directories: new Set(
+			shown.flatMap((session) => workSessionPullRequestDirectory(session, workspaces) ?? []),
+		),
+	};
 }

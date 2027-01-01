@@ -127,7 +127,10 @@ describe("origin's panes", () => {
 		expect(first.calls.openPane).not.toHaveBeenCalled();
 		expect(localStorage.getItem(ORIGIN_PANES_HANDED_OVER_KEY)).toBeNull();
 
-		first.workSessions.workSessions().setState({ workSessions: [workSession("wses_tabs")] });
+		first.workSessions.workSessions().setState({
+			...first.workSessions.workSessions().state,
+			workSessions: [workSession("wses_tabs")],
+		});
 		await vi.waitFor(() => expect(first.panesState("wses_tabs").panes).toHaveLength(3));
 		expect(localStorage.getItem(ORIGIN_PANES_HANDED_OVER_KEY)).toBe("1");
 

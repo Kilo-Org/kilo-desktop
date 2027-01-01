@@ -205,6 +205,8 @@ async function boot(
 		storage: host.storage,
 		pullRequests,
 		state: () => pullRequests.getState(),
+		show: (workSessionId: string | null, visible = true) =>
+			host.workSessions!.show(workSessionId, visible),
 		setSessions: (list: WorkSession[]) => host.workSessions!.setWorkSessions(list),
 	};
 }
@@ -223,7 +225,7 @@ describe("kilo.git/pull-requests", () => {
 		const host = await boot({ sessions: SESSIONS, lookups });
 		expect(lookups.batches).toEqual([]);
 
-		await host.pullRequests.methods.setActive({ windowId: "main", directories: [], visible: true });
+		host.show(null);
 
 		await vi.waitFor(
 			() =>
@@ -242,7 +244,7 @@ describe("kilo.git/pull-requests", () => {
 		lookups.answers.set("/app", snapshot({ branch: "main", pullRequest: null }));
 		const host = await boot({ sessions: [session("local")], lookups });
 
-		await host.pullRequests.methods.setActive({ windowId: "main", directories: [], visible: true });
+		host.show(null);
 
 		await vi.waitFor(() => expect(host.state().byDirectory["/app"]).toBeDefined(), WAIT);
 		expect(lookups.single).toEqual(["/app"]);
@@ -252,7 +254,7 @@ describe("kilo.git/pull-requests", () => {
 		const lookups = new FakeLookups();
 		lookups.answers.set("/app", snapshot());
 		const host = await boot({ sessions: [session("local")], lookups });
-		await host.pullRequests.methods.setActive({ windowId: "main", directories: [], visible: true });
+		host.show(null);
 		await vi.waitFor(() => expect(host.state().byDirectory["/app"]).toBeDefined(), WAIT);
 
 		lookups.answers.set("/app", snapshot({ pullRequest: null, githubStatus: "unauthenticated" }));
@@ -268,11 +270,7 @@ describe("kilo.git/pull-requests", () => {
 		lookups.answers.set("/app/.kilo/worktrees/fix", snapshot());
 		const host = await boot({ sessions: SESSIONS, lookups });
 		vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
-		await host.pullRequests.methods.setActive({
-			windowId: "main",
-			directories: ["/app/.kilo/worktrees/fix"],
-			visible: true,
-		});
+		host.show("worktree");
 		await eventually(() => expect(host.state().byDirectory["/app"]).toBeDefined());
 		await new Promise((resolve) => setTimeout(resolve, 20));
 
@@ -295,7 +293,7 @@ describe("kilo.git/pull-requests", () => {
 				}));
 			},
 		});
-		await host.pullRequests.methods.setActive({ windowId: "main", directories: [], visible: true });
+		host.show(null);
 		await vi.waitFor(() => expect(host.state().byDirectory["/app"]).toBeDefined(), WAIT);
 
 		lookups.answers.set("/app", snapshot({ branch: "kilo/fix" }));
@@ -311,11 +309,7 @@ describe("kilo.git/pull-requests", () => {
 		);
 
 		// Nothing is asked of GitHub for a hidden app; becoming visible catches up.
-		await host.pullRequests.methods.setActive({
-			windowId: "main",
-			directories: [],
-			visible: false,
-		});
+		host.show(null, false);
 		const asked = lookups.single.length;
 		repositories.emit("branch-changed", {
 			directory: "/app",
@@ -430,25 +424,15 @@ describe("kilo.git/pull-requests", () => {
 		expect(Object.keys(host.state().byDirectory)).toEqual(["/app"]);
 	});
 
-	it("drops a closed window's report and syncs again when a window becomes visible", async () => {
+	it("looks everything up again when a window becomes visible", async () => {
 		const lookups = new FakeLookups();
 		lookups.answers.set("/app", snapshot({ branch: "main", pullRequest: null }));
 		const host = await boot({ sessions: [session("local")], lookups });
-		host.kernel.windowEvents.opened("main", { role: "main" });
-		await host.pullRequests.methods.setActive({ windowId: "main", directories: [], visible: true });
+		host.show(null);
 		await vi.waitFor(() => expect(lookups.batches).toHaveLength(1), WAIT);
 
-		host.kernel.windowEvents.closed("main");
-		await host.pullRequests.methods.setActive({
-			windowId: "other",
-			directories: [],
-			visible: false,
-		});
-		await host.pullRequests.methods.setActive({
-			windowId: "other",
-			directories: [],
-			visible: true,
-		});
+		host.show(null, false);
+		host.show(null);
 
 		await vi.waitFor(() => expect(lookups.batches).toHaveLength(2), WAIT);
 	});
@@ -457,7 +441,7 @@ describe("kilo.git/pull-requests", () => {
 		const lookups = new FakeLookups();
 		lookups.answers.set("/app", snapshot());
 		const host = await boot({ sessions: [session("local")], lookups });
-		await host.pullRequests.methods.setActive({ windowId: "main", directories: [], visible: true });
+		host.show(null);
 		await vi.waitFor(() => expect(host.state().byDirectory["/app"]).toBeDefined(), WAIT);
 		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
 
@@ -470,7 +454,6 @@ describe("kilo.git/pull-requests", () => {
 	it("works without kilo.work-sessions, looking nothing up", async () => {
 		const host = await boot({ withoutWorkSessions: true });
 
-		await host.pullRequests.methods.setActive({ windowId: "main", directories: [], visible: true });
 		await host.pullRequests.methods.refresh({ directory: "/app" });
 		await new Promise((resolve) => setTimeout(resolve, 20));
 
@@ -513,7 +496,7 @@ describe("work sessions sharing a checkout", () => {
 		const numberOf = (workSession: WorkSession) =>
 			workSessionPullRequestEntry(host.state(), workSession, "/app")?.snapshot.pullRequest?.number;
 		const branches = () => host.state().sessionBranches;
-		await host.pullRequests.methods.setActive({ windowId: "main", directories: [], visible: true });
+		host.show(null);
 		await vi.waitFor(() => expect(host.state().byDirectory["/app"]).toBeDefined(), WAIT);
 		return { ...host, core: host.core!, numberOf, branches };
 	}
@@ -675,13 +658,8 @@ describe("work sessions sharing a checkout", () => {
 		lookups.answers.set("/app", snapshot({ branch: "main", pullRequest: null }));
 		lookups.byBranch.set("first-task", pullRequestFor("first-task", 1));
 		lookups.byBranch.set("second-task", pullRequestFor("second-task", 2));
-		const { pullRequests, state } = await boot({ sessions: [FIRST, SECOND], lookups, storage });
-		await pullRequests.methods.setActive({
-			windowId: "main",
-			directories: ["/app"],
-			visible: true,
-			workSessionId: "first",
-		});
+		const { show, state } = await boot({ sessions: [FIRST, SECOND], lookups, storage });
+		show("first");
 		await eventually(() => expect(Object.keys(state().byBranch)).toHaveLength(2));
 		await new Promise((resolve) => setTimeout(resolve, 20));
 

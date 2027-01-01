@@ -86,7 +86,7 @@ describe("agent panes for chat-adopted work sessions", () => {
 		const provider = workSessions!.workSessions();
 
 		const adopted = workSession({ id: "wses_adopted", chatIds: ["ses_new"] });
-		provider.setState({ workSessions: [adopted] });
+		provider.setState({ ...provider.state, workSessions: [adopted] });
 		provider.emit("created", { workSession: adopted });
 		await kernel.kernelSdk.domainObjects.get(WorkSessions)!.methods.create({});
 		await settle();

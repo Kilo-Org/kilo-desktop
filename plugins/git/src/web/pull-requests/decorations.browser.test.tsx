@@ -1,13 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 
-import { definePlugin } from "@kilo-desktop/kernel";
-import { testPlugin } from "@kilo-desktop/kernel/testing";
 import { RenderContribution } from "@kilo-desktop/kernel/web";
 import {
 	WorkSessionDecoration,
 	WorkSessionFacet,
-	WorkSessionsView,
 	type WorkSession,
 	type WorkSessionDecorationProps,
 } from "@kilo-desktop/plugin-work-sessions/contracts";
@@ -297,80 +294,5 @@ describe("the pull request facet", () => {
 
 		await vi.waitFor(() => expect(facet.get()).toEqual({ wses_1: "open", wses_2: "merged" }), WAIT);
 		expect(heard).toHaveBeenCalledTimes(1);
-	});
-});
-
-const boardManifest = {
-	manifest: {
-		requires: { "kilo.work-sessions/work-sessions-view": "optional" },
-		contributes: {
-			extensions: {
-				"kilo.work-sessions/work-sessions-view": [{ id: "board", title: "Board" }],
-			},
-		},
-	},
-};
-const boardMain = testPlugin("kilo.workspace-board", boardManifest);
-const boardWeb = testPlugin("kilo.workspace-board", {
-	...boardManifest,
-	entry: definePlugin({
-		register: (sdk) =>
-			void sdk.extensions.implement(WorkSessionsView, "board", { component: () => null }),
-	}),
-});
-
-describe("the window's shown directory", () => {
-	it("is its open work session's, reported to the pull requests in main", async () => {
-		const host = await bootGitHost({
-			workSessions: [worktreeSession],
-			activeWorkSessionId: "wses_1",
-		});
-
-		await vi.waitFor(
-			() =>
-				expect(host.calls("pullRequests.setActive").at(-1)).toEqual({
-					windowId: "main",
-					directories: [WORKTREE],
-					visible: true,
-					workSessionId: "wses_1",
-				}),
-			WAIT,
-		);
-	});
-
-	it("is still its open work session's when the saved view's plugin is off", async () => {
-		const host = await bootGitHost({
-			workSessions: [worktreeSession],
-			view: "kilo.workspace-board/board",
-		});
-
-		await vi.waitFor(
-			() =>
-				expect(host.calls("pullRequests.setActive").at(-1)).toMatchObject({
-					directories: [WORKTREE],
-					workSessionId: "wses_1",
-				}),
-			WAIT,
-		);
-	});
-
-	it.each([
-		["no work session is open", { activeWorkSessionId: null }],
-		[
-			"a work sessions view covers it",
-			{
-				workSessions: [worktreeSession],
-				view: "kilo.workspace-board/board",
-				main: [boardMain],
-				renderer: [boardWeb],
-			},
-		],
-	])("is none while %s", async (_, options: GitHostOptions) => {
-		const host = await bootGitHost(options);
-
-		await vi.waitFor(
-			() => expect(host.calls("pullRequests.setActive").at(-1)).toMatchObject({ directories: [] }),
-			WAIT,
-		);
 	});
 });

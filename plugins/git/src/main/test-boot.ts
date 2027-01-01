@@ -200,6 +200,7 @@ export function fakeWorkSessions(options: FakeWorkSessionsOptions = {}) {
 		if (!before) throw new KernelError("NOT_FOUND", `No work session ${id}.`);
 		const after = { ...before, ...patch };
 		provider.setState({
+			...provider.state,
 			workSessions: provider.state.workSessions.map((candidate) =>
 				candidate.id === id ? after : candidate,
 			),
@@ -260,7 +261,7 @@ export function fakeWorkSessions(options: FakeWorkSessionsOptions = {}) {
 				},
 			}));
 			workSessions = sdk.domainObjects.provide(WorkSessions, () => ({
-				initialState: { workSessions: [...(options.workSessions ?? [])] },
+				initialState: { onScreen: {}, workSessions: [...(options.workSessions ?? [])] },
 				methods: {
 					create: unused,
 					createChat: unused,
@@ -273,6 +274,7 @@ export function fakeWorkSessions(options: FakeWorkSessionsOptions = {}) {
 						const target = provider.state.workSessions.find((candidate) => candidate.id === id);
 						if (!target) return { deleted: false };
 						provider.setState({
+							...provider.state,
 							workSessions: provider.state.workSessions.filter((candidate) => candidate.id !== id),
 						});
 						provider.emit("deleted", {
@@ -284,6 +286,7 @@ export function fakeWorkSessions(options: FakeWorkSessionsOptions = {}) {
 					},
 					restoreCopy: unused,
 					isolationOptions: () => null,
+					reportOnScreen: () => undefined,
 					requestOpen: () => undefined,
 					setBranch: ({ id, branch }) => {
 						branches.push({ id, branch });
@@ -314,8 +317,13 @@ export function fakeWorkSessions(options: FakeWorkSessionsOptions = {}) {
 		panes: () => panes!,
 		fileWatcher: () => fileWatcher!,
 		workSessions: () => workSessions!,
+		/** The main window shows a work session, or none. */
+		show(workSessionId: string | null, visible = true) {
+			const provider = workSessions!;
+			provider.setState({ ...provider.state, onScreen: { main: { workSessionId, visible } } });
+		},
 		setWorkSessions(list: readonly WorkSession[]) {
-			workSessions!.setState({ workSessions: [...list] });
+			workSessions!.setState({ ...workSessions!.state, workSessions: [...list] });
 		},
 		/** The chat joined its work session, as kilo.work-sessions reports it from the chat's stamp. */
 		join(workSessionId: string, chatId: string) {
@@ -333,6 +341,7 @@ export function fakeWorkSessions(options: FakeWorkSessionsOptions = {}) {
 				(candidate) => candidate.id === workSessionId,
 			)!;
 			provider.setState({
+				...provider.state,
 				workSessions: provider.state.workSessions.filter(
 					(candidate) => candidate.id !== workSessionId,
 				),

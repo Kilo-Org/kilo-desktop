@@ -56,7 +56,7 @@ describe("work sessions", () => {
 	});
 
 	it("are looked up by id", () => {
-		const state = { workSessions: [workSession("a"), workSession("b")] };
+		const state = { workSessions: [workSession("a"), workSession("b")], onScreen: {} };
 		expect(WorkSessions.lookup?.(state, "b")).toMatchObject({ id: "b" });
 		expect(WorkSessions.lookup?.(state, "c")).toBeUndefined();
 	});

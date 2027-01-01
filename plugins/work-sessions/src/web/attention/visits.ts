@@ -3,20 +3,10 @@ import { Chats } from "@kilo-desktop/plugin-core/contracts";
 import { Navigation } from "@kilo-desktop/plugin-shell/contracts";
 
 import { WorkSessions, WorkSessionNavigation } from "../../contracts";
+import { workSessionOnScreen } from "../shared/on-screen";
 import { lastVisitedOf, type LastVisitedStore } from "./last-visited";
 import { sessionActivities } from "./session-chats";
 import { watchDomain } from "./live-activity";
-
-/**
- * The session this window shows: open in the navigator while the home view
- * is up and no sessions view covers it.
- */
-export function visibleSessionId(sdk: PluginSdk): string | null {
-	const navigator = sdk.domainObjects.get(WorkSessionNavigation)?.getState();
-	const path =
-		sdk.domainObjects.get(Navigation)?.getState().windows[sdk.windowId ?? "main"]?.path ?? "/";
-	return path === "/" && !navigator?.view ? (navigator?.activeWorkSessionId ?? null) : null;
-}
 
 /**
  * Marks the session this window shows as visited when it comes into view,
@@ -26,7 +16,7 @@ export function visibleSessionId(sdk: PluginSdk): string | null {
 export function trackVisits(sdk: PluginSdk, visits: LastVisitedStore): void {
 	let shown: string | null = null;
 	const check = () => {
-		const sessionId = visibleSessionId(sdk);
+		const sessionId = workSessionOnScreen(sdk);
 		const session = sdk.domainObjects
 			.get(WorkSessions)
 			?.getState()

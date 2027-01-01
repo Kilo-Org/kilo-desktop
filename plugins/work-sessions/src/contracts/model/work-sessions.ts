@@ -139,11 +139,36 @@ export function isOrphanedCopySession(workSessions: readonly WorkSession[], id: 
 
 const workSessionIdInput = z.object({ id: z.string().min(1) });
 
-export const workSessionsStateSchema = z.object({ workSessions: z.array(workSessionSchema) });
+/** What a window shows. */
+export const windowOnScreenSchema = z.object({
+	/** Its open work session; null when it has none or something covers it. */
+	workSessionId: z.string().nullable(),
+	/** False while the window is hidden or minimized. */
+	visible: z.boolean(),
+});
+export type WindowOnScreen = z.output<typeof windowOnScreenSchema>;
+
+export const workSessionsStateSchema = z.object({
+	workSessions: z.array(workSessionSchema),
+	/** What each window shows, by window id; read it with `onScreenNow`. */
+	onScreen: z.record(z.string(), windowOnScreenSchema),
+});
 export type WorkSessionsState = z.output<typeof workSessionsStateSchema>;
 
+/** The work sessions a person can see right now, and whether any window is visible at all. */
+export function onScreenNow(onScreen: WorkSessionsState["onScreen"]): {
+	readonly visible: boolean;
+	readonly workSessionIds: ReadonlySet<string>;
+} {
+	const windows = Object.values(onScreen).filter(({ visible }) => visible);
+	return {
+		visible: windows.length > 0,
+		workSessionIds: new Set(windows.flatMap(({ workSessionId }) => workSessionId ?? [])),
+	};
+}
+
 /**
- * Every work session, shared by every window. A work session holds the Kilo
+ * Every work session, shared by every window, and which are on screen. A work session holds the Kilo
  * chats stamped with its id (`kilo.core/chats`); its title follows its first
  * chat's until the person renames it, and archiving follows its chats.
  */
@@ -198,6 +223,8 @@ export const WorkSessions = defineDomainObject({
 		 * Does nothing while no main window is open.
 		 */
 		requestOpen: method(workSessionIdInput, z.undefined()),
+		/** A window says what it shows; kilo.work-sessions' own windows only. */
+		reportOnScreen: method(windowOnScreenSchema, z.undefined()),
 		/**
 		 * Forks one of the work session's chats at a user message
 		 * (`kilo.core/chats` `fork`): a new chat in the same work session and

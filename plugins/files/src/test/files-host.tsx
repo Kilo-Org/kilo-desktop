@@ -261,6 +261,7 @@ export async function bootFilesHost(options: FilesHostOptions = {}) {
 			sdk.context.set("hasVcs", true);
 			sdk.domainObjects.provide(WorkSessions, () => ({
 				initialState: {
+					onScreen: {},
 					workSessions: [workSession(options.directory ?? null, workspaceId)],
 				},
 				methods: {
@@ -274,6 +275,7 @@ export async function bootFilesHost(options: FilesHostOptions = {}) {
 					remove: unused("remove"),
 					restoreCopy: unused("restoreCopy"),
 					isolationOptions: () => null,
+					reportOnScreen: () => undefined,
 					requestOpen: () => undefined,
 				},
 			}));

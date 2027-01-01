@@ -104,7 +104,7 @@ describe("kilo.git's session-cleanup rules", () => {
 		expect(evaluate("pull-request-pending")).toEqual({ verdict: "keep" });
 
 		const pullRequests = sdk.domainObjects.get(PullRequests)!;
-		await pullRequests.methods.setActive({ windowId: "main", directories: [], visible: true });
+		host.workSessions!.show(null);
 		await vi.waitFor(() => expect(evaluate("pull-request-pending")).toBeNull(), WAIT);
 		expect(evaluate("pull-request-keep")).toEqual({ verdict: "keep" });
 		expect(evaluate("pull-request-keep", SWITCHED_SESSION)).toEqual({ verdict: "keep" });

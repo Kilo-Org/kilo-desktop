@@ -137,6 +137,8 @@ export class FakeCore {
 						replyQuestion: unused,
 						rejectQuestion: unused,
 						declineSignInTools: unused,
+						refreshPendingWakeups: () => false,
+						expirePendingWakeups: () => {},
 					},
 				}));
 				sdk.domainObjects.provide(KiloServer, () => ({

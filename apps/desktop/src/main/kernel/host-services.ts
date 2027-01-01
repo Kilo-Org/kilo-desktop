@@ -8,6 +8,7 @@ import {
 	type MainHostServices,
 	type PluginHostServices,
 	type PluginManifest,
+	type SleepInhibitor,
 } from "@kilo-desktop/kernel";
 
 export interface HostServiceDeps {
@@ -32,6 +33,7 @@ export interface HostServiceDeps {
 		register(registration: EmbeddedHostRegistration): () => void;
 	};
 	readonly browser?: HostBrowser;
+	readonly sleepInhibitor?: SleepInhibitor;
 	readonly assets: {
 		/** Set when packaged: plugins' `resources/` folders ship here (forge `extraResource`). */
 		readonly packagedResourcesPath?: string;
@@ -119,9 +121,46 @@ export function createHostServices(
 		...(hostPermissions.has("browser-host") && deps.browser !== undefined
 			? { browser: deps.browser }
 			: {}),
+		...(hostPermissions.has("sleep-inhibitor") && deps.sleepInhibitor
+			? { sleepInhibitor: { acquire: deps.sleepInhibitor.acquire } }
+			: {}),
 		assets: { resolve: (subpath) => resolveAsset(deps.assets, pluginId, subpath) },
 	};
 	return services as unknown as PluginHostServices;
+}
+
+/** The host tracks unreleased Electron leases so they cannot outlive app shutdown. */
+export function createSleepInhibitor(
+	blocker: Pick<Electron.PowerSaveBlocker, "start" | "stop">,
+	logger: { warn(message: string, error: unknown): void },
+): SleepInhibitor & { dispose(): void } {
+	const active = new Set<number>();
+	let disposed = false;
+	return {
+		acquire() {
+			if (disposed) throw new KernelError("UNAVAILABLE", "Sleep inhibition is unavailable.");
+			const id = blocker.start("prevent-app-suspension");
+			active.add(id);
+			return () => {
+				if (!active.has(id)) return;
+				// Keep failed releases tracked so shutdown can try them again.
+				blocker.stop(id);
+				active.delete(id);
+			};
+		},
+		dispose() {
+			disposed = true;
+			const ids = [...active];
+			active.clear();
+			for (const id of ids) {
+				try {
+					blocker.stop(id);
+				} catch (error) {
+					logger.warn("Could not release a sleep lease during shutdown", error);
+				}
+			}
+		},
+	};
 }
 
 const RESOURCES_PREFIX = "resources/";

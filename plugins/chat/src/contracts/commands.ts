@@ -13,6 +13,7 @@ export const CHAT_COMMANDS = {
 	 * (`/compact`), given its `ClientSlashCommandContext`.
 	 */
 	compact: "kilo.chat/compact",
+	toggleKeepAwake: "kilo.chat/toggle-keep-awake",
 } as const;
 
 /** kilo.chat's `kernel/telemetry-event` ids. */

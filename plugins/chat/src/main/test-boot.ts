@@ -93,6 +93,8 @@ export class FakeCore {
 	readGate: Promise<void> | undefined;
 	/** While set, a prompt waits for it before the server has it. */
 	promptGate: Promise<void> | undefined;
+	readonly refreshWakeups = vi.fn<() => boolean | Promise<boolean>>(() => true);
+	readonly expireWakeups = vi.fn(() => {});
 
 	constructor(
 		private readonly initial: readonly ChatSummary[] = [],
@@ -126,10 +128,13 @@ export class FakeCore {
 		this.chats = sdk.domainObjects.provide(Chats, () => ({
 			initialState: {
 				ready: this.options.ready ?? true,
+				connected: true,
 				chats: Object.fromEntries(this.initial.map((summary) => [summary.id, summary])),
 				declinedSignInTools: [],
 			},
 			methods: {
+				refreshPendingWakeups: this.refreshWakeups,
+				expirePendingWakeups: this.expireWakeups,
 				create: (input) => {
 					if (this.failCreates) throw new Error("server unavailable");
 					const id = `ses_created_${this.#nextChatId++}`;
@@ -218,6 +223,10 @@ export class FakeCore {
 
 	setReady(ready: boolean): void {
 		this.chats!.setState({ ...this.chats!.state, ready });
+	}
+
+	setConnected(connected: boolean): void {
+		this.chats!.setState({ ...this.chats!.state, connected });
 	}
 
 	/** A chat joined or changed, as kilo.core announces it. */

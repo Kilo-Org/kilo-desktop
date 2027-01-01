@@ -128,6 +128,8 @@ export function fakeCore(options: FakeCoreOptions = {}) {
 					replyPermission: unused,
 					prompt: unused,
 					abort: unused,
+					refreshPendingWakeups: () => false,
+					expirePendingWakeups: () => {},
 				},
 			}));
 			if (options.withoutGeneration) return;

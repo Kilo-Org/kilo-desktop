@@ -3,6 +3,7 @@ import type { PluginDefinitions } from "@kilo-desktop/kernel";
 import { AutoApprove } from "./auto-approve";
 import { ClientSlashCommand, Composer, ComposerAction, ComposerMention } from "./composer";
 import { Drafts } from "./drafts";
+import { KeepAwake } from "./keep-awake";
 import { MediaViewers } from "./media-viewers";
 import { MessageAction } from "./message-actions";
 import { ModelSource } from "./model-sources";
@@ -20,6 +21,7 @@ export * from "./composer";
 export * from "./drafts";
 export * from "./html-pages";
 export * from "./instructions";
+export * from "./keep-awake";
 export * from "./media-viewers";
 export * from "./message-actions";
 export * from "./model-sources";
@@ -64,5 +66,14 @@ export const CHAT_DEFINITIONS: PluginDefinitions = {
 		PermissionRenderer,
 		ModelSource,
 	],
-	domainObjects: [Composer, Drafts, PromptQueues, AutoApprove, MediaViewers, ChatPanes, ChatWindow],
+	domainObjects: [
+		Composer,
+		Drafts,
+		PromptQueues,
+		AutoApprove,
+		MediaViewers,
+		ChatPanes,
+		ChatWindow,
+		KeepAwake,
+	],
 };

@@ -15,6 +15,7 @@ export const HOST_PERMISSIONS = [
 	"updater",
 	"data-collection",
 	"browser-host",
+	"sleep-inhibitor",
 	"embedded-hosts",
 	"plugins",
 ] as const;

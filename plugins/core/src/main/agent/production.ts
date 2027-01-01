@@ -51,7 +51,7 @@ function createKiloServer(input: ServerInput, sdk: PluginSdk): KiloServerManager
 export function productionAgentOptions(sdk: PluginSdk): AgentOptions {
 	return {
 		createServer: createKiloServer,
-		createChatClient: createKiloChatClient,
+		createChatClient: (connection) => createKiloChatClient(connection, mainHost(sdk).net.fetch),
 		// Read when used: activation runs before the login shell's environment
 		// (which may set XDG_CONFIG_HOME) is in place.
 		get userConfigDirectory() {

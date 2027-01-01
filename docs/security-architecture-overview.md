@@ -2,13 +2,13 @@
 
 ## Document metadata
 
-| Field            | Value                                                                                                                                                                                                                                                                                                                        |
-| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Audience         | Customer security reviewers, technical due-diligence teams, and readers of the source code                                                                                                                                                                                                                                   |
-| Document version | 1.11                                                                                                                                                                                                                                                                                                                         |
-| Document owner   | Kilo engineering                                                                                                                                                                                                                                                                                                             |
-| Codebase version | General review: 0195dc5b (2026-11-10); release credential update: 2026-12-02; conda credentials update: 2026-12-03; NVIDIA model catalog update: 2026-12-03; conda policy lookups update: 2026-12-07; user plugins update: 2026-12-08; conda TLS trust update: 2026-12-11; custom provider context limits update: 2026-12-23 |
-| Review cadence   | Quarterly, and before material trust-boundary, data-flow, or distribution changes                                                                                                                                                                                                                                            |
+| Field            | Value                                                                                                                                                                                                                                                                                                                                                              |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Audience         | Customer security reviewers, technical due-diligence teams, and readers of the source code                                                                                                                                                                                                                                                                         |
+| Document version | 1.12                                                                                                                                                                                                                                                                                                                                                               |
+| Document owner   | Kilo engineering                                                                                                                                                                                                                                                                                                                                                   |
+| Codebase version | General review: 0195dc5b (2026-11-10); release credential update: 2026-12-02; conda credentials update: 2026-12-03; NVIDIA model catalog update: 2026-12-03; conda policy lookups update: 2026-12-07; user plugins update: 2026-12-08; conda TLS trust update: 2026-12-11; custom provider context limits update: 2026-12-23; OS power controls update: 2027-01-01 |
+| Review cadence   | Quarterly, and before material trust-boundary, data-flow, or distribution changes                                                                                                                                                                                                                                                                                  |
 
 ## Version history
 
@@ -26,6 +26,7 @@
 | 1.9     | 2026-12-08 | User plugins: users can run their own application plugins as trusted code, off by default and approved per plugin for its exact files.                                                                             |
 | 1.10    | 2026-12-11 | Conda TLS trust: the bundled conda bridge validates package-channel certificates against the operating-system certificate store by default, above system-wide conda configuration and below the user's.            |
 | 1.11    | 2026-12-23 | Custom AI providers: the application itself, not only the Kilo CLI, contacts the model server a user configures, with that provider's credentials, to list its models and read the context size it runs them with. |
+| 1.12    | 2027-01-01 | OS power controls: the application can request idle-sleep inhibition with user opt-in, without keeping the display on or changing screen lock policy.                                                              |
 
 ## Maintainer agent update prompt
 
@@ -476,6 +477,7 @@ Kilo Desktop provides application-level controls for renderer and content isolat
 - Commands they run in terminals, code they run in notebooks, and sites they open in the browser pane.
 - Whether to serve the local model server on the local network.
 - Securing their own machine, operating-system account, and disk.
+- Whether to allow ongoing work to inhibit idle system sleep. This is a desktop main-process capability gated by user opt-in; it does not change display sleep or screen lock policy. Locking the screen does not stop ongoing work or revoke the agent's existing access.
 
 ## 12. Environment-specific validation checklist
 

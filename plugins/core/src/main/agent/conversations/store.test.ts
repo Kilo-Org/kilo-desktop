@@ -96,6 +96,29 @@ describe("the conversation store", () => {
 		expect(store.chats.a?.info?.title).toBe("New");
 	});
 
+	it("does not restore deleted chats from pending prompts or statuses", () => {
+		const { store } = storeAt();
+		const roots = [info("busy"), info("permission"), info("question"), info("kept")];
+		store.replaceRoots(roots, store.epoch);
+		const since = store.epoch;
+		for (const id of ["busy", "permission", "question"]) {
+			store.apply({ type: "session.deleted", properties: { info: { id } } });
+		}
+
+		store.replaceRoots(roots, since);
+		store.hydrateActivity(
+			{
+				statuses: { byChat: { busy: { type: "busy" }, kept: { type: "busy" } }, complete: true },
+				permissions: { requests: [{ id: "p", sessionID: "permission" }], complete: true },
+				questions: { requests: [{ id: "q", sessionID: "question" }], complete: true },
+			},
+			since,
+		);
+
+		expect(Object.keys(store.chats)).toEqual(["kept"]);
+		expect(store.chats.kept?.activity.status).toBe("busy");
+	});
+
 	describe("pending prompts read on (re)connect", () => {
 		it("replace what was pending", () => {
 			const { store } = storeAt();

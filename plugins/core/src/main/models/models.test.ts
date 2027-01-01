@@ -206,6 +206,8 @@ async function bootModels(options: BootOptions = {}) {
 							replyQuestion: unused,
 							rejectQuestion: unused,
 							declineSignInTools: unused,
+							refreshPendingWakeups: unused,
+							expirePendingWakeups: unused,
 						},
 					}));
 				}

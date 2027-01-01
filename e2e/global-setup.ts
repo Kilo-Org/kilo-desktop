@@ -34,6 +34,7 @@ import {
 	chatInvalidSendsStubReplies,
 	chatInvalidSendsStubTitles,
 } from "./testdata/chat/invalid-sends.js";
+import { KEEP_AWAKE_HELD_PROMPT } from "./testdata/chat/keep-awake.js";
 import {
 	chatModelSwitchStubReplies,
 	chatModelSwitchStubTitles,
@@ -109,7 +110,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
 			...chatInvalidSendsStubTitles,
 		},
 		CHAT_COMPLETION_ERRORS,
-		[...sessionNegativeStubHolds, ...chatBusyQueueStubHolds],
+		[...sessionNegativeStubHolds, ...chatBusyQueueStubHolds, KEEP_AWAKE_HELD_PROMPT],
 		sessionEdgeStubApprovals,
 		[...chatInvalidSendsStubGates, ...chatModelSwitchBusyStubGates],
 	);

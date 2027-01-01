@@ -605,6 +605,8 @@ export function fakeChats(initial: readonly ChatSummary[]) {
 					replyQuestion: unused,
 					rejectQuestion: unused,
 					declineSignInTools: unused,
+					refreshPendingWakeups: () => false,
+					expirePendingWakeups: () => {},
 				},
 			}));
 		},

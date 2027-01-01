@@ -1,4 +1,5 @@
 import { QueryClient } from "@tanstack/react-query";
+import { CoffeeIcon } from "lucide-react";
 
 import { definePlugin, KernelCommand, type DomainObjectAccess } from "@kilo-desktop/kernel";
 import { Chats, KiloServer } from "@kilo-desktop/plugin-core/contracts";
@@ -9,6 +10,7 @@ import {
 	WorkSessionStarter,
 } from "@kilo-desktop/plugin-work-sessions/contracts";
 
+import { SettingsSection } from "@kilo-desktop/plugin-shell/contracts";
 import {
 	ChatWindow,
 	ComposerAction,
@@ -29,6 +31,7 @@ import { activateComposerFocus, ComposerFocus } from "./composer-focus";
 import { openWorkSessionPermissionRenderer } from "./interactions/open-work-session-permission";
 import { startAgentPermissionRenderer } from "./interactions/peer-agent-permission";
 import { implementPermissionAutoAnswer } from "./interactions/visible-permissions";
+import { createToggleKeepAwake, KeepAwakeSettings } from "./keep-awake/keep-awake";
 import { handOverLegacyChoices } from "./legacy-hand-over";
 import { MediaIcon, MediaPane } from "./media/MediaPane";
 import { createAgentPaneTitleSource } from "./panes/agent-pane-title";
@@ -119,6 +122,11 @@ export const chatWebEntry = definePlugin({
 		});
 		sdk.extensions.implement(PaneKind, "media", { component: MediaPane, icon: MediaIcon });
 		sdk.extensions.implement(WorkSessionAction, "agents", AgentsMenu);
+		sdk.extensions.implement(SettingsSection, "keep-awake", {
+			component: KeepAwakeSettings,
+			icon: CoffeeIcon,
+		});
+		sdk.extensions.implement(KernelCommand, "toggle-keep-awake", createToggleKeepAwake(sdk));
 		sdk.extensions.implement(
 			WorkSessionStarter,
 			"composer",

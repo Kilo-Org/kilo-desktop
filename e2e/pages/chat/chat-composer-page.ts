@@ -28,8 +28,10 @@ import type { Locator } from "@playwright/test";
 import {
 	clearActiveWorkspace,
 	createAndActivateWorkspace,
+	kiloServerConnection,
 	openNewSession,
 	sessionListRow,
+	type KiloServerConnection,
 	waitForSessionStartedBySend,
 } from "./agent-session.js";
 
@@ -37,6 +39,31 @@ import {
 const ASSISTANT_REPLY_TIMEOUT_MS = 20_000;
 /** Kilo asks for the chat's title after the reply; kilo.work-sessions then takes the title over. */
 export const SESSION_TITLED_TIMEOUT_MS = 30_000;
+
+async function readRecordedTurnModels(connection: KiloServerConnection, title: string) {
+	return getPage().evaluate(
+		async ({ baseUrl, username, password, title }) => {
+			const headers = { Authorization: `Basic ${btoa(`${username}:${password}`)}` };
+			const get = async (path: string) => {
+				const response = await fetch(`${baseUrl}${path}`, { headers, cache: "no-store" });
+				if (!response.ok) throw new Error(`Kilo ${path} failed with ${response.status}`);
+				return response.json();
+			};
+			type S = { id: string; title?: string; directory: string; time?: { created?: number } };
+			type M = { info: { role: string; providerID?: string; modelID?: string } };
+			const sessions = (await get("/experimental/session?roots=true&archived=true")) as S[];
+			sessions.sort((a, b) => (b.time?.created ?? 0) - (a.time?.created ?? 0));
+			const session = sessions.find((entry) => entry.title === title);
+			if (!session) return [];
+			const query = `?directory=${encodeURIComponent(session.directory)}`;
+			const messages = (await get(`/session/${session.id}/message${query}`)) as M[];
+			return messages
+				.filter(({ info }) => info.role === "assistant")
+				.map(({ info }) => `${info.providerID}/${info.modelID}`);
+		},
+		{ ...connection, title },
+	);
+}
 
 /**
  * The chat composer: typing, sending, attachments, and the session a first
@@ -67,6 +94,13 @@ export class ChatComposerPage {
 		this.triggerMenu().locator('[role="option"][aria-selected="true"]');
 	private readonly sendButton = () => getLocatorByTestId("kilo-composer-send");
 	private readonly stopButton = () => this.composerRoot().getByTestId("kilo-composer-stop");
+	private readonly queueToggle = () =>
+		this.composerRoot().getByTestId("kilo-composer-queue-toggle");
+	private readonly queueItems = () => this.composerRoot().getByTestId("kilo-composer-queue-item");
+	private readonly queuePaused = () =>
+		this.composerRoot().getByTestId("kilo-composer-queue-paused");
+	private readonly queuePauseButton = () =>
+		this.composerRoot().getByTestId("kilo-composer-queue-pause");
 	private readonly userMessage = (text: string) =>
 		this.thread().locator('[data-role="user"]').getByText(text, { exact: true });
 	private readonly addAttachmentButton = () =>
@@ -598,6 +632,88 @@ export class ChatComposerPage {
 		await this.verifyAssistantReplyVisible(reply);
 	}
 
+	/** The busy composer shows Stop and the running turn's working marker while Send is hidden. */
+	async verifyChatBusy(): Promise<void> {
+		await expectElementToBeVisible(this.stopButton(), {
+			message: "Stop generating should appear while the assistant is working",
+		});
+		await expectElementToBeVisible(this.thread().getByTestId("kilo-turn-working"), {
+			message: "The running turn should be marked working",
+		});
+		await expectElementToBeVisible(
+			getLocatorByTestId("chat-pane-tabs", { onlyVisible: true }).getByRole("status", {
+				name: "Working",
+			}),
+			{ message: "The chat pane tab should report the chat working" },
+		);
+		await expectElementToBeHidden(this.sendButton(), {
+			message: "Send should hide while the assistant is working",
+		});
+	}
+
+	/** Types a follow-up into the busy composer and submits it with Enter once. */
+	async queueFollowUpWhileBusy(prompt: string): Promise<void> {
+		await this.typeMessage(prompt);
+		await this.pressKey("Enter");
+	}
+
+	/** The queue holds exactly one item carrying `prompt`. */
+	async verifyQueuedFollowUp(prompt: string): Promise<void> {
+		await expectElementToContainText(this.queueToggle(), "1 queued", {
+			message: "The queue toggle should report one queued item",
+		});
+		await expectElementToHaveCount(this.queueItems(), 1, {
+			message: "The queue should hold exactly one item",
+		});
+		await expectElementToContainText(this.queueItems(), prompt, {
+			message: `The queued item should carry "${prompt}"`,
+		});
+	}
+
+	/** Pauses through the queue control, proving the item reached main's queue before Stop. */
+	async pauseQueuedFollowUp(): Promise<void> {
+		await expect(async () => {
+			if (!(await this.queuePaused().isVisible())) await click(this.queuePauseButton());
+			await expectElementToBeVisible(this.queuePaused(), {
+				message: "Pausing the queue should hold the queued follow-up",
+				timeout: 1_000,
+			});
+		}).toPass({ timeout: 15_000 });
+	}
+
+	/** Activates Stop, waits for idle, and confirms the queued follow-up was paused. */
+	async stopWorkingTurn(): Promise<void> {
+		await click(this.stopButton());
+		await this.verifyChatIdle();
+		await expectElementToBeVisible(this.queuePaused(), {
+			message: "Stopping the turn should pause the queued follow-up",
+		});
+	}
+
+	/** Resumes the paused queue; optionally waits for its item to leave the shelf once dispatched. */
+	async resumeQueue(expectDrained: boolean): Promise<void> {
+		await click(this.queuePauseButton());
+		await expectElementToBeHidden(this.queuePaused(), {
+			message: "Resuming the queue should clear its paused state",
+		});
+		if (!expectDrained) return;
+		await expectElementToHaveCount(this.queueToggle(), 0, {
+			message: "The queue toggle should disappear once the queued follow-up is dispatched",
+		});
+	}
+
+	/** Each prompt appears as a user message once and `reply` appears as one assistant reply. */
+	async verifyUniqueTranscript(prompts: readonly string[], reply: string): Promise<void> {
+		for (const prompt of prompts) {
+			await expectElementToHaveCount(this.userMessage(prompt), 1, {
+				message: `"${prompt}" should appear once as a user message`,
+			});
+		}
+		await expectElementToHaveCount(this.assistantMessage().filter({ hasText: reply }), 1, {
+			message: `The assistant reply "${reply}" should appear exactly once`,
+		});
+	}
+
 	/** Waits for idle, sends a follow-up the stub rejects, and checks its user message, error banner and idle composer. */
 	async sendFailingFollowUp(prompt: string, expectedError: string): Promise<void> {
 		await this.verifyChatIdle();
@@ -668,6 +784,18 @@ export class ChatComposerPage {
 		await expectElementToHaveCount(sessionListRow(title), 1, {
 			message: `The session list should show exactly one row named "${title}"`,
 		});
+	}
+
+	/** The chat titled `title` recorded `expectedModels` on its assistant turns, in order.
+	 *  Models are compared as `${providerID}/${modelID}` option ids. */
+	async verifyRecordedTurnModels(title: string, expectedModels: readonly string[]): Promise<void> {
+		const connection = await kiloServerConnection();
+		await expect
+			.poll(() => readRecordedTurnModels(connection, title), {
+				timeout: 15_000,
+				message: `Chat "${title}" should record its turn models`,
+			})
+			.toEqual(expectedModels);
 	}
 
 	private readonly chatTab = (title: string) =>

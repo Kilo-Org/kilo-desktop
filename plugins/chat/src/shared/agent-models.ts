@@ -3,10 +3,22 @@ import {
 	modelKey,
 	type ModelInfo,
 	type ModelRef,
+	type ModelPreferencesState,
 	type ModelsState,
 } from "@kilo-desktop/plugin-core/contracts";
 
 import type { ResolvedAgentModel } from "../contracts";
+
+/** The models that can be used, and what the person prefers among them. */
+export type ModelChoices = ModelsState & { readonly preferences: ModelPreferencesState };
+
+/** Undefined until kilo.core has both. */
+export function modelChoices(
+	models: ModelsState | null | undefined,
+	preferences: ModelPreferencesState | null | undefined,
+): ModelChoices | undefined {
+	return models && preferences ? { ...models, preferences } : undefined;
+}
 
 const SUGGESTION_LIMIT = 5;
 
@@ -23,15 +35,15 @@ function tokenize(value: string): string[] {
 		.filter(Boolean);
 }
 
-function isConnected(state: ModelsState, info: ModelInfo): boolean {
+function isConnected(state: ModelChoices, info: ModelInfo): boolean {
 	return state.aiProviders[info.aiProviderId]?.connected !== false;
 }
 
-function connectedModels(state: ModelsState): ModelInfo[] {
+function connectedModels(state: ModelChoices): ModelInfo[] {
 	return Object.values(state.models).filter((info) => isConnected(state, info));
 }
 
-function matchesProvider(state: ModelsState, info: ModelInfo, providerQuery: string): boolean {
+function matchesProvider(state: ModelChoices, info: ModelInfo, providerQuery: string): boolean {
 	const needle = providerQuery.trim().toLowerCase();
 	const compactNeedle = compact(providerQuery);
 	const providerId = info.aiProviderId.toLowerCase();
@@ -96,7 +108,7 @@ function matchRank(info: ModelInfo, query: string): number | null {
 	return tokens.every((token) => compactHaystack.includes(token)) ? 6 : null;
 }
 
-function preferenceSets(state: ModelsState, agent?: string) {
+function preferenceSets(state: ModelChoices, agent?: string) {
 	const preferred = state.preferences.preferred;
 	const byAgent = agent ? state.preferences.byAgent[agent] : undefined;
 	const preferredKey = preferred ? modelKey(preferred) : undefined;
@@ -144,7 +156,7 @@ function modelPriority(
 }
 
 function rememberedVariantFor(
-	state: ModelsState,
+	state: ModelChoices,
 	info: ModelInfo,
 	agent?: string,
 ): string | undefined {
@@ -179,7 +191,7 @@ function matchVariant(info: ModelInfo, requested: string): string {
  * with fall-through when an entry is missing or disconnected.
  */
 export function preferredModelFor(
-	state: ModelsState | undefined,
+	state: ModelChoices | undefined,
 	agent?: string,
 ): ResolvedAgentModel | undefined {
 	if (!state?.ready || state.followingAccount) return undefined;
@@ -203,7 +215,7 @@ export function preferredModelFor(
 }
 
 function rankMatchingModels(
-	state: ModelsState,
+	state: ModelChoices,
 	options: {
 		readonly query?: string | undefined;
 		readonly provider?: string | undefined;
@@ -234,11 +246,11 @@ export interface ModelChoiceRequest {
 
 /**
  * Resolves an informal or explicit model choice requested in `start_agent`
- * against `kilo.core/models`. Shared by main-process execution and the approval
+ * against `kilo.core/models` and `kilo.core/model-preferences`. Shared by main-process execution and the approval
  * card preview so both always agree on the model, provider, and reasoning effort.
  */
 export function resolveAgentModel(
-	state: ModelsState | undefined,
+	state: ModelChoices | undefined,
 	request: ModelChoiceRequest,
 ): ResolvedAgentModel | undefined {
 	const modelQuery = request.model?.trim() || undefined;
@@ -310,7 +322,7 @@ export function resolveAgentModel(
 	};
 }
 
-function configuredFallback(state: ModelsState): ResolvedAgentModel | undefined {
+function configuredFallback(state: ModelChoices): ResolvedAgentModel | undefined {
 	const configured = state.configuredModel;
 	if (!configured) return undefined;
 	const info = state.models[modelKey(configured)];
@@ -319,7 +331,7 @@ function configuredFallback(state: ModelsState): ResolvedAgentModel | undefined 
 }
 
 function findRequestedModel(
-	state: ModelsState,
+	state: ModelChoices,
 	modelQuery: string,
 	providerQuery: string | undefined,
 	agent: string | undefined,

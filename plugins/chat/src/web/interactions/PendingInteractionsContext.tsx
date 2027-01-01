@@ -13,16 +13,14 @@ import {
 } from "./pending-interactions";
 import { useVisiblePermissionRequests } from "./visible-permissions";
 
-const ScopedPendingInteractionsContext = createContext<PendingInteractions | null>(null);
 const FamilyPendingInteractionsContext = createContext<PendingInteractions | null>(null);
 
-function useSessionFamilyInteractions(scopeSessionId?: string): PendingInteractions {
+function useSessionFamilyInteractions(): PendingInteractions {
 	const state = useOptionalOpenCodeRuntimeExtras()?.state;
 	const { pending: permissions } = useOpenCodePermissions();
 	const questions = useOpenCodeQuestions();
 	const collected = collectPendingInteractions({
 		state,
-		scopeSessionId,
 		own: { permissions, questions },
 	});
 	// Auto-approve answers subagent requests too, so the whole family is filtered.
@@ -49,31 +47,9 @@ export function PendingInteractionsProvider({ children }: { children: ReactNode 
 	);
 }
 
-/**
- * Pins prompts to one subagent's subtree. Must sit outside any readonly
- * thread provider: the family is read from the live chat runtime, which a
- * readonly transcript hides.
- */
-export function PendingInteractionsScope({
-	sessionId,
-	children,
-}: {
-	sessionId: string;
-	children: ReactNode;
-}) {
-	const value = useSessionFamilyInteractions(sessionId);
-	return (
-		<ScopedPendingInteractionsContext.Provider value={value}>
-			{children}
-		</ScopedPendingInteractionsContext.Provider>
-	);
-}
-
-/** Prompts for the enclosing scope: a subagent pane's subtree, else the whole chat family. */
+/** Prompts of the thread's whole chat family (in a subagent pane, the subagent and those below it). */
 export function usePendingInteractions(): PendingInteractions {
-	const scoped = useContext(ScopedPendingInteractionsContext);
-	const family = useContext(FamilyPendingInteractionsContext);
-	return scoped ?? family ?? EMPTY_PENDING_INTERACTIONS;
+	return useContext(FamilyPendingInteractionsContext) ?? EMPTY_PENDING_INTERACTIONS;
 }
 
 /**
@@ -85,7 +61,5 @@ export function useResolvedToolCallStatus<T extends { readonly type: string } | 
 	toolCallId: string | undefined,
 ): T | { readonly type: "running" } {
 	if (status?.type !== "requires-action") return status;
-	const scoped = use(ScopedPendingInteractionsContext);
-	const interactions = scoped ?? use(FamilyPendingInteractionsContext);
-	return resolveToolCallStatus(status, toolCallId, interactions);
+	return resolveToolCallStatus(status, toolCallId, use(FamilyPendingInteractionsContext));
 }

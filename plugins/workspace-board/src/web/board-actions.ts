@@ -1,5 +1,5 @@
 import type { DomainObjectHandle } from "@kilo-desktop/kernel";
-import type { WorkSessionsWindow } from "@kilo-desktop/plugin-work-sessions/contracts";
+import type { WorkSessionNavigation } from "@kilo-desktop/plugin-work-sessions/contracts";
 import { toast } from "@kilo-desktop/ui/components/sonner";
 
 import { BOARD_TELEMETRY_EVENTS, BOARD_VIEW } from "../contracts";
@@ -8,7 +8,7 @@ import { boardStore } from "./board-store";
 import { track } from "./telemetry";
 import { clearDialog, columnToName, NEW_COLUMN_LABEL } from "./ui-state";
 
-type WindowHandle = DomainObjectHandle<typeof WorkSessionsWindow>;
+type WindowHandle = DomainObjectHandle<typeof WorkSessionNavigation>;
 
 let openClearDialog: () => void = () => clearDialog.set(true);
 

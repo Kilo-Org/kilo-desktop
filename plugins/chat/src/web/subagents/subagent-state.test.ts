@@ -5,8 +5,8 @@ import {
 	childSessionIdForToolCall,
 	childSessionIdFromTaskPart,
 	delegationStatus,
-	selectSubagentTranscript,
 	subagentDisplayStatus,
+	transcriptAvailability,
 } from "./subagent-state";
 
 describe("subagent state", () => {
@@ -44,35 +44,16 @@ describe("subagent state", () => {
 		).toBe("child-1");
 	});
 
-	it("distinguishes loading, unavailable, error, and ready transcripts", () => {
-		const parent = {
-			...createOpenCodeThreadState("parent"),
-			loadState: { type: "ready" as const },
-		};
-		expect(selectSubagentTranscript(undefined, "child")).toEqual({ type: "loading" });
-		expect(selectSubagentTranscript(parent, "child")).toEqual({ type: "unavailable" });
-		expect(
-			selectSubagentTranscript(
-				{ ...parent, loadState: { type: "error", error: new Error("failed") } },
-				"child",
-			),
-		).toEqual({ type: "error" });
+	it("shows a transcript once it has loaded, through later reloads and failures", () => {
+		const fresh = createOpenCodeThreadState("child");
+		const failed = { type: "error" as const, error: new Error("failed") };
+		expect(transcriptAvailability(fresh)).toBe("loading");
+		expect(transcriptAvailability({ ...fresh, loadState: failed })).toBe("unavailable");
 
-		const errorChild = {
-			...createOpenCodeThreadState("child"),
-			loadState: { type: "error" as const, error: new Error("failed") },
-		};
-		expect(
-			selectSubagentTranscript({ ...parent, childSessionsById: { child: errorChild } }, "child"),
-		).toEqual({ type: "error" });
-
-		const readyChild = {
-			...createOpenCodeThreadState("child"),
-			loadState: { type: "ready" as const },
-		};
-		expect(
-			selectSubagentTranscript({ ...parent, childSessionsById: { child: readyChild } }, "child"),
-		).toMatchObject({ type: "ready", messages: [] });
+		const loaded = { ...fresh, sync: { ...fresh.sync, lastHistoryLoadAt: 1 } };
+		for (const loadState of [{ type: "ready" as const }, { type: "loading" as const }, failed]) {
+			expect(transcriptAvailability({ ...loaded, loadState })).toBe("ready");
+		}
 	});
 
 	it("prefers live child lifecycle over the parent tool status", () => {

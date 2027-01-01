@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { KernelError } from "@kilo-desktop/kernel";
-import { Tool, type ModelsState, type ToolCallContext } from "@kilo-desktop/plugin-core/contracts";
+import { Tool, type ToolCallContext } from "@kilo-desktop/plugin-core/contracts";
 
 import { Panes, WorkSessions } from "@kilo-desktop/plugin-work-sessions/contracts";
 
@@ -18,6 +18,7 @@ import {
 import { workSession } from "../../test/fake-work-sessions";
 import { bootChatMain, chat } from "../test-boot";
 import { MAX_OPEN_AGENT_PANES_PER_CALLER, MAX_PEER_AGENTS_PER_CALLER } from "./index";
+import type { ModelChoices } from "../../shared/agent-models";
 
 const callerContext = (overrides: Partial<ToolCallContext> = {}): ToolCallContext => ({
 	chatId: "ses_caller",
@@ -38,7 +39,7 @@ function toolOf(
 		.find((candidate) => candidate.key === `kilo.chat/${id}`)!;
 }
 
-function modelsState(patch: Partial<ModelsState> = {}): ModelsState {
+function modelsState(patch: Partial<ModelChoices> = {}): ModelChoices {
 	return {
 		ready: true,
 		followingAccount: false,

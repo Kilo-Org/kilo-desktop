@@ -26,7 +26,7 @@ how-to.
 Design the feature first, in terms of the building blocks:
 
 - Is it a new plugin, or part of an existing product area?
-- Which domain objects own its state?
+- Which concepts does it involve, and which domain objects model them?
 - Which existing extension points does it contribute to?
 - Does it need an extension point of its own?
 - Which commands, context keys, entities and daemons does it add?

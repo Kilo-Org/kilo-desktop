@@ -15,7 +15,7 @@ import {
 	NewWorkSessionOption,
 	Panes,
 	WorkSessions,
-	WorkSessionsWindow,
+	WorkSessionNavigation,
 	WorkSessionStarter,
 	Workspaces,
 	type NewWorkSessionOptionProps,
@@ -24,7 +24,6 @@ import {
 	type WorkSessionStarterProps,
 	type WorkspacesState,
 } from "../../contracts";
-import { useDefaultLayout } from "../shared/default-layout";
 import { registerNewWorkSessionStart } from "../shared/new-work-session-start";
 import { launchPane } from "../shared/pane-actions";
 import { usePaneKinds, type CanvasPaneKind } from "../shared/pane-kinds";
@@ -235,9 +234,8 @@ function LocationRow({
  */
 export function NewWorkSessionPage() {
 	const panes = useDomainObject(Panes);
-	const navigator = useDomainObject(WorkSessionsWindow);
+	const navigator = useDomainObject(WorkSessionNavigation);
 	const kinds = usePaneKinds();
-	const applyDefaultLayout = useDefaultLayout();
 	const { activeWorkspaceId } = useWorkspacePickerSource();
 	const isolation = useLauncherIsolation(activeWorkspaceId);
 	const creation = useSessionCreation(isolation);
@@ -253,9 +251,9 @@ export function NewWorkSessionPage() {
 		if (creation.busy()) return;
 		setStartingKind(kind?.id ?? null);
 		const open = async (workSessionId: string) => {
-			await navigator?.methods.openWorkSession({ workSessionId });
+			// Picking a tool is choosing what the session starts with, in place of the default layout.
+			await navigator?.methods.openWorkSession({ workSessionId, applyDefaultLayout: !kind });
 			if (kind && panes) await launchPane(panes, workSessionId, kind.id, kinds.layoutKindOf);
-			else if (!kind) await applyDefaultLayout(workSessionId);
 		};
 		creation
 			.create()
@@ -264,7 +262,7 @@ export function NewWorkSessionPage() {
 			.finally(() => setStartingKind(null));
 	};
 
-	// A tool's open shortcut starts it from this page (WorkSessionsWindow.openPane has no session to open it in).
+	// A tool's open shortcut starts it from this page (WorkSessionNavigation.openPane has no session to open it in).
 	const startWithRef = useLatestRef(startWith);
 	useEffect(
 		() =>
@@ -405,7 +403,7 @@ function startedSession(
 	/** The workspace's primary folder: where a session without its own directory works. */
 	workspaceDirectory: string | null,
 	sessions: NonNullable<ReturnType<typeof useDomainObject<typeof WorkSessions>>>,
-	navigator: ReturnType<typeof useDomainObject<typeof WorkSessionsWindow>>,
+	navigator: ReturnType<typeof useDomainObject<typeof WorkSessionNavigation>>,
 	/** Lets the New Session page take input again, once the session is open or gone. */
 	release: () => void,
 ): StartedWorkSession {
@@ -416,7 +414,10 @@ function startedSession(
 		branch: session.branch,
 		open: async () => {
 			try {
-				await navigator?.methods.openWorkSession({ workSessionId: session.id });
+				await navigator?.methods.openWorkSession({
+					workSessionId: session.id,
+					applyDefaultLayout: true,
+				});
 			} finally {
 				release();
 			}

@@ -87,6 +87,28 @@ describe("claimsCompletion", () => {
 	});
 
 	it.each([
+		'File `kilo.txt` created in `/Users/me/project` with content "hello".',
+		"File `kilo.txt` created successfully.",
+		"File `src/app.ts` updated.",
+		"The file .env is now created.",
+		'File "notes.md" successfully created.',
+		"File named kilo.txt created.",
+		"File kilo.txt updated by adding a line.",
+	])("matches a claim that names the file in %j", (reply) => {
+		expect(claimsCompletion(reply)).toBe(true);
+	});
+
+	it.each([
+		"The file kilo.txt created by the build script is empty.",
+		"No file kilo.txt created yet.",
+		"Is the file kilo.txt created?",
+		"Once the file kilo.txt is created, run the tests.",
+		"The file kilo.txt contains a list of created users.",
+	])("does not match a description of a file in %j", (reply) => {
+		expect(claimsCompletion(reply)).toBe(false);
+	});
+
+	it.each([
 		"Should I add the feature?",
 		"I will add the feature next.",
 		"I'll fix it once you confirm.",

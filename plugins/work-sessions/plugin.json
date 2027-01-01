@@ -22,15 +22,18 @@
 		"kilo.shell/menu-item": "optional",
 		"kilo.shell/navigation": "optional",
 		"kilo.shell/notifications": "optional",
+		"kilo.shell/takeover": "optional",
+		"kilo.shell/theme": "optional",
 		"kernel/windows": "optional",
 		"kernel/clipboard": "optional",
 		"kernel/notifications": "optional",
 		"kernel/keybindings": "optional",
 		"kernel/os": "optional",
-		"kernel/system": "optional"
+		"kernel/system": "optional",
+		"kernel/trash": "optional"
 	},
 	"permissions": {
-		"host": ["dialogs", "windows", "notifications", "clipboard", "os"]
+		"host": ["dialogs", "windows", "notifications", "clipboard", "os", "trash"]
 	},
 	"contextKeys": [
 		{
@@ -57,6 +60,11 @@
 			"id": "workspaceActive",
 			"scope": "window",
 			"description": "True while the session list is focused on one workspace."
+		},
+		{
+			"id": "readingAvailable",
+			"scope": "window",
+			"description": "True while the active pane in this window can be read in Reading Mode, or Reading Mode is open."
 		},
 		{
 			"id": "paneTargetActive",
@@ -99,6 +107,11 @@
 			"description": "Watched workspace folders and the file changes in them."
 		},
 		{
+			"id": "files",
+			"home": "main",
+			"description": "The files and folders inside workspace folders, and what can be done with them."
+		},
+		{
 			"id": "work-sessions",
 			"home": "main",
 			"description": "Every work session: create, rename, pin, archive and delete, and the chats it holds.",
@@ -111,9 +124,19 @@
 			"entity": "kilo.work-sessions/pane"
 		},
 		{
-			"id": "window",
+			"id": "work-session-navigation",
 			"home": "renderer",
-			"description": "This window's view of the work sessions: focused workspace, open work session or work sessions view, and opening panes."
+			"description": "Where this window is among the work sessions, and moving between them, their views and panes."
+		},
+		{
+			"id": "reading-mode",
+			"home": "renderer",
+			"description": "What this window is reading full-window, and when that ends."
+		},
+		{
+			"id": "reading-preferences",
+			"home": "main",
+			"description": "How the person likes Reading Mode to look: its settings and saved presets."
 		},
 		{
 			"id": "layout-presets",
@@ -305,6 +328,12 @@
 					"id": "work-sessions"
 				}
 			],
+			"kilo.shell/takeover": [
+				{
+					"id": "reading-mode",
+					"title": "Reading"
+				}
+			],
 			"kilo.shell/dialog": [
 				{
 					"id": "workspace-dialogs",
@@ -413,6 +442,38 @@
 				}
 			],
 			"kernel/command": [
+				{
+					"id": "toggle-reading-mode",
+					"title": "Read",
+					"category": "Reading",
+					"order": 0,
+					"keybinding": {
+						"mac": "Mod+Shift+F",
+						"default": "Ctrl+Shift+F"
+					},
+					"when": {
+						"all": ["kilo.work-sessions/readingAvailable"],
+						"none": ["kernel/secondaryWindow"]
+					}
+				},
+				{
+					"id": "exit-reading-mode",
+					"title": "Exit reading",
+					"category": "Reading",
+					"order": 1,
+					"keybinding": "Escape",
+					"handledLocally": true,
+					"palette": false
+				},
+				{
+					"id": "move-in-reading-mode",
+					"title": "Move between paragraphs in reading mode",
+					"category": "Reading",
+					"order": 2,
+					"keybinding": ["ArrowUp", "ArrowDown"],
+					"handledLocally": true,
+					"palette": false
+				},
 				{
 					"id": "new-work-session",
 					"title": "New session",
@@ -1035,6 +1096,30 @@
 				}
 			],
 			"kernel/telemetry-event": [
+				{
+					"id": "focus-entered",
+					"name": "Focus Entered"
+				},
+				{
+					"id": "focus-exited",
+					"name": "Focus Exited"
+				},
+				{
+					"id": "focus-entry-failed",
+					"name": "Focus Entry Failed"
+				},
+				{
+					"id": "reading-control-opened",
+					"name": "Reading Control Opened"
+				},
+				{
+					"id": "reading-preferences-snapshot",
+					"name": "Reading Preferences Snapshot"
+				},
+				{
+					"id": "reading-setting-changed",
+					"name": "Reading Setting Changed"
+				},
 				{
 					"id": "workspace-created",
 					"name": "Workspace Created"

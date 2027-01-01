@@ -1,7 +1,5 @@
 import { z } from "zod";
 
-import { defineDomainObject, method } from "@kilo-desktop/kernel";
-
 /**
  * Agent-authored HTML pages shown inline in chat (`html_render`), and the
  * `mcp-app` embedded host that frames them and MCP App widgets. A page is
@@ -156,19 +154,6 @@ export const MCP_APP_SHELL_HTML_MESSAGE = "mcp-app-shell/html";
 
 // --- saving a page ---
 
-/** Room for the theme and bootstrap a saved page carries on top of the agent's HTML. */
-const SAVED_PAGE_OVERHEAD = 16_384;
-
-export const saveHtmlPageInput = z.object({
-	workspaceDirectory: z.string().min(1).max(32_768),
-	title: z.string().trim().min(1).max(HTML_RENDER_MAX_TITLE_LENGTH),
-	html: z
-		.string()
-		.min(1)
-		.max(HTML_RENDER_MAX_HTML_LENGTH + SAVED_PAGE_OVERHEAD),
-});
-export type SaveHtmlPageInput = z.output<typeof saveHtmlPageInput>;
-
 // Windows reads the part before the first dot as the device name, so
 // `NUL.report` is as reserved as `NUL`.
 const WINDOWS_RESERVED_NAME = /^(?:con|prn|aux|nul|com\d|lpt\d)(?:\..*)?$/i;
@@ -189,19 +174,3 @@ export function htmlPageFileStem(title: string): string {
 	if (!stem) return "Page";
 	return WINDOWS_RESERVED_NAME.test(stem) ? stem.replace(/^[^.]*/, "$& page") : stem;
 }
-
-/**
- * Saves pages next to a workspace's files: as a new `.html` file at the root
- * of a workspace folder (or a managed worktree of one), never overwriting —
- * a taken name gets a numeric suffix. Holds no state: the pages are files
- * in the workspace, so there is nothing to look up.
- */
-export const HtmlPages = defineDomainObject({
-	id: "kilo.chat/html-pages",
-	home: "main",
-	description: "Saves the agent's HTML pages into a workspace folder.",
-	state: z.object({}),
-	methods: {
-		save: method(saveHtmlPageInput, z.object({ relativePath: z.string().min(1) })),
-	},
-});

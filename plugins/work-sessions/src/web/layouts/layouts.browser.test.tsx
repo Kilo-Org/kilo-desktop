@@ -4,6 +4,7 @@ import { page, userEvent } from "vitest/browser";
 
 import { definePlugin } from "@kilo-desktop/kernel";
 import { testManifest } from "@kilo-desktop/kernel/testing";
+import { useDomainObject } from "@kilo-desktop/kernel/web";
 import { flattenPanes, parseLayoutJson } from "@kilo-desktop/pane-layout";
 import type { ChatSummary } from "@kilo-desktop/plugin-core/contracts";
 import { Tabs } from "@kilo-desktop/ui/components/tabs";
@@ -12,12 +13,15 @@ import {
 	CHAT_LAYOUTS_FLAG,
 	EMPTY_WORK_SESSION_PANES,
 	PaneArrangement,
+	Panes,
+	WorkSessionStarter,
 	type LayoutPreset,
 	type LayoutTemplate,
 	type Pane,
 	type PaneArrangementProps,
 	type PaneProps,
 	type WorkSessionPanes,
+	type WorkSessionStarterProps,
 } from "../../contracts";
 import {
 	chat,
@@ -94,6 +98,42 @@ const agentsPlugin = paneKindPlugin(
 		},
 	},
 );
+
+/** Starts a session as kilo.chat's composer does: with an agent pane on its chat, then opened. */
+function ChatStarter({ start }: WorkSessionStarterProps) {
+	const panes = useDomainObject(Panes);
+	const send = async () => {
+		const started = await start();
+		await panes!.methods.open({
+			workSessionId: started.workSessionId,
+			kind: AGENT,
+			object: { type: "kilo.core/chat", id: "ses_new" },
+		});
+		await started.open();
+	};
+	return (
+		<button type="button" onClick={() => void send()}>
+			Send
+		</button>
+	);
+}
+
+const starterPlugin: GuestPlugin = {
+	manifest: testManifest("test.starter", {
+		contributes: {
+			extensions: {
+				"kilo.work-sessions/work-session-starter": [
+					{ id: "composer", title: "Composer", paneKind: AGENT },
+				],
+			},
+		},
+	}),
+	web: definePlugin({
+		register(sdk) {
+			sdk.extensions.implement(WorkSessionStarter, "composer", ChatStarter);
+		},
+	}),
+};
 
 async function renderLayouts(
 	options: {
@@ -545,6 +585,41 @@ describe("layout presets menu", () => {
 		await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
 	});
 
+	it("keeps the manage dialog steady while the default changes", async () => {
+		await renderLayouts({
+			panes: withPanes([pane("a")]),
+			layouts: { presets: [coding], defaultPresetId: null },
+		});
+		await menu().click();
+		await page.getByTestId("chat-layout-manage").click();
+		const star = page.getByTestId("chat-layout-set-default-coding");
+		await expect.element(star).toBeVisible();
+
+		const dialog = page.getByRole("dialog").element() as HTMLElement;
+		const initialHeight = dialog.offsetHeight;
+		const heights = new Set<number>();
+		const disabledCounts = new Set<number>();
+		const observer = new MutationObserver(() => {
+			heights.add(dialog.offsetHeight);
+			disabledCounts.add(dialog.querySelectorAll(":disabled").length);
+		});
+		observer.observe(dialog, {
+			attributes: true,
+			characterData: true,
+			childList: true,
+			subtree: true,
+		});
+
+		await star.click();
+		await expect.element(star).toHaveAttribute("aria-pressed", "true");
+		await star.click();
+		await expect.element(star).toHaveAttribute("aria-pressed", "false");
+		observer.disconnect();
+
+		expect([...heights]).toEqual([initialHeight]);
+		expect([...disabledCounts]).toEqual([0]);
+	});
+
 	it("updates a preset from the current panes, keeping the default", async () => {
 		const { calls, layoutsState, sink } = await renderLayouts({
 			panes: withPanes([pane("a")]),
@@ -612,6 +687,92 @@ describe("default layout", () => {
 		expect(calls.openPane).toHaveBeenCalledTimes(2);
 		expect(flattenPanes(parseLayoutJson(panesOf(NEW_ID)?.layout)!)).toHaveLength(2);
 		expect(sink.events("layout-preset-applied")).toEqual([]);
+	});
+
+	it("is applied around the chat of a session started with a message, which stays the active pane", async () => {
+		const agentAndTerminal: LayoutPreset = {
+			id: "coding",
+			name: "Coding",
+			template: {
+				version: 2,
+				arrangement: "carousel",
+				activePaneId: "shell",
+				slots: [
+					{ id: "shell", kind: TERMINAL },
+					{ id: "chat", kind: AGENT },
+				],
+				groups: [
+					{
+						id: "only",
+						tabs: ["shell", "chat"],
+						activePaneId: "shell",
+						width: 500,
+						pinned: false,
+					},
+				],
+			},
+		};
+		const { window, panesOf } = await renderLayouts({
+			open: false,
+			layouts: { presets: [agentAndTerminal], defaultPresetId: "coding" },
+			extraPlugins: [starterPlugin],
+		});
+		await page.getByRole("button", { name: "Send", exact: true }).click();
+
+		await vi.waitFor(() => expect(window().getState().activeWorkSessionId).toBe(NEW_ID));
+		const { panes, layout, arrangement, activePaneId } = panesOf(NEW_ID);
+		expect(arrangement).toBe("carousel");
+		expect(panes.map(({ kind }) => kind)).toEqual([AGENT, TERMINAL]);
+		const [chatPane, terminalPane] = panes;
+		expect(chatPane!.object?.id).toBe("ses_new");
+		expect(activePaneId).toBe(chatPane!.id);
+		const { groups } = parseLayoutJson(layout)!;
+		expect(groups.map((group) => group.tabs.map((tab) => tab.id))).toEqual([
+			[terminalPane!.id, chatPane!.id],
+		]);
+		await expect.element(page.getByTestId(`agent-${chatPane!.id}`)).toBeVisible();
+	});
+
+	it("keeps the chat of a session started with a message when it has no slot for one", async () => {
+		const { window, panesOf } = await renderLayouts({
+			open: false,
+			layouts: { presets: [coding], defaultPresetId: "coding" },
+			extraPlugins: [starterPlugin],
+		});
+		await page.getByRole("button", { name: "Send", exact: true }).click();
+
+		await vi.waitFor(() => expect(window().getState().activeWorkSessionId).toBe(NEW_ID));
+		const { panes, activePaneId } = panesOf(NEW_ID);
+		expect(panes.map(({ kind }) => kind)).toEqual([AGENT, TERMINAL, TERMINAL]);
+		expect(activePaneId).toBe(panes[0]!.id);
+		await expect.element(page.getByTestId(`agent-${panes[0]!.id}`)).toBeVisible();
+	});
+
+	it("still opens a session started with a message when the layout can't be applied", async () => {
+		const { main, window, panesOf } = await renderLayouts({
+			open: false,
+			layouts: { presets: [coding], defaultPresetId: "coding" },
+			extraPlugins: [starterPlugin],
+		});
+		main.calls.openPane.mockImplementation((input) => {
+			if (input.kind === TERMINAL) throw new Error("Disk full");
+		});
+		await page.getByRole("button", { name: "Send", exact: true }).click();
+
+		await vi.waitFor(() => expect(window().getState().activeWorkSessionId).toBe(NEW_ID));
+		await expect.element(page.getByText("Could not apply the default layout")).toBeVisible();
+		expect(panesOf(NEW_ID).panes.map(({ kind }) => kind)).toEqual([AGENT]);
+	});
+
+	it("is not applied to a session that is only opened again", async () => {
+		const { window, calls } = await renderLayouts({
+			open: false,
+			layouts: { presets: [coding], defaultPresetId: "coding" },
+		});
+		await window().methods.openWorkSession({ workSessionId: SESSION.id });
+
+		await expect.element(page.getByTestId("session-empty")).toBeVisible();
+		expect(calls.openPane).not.toHaveBeenCalled();
 	});
 
 	it("is not applied to a session started with a pane", async () => {

@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { KILO_AI_PROVIDER_ID, type ModelsState } from "@kilo-desktop/plugin-core/contracts";
+import { KILO_AI_PROVIDER_ID } from "@kilo-desktop/plugin-core/contracts";
 
-import { preferredModelFor, resolveAgentModel } from "./agent-models";
+import { preferredModelFor, resolveAgentModel, type ModelChoices } from "./agent-models";
 
-function modelsState(patch: Partial<ModelsState> = {}): ModelsState {
+function modelsState(patch: Partial<ModelChoices> = {}): ModelChoices {
 	return {
 		ready: true,
 		followingAccount: false,

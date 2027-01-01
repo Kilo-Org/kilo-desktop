@@ -3,7 +3,7 @@ import { useSyncExternalStore } from "react";
 export interface MapPreferencesState {
 	/** Master switch for runtime elements: domain objects, mirrors, subscriptions, and live traffic. */
 	readonly showRuntime: boolean;
-	/** Master switch for assembly elements: plugin platforms, extension points, contribution lines, and unprovided domain objects. */
+	/** Master switch for assembly elements: plugin platforms, extension points, contributions, and unprovided domain objects. */
 	readonly showAssembly: boolean;
 	readonly showEvents: boolean;
 	readonly showState: boolean;
@@ -13,8 +13,8 @@ export interface MapPreferencesState {
 	readonly showDomainObjects: boolean;
 	/** Extension points on the plugins that offer them. */
 	readonly showPoints: boolean;
-	/** Lines from plugins to the extension points they contribute to (when extension points are shown). */
-	readonly showFeeds: boolean;
+	/** What plugins contribute, with lines to the extension points (when those are shown). */
+	readonly showContributions: boolean;
 	/** Hide resting subscription lines until traffic flows (or an object is selected). */
 	readonly activeOnly: boolean;
 	/** The dashed vertical lines copying main domain objects down to their window mirrors. */
@@ -36,7 +36,7 @@ export interface EffectiveMapPreferences {
 	readonly rotate: boolean;
 	readonly showPlugins: boolean;
 	readonly showPoints: boolean;
-	readonly showFeeds: boolean;
+	readonly showContributions: boolean;
 	readonly showEventUses: boolean;
 	readonly showStateUses: boolean;
 	readonly showCopies: boolean;
@@ -52,7 +52,7 @@ export const DEFAULT_MAP_PREFERENCES: MapPreferencesState = {
 	rotate: false,
 	showDomainObjects: true,
 	showPoints: false,
-	showFeeds: false,
+	showContributions: false,
 	showCopies: false,
 	showLog: true,
 	sideTab: "display",
@@ -80,7 +80,7 @@ export function effectiveMapPreferences(preferences: MapPreferencesState): Effec
 		rotate: preferences.rotate,
 		showPlugins: assembly,
 		showPoints: assembly && preferences.showPoints,
-		showFeeds: assembly && preferences.showFeeds,
+		showContributions: assembly && preferences.showContributions,
 		showEventUses: showRestingLines && showEvents,
 		showStateUses: showRestingLines && showState,
 		showCopies: runtime && preferences.showCopies,

@@ -17,6 +17,7 @@ import {
 	bootGitHost,
 	resetViewTestDom,
 	ROOT,
+	WORK_SESSION_ID,
 	workSession,
 	type GitHost,
 	type GitHostOptions,
@@ -61,14 +62,6 @@ function repository(patch: RepositoryFake = {}): RepositoryFake {
 		stageChanges: () => ({ statusSummary: "M a.txt", diffPatch: "+a", recentCommitSubjects: [] }),
 		commit: () => undefined,
 		push: () => undefined,
-		githubCliStatus: () => ({ status: "ready" as const }),
-		pullRequestContext: () => ({
-			commitSummary: "",
-			diffSummary: "",
-			diffPatch: "",
-			recentCommitSubjects: [],
-			pullRequestTemplate: null,
-		}),
 		...patch,
 	};
 }
@@ -98,7 +91,10 @@ function Header({ host, shown = SESSION }: { host: GitHost; shown?: WorkSession 
 
 async function renderActions(
 	repositoryFake: RepositoryFake,
-	options: Pick<GitHostOptions, "pullRequests" | "activeWorkSessionId" | "openPane"> = {},
+	options: Pick<
+		GitHostOptions,
+		"pullRequests" | "createdPullRequest" | "githubStatus" | "activeWorkSessionId" | "openPane"
+	> = {},
 ) {
 	const peers = actionCollaborators();
 	const host = await bootGitHost({
@@ -183,8 +179,8 @@ describe("the open work session's repository actions", () => {
 					checkedOut = "kilo/new-name";
 					answer({ title: "Title", body: "Body" });
 				},
-				createPullRequest: () => created,
 			}),
+			{ createdPullRequest: created },
 		);
 
 		await expect.element(primary()).toHaveTextContent("Commit, push & PR");
@@ -193,17 +189,15 @@ describe("the open work session's repository actions", () => {
 		await vi.waitFor(() => expect(host.opens).toEqual([created.url]), WAIT);
 		expect(host.calls("push")).toEqual([{ directory: ROOT }]);
 		expect(generated[1]).toMatchObject({ title: "Generate PR: kilo/new-name" });
-		expect(host.calls("createPullRequest")).toEqual([
+		expect(host.calls("pullRequests.create")).toEqual([
 			{
 				directory: ROOT,
 				baseBranch: "main",
 				headBranch: "kilo/new-name",
 				title: "Title",
 				body: "Body",
+				workSessionId: WORK_SESSION_ID,
 			},
-		]);
-		expect(host.calls("pullRequests.recordCreated")).toEqual([
-			{ directory: ROOT, branch: "kilo/new-name", pullRequest: created },
 		]);
 		expect(tracked()).toEqual([
 			["kilo.git/commit-message-generated", {}],
@@ -225,8 +219,8 @@ describe("the open work session's repository actions", () => {
 				status: () =>
 					status({ workingDirectory: { files: [] }, currentUpstreamBranch: "origin/feature" }),
 				originUrl: () => "git@github.com:acme/repo.git",
-				githubCliStatus: () => ({ status: "missing" as const }),
 			}),
+			{ githubStatus: () => "missing" },
 		);
 
 		await expect.element(primary()).toHaveTextContent("Create PR");
@@ -339,7 +333,7 @@ describe("the open work session's repository actions", () => {
 			repository({ repositoryType: () => ({ kind: "missing" as const }), status: () => null }),
 		);
 
-		await vi.waitFor(() => expect(host.calls("repositoryType")).not.toEqual([]), WAIT);
+		await vi.waitFor(() => expect(host.repositoryAt(ROOT)?.kind).toBe("missing"), WAIT);
 		expect(host.calls("branches")).toEqual([]);
 		expect(primary().query()).toBeNull();
 	});

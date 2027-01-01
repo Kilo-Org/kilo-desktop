@@ -2,7 +2,7 @@
 // (its server and chats backed by a FakeKiloServer: chat statuses follow the
 // server's, and prompts and stops reach it as kilo.core sends them; models;
 // the account) and kilo.work-sessions (workspaces, work sessions and panes in
-// memory, and the window's `window` object), and kilo.chat's panes rendered
+// memory, and the window's `work-session-navigation` object), and kilo.chat's panes rendered
 // as kilo.work-sessions' canvas renders them.
 import { render } from "@testing-library/react";
 import { StrictMode, useState, type ReactNode } from "react";
@@ -11,7 +11,7 @@ import { vi } from "vitest";
 import { KernelClipboard, type DomainObjectState, type PluginEntry } from "@kilo-desktop/kernel";
 import type { MainKernelHost } from "@kilo-desktop/kernel/main";
 import { KernelProvider, RenderContribution, useDomainObjectState } from "@kilo-desktop/kernel/web";
-import type { AccountState, ChatSummary, ModelsState } from "@kilo-desktop/plugin-core/contracts";
+import type { AccountState, ChatSummary } from "@kilo-desktop/plugin-core/contracts";
 import { renderShell, type GuestPlugin } from "@kilo-desktop/plugin-shell/testing";
 import workSessionsManifest from "@kilo-desktop/plugin-work-sessions/plugin.json";
 import {
@@ -21,7 +21,7 @@ import {
 	WORK_SESSIONS_DEFINITIONS,
 	WorkSessionStarter,
 	WorkSessions,
-	WorkSessionsWindow,
+	WorkSessionNavigation,
 	type Pane,
 	type PaneImplementation,
 	type PaneProps,
@@ -31,6 +31,7 @@ import {
 	type WorkSessionPanes,
 	type WorkSessionStarterProps,
 } from "@kilo-desktop/plugin-work-sessions/contracts";
+import { paneReadingFor } from "@kilo-desktop/plugin-work-sessions/testing";
 
 import manifest from "../../plugin.json";
 import {
@@ -42,13 +43,14 @@ import {
 	PLAN_PANE_KIND,
 	SUBAGENT_PANE_KIND,
 } from "../contracts";
+import type { ModelChoices } from "../shared/agent-models";
 import { fakeCore } from "./fake-core";
 import { FakeKiloServer } from "./fake-kilo-server";
 import {
 	WORKSPACE,
 	agentPane,
 	fakeWorkSessionsMain,
-	fakeWorkSessionsWindow,
+	fakeWorkSessionNavigation,
 	workSession,
 } from "./fake-work-sessions";
 import { EMPTY_ENTRY } from "./kernel-harness";
@@ -102,14 +104,18 @@ export interface ChatHostOptions {
 	readonly withoutAgent?: boolean;
 	/** Fails chat creation with this message. */
 	readonly createError?: string;
+	/** Holds each first-send chat creation until it settles, as a server call still in flight does. */
+	readonly holdCreateChat?: Promise<unknown>;
 	/** kilo.core's account; signed in by default, null leaves it out. */
 	readonly identity?: AccountState | null;
 	/** kilo.core's models; `TEST_MODELS` by default, null leaves them out. */
-	readonly models?: Partial<ModelsState> | null;
+	readonly models?: Partial<ModelChoices> | null;
 	/** Plugins whose sign-in tools kilo.core has declined at launch. */
 	readonly declinedSignIns?: readonly string[];
 	/** Folder ids kilo.work-sessions reports it can't find. */
 	readonly unavailableFolderIds?: readonly string[];
+	/** `WorkSessions.restoreCopy`; by default every folder is there. */
+	readonly restoreCopy?: (workSessionId: string) => { restored: boolean };
 	readonly desktop?: boolean;
 	/** Renders the window (the shell's frame and take-overs) under React StrictMode, as the app does in development. */
 	readonly strictMode?: boolean;
@@ -166,6 +172,7 @@ export async function renderAgentPane(options: ChatHostOptions = {}) {
 	const others = options.otherPanes ?? [];
 	const initialPanes = options.withoutPane ? [...others] : [...others, pane];
 	const workSessions = fakeWorkSessionsMain({
+		...(options.restoreCopy ? { restoreCopy: options.restoreCopy } : {}),
 		workSessions: [initialWorkSession, ...(options.otherWorkSessions ?? [])],
 		panes: {
 			...options.otherSessionPanes,
@@ -177,6 +184,7 @@ export async function renderAgentPane(options: ChatHostOptions = {}) {
 			},
 		},
 		...(options.unavailableFolderIds ? { unavailableFolderIds: options.unavailableFolderIds } : {}),
+		...(options.holdCreateChat ? { holdCreateChat: options.holdCreateChat } : {}),
 	});
 	const core = fakeCore({
 		server,
@@ -189,7 +197,7 @@ export async function renderAgentPane(options: ChatHostOptions = {}) {
 		...(options.declinedSignIns ? { declinedSignInTools: options.declinedSignIns } : {}),
 		onChatCreated: (chat) => workSessions.attachChat(chat),
 	});
-	const window = fakeWorkSessionsWindow(options.starter ? null : initialWorkSession.id);
+	const window = fakeWorkSessionNavigation(options.starter ? null : initialWorkSession.id);
 	const copied: string[] = [];
 	const telemetry = telemetrySink();
 	const host = await renderShell(
@@ -232,7 +240,7 @@ export async function renderAgentPane(options: ChatHostOptions = {}) {
 	// The real window entry launches on the New Session page; open the work session as the fake does.
 	if (options.workSessionsWeb && !options.starter) {
 		await renderer.kernelSdk.domainObjects
-			.get(WorkSessionsWindow)
+			.get(WorkSessionNavigation)
 			?.methods.openWorkSession({ workSessionId: initialWorkSession.id });
 	}
 	const directory = options.directory === undefined ? "/projects/app" : options.directory;
@@ -251,6 +259,10 @@ export async function renderAgentPane(options: ChatHostOptions = {}) {
 					.filter((candidate) => CHAT_PANE_KINDS.includes(candidate.kind))
 					.map((candidate) => {
 						const contribution = kinds.find((kind) => kind.key === candidate.kind);
+						const isPopOut = Boolean(kernel.contextKeys.get("kernel/secondaryWindow"));
+						const reading = isPopOut
+							? undefined
+							: paneReadingFor(initialWorkSession.id, candidate.id);
 						return (
 							<div key={candidate.id} className="h-[600px]" data-qa-id={`pane-${candidate.id}`}>
 								{contribution?.implementation ? (
@@ -262,6 +274,7 @@ export async function renderAgentPane(options: ChatHostOptions = {}) {
 											workspaceId,
 											directory,
 											visible: true,
+											...(reading ? { reading } : {}),
 										}}
 										select={(implementation: PaneImplementation) => implementation.component}
 									/>
@@ -355,6 +368,7 @@ export async function renderAgentPane(options: ChatHostOptions = {}) {
 		telemetry,
 		/** Work sessions the window was asked to open. */
 		navigatorOpened: window.calls.openWorkSession,
+		navigatorAppliedDefaultLayout: window.calls.applyDefaultLayout,
 		/** `kilo.work-sessions/edit-workspace` runs, with their input. */
 		workspaceEdited: window.calls.editWorkspace,
 		signIn: core.calls.signIn,

@@ -1,15 +1,18 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 
+import { definePlugin } from "@kilo-desktop/kernel";
+import { testPlugin } from "@kilo-desktop/kernel/testing";
 import { RenderContribution } from "@kilo-desktop/kernel/web";
 import {
 	WorkSessionDecoration,
 	WorkSessionFacet,
+	WorkSessionsView,
 	type WorkSession,
 	type WorkSessionDecorationProps,
 } from "@kilo-desktop/plugin-work-sessions/contracts";
 
-import type { PullRequestEntry, PullRequestsState } from "../../contracts";
+import { branchEntryKey, type PullRequestEntry, type PullRequestsState } from "../../contracts";
 import {
 	bootGitHost,
 	resetViewTestDom,
@@ -126,14 +129,24 @@ describe("a work session's pull request", () => {
 		await expect.element(page.getByText("#42")).toBeVisible();
 	});
 
-	it("uses the workspace's primary folder for a work session in the checkout", async () => {
-		await renderSlot(
+	it("is the one of the branch a work session in the checkout last worked on", async () => {
+		const host = await renderSlot(
 			"row",
-			{ pullRequests: { byDirectory: { [ROOT]: entry("main", PULL_REQUEST) } } },
+			{ pullRequests: { byDirectory: { [ROOT]: entry("fix/lazy", PULL_REQUEST) } } },
 			workSession("wses_1"),
 		);
+		// Checked out, but not known to be this work session's.
+		expect(page.getByTestId("git-session-row-pull-request").query()).toBeNull();
 
+		await host.setPullRequests({ sessionBranches: { wses_1: "fix/lazy" } });
 		await expect.element(page.getByText("#42")).toBeVisible();
+
+		await host.setPullRequests({
+			byDirectory: { [ROOT]: entry("later", { ...PULL_REQUEST, number: 43 }) },
+			byBranch: { [branchEntryKey(ROOT, "fix/lazy")]: entry("fix/lazy", PULL_REQUEST) },
+		});
+		await expect.element(page.getByText("#42")).toBeVisible();
+		await expect.element(page.getByText("#43")).not.toBeInTheDocument();
 	});
 
 	it("is a link in its hover details that opens in the browser", async () => {
@@ -180,6 +193,71 @@ describe("a work session's branch on hover", () => {
 			.toBeVisible();
 	});
 
+	it("is the branch a work session in the checkout last worked on", async () => {
+		const host = await renderSlot(
+			"hover-branch",
+			{ pullRequests: { sessionBranches: { wses_1: "fix/lazy" } } },
+			workSession("wses_1"),
+		);
+
+		await expect
+			.element(page.getByTestId("git-session-details-branch").getByText("fix/lazy"))
+			.toBeVisible();
+		expect(host.calls("branches")).toEqual([]);
+	});
+
+	it("is the default branch for one in the checkout only seen there, whatever is checked out", async () => {
+		await renderSlot(
+			"hover-branch",
+			{
+				repository: {
+					repositoryType: () => ({
+						kind: "regular",
+						topLevelWorkingDirectory: ROOT,
+						gitDir: ".git",
+					}),
+					branches: () => ({
+						currentBranch: "another-session",
+						defaultBranch: "origin/main",
+						branches: [],
+						recentBranches: [],
+					}),
+				},
+				pullRequests: { sessionBranches: { wses_1: null } },
+			},
+			workSession("wses_1"),
+		);
+
+		await expect
+			.element(page.getByTestId("git-session-details-branch").getByText("main", { exact: true }))
+			.toBeVisible();
+	});
+
+	it.each([
+		["a detached HEAD", { defaultBranch: "origin/main" }, "Detached HEAD"],
+		["no known default branch", { currentBranch: "task" }, "task"],
+	])("is what is checked out for one seen on no branch of its own: %s", async (_, read, shown) => {
+		await renderSlot(
+			"hover-branch",
+			{
+				repository: {
+					repositoryType: () => ({
+						kind: "regular",
+						topLevelWorkingDirectory: ROOT,
+						gitDir: ".git",
+					}),
+					branches: () => ({ ...read, branches: [], recentBranches: [] }),
+				},
+				pullRequests: { sessionBranches: { wses_1: null } },
+			},
+			workSession("wses_1"),
+		);
+
+		await expect
+			.element(page.getByTestId("git-session-details-branch").getByText(shown, { exact: true }))
+			.toBeVisible();
+	});
+
 	it("is nothing without a known branch", async () => {
 		await renderSlot(
 			"hover-branch",
@@ -199,7 +277,8 @@ describe("the pull request facet", () => {
 				workSession("wses_3", { workspaceId: null }),
 			],
 			pullRequests: {
-				byDirectory: { [ROOT]: entry("main", { ...PULL_REQUEST, state: "merged" }) },
+				byDirectory: { [ROOT]: entry("shared", { ...PULL_REQUEST, state: "merged" }) },
+				sessionBranches: { wses_2: "shared" },
 			},
 		});
 		const facet = host.renderer.extensions
@@ -211,7 +290,7 @@ describe("the pull request facet", () => {
 
 		await host.setPullRequests({
 			byDirectory: {
-				[ROOT]: entry("main", { ...PULL_REQUEST, state: "merged" }),
+				[ROOT]: entry("shared", { ...PULL_REQUEST, state: "merged" }),
 				...WITH_PR.byDirectory,
 			},
 		});
@@ -219,6 +298,25 @@ describe("the pull request facet", () => {
 		await vi.waitFor(() => expect(facet.get()).toEqual({ wses_1: "open", wses_2: "merged" }), WAIT);
 		expect(heard).toHaveBeenCalledTimes(1);
 	});
+});
+
+const boardManifest = {
+	manifest: {
+		requires: { "kilo.work-sessions/work-sessions-view": "optional" },
+		contributes: {
+			extensions: {
+				"kilo.work-sessions/work-sessions-view": [{ id: "board", title: "Board" }],
+			},
+		},
+	},
+};
+const boardMain = testPlugin("kilo.workspace-board", boardManifest);
+const boardWeb = testPlugin("kilo.workspace-board", {
+	...boardManifest,
+	entry: definePlugin({
+		register: (sdk) =>
+			void sdk.extensions.implement(WorkSessionsView, "board", { component: () => null }),
+	}),
 });
 
 describe("the window's shown directory", () => {
@@ -234,13 +332,41 @@ describe("the window's shown directory", () => {
 					windowId: "main",
 					directories: [WORKTREE],
 					visible: true,
+					workSessionId: "wses_1",
 				}),
 			WAIT,
 		);
 	});
 
-	it("is none while no work session is open", async () => {
-		const host = await bootGitHost({ activeWorkSessionId: null });
+	it("is still its open work session's when the saved view's plugin is off", async () => {
+		const host = await bootGitHost({
+			workSessions: [worktreeSession],
+			view: "kilo.workspace-board/board",
+		});
+
+		await vi.waitFor(
+			() =>
+				expect(host.calls("pullRequests.setActive").at(-1)).toMatchObject({
+					directories: [WORKTREE],
+					workSessionId: "wses_1",
+				}),
+			WAIT,
+		);
+	});
+
+	it.each([
+		["no work session is open", { activeWorkSessionId: null }],
+		[
+			"a work sessions view covers it",
+			{
+				workSessions: [worktreeSession],
+				view: "kilo.workspace-board/board",
+				main: [boardMain],
+				renderer: [boardWeb],
+			},
+		],
+	])("is none while %s", async (_, options: GitHostOptions) => {
+		const host = await bootGitHost(options);
 
 		await vi.waitFor(
 			() => expect(host.calls("pullRequests.setActive").at(-1)).toMatchObject({ directories: [] }),

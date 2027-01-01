@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import { definePlugin, type PluginSdk } from "@kilo-desktop/kernel";
@@ -131,7 +131,7 @@ async function renderOnboarding(
 const overlay = () => page.getByTestId("onboarding-overlay");
 
 /** A step offered only while nothing is connected yet, owning that key. */
-function connectStep(): GuestPlugin & { setConnected(value: boolean): void } {
+function connectStep(priority = 600): GuestPlugin & { setConnected(value: boolean): void } {
 	let sdk: PluginSdk | undefined;
 	const registration = contributor(
 		"acme.connect",
@@ -140,7 +140,7 @@ function connectStep(): GuestPlugin & { setConnected(value: boolean): void } {
 				{
 					id: "connect",
 					label: "Connect",
-					priority: 600,
+					priority,
 					showWhen: { none: ["acme.connect/connected"] },
 				},
 			],
@@ -200,6 +200,20 @@ describe("onboarding", () => {
 		await expect.poll(outcome).toBe("skipped");
 	});
 
+	it("keeps Exit setup clear of the native window controls", async () => {
+		const root = document.documentElement;
+		root.style.setProperty("--window-controls-width", "138px");
+		onTestFinished(() => void root.style.removeProperty("--window-controls-width"));
+		await renderOnboarding([tourSteps()]);
+
+		const exit = page.getByTestId("onboarding-exit");
+		await expect.element(exit).toBeVisible();
+
+		expect(exit.element().getBoundingClientRect().right).toBeLessThanOrEqual(
+			window.innerWidth - 138,
+		);
+	});
+
 	it("stays closed once finished", async () => {
 		await renderOnboarding([tourSteps()], { finished: true });
 
@@ -243,6 +257,56 @@ describe("onboarding", () => {
 		await expect
 			.element(page.getByRole("heading", { name: "Connect something" }))
 			.not.toBeInTheDocument();
+	});
+
+	it("offers a conditional step that comes to apply while an earlier one is shown", async () => {
+		const connect = connectStep(450);
+		await renderOnboarding([connect, tourSteps()], {
+			beforeRender: () => connect.setConnected(true),
+		});
+		await expect.element(page.getByRole("heading", { name: "Connect your account" })).toBeVisible();
+		expect(page.getByTestId("onboarding-progress-label").element().textContent).toBe("Step 1 of 2");
+
+		connect.setConnected(false);
+
+		await expect
+			.element(page.getByTestId("onboarding-progress-label"))
+			.toHaveTextContent("Step 1 of 3");
+		await page.getByTestId("onboarding-continue").click();
+		await expect.element(page.getByRole("heading", { name: "Connect something" })).toBeVisible();
+	});
+
+	it("doesn't go back for a conditional step that comes to apply after its place", async () => {
+		const connect = connectStep();
+		await renderOnboarding([connect, tourSteps()], {
+			beforeRender: () => connect.setConnected(true),
+		});
+		await expect.element(page.getByRole("heading", { name: "Connect your account" })).toBeVisible();
+
+		connect.setConnected(false);
+		await page.getByTestId("onboarding-continue").click();
+
+		await expect.element(page.getByRole("heading", { name: "Almost there" })).toBeVisible();
+		expect(page.getByTestId("onboarding-progress-label").element().textContent).toBe("Step 2 of 2");
+	});
+
+	it("doesn't insert a conditional step behind the furthest visited step after navigating back", async () => {
+		const connect = connectStep(450);
+		await renderOnboarding([connect, tourSteps()], {
+			beforeRender: () => connect.setConnected(true),
+		});
+		await expect.element(page.getByRole("heading", { name: "Connect your account" })).toBeVisible();
+		await page.getByTestId("onboarding-continue").click();
+		await expect.element(page.getByRole("heading", { name: "Almost there" })).toBeVisible();
+
+		await page.getByTestId("onboarding-back").click();
+		await expect.element(page.getByRole("heading", { name: "Connect your account" })).toBeVisible();
+
+		connect.setConnected(false);
+
+		expect(page.getByTestId("onboarding-progress-label").element().textContent).toBe("Step 1 of 2");
+		await page.getByTestId("onboarding-progress-acme.tour/finish").click();
+		await expect.element(page.getByRole("heading", { name: "Almost there" })).toBeVisible();
 	});
 
 	it("is not shown in browser mode", async () => {

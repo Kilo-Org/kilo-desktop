@@ -20,8 +20,6 @@ import {
 export type PendingInteractions = {
 	/** The chat's own session; prompts from any other session came from a subagent. */
 	rootSessionId: string | undefined;
-	/** The transcript's own session (the scoped subagent's session, else `rootSessionId`). */
-	activeSessionId: string | undefined;
 	permissions: readonly OpenCodePermissionRequest[];
 	questions: readonly OpenCodeQuestionRequest[];
 	/** Display titles for subagent sessions that currently hold a prompt. */
@@ -30,7 +28,6 @@ export type PendingInteractions = {
 
 export const EMPTY_PENDING_INTERACTIONS: PendingInteractions = {
 	rootSessionId: undefined,
-	activeSessionId: undefined,
 	permissions: [],
 	questions: [],
 	subagentTitles: new Map(),
@@ -52,7 +49,6 @@ export function samePendingInteractions(
 	return (
 		left === right ||
 		(left.rootSessionId === right.rootSessionId &&
-			left.activeSessionId === right.activeSessionId &&
 			sameItems(left.permissions, right.permissions) &&
 			sameItems(left.questions, right.questions) &&
 			left.subagentTitles.size === right.subagentTitles.size &&
@@ -77,39 +73,28 @@ function taskTitleForChild(
 /**
  * Collects pending prompts for the chat rooted at `state`.
  *
- * - `scopeSessionId` narrows the walk to one subagent and its descendants
- *   (the subagent pane); omit it for the whole family (the chat composer).
- * - `own` is the root session's prompts as the runtime reports them; when
- *   given (unscoped only) it replaces the root state's own pending records.
+ * `own` is the root session's prompts as the runtime reports them; when
+ * given it replaces the root state's own pending records.
  */
 export function collectPendingInteractions({
 	state,
-	scopeSessionId,
 	own,
 }: {
 	state: OpenCodeThreadState | undefined;
-	scopeSessionId?: string | undefined;
 	own?: OwnPendingInteractions | undefined;
 }): PendingInteractions {
 	const permissions: OpenCodePermissionRequest[] = [];
 	const questions: OpenCodeQuestionRequest[] = [];
 	const subagentTitles = new Map<string, string>();
 
-	if (!scopeSessionId && own) {
+	if (own) {
 		permissions.push(...own.permissions);
 		questions.push(...own.questions);
 	}
 
 	if (state) {
-		const inScope = new Set<string>();
 		for (const { state: session, parent } of walkSessionTree(state)) {
 			const isRoot = session === state;
-			const scoped =
-				!scopeSessionId ||
-				session.sessionId === scopeSessionId ||
-				(parent !== undefined && inScope.has(parent.sessionId));
-			if (!scoped) continue;
-			inScope.add(session.sessionId);
 			if (isRoot && own) continue;
 
 			const ownPermissions = Object.values(session.interactions.permissions.pending);
@@ -123,15 +108,13 @@ export function collectPendingInteractions({
 		}
 	}
 
-	const activeSessionId = scopeSessionId ?? state?.sessionId;
 	if (permissions.length === 0 && questions.length === 0) {
-		return state || scopeSessionId
-			? { ...EMPTY_PENDING_INTERACTIONS, rootSessionId: state?.sessionId, activeSessionId }
+		return state
+			? { ...EMPTY_PENDING_INTERACTIONS, rootSessionId: state.sessionId }
 			: EMPTY_PENDING_INTERACTIONS;
 	}
 	return {
 		rootSessionId: state?.sessionId,
-		activeSessionId,
 		permissions: permissions.toSorted(byAskedAt),
 		questions: questions.toSorted(byAskedAt),
 		subagentTitles,
@@ -152,7 +135,7 @@ export function subagentOriginOf(
 }
 
 export type VisibleInteractionPrompts = Pick<PendingInteractions, "permissions" | "questions"> & {
-	readonly activeSessionId?: string | undefined;
+	readonly rootSessionId?: string | undefined;
 };
 
 const RUNNING_STATUS = { type: "running" } as const;
@@ -170,10 +153,10 @@ function toolHasVisiblePrompt(
 	toolCallId: string | undefined,
 	interactions: VisibleInteractionPrompts,
 ): boolean {
-	const { permissions, questions, activeSessionId } = interactions;
+	const { permissions, questions, rootSessionId } = interactions;
 	if (permissions.length === 0 && questions.length === 0) return false;
 	const matchesUnattributedSession = (requestSessionId: string | undefined) =>
-		!activeSessionId || !requestSessionId || requestSessionId === activeSessionId;
+		!rootSessionId || !requestSessionId || requestSessionId === rootSessionId;
 	const matchesPrompt = (callID: string | undefined, requestSessionId: string | undefined) =>
 		callID ? !toolCallId || callID === toolCallId : matchesUnattributedSession(requestSessionId);
 	return (

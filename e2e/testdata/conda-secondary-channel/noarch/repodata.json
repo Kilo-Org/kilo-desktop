@@ -1,0 +1,22 @@
+{
+	"info": { "subdir": "noarch" },
+	"packages": {},
+	"packages.conda": {
+		"e2e-secondary-1.0.0-h0.conda": {
+			"build": "h0",
+			"build_number": 0,
+			"depends": [],
+			"license": "BSD-3-Clause",
+			"md5": "00000000000000000000000000000000",
+			"name": "e2e-secondary",
+			"noarch": "generic",
+			"sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+			"size": 1,
+			"subdir": "noarch",
+			"timestamp": 1712163766000,
+			"version": "1.0.0"
+		}
+	},
+	"removed": [],
+	"repodata_version": 1
+}

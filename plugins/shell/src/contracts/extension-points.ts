@@ -34,6 +34,17 @@ export interface MainImplementation {
  */
 export const SHELL_CANVAS_ATTRIBUTE = "data-shell-canvas";
 
+/**
+ * Put on content that wants what is behind the window to show through it:
+ * while it is in the page and not `hidden` or under a `hidden` element, the window's tint
+ * thins behind it, and only there. One element at a time. Has no effect while
+ * `WINDOW_GLASS_KEY` is false.
+ */
+export const SHELL_GLASS_ATTRIBUTE = "data-shell-glass";
+
+/** True in a window with the system's frosted material behind it: on macOS, unless sidebar vibrancy is off. */
+export const WINDOW_GLASS_KEY = "kilo.shell/windowGlass";
+
 /** The main area of the window. Exactly one wins. */
 export const Main = defineExtensionPoint({
 	id: "kilo.shell/main",
@@ -425,8 +436,8 @@ export interface OnboardingStepImplementation {
 /**
  * A first-run onboarding step, shown in priority order. A `required` step is
  * shown whenever its condition holds — even after onboarding finished — and
- * can't be dismissed (accepting the terms). `showWhen` offers a step only if
- * it holds when onboarding opens.
+ * can't be dismissed (accepting the terms). `showWhen` offers a step once it
+ * holds, unless the person is already past the step's place.
  */
 export const OnboardingStep = defineExtensionPoint({
 	id: "kilo.shell/onboarding-step",
@@ -438,7 +449,7 @@ export const OnboardingStep = defineExtensionPoint({
 		/** `splash` fills the window and has no progress bar or footer. */
 		layout: z.enum(["card", "splash"]).default("card"),
 		required: whenSchema.optional(),
-		/** Checked once when onboarding opens, so finishing the step never removes it mid-flow. */
+		/** May start to hold while onboarding is open; once offered, a step is never removed mid-flow. */
 		showWhen: whenSchema.optional(),
 	}),
 	implementation: implementation<OnboardingStepImplementation>("renderer"),

@@ -85,6 +85,21 @@ export const workSessionIsolationSchema = z.discriminatedUnion("kind", [
 ]);
 export type WorkSessionIsolation = z.output<typeof workSessionIsolationSchema>;
 
+/**
+ * A pane a new work session starts with: a pane kind by its contribution key,
+ * a web page, or a file. A file is named by its path in one of the
+ * workspace's folders, `folder` (default: the primary one), and opened in the
+ * new work session's own copy of it.
+ */
+export const newSessionPaneSchema = z.union([
+	z.strictObject({ kind: z.string().min(1) }),
+	z.strictObject({ url: z.string().min(1) }),
+	z.strictObject({
+		file: z.object({ folder: z.string().min(1).optional(), path: z.string().min(1) }),
+	}),
+]);
+export type NewSessionPane = z.output<typeof newSessionPaneSchema>;
+
 /** True when another chat's agent started the chat, in any work session. */
 export function isAgentStartedChat(workSessions: readonly WorkSession[], chatId: string): boolean {
 	return workSessions.some(({ agentStartedChats }) =>
@@ -145,7 +160,10 @@ export const WorkSessions = defineDomainObject({
 		 * Creates a work session. With `isolation` it is placed now: a copy is
 		 * created or resolved in the workspace's repository by the `vcs`
 		 * contribution (one it created is removed again when the work session
-		 * can't be created).
+		 * can't be created). `panes` open in it in order, the first active.
+		 * One that can't open is refused before the work session exists where
+		 * that can be known; if opening fails after that, the work session is
+		 * removed again, so listeners may see `created` and then `deleted`.
 		 */
 		create: method(
 			z.object({
@@ -154,6 +172,7 @@ export const WorkSessions = defineDomainObject({
 				isolation: workSessionIsolationSchema.optional(),
 				/** The chat whose agent asks for it. */
 				createdByChatId: z.string().min(1).optional(),
+				panes: z.array(newSessionPaneSchema).optional(),
 			}),
 			workSessionSchema,
 		),
@@ -175,7 +194,7 @@ export const WorkSessions = defineDomainObject({
 		/**
 		 * Asks the main window to show the work session (`open-requested`), for
 		 * callers in main and in pop-outs, which can't reach the main window's
-		 * `kilo.work-sessions/window`. It doesn't bring that window to the front.
+		 * `kilo.work-sessions/work-session-navigation`. It doesn't bring that window to the front.
 		 * Does nothing while no main window is open.
 		 */
 		requestOpen: method(workSessionIdInput, z.undefined()),
@@ -204,6 +223,14 @@ export const WorkSessions = defineDomainObject({
 		 * stamps are rewritten too). Fails for a work session without a copy.
 		 */
 		setBranch: method(workSessionIdInput.extend({ branch: z.string().min(1) }), workSessionSchema),
+		/**
+		 * Makes sure the folder of the work session's copy is there, recreating
+		 * one removed from disk (by automatic cleanup, say) on its branch. Call
+		 * it before running anything in the folder; it does nothing when the
+		 * folder is there or the work session has no copy. Rejects when the
+		 * folder is gone and can't be recreated.
+		 */
+		restoreCopy: method(workSessionIdInput, z.object({ restored: z.boolean() })),
 		/**
 		 * Deletes the work session and (best effort) its chats on the Kilo
 		 * server. `removeCopy` then removes its copy when no other work session

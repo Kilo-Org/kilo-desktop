@@ -152,8 +152,8 @@ describe("kilo.local-inference in main", () => {
 		await expect(host.server.methods.hardwareProfile(undefined)).resolves.toMatchObject({
 			name: "Test machine",
 		});
-		await expect(host.server.methods.listDownloads(undefined)).resolves.toEqual([]);
-		await expect(host.server.methods.listCatalog(undefined)).rejects.toMatchObject({
+		await expect(host.catalogs.methods.listDownloads(undefined)).resolves.toEqual([]);
+		await expect(host.catalogs.methods.listCatalog(undefined)).rejects.toMatchObject({
 			code: "UNAVAILABLE",
 			message: "No model catalog is available.",
 		});
@@ -367,7 +367,7 @@ describe("kilo.local-inference in main", () => {
 				WAIT,
 			);
 
-			await host.server.methods.listCatalog(undefined);
+			await host.catalogs.methods.listCatalog(undefined);
 
 			expect(host.models.getState().models[0]?.maxContextLength).toBe(8192);
 			await vi.waitFor(
@@ -389,20 +389,20 @@ describe("kilo.local-inference in main", () => {
 		it("shows no catalog while none is contributed", async () => {
 			const host = await boot();
 
-			expect(host.server.getState().catalogs).toEqual([]);
-			await expect(host.server.methods.signInToCatalog(undefined)).resolves.toEqual({
+			expect(host.catalogs.getState().catalogs).toEqual([]);
+			await expect(host.catalogs.methods.signIn(undefined)).resolves.toEqual({
 				ok: false,
 				reason: "Sign-in is unavailable.",
 			});
-			await expect(host.server.methods.cancelCatalogSignIn(undefined)).resolves.toBeUndefined();
-			await expect(host.server.methods.resolveCatalogAccess(undefined)).resolves.toBeUndefined();
+			await expect(host.catalogs.methods.cancelSignIn(undefined)).resolves.toBeUndefined();
+			await expect(host.catalogs.methods.resolveAccess(undefined)).resolves.toBeUndefined();
 		});
 
 		it("asks the catalog to work out its access", async () => {
 			const catalog = catalogStandIn({ access: { status: "resolving" } });
 			const host = await boot({ plugins: [catalog.registration] });
 
-			await expect(host.server.methods.resolveCatalogAccess(undefined)).resolves.toBeUndefined();
+			await expect(host.catalogs.methods.resolveAccess(undefined)).resolves.toBeUndefined();
 
 			expect(catalog.source.resolveAccess).toHaveBeenCalledOnce();
 		});
@@ -411,38 +411,53 @@ describe("kilo.local-inference in main", () => {
 			const catalog = catalogStandIn();
 			const host = await boot({ plugins: [catalog.registration] });
 
-			expect(host.server.getState().catalogs).toEqual([
+			expect(host.catalogs.getState().catalogs).toEqual([
 				{
 					source: "test.catalog/catalog",
 					title: "Anaconda",
 					access: { status: "signed-in", accountKey: "account" },
 				},
 			]);
-			await expect(host.server.methods.listCatalog(undefined)).resolves.toEqual({
+			await expect(host.catalogs.methods.listCatalog(undefined)).resolves.toEqual({
 				models: [expect.objectContaining({ id: "llama" })],
 				total: 1,
 			});
+		});
+
+		it("recommends models from the catalog named", async () => {
+			const catalog = catalogStandIn();
+			const host = await boot({ plugins: [catalog.registration] });
+
+			await expect(
+				host.catalogs.methods.recommendedModels({ source: "test.catalog/catalog" }),
+			).resolves.toMatchObject({
+				coding: [{ model: { id: "llama" }, quantizationId: "llama-q4" }],
+				small: [],
+			});
+			await expect(
+				host.catalogs.methods.recommendedModels({ source: "test.missing/catalog" }),
+			).rejects.toMatchObject({ code: "UNAVAILABLE" });
 		});
 
 		it("follows the catalog's access and drops its cached catalog when it changes", async () => {
 			const catalog = catalogStandIn({ access: { status: "signed-out" } });
 			const fetch = vi.fn<typeof globalThis.fetch>(async () => new Response("", { status: 500 }));
 			const host = await boot({ fetch, plugins: [catalog.registration] });
-			expect(host.server.getState().catalogs[0]?.access).toEqual({ status: "signed-out" });
-			await host.server.methods.listCatalog(undefined);
+			expect(host.catalogs.getState().catalogs[0]?.access).toEqual({ status: "signed-out" });
+			await host.catalogs.methods.listCatalog(undefined);
 
 			catalog.setAccess({ status: "signed-in", accountKey: "other" });
 
 			await vi.waitFor(
 				() =>
-					expect(host.server.getState().catalogs[0]?.access).toEqual({
+					expect(host.catalogs.getState().catalogs[0]?.access).toEqual({
 						status: "signed-in",
 						accountKey: "other",
 					}),
 				WAIT,
 			);
 			catalog.source.list.mockClear();
-			await host.server.methods
+			await host.catalogs.methods
 				.startDownload({ modelId: "llama", quantizationId: "llama-q4" })
 				.catch(() => undefined);
 			expect(catalog.source.list).toHaveBeenCalledOnce();
@@ -455,7 +470,7 @@ describe("kilo.local-inference in main", () => {
 			};
 			const host = await boot({ plugins: [catalog.registration] });
 
-			expect(host.server.getState().catalogs[0]?.access).toEqual({
+			expect(host.catalogs.getState().catalogs[0]?.access).toEqual({
 				status: "error",
 				reason: "broken",
 			});
@@ -471,8 +486,8 @@ describe("kilo.local-inference in main", () => {
 			});
 			const host = await boot({ plugins: [low.registration, high.registration] });
 
-			expect(host.server.getState().catalogs[0]?.title).toBe("High");
-			await expect(host.server.methods.listCatalog(undefined)).resolves.toMatchObject({
+			expect(host.catalogs.getState().catalogs[0]?.title).toBe("High");
+			await expect(host.catalogs.methods.listCatalog(undefined)).resolves.toMatchObject({
 				models: [{ id: "high" }],
 			});
 			expect(low.source.list).not.toHaveBeenCalled();
@@ -482,8 +497,8 @@ describe("kilo.local-inference in main", () => {
 			const catalog = catalogStandIn({ access: { status: "signed-out" } });
 			const host = await boot({ plugins: [catalog.registration] });
 
-			await expect(host.server.methods.signInToCatalog(undefined)).resolves.toEqual({ ok: true });
-			await host.server.methods.cancelCatalogSignIn(undefined);
+			await expect(host.catalogs.methods.signIn(undefined)).resolves.toEqual({ ok: true });
+			await host.catalogs.methods.cancelSignIn(undefined);
 
 			expect(catalog.source.signIn).toHaveBeenCalledOnce();
 			expect(catalog.source.cancelSignIn).toHaveBeenCalledOnce();
@@ -493,11 +508,11 @@ describe("kilo.local-inference in main", () => {
 			const catalog = catalogStandIn({ withoutSignIn: true });
 			const host = await boot({ plugins: [catalog.registration] });
 
-			await expect(host.server.methods.signInToCatalog(undefined)).resolves.toEqual({
+			await expect(host.catalogs.methods.signIn(undefined)).resolves.toEqual({
 				ok: false,
 				reason: "Sign-in is unavailable.",
 			});
-			await expect(host.server.methods.cancelCatalogSignIn(undefined)).resolves.toBeUndefined();
+			await expect(host.catalogs.methods.cancelSignIn(undefined)).resolves.toBeUndefined();
 		});
 
 		it("downloads a catalog model from the catalog's URL into the registry", async () => {
@@ -505,11 +520,11 @@ describe("kilo.local-inference in main", () => {
 			const fetch = vi.fn<typeof globalThis.fetch>(async () => new Response("", { status: 404 }));
 			const host = await boot({ fetch, plugins: [catalog.registration] });
 
-			await host.server.methods.startDownload({ modelId: "llama", quantizationId: "llama-q4" });
+			await host.catalogs.methods.startDownload({ modelId: "llama", quantizationId: "llama-q4" });
 
 			await vi.waitFor(
 				() =>
-					expect(host.server.getState().downloads).toEqual([
+					expect(host.catalogs.getState().downloads).toEqual([
 						expect.objectContaining({ modelId: "llama", status: "failed" }),
 					]),
 				WAIT,
@@ -519,7 +534,7 @@ describe("kilo.local-inference in main", () => {
 				expect.any(AbortSignal),
 			);
 			expect(fetch).toHaveBeenCalledWith("https://downloads.test/model.gguf", expect.anything());
-			expect(host.server.getState().downloads[0]?.source).toBe("test.catalog/catalog");
+			expect(host.catalogs.getState().downloads[0]?.source).toBe("test.catalog/catalog");
 		});
 
 		it("shows every catalog and reads, signs in to and downloads from the one named", async () => {
@@ -534,28 +549,28 @@ describe("kilo.local-inference in main", () => {
 			const fetch = vi.fn<typeof globalThis.fetch>(async () => new Response("", { status: 404 }));
 			const host = await boot({ fetch, plugins: [first.registration, second.registration] });
 
-			expect(host.server.getState().catalogs).toEqual([
+			expect(host.catalogs.getState().catalogs).toEqual([
 				expect.objectContaining({ source: "test.first/catalog", title: "First" }),
 				{ source: "test.second/catalog", title: "Second", access: { status: "signed-out" } },
 			]);
 			await expect(
-				host.server.methods.listCatalog({ source: "test.second/catalog" }),
+				host.catalogs.methods.listCatalog({ source: "test.second/catalog" }),
 			).resolves.toMatchObject({ models: [{ id: "second" }] });
-			await host.server.methods.signInToCatalog({ source: "test.second/catalog" });
+			await host.catalogs.methods.signIn({ source: "test.second/catalog" });
 			expect(second.source.signIn).toHaveBeenCalledOnce();
 			expect(first.source.signIn).not.toHaveBeenCalled();
 
 			second.setAccess({ status: "signed-in", accountKey: "other" });
 			await vi.waitFor(
 				() =>
-					expect(host.server.getState().catalogs[1]?.access).toEqual({
+					expect(host.catalogs.getState().catalogs[1]?.access).toEqual({
 						status: "signed-in",
 						accountKey: "other",
 					}),
 				WAIT,
 			);
 
-			await host.server.methods.startDownload({
+			await host.catalogs.methods.startDownload({
 				source: "test.second/catalog",
 				modelId: "second",
 				quantizationId: "llama-q4",
@@ -622,11 +637,11 @@ describe("kilo.local-inference in main", () => {
 			await vi.waitFor(() => expect(savedToolCalling(host)).toBe(true), WAIT);
 
 			stand.setModels([]);
-			await host.server.methods.listCatalog(undefined);
+			await host.catalogs.methods.listCatalog(undefined);
 			expect(savedToolCalling(host)).toBe(true);
 
 			stand.setModels([catalogModel({ capabilities: UNKNOWN })]);
-			await host.server.methods.listCatalog(undefined);
+			await host.catalogs.methods.listCatalog(undefined);
 			await vi.waitFor(() => expect(listedToolCalling(host)).toBeUndefined(), WAIT);
 			expect(savedToolCalling(host)).toBeUndefined();
 		});
@@ -746,7 +761,7 @@ describe("kilo.local-inference in main", () => {
 			stand.setAccess({ status: "signed-in", accountKey: "other" });
 			await vi.waitFor(() => expect(listedMax()).toBeUndefined(), WAIT);
 
-			await host.server.methods.listCatalog(undefined);
+			await host.catalogs.methods.listCatalog(undefined);
 			await vi.waitFor(() => expect(listedMax()).toBe(8192), WAIT);
 		});
 
@@ -923,7 +938,7 @@ describe("kilo.local-inference in main", () => {
 
 			expect(host.provider()).toBeUndefined();
 			expect(host.tool(OPEN_SETTINGS_TOOL)).toBeUndefined();
-			expect(host.server.getState().catalogs).toEqual([]);
+			expect(host.catalogs.getState().catalogs).toEqual([]);
 			expect(ownMessages(warnings)).toEqual([]);
 			expect(ownMessages(errors)).toEqual([]);
 		});

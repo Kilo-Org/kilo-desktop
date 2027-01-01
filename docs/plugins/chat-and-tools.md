@@ -64,6 +64,27 @@ Expose the same action as a domain method and, if a person would use it, a
 command — all three calling one function. How tools reach Kilo and external
 apps, and their trust rules: [Agent tools](../agent-tools.md).
 
+#### What goes in the tool
+
+A tool is a thin adapter: it turns a model's call into a domain method's
+input, and the method's result into what the model reads. If a button or
+another plugin would have to copy code from the tool to do the same thing,
+that code belongs in the method.
+
+| In the domain method                                                  | In the tool                                                                   |
+| --------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| Checking input that every caller must get right                       | Turning the calling chat into explicit input (`workSessionId`, `workspaceId`) |
+| Creating, opening, prompting; finding and reusing what already exists | Agent-only rules: no subagents, limits per chat, named conda channels only    |
+| Undoing partial work when a step fails                                | Reading loose model input ("opus", a relative path)                           |
+| Recording who asked for it                                            | The description, the input schema and the shape of the result                 |
+
+- Keep agent-only rules out of the method: they would restrict people and
+  other plugins too.
+- Methods throw `KernelError`; any other error reaches the tool, and so the
+  agent, as "The operation failed."
+- A tool that makes one call to an existing method (open a pane of a kind)
+  needs no method of its own.
+
 ### Shaping chats and Kilo (main)
 
 | Extension point             | Kind | Use it to                                                                                                                                                              |
@@ -355,11 +376,11 @@ The per-window `kilo.chat/composer` domain object has `focus` and `insert`
 (append text to a work session's composer, e.g. "Fix in chat"; both open
 the work session's Agent pane if it isn't shown, and default to the
 window's open work session) and `startChat({ text, workspaceId })` (a new
-work session with an Agent pane and the text in its composer, as the New
-Session page does). kilo.chat may be absent — hide such actions when
+work session with an Agent pane and the text in its composer, laid out with
+the default layout, as the New Session page does). kilo.chat may be absent — hide such actions when
 `sdk.domainObjects.get(Composer)` is null. Unsent text lives in
 `kilo.chat/drafts`.
 
-The model picker reads kilo.core's `kilo.core/models`. A local model server
+The model picker reads kilo.core's `kilo.core/models` and `kilo.core/model-preferences`. A local model server
 also contributes to `kilo.chat/model-source`: its rail in the picker, starting
 it, and loading a model before a prompt.

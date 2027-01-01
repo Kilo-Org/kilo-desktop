@@ -16,6 +16,11 @@ import {
 	chatActiveLayoutStubTitles,
 } from "./testdata/chat/active-chat-layout.js";
 import { chatAttachmentStubReplies } from "./testdata/chat/attachments.js";
+import {
+	chatBusyQueueStubHolds,
+	chatBusyQueueStubReplies,
+	chatBusyQueueStubTitles,
+} from "./testdata/chat/busy-queue.js";
 import { chatChromeStubReplies, chatChromeStubTitles } from "./testdata/chat/chrome-controls.js";
 import { chatFileMentionStubReplies } from "./testdata/chat/file-mentions.js";
 import { chatFirstSendFailureStubErrors } from "./testdata/chat/first-send-failures.js";
@@ -30,6 +35,15 @@ import {
 	chatInvalidSendsStubTitles,
 } from "./testdata/chat/invalid-sends.js";
 import { KEEP_AWAKE_HELD_PROMPT } from "./testdata/chat/keep-awake.js";
+import {
+	chatModelSwitchStubReplies,
+	chatModelSwitchStubTitles,
+} from "./testdata/chat/model-switch.js";
+import {
+	chatModelSwitchBusyStubGates,
+	chatModelSwitchBusyStubReplies,
+	chatModelSwitchBusyStubTitles,
+} from "./testdata/chat/model-switch-busy.js";
 import { chatMultiTurnStubReplies, chatMultiTurnStubTitles } from "./testdata/chat/multi-turn.js";
 import * as responseActions from "./testdata/chat/response-actions.js";
 import { chatSendKeysStubReplies } from "./testdata/chat/send-keys.js";
@@ -72,11 +86,14 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
 		{
 			...chatActiveLayoutStubReplies,
 			...chatAttachmentStubReplies,
+			...chatBusyQueueStubReplies,
 			...chatChromeStubReplies,
 			...chatSendKeysStubReplies,
 			...chatSmokeStubReplies,
 			...chatFileMentionStubReplies,
 			...chatMultiTurnStubReplies,
+			...chatModelSwitchStubReplies,
+			...chatModelSwitchBusyStubReplies,
 			...chatFollowUpFailureStubReplies,
 			...chatInvalidSendsStubReplies,
 			...responseActions.stubReplies,
@@ -85,14 +102,17 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
 			...chatSmokeStubTitles,
 			...chatChromeStubTitles,
 			...chatActiveLayoutStubTitles,
+			...chatBusyQueueStubTitles,
 			...chatMultiTurnStubTitles,
+			...chatModelSwitchStubTitles,
+			...chatModelSwitchBusyStubTitles,
 			...chatFollowUpFailureStubTitles,
 			...chatInvalidSendsStubTitles,
 		},
 		CHAT_COMPLETION_ERRORS,
-		[...sessionNegativeStubHolds, KEEP_AWAKE_HELD_PROMPT],
+		[...sessionNegativeStubHolds, ...chatBusyQueueStubHolds, KEEP_AWAKE_HELD_PROMPT],
 		sessionEdgeStubApprovals,
-		chatInvalidSendsStubGates,
+		[...chatInvalidSendsStubGates, ...chatModelSwitchBusyStubGates],
 	);
 	process.env[CHAT_COMPLETIONS_STUB_URL_ENV] = chatCompletions.url;
 	const teardown = async () => {

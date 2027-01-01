@@ -16,6 +16,14 @@ const CUSTOM_PROVIDER_NAME = "E2E Chat Completions Stub";
 export const CUSTOM_PROVIDER_ID = "e2e-chat-completions-stub";
 const CUSTOM_MODEL_ID = "e2e-stub-model";
 export const CUSTOM_MODEL_OPTION_ID = `${CUSTOM_PROVIDER_ID}/${CUSTOM_MODEL_ID}`;
+const MODEL_SWITCH_PROVIDER_NAME = "E2E Model Switch Stub";
+export const MODEL_SWITCH_PROVIDER_ID = "e2e-model-switch-stub";
+export const MODEL_SWITCH_ALPHA_MODEL_ID = "e2e-model-alpha";
+export const MODEL_SWITCH_BETA_MODEL_ID = "e2e-model-beta";
+export const MODEL_SWITCH_ALPHA_OPTION_ID = `${MODEL_SWITCH_PROVIDER_ID}/${MODEL_SWITCH_ALPHA_MODEL_ID}`;
+export const MODEL_SWITCH_BETA_OPTION_ID = `${MODEL_SWITCH_PROVIDER_ID}/${MODEL_SWITCH_BETA_MODEL_ID}`;
+export const MODEL_SWITCH_ALPHA_DISPLAY_NAME = "e2e-model-alpha";
+export const MODEL_SWITCH_BETA_DISPLAY_NAME = "e2e-model-beta";
 const REQUEST_POLL_TIMEOUT_MS = 20_000;
 const REQUEST_POLL_INTERVAL_MS = 250;
 
@@ -30,11 +38,15 @@ export class ChatStubProviderPage {
 	private readonly aiProviders = new AiProvidersPage();
 	private readonly existingProviderRow = () =>
 		getLocatorByTestId(`kilo-providers-row-${CUSTOM_PROVIDER_ID}`);
+	private readonly modelSwitchProviderRow = () =>
+		getLocatorByTestId(`kilo-providers-row-${MODEL_SWITCH_PROVIDER_ID}`);
 	private readonly addProviderButton = () => getLocatorByTestId("kilo-providers-add-provider");
 	private readonly addCustomOption = () => getLocatorByTestId("kilo-providers-add-custom");
 	private readonly nameInput = () => getLocatorByTestId("kilo-providers-custom-name");
 	private readonly urlInput = () => getLocatorByTestId("kilo-providers-custom-url");
 	private readonly modelIdInput = () => getLocatorByTestId("kilo-providers-model-id-input");
+	private readonly modelContextInput = () =>
+		getLocatorByTestId("kilo-providers-model-context-input");
 	private readonly modelImagesCheckbox = () =>
 		getLocatorByTestId("kilo-providers-model-images-input");
 	private readonly addModelButton = () => getLocatorByTestId("kilo-providers-add-model");
@@ -69,8 +81,27 @@ export class ChatStubProviderPage {
 		await fill(this.nameInput(), CUSTOM_PROVIDER_NAME);
 		await fill(this.urlInput(), this.stubUrl());
 		await fill(this.modelIdInput(), CUSTOM_MODEL_ID);
+		await fill(this.modelContextInput(), "200000");
 		await click(this.modelImagesCheckbox());
 		await click(this.addModelButton());
+		await click(this.saveButton());
+	}
+
+	/** Adds the separate two-model stub provider for model-switching coverage, unless it already exists. */
+	async configureModelSwitchStubProvider(): Promise<void> {
+		await this.aiProviders.openFromSettings();
+		await this.aiProviders.verifyCatalogLoaded();
+		if (await isElementVisible(this.modelSwitchProviderRow())) return;
+		await click(this.addProviderButton());
+		await click(this.addCustomOption());
+		await fill(this.nameInput(), MODEL_SWITCH_PROVIDER_NAME);
+		await fill(this.urlInput(), this.stubUrl());
+		for (const modelId of [MODEL_SWITCH_ALPHA_MODEL_ID, MODEL_SWITCH_BETA_MODEL_ID]) {
+			await fill(this.modelIdInput(), modelId);
+			// A context is required to save; the stub reports none, so type one.
+			await fill(this.modelContextInput(), "200000");
+			await click(this.addModelButton());
+		}
 		await click(this.saveButton());
 	}
 
@@ -137,6 +168,12 @@ export class ChatStubProviderPage {
 			throw new Error(`Chat completions stub never received a request matching "${promptMarker}"`);
 		}
 		return payload.request;
+	}
+
+	/** The request whose newest user message carries `promptMarker` asked for `expectedModel`. */
+	async verifyCapturedRequestedModel(promptMarker: string, expectedModel: string): Promise<void> {
+		const captured = await this.waitForCapturedRequest(promptMarker);
+		expect(captured.requestedModel, "The request's model").toBe(expectedModel);
 	}
 
 	async verifyCapturedErrorResponse(

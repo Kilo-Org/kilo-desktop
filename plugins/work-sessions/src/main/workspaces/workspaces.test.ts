@@ -795,7 +795,9 @@ describe("workspace telemetry", () => {
 			entry: {
 				register: (sdk) => {
 					sdk.extensions.implement(KernelTelemetrySink, "sink", {
-						deliver: (envelope) => void delivered.push(envelope),
+						deliver: (envelope) => {
+							if (envelope.name.startsWith("Workspace ")) delivered.push(envelope);
+						},
 					});
 				},
 			},

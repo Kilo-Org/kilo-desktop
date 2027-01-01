@@ -12,10 +12,10 @@ import {
 	ResourceAction,
 	singleResource,
 	type ResourceActionTarget,
+	type FileLinkResolution,
 } from "@kilo-desktop/plugin-work-sessions/contracts";
 import { MarkdownAnchor, MarkdownContent } from "@kilo-desktop/ui/components/markdown-content";
 
-import type { FileLinkResolution } from "../../contracts/models.js";
 import { FILE_ENTITY, FILES_PANE_KIND } from "../../contracts/panes.js";
 import {
 	bootFilesHost,
@@ -23,7 +23,7 @@ import {
 	type FilesHost,
 	type FilesHostOptions,
 } from "../../test/files-host.js";
-import type { DocumentMethods } from "../documents.js";
+import type { FileMethods } from "../files.js";
 
 const CONTEXT: ChatMarkdownContext = {
 	workSessionId: WORK_SESSION_ID,
@@ -46,10 +46,10 @@ function extensionOf(host: FilesHost) {
 }
 
 async function boot(
-	documents: Partial<DocumentMethods>,
-	options: Omit<FilesHostOptions, "documents" | "folders"> = {},
+	files: Partial<FileMethods>,
+	options: Omit<FilesHostOptions, "files" | "folders"> = {},
 ) {
-	return bootFilesHost({ ...options, documents, folders: CONTEXT.workspaceFolders });
+	return bootFilesHost({ ...options, files, folders: CONTEXT.workspaceFolders });
 }
 
 const opened = (path: string) => ({
@@ -108,7 +108,7 @@ describe("kilo.files' markdown extension", () => {
 		await vi.waitFor(() =>
 			expect(host.openedObjects).toEqual([opened("notebooks/analysis.ipynb")]),
 		);
-		expect(host.updates).toEqual([]);
+		expect(host.updates.filter(({ metadata }) => metadata)).toEqual([]);
 		expect(existingPaths).not.toHaveBeenCalled();
 	});
 
@@ -318,12 +318,10 @@ describe("kilo.files' markdown extension", () => {
 		it("renders resource actions in groups and opens the resolved file in an external editor", async () => {
 			const onReveal = vi.fn();
 			const onCopyPath = vi.fn();
-			const openExternalEditor = vi.fn(async () => ({ opened: true as const }));
+			const open = vi.fn(async () => ({ opened: true as const }));
 			const insertMention = vi.fn();
 			const host = await boot(
 				{
-					listExternalEditors: async () => ({ editors: ["vscode", "cursor"] }),
-					openExternalEditor,
 					resolveFileLink: async () => ({
 						kind: "matches",
 						paths: ["packages/app/src/index.ts"],
@@ -331,6 +329,7 @@ describe("kilo.files' markdown extension", () => {
 					}),
 				},
 				{
+					externalEditors: { list: async () => ({ editors: ["vscode", "cursor"] }), open },
 					insertMention,
 					renderer: [resourceActionsPlugin(onReveal, onCopyPath)],
 				},
@@ -351,7 +350,7 @@ describe("kilo.files' markdown extension", () => {
 			await page.getByTestId("markdown-file-link-menu-open-with-vscode").click();
 
 			await vi.waitFor(() =>
-				expect(openExternalEditor).toHaveBeenCalledWith({
+				expect(open).toHaveBeenCalledWith({
 					workspaceDirectory: "/workspace/project",
 					relativePath: "packages/app/src/index.ts",
 					editor: "vscode",
@@ -471,7 +470,6 @@ describe("kilo.files' markdown extension", () => {
 
 		it("omits the context menu when no resource actions apply", async () => {
 			const host = await boot({
-				listExternalEditors: async () => ({ editors: [] }),
 				resolveFileLink: async ({ relativePath }) => exactAt(relativePath),
 			});
 
@@ -486,12 +484,11 @@ describe("kilo.files' markdown extension", () => {
 			const editorsPromise = new Promise<{ editors: ("vscode" | "cursor")[] }>((resolve) => {
 				resolveEditors = resolve;
 			});
-			const openExternalEditor = vi.fn(async () => ({ opened: true as const }));
-			const host = await boot({
-				listExternalEditors: () => editorsPromise,
-				openExternalEditor,
-				resolveFileLink: async ({ relativePath }) => exactAt(relativePath),
-			});
+			const open = vi.fn(async () => ({ opened: true as const }));
+			const host = await boot(
+				{ resolveFileLink: async ({ relativePath }) => exactAt(relativePath) },
+				{ externalEditors: { list: () => editorsPromise, open } },
+			);
 
 			host.render(<MarkdownContent text={"`docs/TESTING.md`"} extensions={[extensionOf(host)]} />);
 
@@ -508,7 +505,7 @@ describe("kilo.files' markdown extension", () => {
 			await page.getByTestId("markdown-file-link-menu-open-with").click();
 			await page.getByTestId("markdown-file-link-menu-open-with-vscode").click();
 			await vi.waitFor(() =>
-				expect(openExternalEditor).toHaveBeenCalledWith({
+				expect(open).toHaveBeenCalledWith({
 					workspaceDirectory: "/workspace/project",
 					relativePath: "docs/TESTING.md",
 					editor: "vscode",

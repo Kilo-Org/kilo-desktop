@@ -35,9 +35,9 @@ import { Spinner } from "@kilo-desktop/ui/components/spinner";
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
 import {
-	Clone,
 	GithubRepositories,
-	Repository,
+	PullRequests,
+	Repositories,
 	type GithubCliStatus,
 	type GithubRepository,
 } from "../../contracts";
@@ -75,7 +75,7 @@ function selection(repository: GithubRepository): SelectedRepository {
 
 /** Clones a GitHub repository with the GitHub CLI: pick one, then name and place it. */
 function GithubRepositorySource({ NewFolderForm, appearance, children }: WorkspaceSourceProps) {
-	const clone = useDomainObject(Clone);
+	const repositories = useDomainObject(Repositories);
 	const [selected, setSelected] = useState<SelectedRepository | null>(null);
 	if (!selected) {
 		return <RepositoryPicker appearance={appearance} present={children} onSelect={setSelected} />;
@@ -94,7 +94,7 @@ function GithubRepositorySource({ NewFolderForm, appearance, children }: Workspa
 			pendingLabel="Cloning…"
 			errorTitle="Couldn't clone the repository"
 			create={async (details) =>
-				(clone ?? gitUnavailable()).methods.cloneWorkspace({
+				(repositories ?? gitUnavailable()).methods.clone({
 					...details,
 					source: { kind: "github", repository: selected.repository },
 				})
@@ -118,12 +118,12 @@ function RepositoryPicker({
 	onSelect(selected: SelectedRepository): void;
 }) {
 	const queries = useQueryClient();
-	const repository = useDomainObject(Repository);
+	const pullRequests = useDomainObject(PullRequests);
 	const github = useDomainObject(GithubRepositories);
 	const os = useDomainObject(KernelOs);
-	const unavailable = repository === null || github === null;
-	const status = useQuery(githubStatusQuery(repository));
-	const cliStatus = status.data?.status ?? "error";
+	const unavailable = pullRequests === null || github === null;
+	const status = useQuery(githubStatusQuery(pullRequests));
+	const cliStatus = status.data ?? "error";
 	const isReady = cliStatus === "ready";
 	const noticeStatus: NoticeStatus | null = unavailable
 		? "unavailable"
@@ -132,7 +132,7 @@ function RepositoryPicker({
 			: null;
 	const repositories = useGithubRepositories(github, isReady);
 	const recheck = useMutation({
-		mutationFn: () => (repository ?? gitUnavailable()).methods.githubCliStatus({ force: true }),
+		mutationFn: () => (pullRequests ?? gitUnavailable()).methods.checkGithub({ force: true }),
 		onSuccess: (result) => queries.setQueryData(GITHUB_STATUS_KEY, result),
 	});
 	const reload = useMutation({

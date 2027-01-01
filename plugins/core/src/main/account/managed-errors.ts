@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import type { AccountStoreError } from "../../contracts";
+
 /**
  * Typed failures the CLI's managed (UTS) account wire reports.
  */
@@ -75,6 +77,51 @@ export const MAX_RETRY_AFTER_SECONDS = 600;
 export const DEFAULT_RETRY_AFTER_SECONDS = 60;
 
 export const SIGN_OUT_RETRY_MESSAGE = "Sign-out didn’t finish; retry";
+
+/** Human-readable copy for structured failures returned by the CLI's managed sign-in endpoints. */
+export const ACCOUNT_FAILURE_MESSAGES: Readonly<Record<string, string>> = {
+	account_busy: "Another Kilo account operation is in progress. Try again in a moment.",
+	already_signed_in:
+		"A Kilo account is already signed in on this device. Sign out first, then try again.",
+	browser_unavailable: "Could not start browser sign-in. Try again.",
+	invalid_request: "Kilo could not start this sign-in request. Try again.",
+	not_available_in_this_mode: "Kilo sign-in is not available in this session mode.",
+	revocation_pending: SIGN_OUT_RETRY_MESSAGE,
+	store_inconsistent:
+		"Your saved Kilo credentials are incomplete or damaged. Sign out to reset them, then sign in again.",
+	store_prerequisite_absent:
+		"Kilo cannot access the system credential store required for this sign-in. Update or reinstall Kilo Desktop, or sign out in Kilo CLI and try again.",
+	store_unavailable:
+		"Kilo could not access the system credential store. Unlock your keychain and try again.",
+	unavailable: "Kilo account service is temporarily unavailable. Try again shortly.",
+};
+
+/** Maps a CLI credential-store failure reason to structured recovery state, or `undefined`. */
+export function accountStoreErrorForReason(reason: string): AccountStoreError | undefined {
+	if (
+		reason !== "store_inconsistent" &&
+		reason !== "store_prerequisite_absent" &&
+		reason !== "store_unavailable"
+	) {
+		return undefined;
+	}
+	return {
+		reason,
+		message: ACCOUNT_FAILURE_MESSAGES[reason]!,
+		canSignOut: reason === "store_inconsistent",
+	};
+}
+
+/** The CLI refused to start a managed sign-in with a structured failure reason. */
+export class ManagedAuthorizeFailed extends Error {
+	readonly reason: string | undefined;
+
+	constructor(reason: string | undefined, message: string) {
+		super(message);
+		this.name = "ManagedAuthorizeFailed";
+		this.reason = reason;
+	}
+}
 
 function boundedSeconds(seconds: number): number {
 	return Math.min(MAX_RETRY_AFTER_SECONDS, Math.max(1, Math.floor(seconds)));

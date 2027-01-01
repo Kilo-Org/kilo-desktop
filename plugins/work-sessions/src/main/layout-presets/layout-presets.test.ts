@@ -274,7 +274,7 @@ describe("layout presets", () => {
 			name: "Desktop",
 			template: {
 				...TEMPLATE,
-				arrangement: "kilo.work-session-desktop/desktop",
+				arrangement: "anaconda.work-session-desktop/desktop",
 				arrangementData: { windows: { "slot-1": { x: 10, y: 20, width: 600, height: 400 } } },
 			},
 			futureMeta: { version: 3 },
@@ -368,7 +368,7 @@ describe("layout presets", () => {
 			name: "Incompatible Desktop",
 			template: {
 				version: 2,
-				arrangement: "kilo.work-session-desktop/desktop",
+				arrangement: "anaconda.work-session-desktop/desktop",
 				arrangementData: { windows: {} },
 				slots: [{ id: "slot-1", kind: "kilo.chat/agent" }],
 				groups: [],

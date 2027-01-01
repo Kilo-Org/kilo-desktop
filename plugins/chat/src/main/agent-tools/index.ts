@@ -2,9 +2,9 @@ import type { DomainObjectHandle, PluginSdk } from "@kilo-desktop/kernel";
 import {
 	Chats,
 	defineTool,
+	ModelPreferences,
 	Models,
 	Tool,
-	type ChatSummary,
 	type ToolCallContext,
 } from "@kilo-desktop/plugin-core/contracts";
 import {
@@ -14,17 +14,15 @@ import {
 } from "@kilo-desktop/plugin-work-sessions/contracts";
 
 import {
-	AGENT_PANE_KIND,
-	chatPaneObject,
-	Drafts,
+	ChatPanes,
 	OPEN_AGENT_TOOL_ID,
 	openAgentInput,
 	START_AGENT_TOOL_ID,
 	startAgentInput,
 	type PeerAgentResult,
 } from "../../contracts";
-import { resolveAgentModel } from "../../shared/agent-models";
-import { chatSystemPrompt } from "../../shared/system-prompt";
+import { modelChoices, resolveAgentModel } from "../../shared/agent-models";
+import { leftoverChatId } from "../chat-panes/start-agent";
 
 export const MAX_PEER_AGENTS_PER_CALLER = 5;
 export const MAX_OPEN_AGENT_PANES_PER_CALLER = 5;
@@ -136,22 +134,6 @@ function targetWorkSession(
 	return target.id;
 }
 
-async function buildSystemPrompt(
-	chats: DomainObjectHandle<typeof Chats>,
-	workSessionId: string,
-	created: ChatSummary,
-): Promise<string> {
-	const config = await chats.methods
-		.chatConfig({
-			chatId: created.id,
-			workSessionId,
-			workspaceId: created.workspaceId,
-			directory: created.directory,
-		})
-		.catch(() => undefined);
-	return chatSystemPrompt(created.workspaceFolders, config?.instructions ?? []);
-}
-
 /**
  * Peer agent tools (`kilo.chat/open_agent` and `kilo.chat/start_agent`), scoped
  * to the calling chat's stamped work session (never visual focus) and, for
@@ -163,21 +145,14 @@ async function buildSystemPrompt(
  *   `agentStartedChats`). Both enforce per-caller active limits via synchronous slot
  *   reservation (`CallerSlotTracker`) so concurrent tool calls cannot race past
  *   the cap.
- * - `open_agent` (`approval: "auto"`): opens a new `kilo.chat/agent` pane for the
- *   user (in a new side-by-side group by default, or as a tab in the active group),
- *   capped at `MAX_OPEN_AGENT_PANES_PER_CALLER` open panes per caller. When
- *   `draft` is supplied, the pane ID is generated up front and written to
- *   `kilo.chat/drafts` BEFORE `Panes.open` publishes the pane, so `ComposerFocus`
- *   restores the draft on first mount without a race; any failure rolls back the
- *   draft and releases the reserved slot.
- * - `start_agent` (`approval: "ask"`): capped at `MAX_PEER_AGENTS_PER_CALLER`
- *   active peer chats per caller, resolves informal model/provider/effort
- *   requests, creates a stamped peer chat via `WorkSessions.createChat`, opens
- *   its agent pane, assembles the same system prompt `AgentPane` uses, and sends
- *   the initial prompt via `Chats.prompt`. `activate` also shows the work session
- *   when it isn't the caller's. On failure, closes the pane and
- *   deletes the chat, releasing the spawn guard and slot only after
- *   `Chats.delete` succeeds.
+ * - `open_agent` (`approval: "auto"`) is `ChatPanes.openAgent`, capped at
+ *   `MAX_OPEN_AGENT_PANES_PER_CALLER` open panes per caller.
+ * - `start_agent` (`approval: "ask"`) is `ChatPanes.startAgent`, capped at
+ *   `MAX_PEER_AGENTS_PER_CALLER` active peer chats per caller. It resolves
+ *   informal model/provider/effort requests, leaves the caller's pane active by
+ *   default, and with `activate` also shows the work session when it isn't the
+ *   caller's. A failed start frees its slot, unless its chat couldn't be
+ *   deleted: that one keeps the slot and the spawn guard.
  */
 export function activateAgentTools(sdk: PluginSdk): void {
 	const spawnedChats = new Set<string>();
@@ -213,6 +188,12 @@ export function activateAgentTools(sdk: PluginSdk): void {
 				(callerId) => !state.ready || Boolean(state.chats[callerId]),
 			);
 		}
+	};
+
+	const requireChatPanes = () => {
+		const chatPanes = sdk.domainObjects.get(ChatPanes);
+		if (!chatPanes) throw new Error(PANES_UNAVAILABLE);
+		return chatPanes.methods;
 	};
 
 	/** Best effort: the agent is already working, so a failure here must not undo it. */
@@ -263,32 +244,17 @@ export function activateAgentTools(sdk: PluginSdk): void {
 					OPEN_LIMIT_EXCEEDED,
 				);
 				const placement = input.placement ?? "group";
-				const paneId = input.draft ? `pane_${crypto.randomUUID()}` : undefined;
-				const drafts = paneId ? sdk.domainObjects.get(Drafts) : null;
 				try {
-					if (paneId && input.draft) {
-						await drafts?.methods.setText({ workSessionId, paneId, text: input.draft });
-					}
-					const pane = await panes.methods.open({
+					const { paneId, title } = await requireChatPanes().openAgent({
 						workSessionId,
-						kind: AGENT_PANE_KIND,
 						placement,
-						...(paneId ? { paneId } : {}),
-						...(input.title ? { title: input.title } : {}),
+						title: input.title,
+						draft: input.draft,
 					});
-					openedPanesByCaller.commit(callerId, reservation, pane.id);
-					return { workSessionId, paneId: pane.id, title: pane.title, placement };
+					openedPanesByCaller.commit(callerId, reservation, paneId);
+					return { workSessionId, paneId, title, placement };
 				} catch (error) {
 					openedPanesByCaller.release(callerId, reservation);
-					if (paneId && input.draft) {
-						await drafts?.methods.setText({ workSessionId, paneId, text: "" }).catch((cleanup) => {
-							sdk.logger.warn("failed to clear pre-filled draft after open_agent error", {
-								workSessionId,
-								paneId,
-								error: cleanup instanceof Error ? cleanup.message : String(cleanup),
-							});
-						});
-					}
 					throw error;
 				}
 			},
@@ -311,7 +277,11 @@ export function activateAgentTools(sdk: PluginSdk): void {
 				if (!workSessions || !panes) throw new Error(PANES_UNAVAILABLE);
 				const workSessionId = targetWorkSession(workSessions, caller, input.workSessionId);
 
-				const resolvedModel = resolveAgentModel(sdk.domainObjects.get(Models)?.getState(), {
+				const choices = modelChoices(
+					sdk.domainObjects.get(Models)?.getState(),
+					sdk.domainObjects.get(ModelPreferences)?.getState(),
+				);
+				const resolvedModel = resolveAgentModel(choices, {
 					model: input.model,
 					provider: input.provider,
 					variant: input.variant,
@@ -330,77 +300,39 @@ export function activateAgentTools(sdk: PluginSdk): void {
 					MAX_PEER_AGENTS_PER_CALLER,
 					FAN_OUT_LIMIT_EXCEEDED,
 				);
-				let created: ChatSummary;
-				try {
-					created = await workSessions.methods.createChat({
-						id: workSessionId,
-						startedByChatId: callerId,
-						...(input.agent ? { agent: input.agent } : {}),
-						...(modelRef ? { model: modelRef } : {}),
-						...(input.title ? { title: input.title } : {}),
-					});
-				} catch (error) {
-					spawnedByCaller.release(callerId, reservation);
-					throw error;
-				}
-				spawnedChats.add(created.id);
-				spawnedByCaller.commit(callerId, reservation, created.id);
-
 				const placement = input.placement ?? "group";
 				const activate = input.activate ?? false;
-				let openedPaneId: string | undefined;
+				const keepSlot = (chatId: string) => {
+					spawnedChats.add(chatId);
+					spawnedByCaller.commit(callerId, reservation, chatId);
+				};
 				try {
-					const pane = await panes.methods.open({
+					const { chatId, paneId, title } = await requireChatPanes().startAgent({
 						workSessionId,
-						kind: AGENT_PANE_KIND,
-						object: chatPaneObject(created.id),
+						prompt: input.prompt,
+						title: input.title,
+						agent: input.agent,
+						model: modelRef,
 						placement,
 						activate,
-						...(input.title ? { title: input.title } : {}),
+						startedByChatId: callerId,
 					});
-					openedPaneId = pane.id;
-					const system = await buildSystemPrompt(chats, workSessionId, created);
-					await chats.methods.prompt({
-						chatId: created.id,
-						parts: [{ type: "text", text: input.prompt }],
-						system,
-						...(input.agent ? { agent: input.agent } : {}),
-						...(modelRef ? { model: modelRef } : {}),
-					});
+					keepSlot(chatId);
 					if (activate && workSessionId !== caller.workSessionId) {
 						await showWorkSession(workSessions, workSessionId);
 					}
 					return {
 						workSessionId,
-						paneId: pane.id,
-						chatId: created.id,
-						title: pane.title,
+						paneId,
+						chatId,
+						title,
 						...(resolvedModel ? { model: resolvedModel } : {}),
 						placement,
 					};
 				} catch (error) {
-					if (openedPaneId) {
-						await panes.methods.close({ workSessionId, paneId: openedPaneId }).catch((cleanup) => {
-							sdk.logger.warn("failed to close agent pane after start_agent error", {
-								workSessionId,
-								paneId: openedPaneId,
-								error: cleanup instanceof Error ? cleanup.message : String(cleanup),
-							});
-						});
-					}
-					await chats.methods
-						.delete({ id: created.id })
-						.then(() => {
-							spawnedChats.delete(created.id);
-							spawnedByCaller.release(callerId, created.id);
-						})
-						.catch((cleanup) => {
-							sdk.logger.warn("failed to delete peer chat after start_agent error", {
-								workSessionId,
-								chatId: created.id,
-								error: cleanup instanceof Error ? cleanup.message : String(cleanup),
-							});
-						});
+					const leftover = leftoverChatId(error);
+					if (leftover) keepSlot(leftover);
+					else spawnedByCaller.release(callerId, reservation);
 					throw error;
 				}
 			},

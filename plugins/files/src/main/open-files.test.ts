@@ -78,7 +78,7 @@ async function boot() {
 		openFiles,
 		mainWindow: filesIn(pair.renderer),
 		popOut: filesIn(popOut),
-		documents: () => openFiles.getState().documents,
+		files: () => openFiles.getState().files,
 	};
 }
 
@@ -91,43 +91,43 @@ const report = (paneId: string, dirty = false) => ({
 });
 
 describe("open files (main)", () => {
-	it("records each window's documents under the window that reported them", async () => {
-		const { mainWindow, popOut, documents } = await boot();
+	it("records each window's files under the window that reported them", async () => {
+		const { mainWindow, popOut, files } = await boot();
 
 		await mainWindow.methods.report(report("a"));
 		await popOut.methods.report(report("b", true));
 
-		expect(documents()).toEqual([
+		expect(files()).toEqual([
 			{ ...report("a"), windowId: "main" },
 			{ ...report("b", true), windowId: "pop" },
 		]);
 	});
 
 	it("keeps one entry per pane, from the window it moved to", async () => {
-		const { mainWindow, popOut, documents } = await boot();
+		const { mainWindow, popOut, files } = await boot();
 		await mainWindow.methods.report(report("a", true));
 
 		await popOut.methods.report(report("a", true));
 		await mainWindow.methods.forget({ workSessionId: "s1", paneId: "a" });
 
-		expect(documents()).toEqual([{ ...report("a", true), windowId: "pop" }]);
+		expect(files()).toEqual([{ ...report("a", true), windowId: "pop" }]);
 	});
 
 	it("drops a window's entries when it resets or closes", async () => {
-		const { main, mainWindow, popOut, documents } = await boot();
+		const { main, mainWindow, popOut, files } = await boot();
 		await mainWindow.methods.report(report("a"));
 		await popOut.methods.report(report("b"));
 
 		await mainWindow.methods.reset(undefined);
-		expect(documents().map((entry) => entry.paneId)).toEqual(["b"]);
+		expect(files().map((entry) => entry.paneId)).toEqual(["b"]);
 
 		main.windowEvents.opened("pop", { role: "secondary" });
 		main.windowEvents.closed("pop");
-		expect(documents()).toEqual([]);
+		expect(files()).toEqual([]);
 	});
 
 	it("drops an entry when its pane closes", async () => {
-		const { mainWindow, panes, documents } = await boot();
+		const { mainWindow, panes, files } = await boot();
 		await mainWindow.methods.report(report("a"));
 		await mainWindow.methods.report(report("b"));
 
@@ -135,7 +135,7 @@ describe("open files (main)", () => {
 			byWorkSession: { s1: { ...EMPTY_WORK_SESSION_PANES, panes: [pane("b")] } },
 		});
 
-		expect(documents().map((entry) => entry.paneId)).toEqual(["b"]);
+		expect(files().map((entry) => entry.paneId)).toEqual(["b"]);
 	});
 
 	it("announces a move to every window", async () => {

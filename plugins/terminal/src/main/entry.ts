@@ -1,7 +1,10 @@
+import path from "node:path";
+
 import {
 	definePlugin,
 	environmentReady,
 	mainHost,
+	type DomainObjectAccess,
 	type DomainObjectHandle,
 	type KernelLogger,
 	type KernelPort,
@@ -20,6 +23,7 @@ import {
 	type TerminalConnectionArgs,
 	type TerminalIdentity,
 	type TerminalReadout,
+	type TerminalSummary,
 } from "../contracts";
 import { implementTerminalTools } from "./agent-tools";
 import { createTerminalCwdResolver } from "./cwd";
@@ -63,6 +67,29 @@ export interface TerminalMainOptions {
 /** ghostty-web copies selections through navigator.clipboard; without this every copy falls back to execCommand. */
 const CLIPBOARD_WRITE_PERMISSION = "clipboard-sanitized-write";
 
+/** Recreates the removed worktree `cwd` is in, if a work session has one; failures only warn. */
+async function restoreWorktreeOf(
+	sdk: Pick<PluginSdk, "logger"> & { readonly domainObjects: DomainObjectAccess },
+	cwd: string,
+): Promise<void> {
+	const workSessions = sdk.domainObjects.get(WorkSessions);
+	// Sessions without a branch have no worktree, though their folder may hold this one.
+	const owner = workSessions
+		?.getState()
+		.workSessions.filter(({ directory, branch }) => {
+			if (!directory || !branch) return false;
+			const inside = path.relative(directory, cwd);
+			return !path.isAbsolute(inside) && inside.split(path.sep)[0] !== "..";
+		})
+		.toSorted((left, right) => right.directory!.length - left.directory!.length)[0];
+	if (!workSessions || !owner) return;
+	try {
+		await workSessions.methods.restoreCopy({ id: owner.id });
+	} catch (error) {
+		sdk.logger.warn("Could not recreate a terminal's missing worktree.", error);
+	}
+}
+
 interface Persisted extends Record<string, unknown> {
 	importedFromOrigin: boolean;
 }
@@ -89,16 +116,24 @@ export function createTerminalMainEntry(options: TerminalMainOptions): PluginEnt
 			let panes: DomainObjectHandle<typeof Panes> | null = null;
 			const panesState = () => panes?.getState() ?? { byWorkSession: {} };
 
-			const listTerminals = (workSessionId: string) =>
-				terminalPanesOf(panesState(), workSessionId).map((pane) => ({
-					terminalId: pane.id,
-					title: pane.title,
-					running: manager.isRunning(terminalIdentityOf(workSessionId, pane)),
-				}));
-			const readTerminal = async (workSessionId: string, terminalId: string, lines: number) => {
-				const pane = terminalPanesOf(panesState(), workSessionId).find(
-					(candidate) => candidate.id === terminalId,
+			const findTerminal = (workSessionId: string, terminalId: string) =>
+				terminalPanesOf(panesState(), workSessionId).find((pane) => pane.id === terminalId);
+			const listTerminals = (workSessionId: string): Promise<TerminalSummary[]> =>
+				Promise.all(
+					terminalPanesOf(panesState(), workSessionId).map(async (pane) => {
+						const summary = {
+							terminalId: pane.id,
+							title: pane.title,
+							running: manager.isRunning(terminalIdentityOf(workSessionId, pane)),
+						};
+						const readout = await readTerminal(workSessionId, pane.id, 0).catch(() => null);
+						if (!readout) return summary;
+						const { status, label, cwd, exitCode } = readout;
+						return { ...summary, status, label, cwd, exitCode };
+					}),
 				);
+			const readTerminal = async (workSessionId: string, terminalId: string, lines: number) => {
+				const pane = findTerminal(workSessionId, terminalId);
 				if (!pane) return null;
 				await ready;
 				return manager.read(terminalIdentityOf(workSessionId, pane), lines);
@@ -117,6 +152,7 @@ export function createTerminalMainEntry(options: TerminalMainOptions): PluginEnt
 					resolveCwd: createTerminalCwdResolver(
 						() => ctx.domainObjects.get(Workspaces),
 						options.homeDirectory,
+						(cwd) => restoreWorktreeOf(ctx, cwd),
 					),
 					logger: ctx.logger,
 					onSessionExited: (identity, exit) => {
@@ -162,9 +198,7 @@ export function createTerminalMainEntry(options: TerminalMainOptions): PluginEnt
 						read: ({ workSessionId, terminalId, lines }) =>
 							readTerminal(workSessionId, terminalId, lines ?? DEFAULT_TERMINAL_READ_LINES),
 						close: async ({ workSessionId, terminalId, deleteHistory }) => {
-							const pane = terminalPanesOf(panesState(), workSessionId).find(
-								(candidate) => candidate.id === terminalId,
-							);
+							const pane = findTerminal(workSessionId, terminalId);
 							await manager.close(
 								pane
 									? terminalIdentityOf(workSessionId, pane)
@@ -221,6 +255,7 @@ export function createTerminalMainEntry(options: TerminalMainOptions): PluginEnt
 			implementTerminalTools(sdk, {
 				panes: () => panes,
 				list: listTerminals,
+				find: findTerminal,
 				read: readTerminal,
 			});
 

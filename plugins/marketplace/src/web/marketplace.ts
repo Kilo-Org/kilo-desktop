@@ -15,7 +15,7 @@ import { useDomainObject, useDomainObjectState } from "@kilo-desktop/kernel/web"
 import { Composer } from "@kilo-desktop/plugin-chat/contracts";
 import {
 	WorkSessions,
-	WorkSessionsWindow,
+	WorkSessionNavigation,
 	Workspaces,
 } from "@kilo-desktop/plugin-work-sessions/contracts";
 
@@ -102,7 +102,7 @@ export function useActiveWorkSession(): {
 	readonly workspaceId: string | null;
 } {
 	const activeId =
-		useDomainObjectState(WorkSessionsWindow, (state) => state.activeWorkSessionId) ?? null;
+		useDomainObjectState(WorkSessionNavigation, (state) => state.activeWorkSessionId) ?? null;
 	const session = useDomainObjectState(WorkSessions, (state) =>
 		activeId ? state.workSessions.find((candidate) => candidate.id === activeId) : undefined,
 	);

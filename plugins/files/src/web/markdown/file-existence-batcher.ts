@@ -1,5 +1,5 @@
-import { FILE_EXISTENCE_BATCH_LIMIT } from "../../contracts/models.js";
-import type { DocumentMethods } from "../documents.js";
+import { FILE_EXISTENCE_BATCH_LIMIT } from "@kilo-desktop/plugin-work-sessions/contracts";
+import type { FileMethods } from "../files.js";
 
 interface PendingCheck {
 	readonly resolve: (exists: boolean) => void;
@@ -27,7 +27,7 @@ export class FileExistenceBatcher {
 	private pending = new Map<string, PendingWorkspace>();
 	private scheduled = false;
 
-	constructor(private readonly existingPaths: DocumentMethods["existingPaths"]) {}
+	constructor(private readonly existingPaths: FileMethods["existingPaths"]) {}
 
 	exists(workspaceDirectory: string, relativePath: string): Promise<boolean> {
 		return new Promise<boolean>((resolve, reject) => {

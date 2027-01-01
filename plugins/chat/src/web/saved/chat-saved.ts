@@ -7,7 +7,7 @@ import {
 	SHOW_SAVED_COMMAND,
 	SavedItems,
 	SavedSource,
-	WorkSessionsWindow,
+	WorkSessionNavigation,
 	type SavedItem,
 	type SavedRevealResult,
 } from "@kilo-desktop/plugin-work-sessions/contracts";
@@ -125,7 +125,6 @@ export class ChatSaved {
 			});
 			// Saving what was already saved adds nothing: nothing to count or report.
 			if (!added.created) return added;
-			this.reading.noteSaved();
 			this.reading.track("saved-item-added", {
 				kind,
 				surface,
@@ -175,7 +174,7 @@ export class ChatSaved {
 
 	/** Opens the Saved page (leaving Focus first), through the window's command runner. */
 	async viewSaved(execute: (command: string, args: unknown) => Promise<unknown>): Promise<void> {
-		await this.reading.focus.exit("other");
+		await this.reading.leave();
 		await execute(SHOW_SAVED_COMMAND, { source: "toast-view" }).catch(() => undefined);
 	}
 
@@ -186,8 +185,8 @@ export class ChatSaved {
 	async reveal(item: SavedItem): Promise<SavedRevealResult> {
 		const text = item.source === CHAT_TEXT_SOURCE ? parseTextAnchor(item.anchor) : null;
 		if (!text && !parseBookmarkAnchor(item.anchor)) return "unavailable";
-		await this.reading.focus.exit("other");
-		const window = this.sdk.domainObjects.get(WorkSessionsWindow);
+		await this.reading.leave();
+		const window = this.sdk.domainObjects.get(WorkSessionNavigation);
 		const panes = this.sdk.domainObjects.get(Panes);
 		if (!window || !panes) return "unavailable";
 		const pending = this.reveals.request(

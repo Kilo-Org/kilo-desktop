@@ -10,26 +10,23 @@
 		"kilo.core/server": "optional",
 		"kilo.core/chats": "optional",
 		"kilo.core/models": "optional",
+		"kilo.core/model-preferences": "optional",
 		"kilo.core/account": "optional",
 		"kilo.core/tool": "optional",
 		"kilo.core/tool-approval": "optional",
 		"kilo.work-sessions/workspaces": "optional",
+		"kilo.work-sessions/files": "optional",
 		"kilo.work-sessions/work-sessions": "optional",
 		"kilo.work-sessions/panes": "optional",
-		"kilo.work-sessions/window": "optional",
+		"kilo.work-sessions/work-session-navigation": "optional",
 		"kilo.work-sessions/pane-kind": "optional",
+		"kilo.work-sessions/reading-mode": "optional",
 		"kilo.work-sessions/work-session-action": "optional",
 		"kilo.work-sessions/work-session-starter": "optional",
 		"kilo.work-sessions/opener": "optional",
 		"kilo.work-sessions/permission-auto-answer": "optional",
 		"kilo.shell/navigation": "optional",
-		"kilo.shell/notifications": "optional",
 		"kilo.shell/theme": "optional",
-		"kilo.shell/takeover": "optional",
-		"kilo.shell/reading": "optional",
-		"kilo.shell/reading-presets": "optional",
-		"kilo.shell/reading-usage": "optional",
-		"kilo.shell/appearance": "optional",
 		"kilo.shell/settings-section": "optional",
 		"kilo.shell/setting": "optional",
 		"kilo.work-sessions/saved-items": "optional",
@@ -44,11 +41,6 @@
 			"id": "composerFocused",
 			"scope": "window",
 			"description": "True while a chat composer in this window has keyboard focus."
-		},
-		{
-			"id": "focusAvailable",
-			"scope": "window",
-			"description": "True while the active pane in this window can be read in Focus (a reply or a plan), or Focus is open."
 		},
 		{
 			"id": "keepAwakeAvailable",
@@ -78,11 +70,6 @@
 			"description": "Whether the agent's permission requests are answered automatically."
 		},
 		{
-			"id": "html-pages",
-			"home": "main",
-			"description": "Saves the agent's HTML pages into a workspace folder."
-		},
-		{
 			"id": "media-viewers",
 			"home": "main",
 			"description": "The diagrams and images each media viewer pane shows, kept until it closes."
@@ -90,7 +77,7 @@
 		{
 			"id": "chat-panes",
 			"home": "main",
-			"description": "Keeps agent and subagent panes synchronized with their work sessions and chats."
+			"description": "Opens agent panes, and keeps agent and subagent panes synchronized with their work sessions and chats."
 		},
 		{
 			"id": "window",
@@ -303,38 +290,6 @@
 					"title": "Compact the chat",
 					"category": "Composer",
 					"order": 20,
-					"palette": false
-				},
-				{
-					"id": "toggle-focus",
-					"title": "Read",
-					"category": "Reading",
-					"order": 0,
-					"keybinding": {
-						"mac": "Mod+Shift+F",
-						"default": "Ctrl+Shift+F"
-					},
-					"when": {
-						"all": ["kilo.chat/focusAvailable"],
-						"none": ["kernel/secondaryWindow"]
-					}
-				},
-				{
-					"id": "exit-focus",
-					"title": "Exit reading",
-					"category": "Reading",
-					"order": 1,
-					"keybinding": "Escape",
-					"handledLocally": true,
-					"palette": false
-				},
-				{
-					"id": "focus-move",
-					"title": "Move between paragraphs in reading mode",
-					"category": "Reading",
-					"order": 2,
-					"keybinding": ["ArrowUp", "ArrowDown"],
-					"handledLocally": true,
 					"palette": false
 				},
 				{
@@ -558,36 +513,10 @@
 					"tools": ["kilo.work-sessions/open_work_session"]
 				}
 			],
-			"kilo.shell/takeover": [
-				{
-					"id": "focus",
-					"title": "Focus"
-				}
-			],
 			"kernel/telemetry-event": [
 				{
 					"id": "chat-forked",
 					"name": "Chat Forked"
-				},
-				{
-					"id": "focus-entered",
-					"name": "Focus Entered"
-				},
-				{
-					"id": "focus-exited",
-					"name": "Focus Exited"
-				},
-				{
-					"id": "focus-entry-failed",
-					"name": "Focus Entry Failed"
-				},
-				{
-					"id": "reading-control-opened",
-					"name": "Reading Control Opened"
-				},
-				{
-					"id": "reading-setting-changed",
-					"name": "Reading Setting Changed"
 				},
 				{
 					"id": "focus-round-trip",
@@ -620,6 +549,10 @@
 				{
 					"id": "unverified-completion-shown",
 					"name": "Unverified Completion Shown"
+				},
+				{
+					"id": "completion-claimed",
+					"name": "Completion Claimed"
 				}
 			],
 			"kilo.work-sessions/saved-source": [

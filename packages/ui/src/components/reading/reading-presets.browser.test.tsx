@@ -39,7 +39,7 @@ const DAYTIME: ReadingSettings = {
 	columnWidth: 0,
 };
 
-/** The Aa control over in-memory presets that behave like kilo.shell/reading-presets. */
+/** The Aa control over in-memory presets that behave like kilo.work-sessions/reading-preferences. */
 function Harness({
 	initialSettings = DEFAULT_READING_SETTINGS,
 	initialPresets = EMPTY_READING_PRESETS,

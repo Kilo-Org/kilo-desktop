@@ -2,8 +2,6 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import useDebounce from "react-use/esm/useDebounce.js";
 import useLatest from "react-use/esm/useLatest.js";
 
-import { useQuery } from "@tanstack/react-query";
-
 import { useDomainObject } from "@kilo-desktop/kernel/web";
 import {
 	createWorkspaceChangeFilter,
@@ -13,8 +11,8 @@ import {
 } from "@kilo-desktop/plugin-work-sessions/contracts";
 import { useStableValue } from "@kilo-desktop/ui/hooks/use-stable";
 
-import { Repository, type DiffMode } from "../../contracts";
-import { repositoryTypeQuery } from "../shared/repository-queries";
+import type { DiffMode } from "../../contracts";
+import { useRepository } from "../shared/use-repository";
 import { resolveDiffWatchScope } from "./lib/diff-watch-scope";
 import { Throttler } from "./lib/throttler";
 import type { PaneVisibility } from "./use-pane-visibility";
@@ -117,7 +115,7 @@ export interface UseGitDiffWatcherOptions {
  * `FETCH_HEAD` (background fetches), the fsmonitor daemon's dir and
  * watchman cookies.
  *
- * The scope comes from the shared `repositoryType` query
+ * The scope comes from `kilo.git/repositories`
  * (`resolveDiffWatchScope`): the patch is tree-wide, so the working tree
  * is the repo's top-level directory even for a subfolder view. `gitDir`
  * can be realpath'd while events carry workspace-path form, so a `.git`
@@ -210,9 +208,7 @@ export function useGitDiffWatcher({
 		[changeCount],
 	);
 
-	const repository = useDomainObject(Repository);
-	const { data: repositoryType } = useQuery(repositoryTypeQuery(repository, directory));
-	const scope = resolveDiffWatchScope(directory, repositoryType, mode);
+	const scope = resolveDiffWatchScope(directory, useRepository(directory), mode);
 	const onFileChange = () => bumpChangeCount((count) => count + 1);
 	useFileChanges({
 		dirs: scope.workingTreeDirs,

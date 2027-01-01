@@ -126,6 +126,20 @@ describe("createChatBackend", () => {
 			unsubscribes.forEach((unsubscribe) => unsubscribe());
 		});
 
+		it("does not resync when the server reports busy again between the final reply and idle", async () => {
+			const { server, received, unsubscribes } = await promptedChat();
+
+			assistant(server, { finish: "stop" });
+			server.emit("session.status", { sessionID: "s1", status: { type: "busy" } }, "/repo");
+			idle(server);
+
+			await vi.waitFor(() =>
+				expect(received[0]?.filter((event) => event.type === "session.status")).toHaveLength(2),
+			);
+			expect(countResyncs(received[0] ?? [])).toBe(0);
+			unsubscribes.forEach((unsubscribe) => unsubscribe());
+		});
+
 		it("resyncs when a tool step hands off and the final reply is lost", async () => {
 			const { server, received, unsubscribes } = await promptedChat();
 

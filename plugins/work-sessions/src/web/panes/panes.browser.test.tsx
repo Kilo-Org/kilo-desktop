@@ -42,6 +42,9 @@ const APP = workspace("w-app", "App", {
 });
 
 const canClose = vi.fn(async (_input: { workSessionId: string; pane: Pane }) => true);
+const rename = vi
+	.fn<(workSessionId: string, pane: Pane, title: string) => Promise<void>>()
+	.mockResolvedValue(undefined);
 
 const Terminal = ({ workSessionId, pane, directory, visible }: PaneProps) => (
 	<div data-qa-id={`terminal-${pane.id}`}>
@@ -58,6 +61,7 @@ const panesPlugin = paneKindPlugin("test.panes", [
 		id: "terminal",
 		metadata: { title: "Terminal", launch: { newSession: true, inSession: true } },
 		component: Terminal,
+		rename: { label: "Rename terminal", save: rename },
 		icon: ({ className, status }) => (
 			<TerminalIcon className={className} data-icon-status={status ?? "none"} />
 		),
@@ -694,7 +698,7 @@ describe("layout telemetry", () => {
 	});
 });
 
-describe("WorkSessionsWindow.openPane (for other plugins' commands)", () => {
+describe("WorkSessionNavigation.openPane (for other plugins' commands)", () => {
 	it("opens the kind once, then shows the pane it already has", async () => {
 		const { window, state, calls } = await renderPanes({
 			panes: withPanes([pane("a"), pane("g", "test.panes/guarded", "notes.md")], "g"),
@@ -790,6 +794,37 @@ describe("without pane kinds", () => {
 	});
 });
 
+describe("a pane that crashes", () => {
+	it("says so, and shows its content again on Retry", async () => {
+		let broken = true;
+		const logError = vi.spyOn(console, "error").mockImplementation(() => {});
+		await renderWorkSessions({
+			workSessions: [SESSION],
+			open: SESSION.id,
+			guests: [
+				paneKindPlugin("test.fragile", [
+					{
+						id: "thing",
+						component: () => {
+							if (broken) throw new Error("boom");
+							return <p>Fragile body</p>;
+						},
+					},
+				]),
+			],
+			panes: withPanes([pane("x", "test.fragile/thing", "Fragile")]),
+		});
+		const crashed = page.getByTestId("pane-crashed");
+		await expect.element(crashed).toBeVisible();
+
+		broken = false;
+		await crashed.getByRole("button", { name: "Retry" }).click();
+
+		await expect.element(page.getByText("Fragile body")).toBeVisible();
+		logError.mockRestore();
+	});
+});
+
 /** A column's group, or one group of a stacked column (`stack` names the column). */
 type GroupSpec = readonly string[] | { readonly tabs: readonly string[]; readonly stack: string };
 
@@ -831,6 +866,67 @@ const openTabMenu = async (paneId: string) => {
 };
 
 describe("tab context menu", () => {
+	it("cancels with Escape and only offers rename for kinds that support it", async () => {
+		await renderPanes({ panes: arranged([["a", "b"]], "a", { b: "test.panes/guarded" }) });
+		await openTabMenu("b");
+		expect(page.getByTestId("pane-tab-menu-rename").elements()).toHaveLength(0);
+		await userEvent.keyboard("{Escape}");
+		await openTabMenu("a");
+		await page.getByTestId("pane-tab-menu-rename").click();
+		const input = page.getByTestId("pane-rename-input");
+		await expect.element(input).toHaveFocus();
+		await userEvent.keyboard("Discard this");
+		await expect.element(input).toHaveValue("Discard this");
+		await userEvent.keyboard("{Escape}");
+		await expect.element(input).not.toBeInTheDocument();
+		expect(rename).not.toHaveBeenCalled();
+	});
+
+	it("renames the clicked tab without activating it and allows retry after failure", async () => {
+		const { state } = await renderPanes({ panes: arranged([["a", "b"]], "a") });
+		await openTabMenu("b");
+		await page.getByTestId("pane-tab-menu-rename").click();
+		const input = page.getByRole("textbox", { name: "Rename terminal" });
+		await expect.element(input).toHaveFocus();
+		await expect.element(input).toHaveValue(state().panes[1]!.title);
+		await input.fill("   ");
+		await expect.element(page.getByRole("button", { name: "Rename", exact: true })).toBeDisabled();
+		await input.fill("  Server  ");
+		rename.mockRejectedValueOnce(new Error("Could not save"));
+		await userEvent.keyboard("{Enter}");
+		await expect.element(page.getByRole("alert")).toHaveTextContent("Could not save");
+		await userEvent.keyboard("{Enter}");
+		await expect.element(input).not.toBeInTheDocument();
+		expect(rename).toHaveBeenLastCalledWith(
+			SESSION.id,
+			expect.objectContaining({ id: "b" }),
+			"Server",
+		);
+		expect(state().activePaneId).toBe("a");
+	});
+
+	it("does not overwrite a title changed while the rename dialog is open", async () => {
+		rename.mockClear();
+		const { host, state } = await renderPanes({ panes: arranged([["a"]], "a") });
+		await openTabMenu("a");
+		await page.getByTestId("pane-tab-menu-rename").click();
+		const input = page.getByTestId("pane-rename-input");
+		await expect.element(input).toHaveValue("a");
+		await host.renderer.kernelSdk.domainObjects.get(Panes)!.methods.update({
+			workSessionId: SESSION.id,
+			paneId: "a",
+			title: "Changed elsewhere",
+		});
+		await expect
+			.element(page.getByTestId("chat-pane-tab-a"))
+			.toHaveTextContent("Changed elsewhere");
+		await expect.element(input).toHaveFocus();
+		await userEvent.keyboard("{Enter}");
+		await expect.element(input).not.toBeInTheDocument();
+		expect(rename).not.toHaveBeenCalled();
+		expect(state().panes[0]!.title).toBe("Changed elsewhere");
+	});
+
 	it("opens on a tab without showing it, and closes that tab", async () => {
 		const { state, calls } = await renderPanes({ panes: arranged([["a", "b"]], "a") });
 		await expect.element(page.getByTestId("terminal-a")).toBeVisible();

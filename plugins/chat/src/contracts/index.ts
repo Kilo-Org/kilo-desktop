@@ -3,7 +3,6 @@ import type { PluginDefinitions } from "@kilo-desktop/kernel";
 import { AutoApprove } from "./auto-approve";
 import { ClientSlashCommand, Composer, ComposerAction, ComposerMention } from "./composer";
 import { Drafts } from "./drafts";
-import { HtmlPages } from "./html-pages";
 import { KeepAwake } from "./keep-awake";
 import { MediaViewers } from "./media-viewers";
 import { MessageAction } from "./message-actions";
@@ -40,15 +39,13 @@ export * from "./transcript";
  * `composer-mention` and `client-slash-command` points and the
  * `composerFocused` key), its
  * transcript (the `tool-renderer`, `mcp-app`, `markdown-extension`,
- * `message-action`, `reply-highlight` and `selection-action` points, and
- * `html-pages` for saving
- * the agent's pages), its permission
+ * `message-action`, `reply-highlight` and `selection-action` points), its permission
  * and question cards (the `permission-renderer` point), local model servers
  * in the model picker and before prompts (the `model-source` point), unsent text
  * (`drafts`), queued prompts (`prompt-queues`) and the approval mode
  * (`auto-approve`), kept in main. The chats themselves are kilo.core's
  * (`kilo.core/chats`), and so are models and model preferences
- * (`kilo.core/models`); this plugin draws them. Plan and Subagent panes show
+ * (`kilo.core/models`, `kilo.core/model-preferences`); this plugin draws them. Plan and Subagent panes show
  * a chat's plan and one subagent's transcript beside the agent pane; a
  * Viewer pane (`media-viewers`) zooms into a chat's diagrams and images.
  * Panes show their chat through `pane.object` (a `kilo.core/chat` ref).
@@ -74,7 +71,6 @@ export const CHAT_DEFINITIONS: PluginDefinitions = {
 		Drafts,
 		PromptQueues,
 		AutoApprove,
-		HtmlPages,
 		MediaViewers,
 		ChatPanes,
 		ChatWindow,

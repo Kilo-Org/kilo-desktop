@@ -6,7 +6,11 @@ import {
 	type PluginSdk,
 } from "@kilo-desktop/kernel";
 import { MarkdownExtension } from "@kilo-desktop/plugin-chat/contracts";
-import { PaneKind, Panes, WorkSessionsWindow } from "@kilo-desktop/plugin-work-sessions/contracts";
+import {
+	PaneKind,
+	Panes,
+	WorkSessionNavigation,
+} from "@kilo-desktop/plugin-work-sessions/contracts";
 
 import { BROWSER_PANE_KIND } from "../contracts/index.js";
 import { BrowserIcon } from "./BrowserIcon.js";
@@ -22,7 +26,7 @@ export { BrowserPane } from "./BrowserPane.js";
  * forward and the open is reported like one from "+".
  */
 export async function openBrowser(sdk: PluginSdk): Promise<void> {
-	await sdk.domainObjects.get(WorkSessionsWindow)?.methods.openPane({ kind: BROWSER_PANE_KIND });
+	await sdk.domainObjects.get(WorkSessionNavigation)?.methods.openPane({ kind: BROWSER_PANE_KIND });
 }
 
 /**

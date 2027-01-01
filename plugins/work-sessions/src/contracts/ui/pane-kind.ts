@@ -4,6 +4,7 @@ import { defineExtensionPoint, implementation } from "@kilo-desktop/kernel";
 
 import { paneKindMetadataSchema, type Pane, type PaneStatus } from "../model/panes";
 import type { WorkSession } from "../model/work-sessions";
+import type { PaneReading } from "./reading-mode";
 
 /** What a pane kind's component is given. */
 export interface PaneProps {
@@ -15,6 +16,8 @@ export interface PaneProps {
 	readonly directory: string | null;
 	/** True while the pane is the one shown in its group. */
 	readonly visible: boolean;
+	/** Reading Mode for this pane; absent where the window has none (a pop-out). */
+	readonly reading?: PaneReading;
 }
 
 /**
@@ -33,6 +36,11 @@ export interface PaneImplementation {
 	readonly icon?: ComponentType<{ className?: string; iconKey?: string; status?: PaneStatus }>;
 	/** Live display titles for panes of this kind, shown in place of their saved `pane.title`. */
 	readonly title?: PaneTitleSource;
+	/** Opt into the tab's rename dialog. The kind owns persistence of the new title. */
+	readonly rename?: {
+		readonly label: string;
+		save(workSessionId: string, pane: Pane, title: string): Promise<void>;
+	};
 	/**
 	 * Asked before the person closes one of its panes (unsaved changes);
 	 * false keeps it open. Closing fails open: a guard that rejects closes it.

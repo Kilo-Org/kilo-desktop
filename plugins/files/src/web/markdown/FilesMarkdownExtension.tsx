@@ -16,7 +16,7 @@ import { toast } from "@kilo-desktop/ui/components/sonner";
 
 import { absoluteFilePath } from "../../contracts/panes.js";
 import { openFile } from "../../shared/open-file.js";
-import { documentsUnavailable, type DocumentsHandle } from "../documents.js";
+import { filesUnavailable, type FilesHandle } from "../files.js";
 import { FileLinkCandidatesDialog } from "./FileLinkCandidatesDialog.js";
 import { FileLinkChip, type FileLinkChipProps } from "./FileLinkChip.js";
 import { fileLinkResourceTarget, type SelectedResourceAction } from "./file-link-menu.js";
@@ -34,7 +34,7 @@ import { FileExistenceBatcher } from "./file-existence-batcher.js";
 
 export interface FileLinksRuntime {
 	readonly queries: QueryClient;
-	readonly documents: () => DocumentsHandle | null;
+	readonly files: () => FilesHandle | null;
 	readonly panes: () => DomainObjectHandle<typeof Panes> | null;
 }
 
@@ -101,7 +101,7 @@ function ResolvableFileLinkChip({
 	linkContext,
 	...props
 }: ResolvableFileLinkChipProps) {
-	const { documents, panes: panesOf } = useFileLinks();
+	const { files, panes: panesOf } = useFileLinks();
 	const queryClient = useQueryClient();
 	const [pending, setPending] = useState(false);
 	const [pendingAction, setPendingAction] = useState<{
@@ -131,10 +131,10 @@ function ResolvableFileLinkChip({
 					fileTarget.relativePath,
 				],
 				queryFn: () =>
-					documents()?.methods.resolveFileLink({
+					files()?.methods.resolveFileLink({
 						workspaceDirectory: fileTarget.workspaceDirectory,
 						relativePath: fileTarget.relativePath,
-					}) ?? documentsUnavailable(),
+					}) ?? filesUnavailable(),
 				staleTime: RESOLVED_LINK_STALE_TIME_MS,
 			})
 			.then((resolution) => {
@@ -320,7 +320,7 @@ export function createFilesMarkdownExtension(
 	const services: FileLinksServices = {
 		...runtime,
 		existence: new FileExistenceBatcher(
-			(input) => runtime.documents()?.methods.existingPaths(input) ?? documentsUnavailable(),
+			(input) => runtime.files()?.methods.existingPaths(input) ?? filesUnavailable(),
 		),
 	};
 	const Link = withFileLinks(services, ChatFileLink);

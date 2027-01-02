@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 
 import {
+	SETTINGS_SEARCH_ICON,
 	SettingsPageHeader,
 	useSettingsBreadcrumbs,
 } from "@kilo-desktop/ui/components/settings-page-header";
@@ -380,7 +381,7 @@ export function EnvironmentDetail({ env, onBack }: EnvironmentDetailProps) {
 								aria-label="Search packages"
 								data-qa-id="environments-conda-detail-search"
 							/>
-							<InputGroupAddon>
+							<InputGroupAddon className={SETTINGS_SEARCH_ICON}>
 								<SearchIcon aria-hidden="true" />
 							</InputGroupAddon>
 						</InputGroup>

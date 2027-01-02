@@ -48,6 +48,7 @@ import { mcpConfigPreview } from "./mcp-config-preview";
 import { mcpLaunchCommand, missingCommand } from "./mcp-commands";
 import { MissingCommandAlert, MissingCommandFix, useMissingCommand } from "./MissingCommandHelp";
 import {
+	SETTINGS_SEARCH_ICON,
 	SettingsPageHeader,
 	SettingsSection,
 } from "@kilo-desktop/ui/components/settings-page-header";
@@ -2118,7 +2119,7 @@ export function MarketplaceSettings() {
 								aria-label="Search installed items"
 								data-qa-id="marketplace-search"
 							/>
-							<InputGroupAddon>
+							<InputGroupAddon className={SETTINGS_SEARCH_ICON}>
 								<SearchIcon aria-hidden="true" />
 							</InputGroupAddon>
 						</InputGroup>

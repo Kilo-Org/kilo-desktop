@@ -214,11 +214,11 @@ describe("Cleanup settings", () => {
 
 		const { main } = await openCleanupSettings({ guests: [pullRequestRules, worktreesGuest] });
 
-		const legends = Array.from(
-			document.querySelectorAll("[data-slot='field-legend']"),
-			(element) => element.textContent,
-		);
-		expect(legends).toEqual(["Sessions", "Worktrees"]);
+		const headings = page.getByTestId("cleanup-settings").getByRole("heading", { level: 2 });
+		expect(headings.elements().map((heading) => heading.textContent)).toEqual([
+			"Sessions",
+			"Worktrees",
+		]);
 
 		await ruleSelect("kilo.git/merged").click();
 		await ruleOption("kilo.git/merged", "delete").click();

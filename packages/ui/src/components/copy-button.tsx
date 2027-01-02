@@ -1,13 +1,9 @@
-import { useEffect, useEffectEvent, useState, type ComponentProps, type MouseEvent } from "react";
+import type { ComponentProps, MouseEvent } from "react";
 import { CheckIcon, CopyIcon } from "lucide-react";
 
 import { Button } from "@kilo-desktop/ui/components/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@kilo-desktop/ui/components/tooltip";
-import {
-	useCopyToClipboard,
-	type CopyToClipboardState,
-	type WriteText,
-} from "@kilo-desktop/ui/hooks/use-copy-to-clipboard";
+import { useCopyConfirmation, type WriteText } from "@kilo-desktop/ui/hooks/use-copy-to-clipboard";
 
 interface CopyButtonProps extends Omit<
 	ComponentProps<typeof Button>,
@@ -39,25 +35,11 @@ export function CopyButton({
 	variant = "ghost",
 	...props
 }: CopyButtonProps) {
-	const [state, copyToClipboard] = useCopyToClipboard(writeText);
-	// The copy whose confirmation has timed out. Every copy is a new state, so
-	// a repeat copy shows the confirmation again and restarts its timer;
-	// unmounting (a virtualized row scrolled away) clears the timer.
-	const [expired, setExpired] = useState<CopyToClipboardState | null>(null);
-	const isCopied = state.value !== undefined && !state.error && expired !== state;
-	const reportError = useEffectEvent((error: Error) => onError?.(error));
-	const confirmFor = useEffectEvent(() => copiedDuration);
-	useEffect(() => {
-		if (state.value === undefined) return;
-		if (state.error) {
-			// Reports a failure from the clipboard hook's async state; the parent only logs or toasts it.
-			// react-doctor-disable-next-line react-doctor/no-pass-live-state-to-parent, react-doctor/no-prop-callback-in-effect
-			reportError(state.error);
-			return;
-		}
-		const timer = setTimeout(() => setExpired(state), confirmFor());
-		return () => clearTimeout(timer);
-	}, [state]);
+	const [isCopied, copyToClipboard] = useCopyConfirmation(writeText, {
+		value,
+		copiedDuration,
+		onError,
+	});
 	const currentLabel = isCopied ? copiedLabel : label;
 	const onClick = (event: MouseEvent) => {
 		event.stopPropagation();

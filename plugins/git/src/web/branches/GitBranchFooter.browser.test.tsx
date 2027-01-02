@@ -2,8 +2,12 @@ import { describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 
 import { KernelError } from "@kilo-desktop/kernel";
-import { useExtensions } from "@kilo-desktop/kernel/web";
-import { ComposerAction, type ComposerContext } from "@kilo-desktop/plugin-chat/contracts";
+import { RenderContribution, useExtensions } from "@kilo-desktop/kernel/web";
+import {
+	ComposerAction,
+	type ComposerActionImplementation,
+	type ComposerContext,
+} from "@kilo-desktop/plugin-chat/contracts";
 
 import type { GitRepositoryType } from "../../contracts";
 import { bootGitHost, workSession, type GitHost, type GitHostOptions } from "../../test/git-host";
@@ -46,12 +50,16 @@ function FooterSlot({ context }: { context: ComposerContext }) {
 	);
 	return (
 		<>
-			{contributions.map((contribution) => {
-				const implementation = contribution.implementation;
-				if (implementation?.kind !== "view") return null;
-				const { Component } = implementation;
-				return <Component key={contribution.key} {...context} />;
-			})}
+			{contributions.map((contribution) => (
+				<RenderContribution
+					key={contribution.key}
+					contribution={contribution}
+					props={context}
+					select={(implementation: ComposerActionImplementation) =>
+						implementation.kind === "view" ? implementation.Component : undefined
+					}
+				/>
+			))}
 		</>
 	);
 }
@@ -74,24 +82,31 @@ async function renderFooter(
 }
 
 describe("the branch under a chat's composer", () => {
-	it("shows the branch of the folder the chat works in", async () => {
+	it("shows the branch of the folder the chat works in and copies it when the icon or name is clicked", async () => {
 		const repositories = new FakeRepositories();
 		repositories.folders.set("/projects/app/.kilo/worktrees/fix", { branch: "kilo/fix" });
 
-		await renderFooter(repositories, "/projects/app/.kilo/worktrees/fix");
+		const host = await renderFooter(repositories, "/projects/app/.kilo/worktrees/fix");
 
-		await expect
-			.element(page.getByTestId("git-branch-label"))
-			.toHaveAttribute("aria-label", "Branch kilo/fix");
+		const label = page.getByTestId("git-branch-label");
+		await expect.element(label).toHaveAttribute("aria-label", "Branch kilo/fix");
+
+		await page.elementLocator(label.element().querySelector("svg")!).click();
+		await vi.waitFor(() => expect(host.copied).toEqual(["kilo/fix"]), WAIT);
+		await expect.element(label).toHaveAccessibleName("Copied kilo/fix");
+
+		await label.getByText("kilo/fix").click();
+		await vi.waitFor(() => expect(host.copied).toEqual(["kilo/fix", "kilo/fix"]), WAIT);
 	});
 
 	it("says Detached HEAD without a branch, and nothing outside a usable repository", async () => {
 		const repositories = new FakeRepositories();
 		repositories.folders.set("/projects/app", { branch: null });
-		await renderFooter(repositories, "/projects/app");
-		await expect
-			.element(page.getByTestId("git-branch-label").getByText("Detached HEAD"))
-			.toBeVisible();
+		const detachedHost = await renderFooter(repositories, "/projects/app");
+		const detached = page.getByTestId("git-branch-label");
+		await expect.element(detached.getByText("Detached HEAD")).toBeVisible();
+		await detached.click();
+		expect(detachedHost.copied).toEqual([]);
 
 		const bare = await renderFooter(repositories, "/projects/bare");
 		await vi.waitFor(() => expect(bare.repositoryAt("/projects/bare")?.kind).toBe("bare"), WAIT);

@@ -4,7 +4,10 @@ import { ArrowDownToLineIcon, ArrowUpIcon, FolderIcon, GitForkIcon } from "lucid
 import type { DomainObjectState } from "@kilo-desktop/kernel";
 import { useDomainObjectState } from "@kilo-desktop/kernel/web";
 import { Workspaces } from "@kilo-desktop/plugin-work-sessions/contracts";
+import { CopyLabel } from "@kilo-desktop/ui/components/copy-label";
+import { toast } from "@kilo-desktop/ui/components/sonner";
 
+import { useShellCopyText } from "../thread/use-shell-copy-text";
 import type { ComposerUsageView } from "../usage/session-model-usage";
 import { useComposerUsageView } from "../usage/use-session-model-usage";
 import { ComposerContext as ComposerUsage } from "../usage/composer-context";
@@ -28,11 +31,28 @@ const Metric: FC<{ icon?: ReactNode; value: string; qa: string }> = ({ icon, val
 
 const metricIcon = "size-3 text-foreground/40";
 
+const showCopyError = () => toast.error("Couldn't copy the worktree name");
+
+const WorktreeSessionMode: FC<{ name: string }> = ({ name }) => {
+	const writeText = useShellCopyText();
+	return (
+		<CopyLabel
+			data-qa-id="kilo-composer-session-mode"
+			value={name}
+			icon={GitForkIcon}
+			writeText={writeText}
+			label={`Session mode ${name}`}
+			onError={showCopyError}
+		/>
+	);
+};
+
 export const ComposerSessionMode: FC<{ isWorktree: boolean; name?: string | undefined }> = ({
 	isWorktree,
 	name,
 }) => {
-	const label = isWorktree ? (name ?? "Worktree") : "Local";
+	if (isWorktree && name) return <WorktreeSessionMode name={name} />;
+	const label = isWorktree ? "Worktree" : "Local";
 	const Icon = isWorktree ? GitForkIcon : FolderIcon;
 	return (
 		<span

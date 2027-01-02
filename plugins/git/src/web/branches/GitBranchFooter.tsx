@@ -3,13 +3,17 @@ import { GitBranchIcon } from "lucide-react";
 import { useDomainObjectState } from "@kilo-desktop/kernel/web";
 import type { ComposerContext } from "@kilo-desktop/plugin-chat/contracts";
 import { WorkSessions } from "@kilo-desktop/plugin-work-sessions/contracts";
+import { CopyLabel } from "@kilo-desktop/ui/components/copy-label";
+import { toast } from "@kilo-desktop/ui/components/sonner";
 
+import { useCopyText } from "../changes/use-copy-text";
 import { useRepository } from "../shared/use-repository";
 import { InitializeGitButton } from "./InitializeGitButton";
 
 type Probe =
 	| { readonly kind: "missing" }
 	| { readonly kind: "branch"; readonly branch: string }
+	| { readonly kind: "detached" }
 	| { readonly kind: "other" };
 
 /** What the footer shows for a directory: its repository's branch, or that there is no repository. */
@@ -18,7 +22,7 @@ function useBranchProbe(directory: string): Probe | null {
 	if (!repository) return null;
 	if (repository.kind === "missing") return { kind: "missing" };
 	if (repository.kind !== "regular") return { kind: "other" };
-	return { kind: "branch", branch: repository.branch ?? "Detached HEAD" };
+	return repository.branch ? { kind: "branch", branch: repository.branch } : { kind: "detached" };
 }
 
 /** The branch of the worktree at `directory`, as its work session records it. */
@@ -29,6 +33,22 @@ function useWorktreeBranch(directory: string): string | null {
 			workSessions.find((session) => session.directory === directory && session.branch)?.branch,
 	);
 	return branch ?? null;
+}
+
+const showCopyError = () => toast.error("Couldn't copy the branch name");
+
+function CopyableBranchLabel({ branch }: { branch: string }) {
+	const writeText = useCopyText();
+	return (
+		<CopyLabel
+			data-qa-id="git-branch-label"
+			value={branch}
+			icon={GitBranchIcon}
+			writeText={writeText}
+			label={`Branch ${branch}`}
+			onError={showCopyError}
+		/>
+	);
 }
 
 function BranchLabel({ directory }: { directory: string }) {
@@ -49,18 +69,21 @@ function BranchLabel({ directory }: { directory: string }) {
 			/>
 		);
 	}
+	if (probe.kind === "detached") {
+		return (
+			<span
+				data-qa-id="git-branch-label"
+				aria-label="Branch Detached HEAD"
+				title="Detached HEAD"
+				className="text-foreground/70 flex h-7 min-w-0 items-center gap-1.5 text-xs"
+			>
+				<GitBranchIcon className="text-foreground/40 size-3 shrink-0" aria-hidden />
+				<span className="truncate">Detached HEAD</span>
+			</span>
+		);
+	}
 	if (probe.kind !== "branch") return null;
-	return (
-		<span
-			data-qa-id="git-branch-label"
-			aria-label={`Branch ${probe.branch}`}
-			title={probe.branch}
-			className="text-foreground/70 flex h-7 min-w-0 items-center gap-1.5 text-xs"
-		>
-			<GitBranchIcon className="text-foreground/40 size-3 shrink-0" aria-hidden />
-			<span className="truncate">{probe.branch}</span>
-		</span>
-	);
+	return <CopyableBranchLabel branch={probe.branch} />;
 }
 
 /**

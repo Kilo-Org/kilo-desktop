@@ -98,4 +98,69 @@ describe("CopyButton", () => {
 		await vi.waitFor(() => expect(onError).toHaveBeenCalledWith(failure));
 		await expect.element(button).toHaveAccessibleName("Copy");
 	});
+
+	it("clears the confirmation when its value changes", async () => {
+		const writeText = vi.fn<(text: string) => Promise<void>>(() => Promise.resolve());
+		const { baseElement, rerender } = render(
+			<TooltipProvider>
+				<CopyButton value="first" writeText={writeText} data-qa-id="copy" />
+			</TooltipProvider>,
+		);
+		const button = page.elementLocator(baseElement).getByTestId("copy");
+
+		await button.click();
+		await expect.element(button).toHaveAccessibleName("Copied");
+
+		rerender(
+			<TooltipProvider>
+				<CopyButton value="second" writeText={writeText} data-qa-id="copy" />
+			</TooltipProvider>,
+		);
+
+		expect(nameOf(button)).toBe("Copy");
+	});
+
+	it("does not revive the confirmation when its value comes back", async () => {
+		const writeText = vi.fn<(text: string) => Promise<void>>(() => Promise.resolve());
+		const view = (value: string) => (
+			<TooltipProvider>
+				<CopyButton value={value} writeText={writeText} data-qa-id="copy" />
+			</TooltipProvider>
+		);
+		const { baseElement, rerender } = render(view("first"));
+		const button = page.elementLocator(baseElement).getByTestId("copy");
+
+		await button.click();
+		await expect.element(button).toHaveAccessibleName("Copied");
+
+		rerender(view("second"));
+		rerender(view("first"));
+
+		expect(nameOf(button)).toBe("Copy");
+	});
+
+	it("does not confirm a stale in-flight copy after its value changes", async () => {
+		let resolveWrite!: () => void;
+		const writeText = vi.fn<(text: string) => Promise<void>>(
+			() =>
+				new Promise<void>((resolve) => {
+					resolveWrite = resolve;
+				}),
+		);
+		const view = (value: string) => (
+			<TooltipProvider>
+				<CopyButton value={value} writeText={writeText} data-qa-id="copy" />
+			</TooltipProvider>
+		);
+		const { baseElement, rerender } = render(view("first"));
+		const button = page.elementLocator(baseElement).getByTestId("copy");
+
+		await button.click();
+		rerender(view("second"));
+		await act(async () => {
+			resolveWrite();
+		});
+
+		expect(nameOf(button)).toBe("Copy");
+	});
 });
